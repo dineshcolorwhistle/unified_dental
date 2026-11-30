@@ -209,22 +209,24 @@ model TenantModule {
 }
 
 model Branch {
-  id         String        @id @default(uuid())
-  tenantId   String        @map("tenant_id")
-  moduleKey  String        @default("CLINIC") @map("module_key")
-  name       String
-  code       String?
-  address    String?
-  phone      String?
-  email      String?
-  isDefault  Boolean       @default(false) @map("is_default")
-  status     BranchStatus  @default(ACTIVE)
-  settings   Json?         @default("{}")
-  createdAt  DateTime      @default(now()) @map("created_at")
-  updatedAt  DateTime      @updatedAt @map("updated_at")
+  id                  String        @id @default(uuid())
+  tenantId            String        @map("tenant_id")
+  moduleKey           String        @default("CLINIC") @map("module_key")
+  name                String
+  code                String?
+  address             String?
+  phone               String?
+  email               String?
+  isDefault           Boolean       @default(false) @map("is_default")
+  status              BranchStatus  @default(ACTIVE)
+  defaultTechnicianId String?       @map("default_technician_id")
+  settings            Json?         @default("{}")
+  createdAt           DateTime      @default(now()) @map("created_at")
+  updatedAt           DateTime      @updatedAt @map("updated_at")
 
-  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  userBranches UserBranch[]
+  tenant            Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  defaultTechnician User?        @relation("BranchDefaultTechnician", fields: [defaultTechnicianId], references: [id], onDelete: SetNull)
+  userBranches      UserBranch[]
   userRoles   UserRole[]
   auditLogs   AuditLog[]
   files       FileRecord[]
@@ -259,6 +261,7 @@ model Branch {
 
   @@index([tenantId])
   @@index([tenantId, moduleKey])
+  @@index([defaultTechnicianId])
   @@map("branches")
 }
 
@@ -285,6 +288,7 @@ model User {
   auditLogs           AuditLog[]
   uploadedFiles       FileRecord[]
   notifications       Notification[]
+  defaultTechnicianBranches  Branch[] @relation("BranchDefaultTechnician")
   defaultTechnicianProcesses Process[] @relation("ProcessDefaultTechnician")
   createdWorkOrders          WorkOrder[] @relation("WorkOrderCreatedBy")
   assignedWorkOrderProcesses WorkOrderProcess[] @relation("WorkOrderProcessTechnician")

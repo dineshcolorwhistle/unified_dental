@@ -3320,6 +3320,111 @@ button {
   }
 }
 
+/* ─── Lab Technicians Responsive Utilities ─── */
+.tech-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.tech-filter-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.tech-filter-search {
+  position: relative;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.tech-filter-select {
+  flex: 0 0 auto;
+}
+
+.tech-desktop-table {
+  display: block;
+}
+
+.tech-mobile-cards {
+  display: none;
+}
+
+.tech-form-grid-2col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.tech-touch-btn {
+  min-height: 40px;
+  min-width: 40px;
+}
+
+.tech-modal-card {
+  width: 100%;
+  max-height: 92dvh;
+  overflow-y: auto;
+}
+
+@media (max-width: 1024px) {
+  .tech-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .tech-desktop-table {
+    display: none;
+  }
+
+  .tech-mobile-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px;
+  }
+
+  .tech-filter-search,
+  .tech-filter-select {
+    flex: 1 1 100%;
+    width: 100% !important;
+  }
+
+  .tech-touch-btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+@media (max-width: 640px) {
+  .tech-stats-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .tech-form-grid-2col {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .tech-modal-overlay {
+    align-items: flex-end !important;
+    padding: 0 !important;
+  }
+
+  .tech-modal-card {
+    max-width: 100% !important;
+    border-bottom-left-radius: 0 !important;
+    border-bottom-right-radius: 0 !important;
+    padding: 20px 16px !important;
+  }
+}
+
+
 
 
 

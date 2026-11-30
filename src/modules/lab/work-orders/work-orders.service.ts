@@ -32,6 +32,113 @@ export class WorkOrdersService {
   ) {}
 
   /**
+   * Ensure all provided assignee IDs represent ACTIVE users with an ACTIVE membership in the tenant.
+   */
+  private async assertActiveAssignees(
+    tenantId: string,
+    technicianIds: Array<string | null | undefined>,
+    txOrPrisma: any = this.prisma,
+  ): Promise<void> {
+    const uniqueIds = Array.from(
+      new Set(technicianIds.filter((id): id is string => Boolean(id && id.trim()))),
+    );
+    if (uniqueIds.length === 0) return;
+
+    const activeUsers = await txOrPrisma.user.findMany({
+      where: {
+        id: { in: uniqueIds },
+        status: UserStatus.ACTIVE,
+        memberships: { some: { tenantId, status: UserStatus.ACTIVE } },
+      },
+      select: { id: true },
+    });
+
+    const activeIdSet = new Set(activeUsers.map((u: { id: string }) => u.id));
+    const invalidIds = uniqueIds.filter((id) => !activeIdSet.has(id));
+    if (invalidIds.length > 0) {
+      const inactiveUser = await txOrPrisma.user.findFirst({
+        where: { id: { in: invalidIds } },
+        select: { name: true },
+      });
+      throw new BadRequestException(
+        inactiveUser?.name
+          ? `Cannot assign Work Order step to inactive technician or user "${inactiveUser.name}".`
+          : 'Cannot assign Work Order step to an inactive or non-existent technician.',
+      );
+    }
+  }
+
+  /**
+   * Verify whether preferredUserId is currently ACTIVE in this tenant; otherwise fall back
+   * to the active branch default technician (or active Lab Admin for internal verification).
+   */
+  private async resolveActiveFallbackAssignee(
+    txOrPrisma: any,
+    tenantId: string,
+    branchId: string,
+    processType: ProcessType,
+    preferredUserId: string | null | undefined,
+    fallbackAdminId?: string | null,
+  ): Promise<string | null> {
+    if (preferredUserId) {
+      const activePreferred = await txOrPrisma.user.findFirst({
+        where: {
+          id: preferredUserId,
+          status: UserStatus.ACTIVE,
+          memberships: { some: { tenantId, status: UserStatus.ACTIVE } },
+        },
+        select: { id: true },
+      });
+      if (activePreferred) {
+        return activePreferred.id;
+      }
+    }
+
+    if (processType === ProcessType.INTERNAL_VERIFICATION) {
+      return fallbackAdminId || null;
+    }
+
+    if (processType === ProcessType.EXTERNAL_VERIFICATION) {
+      return null;
+    }
+
+    const branch = await txOrPrisma.branch.findUnique({
+      where: { id: branchId },
+      select: { defaultTechnicianId: true },
+    });
+
+    if (branch?.defaultTechnicianId) {
+      const activeDefault = await txOrPrisma.user.findFirst({
+        where: {
+          id: branch.defaultTechnicianId,
+          status: UserStatus.ACTIVE,
+          memberships: { some: { tenantId, status: UserStatus.ACTIVE } },
+        },
+        select: { id: true },
+      });
+      if (activeDefault) {
+        return activeDefault.id;
+      }
+    }
+
+    const firstActiveTechRole = await txOrPrisma.userRole.findFirst({
+      where: {
+        tenantId,
+        branchId,
+        role: { slug: 'lab-technician' },
+        user: {
+          status: UserStatus.ACTIVE,
+          memberships: { some: { tenantId, status: UserStatus.ACTIVE } },
+        },
+      },
+      orderBy: { user: { createdAt: 'asc' } },
+      select: { userId: true },
+    });
+
+    return firstActiveTechRole?.userId || null;
+  }
+
+  /**
    * Check whether an authenticated actor is a Platform Super Admin or Tenant Admin
    */
   async isTenantAdminUser(actor: AuthenticatedUser, tenantId: string): Promise<boolean> {
@@ -372,6 +479,14 @@ export class WorkOrdersService {
       deliveryDate = parseCalendarDate(dto.deliveryDate);
     }
 
+    // Prevent assigning any inactive technician in explicit process list
+    if (isLabAdmin && Array.isArray(dto.processes) && dto.processes.length > 0) {
+      const candidateTechIds = dto.processes
+        .filter((p) => p.processType !== ProcessType.EXTERNAL_VERIFICATION)
+        .map((p) => p.technicianId);
+      await this.assertActiveAssignees(tenantId, candidateTechIds);
+    }
+
     // Validate assignment prerequisites
     if (dto.action === 'createAndAssign') {
       if (!Array.isArray(dto.processes) || dto.processes.length === 0) {
@@ -543,10 +658,23 @@ export class WorkOrdersService {
             stepTechId = null;
           } else if (isInt) {
             stepProcessType = ProcessType.INTERNAL_VERIFICATION;
-            stepTechId = proc.defaultTechnicianId || defaultAdminId;
+            stepTechId = await this.resolveActiveFallbackAssignee(
+              tx,
+              tenantId,
+              branchId,
+              ProcessType.INTERNAL_VERIFICATION,
+              proc.defaultTechnicianId,
+              defaultAdminId,
+            );
             stepDocId = null;
           } else {
-            stepTechId = proc.defaultTechnicianId || null;
+            stepTechId = await this.resolveActiveFallbackAssignee(
+              tx,
+              tenantId,
+              branchId,
+              ProcessType.PRODUCTION,
+              proc.defaultTechnicianId,
+            );
             stepDocId = null;
           }
 
@@ -1308,6 +1436,19 @@ export class WorkOrdersService {
         const incomingIds = new Set(
           dto.processes.map((p) => p.id).filter(Boolean) as string[],
         );
+
+        // Enforce active assignee check only on newly added steps or changed technician assignments
+        // (existing untouched COMPLETED/historic steps retain their original deactivated technician)
+        const assigneesToValidate: string[] = [];
+        for (const p of dto.processes) {
+          const isExt = p.processType === ProcessType.EXTERNAL_VERIFICATION;
+          if (isExt || !p.technicianId) continue;
+          const existing = p.id ? existingMap.get(p.id) : undefined;
+          if (!existing || existing.technicianId !== p.technicianId) {
+            assigneesToValidate.push(p.technicianId);
+          }
+        }
+        await this.assertActiveAssignees(tenantId, assigneesToValidate, tx);
 
         // 1. Deletion check: Any existing process removed in the payload
         for (const existing of existingProcs) {
@@ -3085,13 +3226,27 @@ export class WorkOrdersService {
         }
       }
     } else if (dto.outcome === 'REPETITION') {
-      // Reset ALL processes to NOT_STARTED, restart from Step 1
+      // Reset ALL processes to NOT_STARTED, restart from Step 1 (replacing inactive assignees with active branch default)
+      const defaultAdmin = await this.findBranchDefaultAdmin(tenantId, workOrder.branchId);
+      const resetAssigneeByProcessId = new Map<string, string | null>();
+
       await this.prisma.$transaction(async (tx) => {
         for (const proc of sortedProcs) {
+          const activeTechId = await this.resolveActiveFallbackAssignee(
+            tx,
+            tenantId,
+            workOrder.branchId,
+            proc.processType,
+            proc.technicianId,
+            defaultAdmin?.id || actor.id,
+          );
+          resetAssigneeByProcessId.set(proc.id, activeTechId);
+
           await tx.workOrderProcess.update({
             where: { id: proc.id },
             data: {
               status: ProcessStatus.NOT_STARTED,
+              technicianId: proc.processType === ProcessType.EXTERNAL_VERIFICATION ? null : activeTechId,
               startedAt: null,
               endedAt: null,
               lastPausedAt: null,
@@ -3119,13 +3274,14 @@ export class WorkOrdersService {
         });
       });
 
-      // Notify Step 1 technician
+      // Notify Step 1 active technician
       const step1 = sortedProcs[0];
-      if (step1?.technicianId) {
+      const step1AssigneeId = step1 ? (resetAssigneeByProcessId.get(step1.id) ?? step1.technicianId) : null;
+      if (step1 && step1AssigneeId) {
         try {
           await this.notificationsService.create({
             tenantId,
-            userId: step1.technicianId,
+            userId: step1AssigneeId,
             moduleKey: 'LAB',
             type: 'WORK_ORDER',
             title: 'Work Order Restarted (Repetition)',
@@ -3286,17 +3442,30 @@ export class WorkOrdersService {
 
     const reworkedNames = dto.processIds.map((pid) => processMap.get(pid)?.processName || pid);
     const now = new Date();
+    const defaultAdmin = await this.findBranchDefaultAdmin(tenantId, workOrder.branchId);
 
     await this.prisma.$transaction(async (tx) => {
-      // Reset selected processes
+      // Reset selected processes (transferring any previously deactivated technician to branch default)
       for (const pid of dto.processIds) {
         const proc = processMap.get(pid)!;
         const newReworkCount = proc.reworkCount + 1;
+        const activeTechId =
+          proc.processType === ProcessType.EXTERNAL_VERIFICATION
+            ? null
+            : await this.resolveActiveFallbackAssignee(
+                tx,
+                tenantId,
+                workOrder.branchId,
+                proc.processType,
+                proc.technicianId,
+                defaultAdmin?.id || actor.id,
+              );
 
         await tx.workOrderProcess.update({
           where: { id: pid },
           data: {
             status: ProcessStatus.NOT_STARTED,
+            technicianId: activeTechId,
             reworkActive: true,
             reworkCount: newReworkCount,
             startedAt: null,
@@ -3318,12 +3487,12 @@ export class WorkOrdersService {
           },
         });
 
-        // Notify assigned technician
-        if (proc.technicianId) {
+        // Notify assigned active technician
+        if (activeTechId) {
           try {
             await this.notificationsService.create({
               tenantId,
-              userId: proc.technicianId,
+              userId: activeTechId,
               moduleKey: 'LAB',
               type: 'WORK_ORDER',
               title: 'Rework Required',

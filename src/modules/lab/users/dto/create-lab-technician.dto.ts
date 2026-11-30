@@ -1,4 +1,5 @@
 import {
+  IsBoolean,
   IsEmail,
   IsNotEmpty,
   IsOptional,
@@ -25,4 +26,8 @@ export class CreateLabTechnicianDto {
   @IsOptional()
   @IsString()
   phoneNumber?: string; // e.g. '55 1234 5678'
+
+  @IsOptional()
+  @IsBoolean()
+  isDefaultTechnician?: boolean;
 }

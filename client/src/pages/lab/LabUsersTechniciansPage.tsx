@@ -21,9 +21,16 @@ import {
   Edit2,
   X,
   Clock,
-  User,
   Users,
+  Star,
+  UserX,
+  UserCheck,
+  Filter,
 } from 'lucide-react';
+import {
+  TechnicianDeactivateModal,
+  TechnicianDeactivationCheckResult,
+} from '../../components/lab/TechnicianDeactivateModal';
 
 interface LabTechnicianRecord {
   id: string;
@@ -33,12 +40,14 @@ interface LabTechnicianRecord {
   lastName?: string;
   phone?: string;
   status: 'ACTIVE' | 'INVITED' | 'INACTIVE';
+  isDefaultTechnician?: boolean;
   avatarUrl?: string;
   createdAt: string;
   branch: {
     id: string;
     name: string;
     code?: string;
+    defaultTechnicianId?: string | null;
   } | null;
   roles: string[];
 }
@@ -72,6 +81,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [selectedBranchFilter, setSelectedBranchFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
@@ -83,14 +93,27 @@ export const LabUsersTechniciansPage: React.FC = () => {
   const [editingTechnician, setEditingTechnician] = useState<LabTechnicianRecord | null>(null);
   const [deletingTechnician, setDeletingTechnician] = useState<LabTechnicianRecord | null>(null);
   const [resendingId, setResendingId] = useState<string | null>(null);
+  const [settingDefaultId, setSettingDefaultId] = useState<string | null>(null);
+  const [reactivatingId, setReactivatingId] = useState<string | null>(null);
 
-  // Create Form State matching screenshot
+  // Deactivation Pre-Flight Modal State
+  const [deactivatingTech, setDeactivatingTech] = useState<LabTechnicianRecord | null>(null);
+  const [deactivationChecking, setDeactivationChecking] = useState(false);
+  const [deactivationCheckError, setDeactivationCheckError] = useState<string | null>(null);
+  const [deactivationCheckResult, setDeactivationCheckResult] =
+    useState<TechnicianDeactivationCheckResult | null>(null);
+  const [pendingDeactivationPayload, setPendingDeactivationPayload] = useState<Record<string, any> | null>(
+    null,
+  );
+
+  // Create Form State
   const [createFormData, setCreateFormData] = useState({
     firstName: '',
     lastName: '',
     email: '',
     phoneCountryCode: '+52',
     phoneNumber: '',
+    isDefaultTechnician: false,
   });
 
   // Edit Form State
@@ -100,7 +123,10 @@ export const LabUsersTechniciansPage: React.FC = () => {
     phoneCountryCode: '+52',
     phoneNumber: '',
     status: 'ACTIVE' as 'ACTIVE' | 'INACTIVE',
+    isDefaultTechnician: false,
   });
+
+  const canManageTechnicians = Boolean(isLabAdmin || isTenantAdmin || user?.isSuperAdmin);
 
   const parsePhone = (rawPhone?: string) => {
     if (!rawPhone) return { code: '+52', number: '' };
@@ -111,16 +137,15 @@ export const LabUsersTechniciansPage: React.FC = () => {
     return { code: '+52', number: rawPhone };
   };
 
-  // Load Technicians Data
+  // Load Technicians Data (includeInactive=true for technician management directory)
   const loadData = async () => {
     try {
       setLoading(true);
-      const params: any = {};
+      const params: any = {
+        includeInactive: 'true',
+      };
       if (isTenantAdmin && selectedBranchFilter !== 'all') {
         params.branchId = selectedBranchFilter;
-      }
-      if (search) {
-        params.search = search;
       }
 
       const [techRes, branchesRes] = await Promise.allSettled([
@@ -143,7 +168,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
 
   useEffect(() => {
     loadData();
-  }, [user?.activeTenant?.id, selectedBranchFilter, search]);
+  }, [user?.activeTenant?.id, selectedBranchFilter]);
 
   const branchFilterOptions: SearchableSelectOption[] = useMemo(() => {
     return [
@@ -155,6 +180,15 @@ export const LabUsersTechniciansPage: React.FC = () => {
     ];
   }, [branches, t]);
 
+  const statusFilterOptions: SearchableSelectOption[] = useMemo(
+    () => [
+      { value: 'ALL', label: t('labTechnicians.filters.allStatuses') },
+      { value: 'ACTIVE', label: t('common.statusActive') },
+      { value: 'INACTIVE', label: t('common.statusInactive') },
+    ],
+    [t],
+  );
+
   // Filtered & Paginated Technicians
   const filteredTechnicians = useMemo(() => {
     return technicians.filter((tech) => {
@@ -162,6 +196,10 @@ export const LabUsersTechniciansPage: React.FC = () => {
         !isTenantAdmin ||
         selectedBranchFilter === 'all' ||
         tech.branch?.id === selectedBranchFilter;
+      const matchesStatus =
+        statusFilter === 'ALL' ||
+        (statusFilter === 'ACTIVE' && tech.status === 'ACTIVE') ||
+        (statusFilter === 'INACTIVE' && tech.status === 'INACTIVE');
       const q = search.toLowerCase().trim();
       const matchesSearch =
         !q ||
@@ -170,9 +208,9 @@ export const LabUsersTechniciansPage: React.FC = () => {
         (tech.phone && tech.phone.toLowerCase().includes(q)) ||
         (tech.branch?.name && tech.branch.name.toLowerCase().includes(q));
 
-      return matchesBranch && matchesSearch;
+      return matchesBranch && matchesStatus && matchesSearch;
     });
-  }, [technicians, selectedBranchFilter, search, isTenantAdmin]);
+  }, [technicians, selectedBranchFilter, statusFilter, search, isTenantAdmin]);
 
   const totalPages = Math.max(1, Math.ceil(filteredTechnicians.length / pageSize));
   const paginatedTechnicians = useMemo(() => {
@@ -182,13 +220,16 @@ export const LabUsersTechniciansPage: React.FC = () => {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, selectedBranchFilter]);
+  }, [search, selectedBranchFilter, statusFilter]);
+
+  const activeCount = technicians.filter((t) => t.status === 'ACTIVE').length;
+  const isFirstTechnicianForBranch = activeCount === 0;
 
   // Handle Create Technician (Lab Admin only)
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!createFormData.firstName.trim() || !createFormData.lastName.trim() || !createFormData.email.trim()) {
-      toast.warning('Please enter first name, last name, and a valid email address.');
+      toast.warning(t('labTechnicians.alerts.createValidation'));
       return;
     }
 
@@ -200,6 +241,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
         email: createFormData.email.trim(),
         phoneCountryCode: createFormData.phoneCountryCode,
         phoneNumber: createFormData.phoneNumber.trim() || undefined,
+        isDefaultTechnician: isFirstTechnicianForBranch ? true : createFormData.isDefaultTechnician,
       });
 
       toast.success(
@@ -215,6 +257,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
         email: '',
         phoneCountryCode: '+52',
         phoneNumber: '',
+        isDefaultTechnician: false,
       });
       loadData();
     } catch (err: any) {
@@ -228,7 +271,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
     }
   };
 
-  // Open Edit Modal (Lab Admin only)
+  // Open Edit Modal
   const handleOpenEditModal = (tech: LabTechnicianRecord) => {
     const parsed = parsePhone(tech.phone);
     const parts = (tech.name || '').trim().split(' ');
@@ -242,7 +285,122 @@ export const LabUsersTechniciansPage: React.FC = () => {
       phoneCountryCode: parsed.code,
       phoneNumber: parsed.number,
       status: tech.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
+      isDefaultTechnician: Boolean(tech.isDefaultTechnician),
     });
+  };
+
+  // Initiate Deactivation Check Flow (used by row button & Edit modal transition to INACTIVE)
+  const handleInitiateDeactivation = async (
+    tech: LabTechnicianRecord,
+    profilePayload?: Record<string, any>,
+  ) => {
+    setDeactivatingTech(tech);
+    setDeactivationChecking(true);
+    setDeactivationCheckError(null);
+    setDeactivationCheckResult(null);
+    setPendingDeactivationPayload(profilePayload || null);
+
+    try {
+      const res = await api.get(`/lab/users/technicians/${tech.id}/deactivation-check`);
+      setDeactivationCheckResult(res.data);
+    } catch (err: any) {
+      const errMsg =
+        err.response?.data?.error?.message ||
+        err.response?.data?.message ||
+        t('labTechnicians.alerts.deactivationCheckFailed');
+      setDeactivationCheckError(errMsg);
+    } finally {
+      setDeactivationChecking(false);
+    }
+  };
+
+  const handleConfirmDeactivation = async () => {
+    if (!deactivatingTech) return;
+    try {
+      setSubmitting(true);
+      const res = await api.patch(`/lab/users/technicians/${deactivatingTech.id}`, {
+        ...(pendingDeactivationPayload || {}),
+        status: 'INACTIVE',
+      });
+
+      const transferredSteps = res.data?.reassignedStepCount ?? 0;
+      const replacementName =
+        res.data?.replacementTechnician?.name ||
+        deactivationCheckResult?.replacementTechnician?.name ||
+        '';
+
+      toast.success(
+        transferredSteps > 0 && replacementName
+          ? t('labTechnicians.alerts.deactivateTransferSuccess', {
+              name: deactivatingTech.name,
+              count: transferredSteps,
+              replacement: replacementName,
+            })
+          : t('labTechnicians.alerts.deactivateSuccess', { name: deactivatingTech.name }),
+      );
+
+      setDeactivatingTech(null);
+      setDeactivationCheckResult(null);
+      setPendingDeactivationPayload(null);
+      setEditingTechnician(null);
+      loadData();
+    } catch (err: any) {
+      const errMsg =
+        err.response?.data?.error?.message ||
+        err.response?.data?.message ||
+        t('labTechnicians.alerts.updateFailed');
+      toast.error(errMsg);
+      // Re-run check if concurrent active WO started before confirm
+      try {
+        const fresh = await api.get(`/lab/users/technicians/${deactivatingTech.id}/deactivation-check`);
+        setDeactivationCheckResult(fresh.data);
+      } catch {
+        // Ignore fallback refresh failure
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // Reactivate inactive technician
+  const handleReactivateTechnician = async (tech: LabTechnicianRecord) => {
+    try {
+      setReactivatingId(tech.id);
+      await api.patch(`/lab/users/technicians/${tech.id}`, { status: 'ACTIVE' });
+      toast.success(t('labTechnicians.alerts.reactivateSuccess', { name: tech.name }));
+      loadData();
+    } catch (err: any) {
+      const errMsg =
+        err.response?.data?.error?.message ||
+        err.response?.data?.message ||
+        t('labTechnicians.alerts.updateFailed');
+      toast.error(errMsg);
+    } finally {
+      setReactivatingId(null);
+    }
+  };
+
+  // Set Technician as Branch Default
+  const handleSetDefault = async (tech: LabTechnicianRecord) => {
+    try {
+      setSettingDefaultId(tech.id);
+      await api.patch(`/lab/users/technicians/${tech.id}/set-default`);
+      toast.success(
+        t('labTechnicians.alerts.setDefaultSuccess', {
+          name: tech.name,
+          branch: tech.branch?.name || '',
+        }),
+      );
+      loadData();
+    } catch (err: any) {
+      const errMsg =
+        err.response?.data?.error?.message ||
+        err.response?.data?.message ||
+        t('labTechnicians.alerts.setDefaultFailed');
+      toast.error(errMsg);
+    } finally {
+      setSettingDefaultId(null);
+    }
   };
 
   // Submit Edit Technician
@@ -250,14 +408,29 @@ export const LabUsersTechniciansPage: React.FC = () => {
     e.preventDefault();
     if (!editingTechnician) return;
 
+    const basePayload: Record<string, any> = {
+      firstName: editFormData.firstName.trim() || undefined,
+      lastName: editFormData.lastName.trim() || undefined,
+      phoneCountryCode: editFormData.phoneCountryCode,
+      phoneNumber: editFormData.phoneNumber.trim(),
+    };
+
+    // Route deactivation transitions through the pre-flight validation & confirmation modal
+    if (editFormData.status === 'INACTIVE' && editingTechnician.status !== 'INACTIVE') {
+      await handleInitiateDeactivation(editingTechnician, basePayload);
+      return;
+    }
+
     try {
       setSubmitting(true);
       await api.patch(`/lab/users/technicians/${editingTechnician.id}`, {
-        firstName: editFormData.firstName.trim() || undefined,
-        lastName: editFormData.lastName.trim() || undefined,
-        phoneCountryCode: editFormData.phoneCountryCode,
-        phoneNumber: editFormData.phoneNumber.trim() || undefined,
+        ...basePayload,
         status: editFormData.status,
+        ...(editFormData.status === 'ACTIVE' &&
+        editFormData.isDefaultTechnician &&
+        !editingTechnician.isDefaultTechnician
+          ? { isDefaultTechnician: true }
+          : {}),
       });
 
       toast.success(t('labTechnicians.alerts.updateSuccess'));
@@ -311,17 +484,26 @@ export const LabUsersTechniciansPage: React.FC = () => {
     }
   };
 
-  const activeCount = technicians.filter((t) => t.status === 'ACTIVE').length;
+  const defaultTechnicians = technicians.filter((t) => t.isDefaultTechnician && t.status === 'ACTIVE');
+  const singleBranchSelected = isLabAdmin || selectedBranchFilter !== 'all';
+  const defaultTechnicianDisplay = singleBranchSelected
+    ? defaultTechnicians[0]?.name || t('labTechnicians.stats.noneAssigned')
+    : defaultTechnicians.length === 1
+    ? defaultTechnicians[0].name
+    : defaultTechnicians.length > 1
+    ? t('labTechnicians.stats.multipleAssigned', { count: defaultTechnicians.length })
+    : t('labTechnicians.stats.noneAssigned');
+
+  const isEditingDefaultTech = Boolean(editingTechnician?.isDefaultTechnician);
 
   return (
-    <div style={{ paddingBottom: '32px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       {/* Header Section */}
       <div
         style={{
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'flex-start',
-          marginBottom: '24px',
           flexWrap: 'wrap',
           gap: '16px',
         }}
@@ -338,11 +520,12 @@ export const LabUsersTechniciansPage: React.FC = () => {
                 alignItems: 'center',
                 justifyContent: 'center',
                 color: 'var(--primary-600)',
+                flexShrink: 0,
               }}
             >
               <UserCog size={20} />
             </div>
-            <h1 style={{ fontSize: '24px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
+            <h1 style={{ fontSize: 'clamp(20px, 2.5vw, 24px)', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
               {t('labTechnicians.pageTitle')}
             </h1>
           </div>
@@ -355,7 +538,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
         {isLabAdmin && (
           <button
             onClick={() => setShowCreateModal(true)}
-            className="btn btn-primary"
+            className="btn btn-primary tech-touch-btn"
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -374,14 +557,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
       </div>
 
       {/* Metric Cards Summary */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-          gap: '16px',
-          marginBottom: '24px',
-        }}
-      >
+      <div className="tech-stats-grid">
         <div className="card" style={{ display: 'flex', alignItems: 'center', gap: '14px', padding: '16px 20px' }}>
           <div
             style={{
@@ -393,11 +569,12 @@ export const LabUsersTechniciansPage: React.FC = () => {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
+              flexShrink: 0,
             }}
           >
             <Users size={20} />
           </div>
-          <div>
+          <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
               {t('labTechnicians.stats.totalTechnicians')}
             </div>
@@ -418,11 +595,12 @@ export const LabUsersTechniciansPage: React.FC = () => {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
+              flexShrink: 0,
             }}
           >
             <CheckCircle2 size={20} />
           </div>
-          <div>
+          <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
               {t('labTechnicians.stats.activeTechnicians')}
             </div>
@@ -438,16 +616,54 @@ export const LabUsersTechniciansPage: React.FC = () => {
               width: '42px',
               height: '42px',
               borderRadius: '10px',
+              backgroundColor: 'var(--badge-warning-bg)',
+              color: 'var(--amber-600, #d97706)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}
+          >
+            <Star size={20} />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              {t('labTechnicians.stats.defaultTechnician')}
+            </div>
+            <div
+              style={{
+                fontSize: '14px',
+                fontWeight: 700,
+                color: 'var(--text-main)',
+                marginTop: '4px',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+              title={defaultTechnicianDisplay}
+            >
+              {loading ? '...' : defaultTechnicianDisplay}
+            </div>
+          </div>
+        </div>
+
+        <div className="card" style={{ display: 'flex', alignItems: 'center', gap: '14px', padding: '16px 20px' }}>
+          <div
+            style={{
+              width: '42px',
+              height: '42px',
+              borderRadius: '10px',
               backgroundColor: 'var(--badge-info-bg)',
               color: 'var(--sky-500)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
+              flexShrink: 0,
             }}
           >
             <Building2 size={20} />
           </div>
-          <div>
+          <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
               {t('labTechnicians.stats.branchScope')}
             </div>
@@ -459,19 +675,8 @@ export const LabUsersTechniciansPage: React.FC = () => {
       </div>
 
       {/* Filter and Search Bar */}
-      <div
-        className="card"
-        style={{
-          padding: '16px',
-          marginBottom: '20px',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: '14px',
-          flexWrap: 'wrap',
-        }}
-      >
-        <div style={{ position: 'relative', flex: '1 1 300px' }}>
+      <div className="card tech-filter-bar" style={{ padding: '16px' }}>
+        <div className="tech-filter-search">
           <Search
             size={16}
             style={{
@@ -488,13 +693,26 @@ export const LabUsersTechniciansPage: React.FC = () => {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t('labTechnicians.searchPlaceholder')}
-            style={{ paddingLeft: '36px', width: '100%', height: '38px', fontSize: '13px' }}
+            style={{ paddingLeft: '36px', width: '100%', height: '42px', fontSize: '13px' }}
           />
+        </div>
+
+        {/* Status Filter */}
+        <div className="tech-filter-select" style={{ width: '185px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <Filter size={15} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+          <div style={{ flex: 1 }}>
+            <SearchableSelect
+              options={statusFilterOptions}
+              value={statusFilter}
+              onChange={(val) => setStatusFilter((val as 'ALL' | 'ACTIVE' | 'INACTIVE') || 'ALL')}
+              placeholder={t('labTechnicians.filters.allStatuses')}
+            />
+          </div>
         </div>
 
         {/* Tenant Admin gets Branch Filter dropdown */}
         {isTenantAdmin && branches.length > 0 && (
-          <div style={{ width: '220px' }}>
+          <div className="tech-filter-select" style={{ width: '220px' }}>
             <SearchableSelect
               options={branchFilterOptions}
               value={selectedBranchFilter}
@@ -505,9 +723,10 @@ export const LabUsersTechniciansPage: React.FC = () => {
         )}
       </div>
 
-      {/* Technicians Data Table */}
+      {/* Technicians Data Table (Desktop) & Stacked Cards (Mobile) */}
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-        <div className="table-responsive">
+        {/* Desktop Table View */}
+        <div className="table-responsive tech-desktop-table">
           <table className="table" style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'auto' }}>
             <thead>
               <tr style={{ backgroundColor: 'var(--table-th-bg)', borderBottom: '1px solid var(--border-color)' }}>
@@ -567,7 +786,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
                     {isLabAdmin && (
                       <button
                         onClick={() => setShowCreateModal(true)}
-                        className="btn btn-secondary btn-sm"
+                        className="btn btn-secondary btn-sm tech-touch-btn"
                         style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
                       >
                         <Plus size={14} />
@@ -588,12 +807,23 @@ export const LabUsersTechniciansPage: React.FC = () => {
                         .toUpperCase()
                     : 'LT';
 
+                  const sameBranchOtherActiveCount = technicians.filter(
+                    (other) =>
+                      other.id !== tech.id &&
+                      other.branch?.id === tech.branch?.id &&
+                      other.status === 'ACTIVE',
+                  ).length;
+                  const isDeleteBlockedByDefault = Boolean(
+                    tech.isDefaultTechnician && sameBranchOtherActiveCount > 0,
+                  );
+
                   return (
                     <tr
                       key={tech.id}
                       style={{
                         borderBottom: '1px solid var(--border-subtle)',
                         transition: 'background-color 0.15s ease',
+                        opacity: tech.status === 'INACTIVE' ? 0.72 : 1,
                       }}
                       onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--table-row-hover)')}
                       onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
@@ -606,8 +836,12 @@ export const LabUsersTechniciansPage: React.FC = () => {
                               width: '38px',
                               height: '38px',
                               borderRadius: '10px',
-                              backgroundColor: 'var(--badge-primary-bg)',
-                              color: 'var(--primary-600)',
+                              backgroundColor: tech.isDefaultTechnician
+                                ? 'var(--badge-warning-bg)'
+                                : 'var(--badge-primary-bg)',
+                              color: tech.isDefaultTechnician
+                                ? 'var(--amber-600, #d97706)'
+                                : 'var(--primary-600)',
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'center',
@@ -619,8 +853,25 @@ export const LabUsersTechniciansPage: React.FC = () => {
                             {initials}
                           </div>
                           <div>
-                            <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-main)' }}>
-                              {tech.name}
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                              <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-main)' }}>
+                                {tech.name}
+                              </span>
+                              {tech.isDefaultTechnician && (
+                                <span
+                                  className="badge badge-warning"
+                                  style={{
+                                    fontSize: '10.5px',
+                                    padding: '2px 7px',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '3px',
+                                  }}
+                                >
+                                  <Star size={10} fill="currentColor" />
+                                  {t('labTechnicians.defaultBadge')}
+                                </span>
+                              )}
                             </div>
                             <div style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px' }}>
                               <Mail size={12} /> {tech.email}
@@ -672,7 +923,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
                         ) : tech.status === 'INVITED' ? (
                           <span className="badge badge-warning" style={{ fontSize: '11px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                             <Clock size={11} />
-                            Invited
+                            {t('labTechnicians.statusInvited')}
                           </span>
                         ) : (
                           <span className="badge badge-danger" style={{ fontSize: '11px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
@@ -690,15 +941,43 @@ export const LabUsersTechniciansPage: React.FC = () => {
                       {/* Actions */}
                       <td style={{ padding: '10px 12px', textAlign: 'right' }}>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '6px' }}>
-                          {/* Lab Admin can edit */}
-                          {isLabAdmin && (
+                          {/* Set as Branch Default */}
+                          {canManageTechnicians && tech.status === 'ACTIVE' && !tech.isDefaultTechnician && (
+                            <Tooltip content={t('labTechnicians.table.setDefaultTooltip')}>
+                              <button
+                                onClick={() => handleSetDefault(tech)}
+                                disabled={settingDefaultId === tech.id}
+                                className="btn btn-icon btn-sm tech-touch-btn"
+                                aria-label={t('labTechnicians.table.setDefaultTooltip')}
+                                style={{
+                                  width: '40px',
+                                  height: '40px',
+                                  borderRadius: '8px',
+                                  backgroundColor: 'var(--badge-warning-bg)',
+                                  color: 'var(--amber-600, #d97706)',
+                                  border: 'none',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  cursor: settingDefaultId === tech.id ? 'not-allowed' : 'pointer',
+                                  opacity: settingDefaultId === tech.id ? 0.6 : 1,
+                                }}
+                              >
+                                <Star size={15} />
+                              </button>
+                            </Tooltip>
+                          )}
+
+                          {/* Edit */}
+                          {canManageTechnicians && (
                             <Tooltip content={t('labTechnicians.table.editTooltip')}>
                               <button
                                 onClick={() => handleOpenEditModal(tech)}
-                                className="btn btn-icon btn-sm"
+                                className="btn btn-icon btn-sm tech-touch-btn"
+                                aria-label={t('labTechnicians.table.editTooltip')}
                                 style={{
-                                  width: '32px',
-                                  height: '32px',
+                                  width: '40px',
+                                  height: '40px',
                                   borderRadius: '8px',
                                   backgroundColor: 'var(--bg-surface-hover)',
                                   color: 'var(--text-main)',
@@ -709,21 +988,82 @@ export const LabUsersTechniciansPage: React.FC = () => {
                                   cursor: 'pointer',
                                 }}
                               >
-                                <Edit2 size={14} />
+                                <Edit2 size={15} />
                               </button>
                             </Tooltip>
                           )}
 
-                          {/* Lab Admin can resend invitation email */}
+                          {/* Deactivate / Reactivate */}
+                          {canManageTechnicians &&
+                            (tech.status === 'INACTIVE' ? (
+                              <Tooltip content={t('labTechnicians.table.reactivateTooltip')}>
+                                <button
+                                  onClick={() => handleReactivateTechnician(tech)}
+                                  disabled={reactivatingId === tech.id}
+                                  className="btn btn-icon btn-sm tech-touch-btn"
+                                  aria-label={t('labTechnicians.table.reactivateTooltip')}
+                                  style={{
+                                    width: '40px',
+                                    height: '40px',
+                                    borderRadius: '8px',
+                                    backgroundColor: 'var(--badge-success-bg)',
+                                    color: 'var(--emerald-500)',
+                                    border: 'none',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    cursor: reactivatingId === tech.id ? 'not-allowed' : 'pointer',
+                                    opacity: reactivatingId === tech.id ? 0.6 : 1,
+                                  }}
+                                >
+                                  <UserCheck size={15} />
+                                </button>
+                              </Tooltip>
+                            ) : (
+                              <Tooltip
+                                content={
+                                  tech.isDefaultTechnician
+                                    ? t('labTechnicians.table.defaultTechCannotDeactivate')
+                                    : t('labTechnicians.table.deactivateTooltip')
+                                }
+                              >
+                                <button
+                                  onClick={() => handleInitiateDeactivation(tech)}
+                                  className="btn btn-icon btn-sm tech-touch-btn"
+                                  aria-label={t('labTechnicians.table.deactivateTooltip')}
+                                  style={{
+                                    width: '40px',
+                                    height: '40px',
+                                    borderRadius: '8px',
+                                    backgroundColor: tech.isDefaultTechnician
+                                      ? 'var(--bg-surface-hover)'
+                                      : 'var(--badge-warning-bg)',
+                                    color: tech.isDefaultTechnician
+                                      ? 'var(--text-subtle)'
+                                      : 'var(--amber-600, #d97706)',
+                                    border: 'none',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  <UserX size={15} />
+                                </button>
+                              </Tooltip>
+                            ))}
+
+                          {/* Lab Admin can resend invitation email (active/invited only) */}
                           {isLabAdmin && (
                             <Tooltip content={t('labTechnicians.table.resendTooltip')}>
                               <button
                                 onClick={() => handleResendInvite(tech)}
-                                disabled={resendingId === tech.id}
-                                className="btn btn-icon btn-sm"
+                                disabled={resendingId === tech.id || tech.status === 'INACTIVE'}
+                                className="btn btn-icon btn-sm tech-touch-btn"
+                                aria-label={t('labTechnicians.table.resendTooltip')}
                                 style={{
-                                  width: '32px',
-                                  height: '32px',
+                                  width: '40px',
+                                  height: '40px',
                                   borderRadius: '8px',
                                   backgroundColor: 'var(--bg-surface-hover)',
                                   color: 'var(--primary-600)',
@@ -731,35 +1071,49 @@ export const LabUsersTechniciansPage: React.FC = () => {
                                   display: 'flex',
                                   alignItems: 'center',
                                   justifyContent: 'center',
-                                  cursor: resendingId === tech.id ? 'not-allowed' : 'pointer',
-                                  opacity: resendingId === tech.id ? 0.6 : 1,
+                                  cursor:
+                                    resendingId === tech.id || tech.status === 'INACTIVE'
+                                      ? 'not-allowed'
+                                      : 'pointer',
+                                  opacity: resendingId === tech.id || tech.status === 'INACTIVE' ? 0.45 : 1,
                                 }}
                               >
-                                <Send size={14} />
+                                <Send size={15} />
                               </button>
                             </Tooltip>
                           )}
 
-                          {/* Tenant Admin only can delete */}
+                          {/* Tenant Admin only can delete (disabled when default & other active techs exist) */}
                           {isTenantAdmin && (
-                            <Tooltip content={t('labTechnicians.table.deleteTooltip')}>
+                            <Tooltip
+                              content={
+                                isDeleteBlockedByDefault
+                                  ? t('labTechnicians.table.defaultDeleteBlockedTooltip')
+                                  : t('labTechnicians.table.deleteTooltip')
+                              }
+                            >
                               <button
-                                onClick={() => setDeletingTechnician(tech)}
-                                className="btn btn-icon btn-sm"
+                                onClick={() => !isDeleteBlockedByDefault && setDeletingTechnician(tech)}
+                                disabled={isDeleteBlockedByDefault}
+                                className="btn btn-icon btn-sm tech-touch-btn"
+                                aria-label={t('labTechnicians.table.deleteTooltip')}
                                 style={{
-                                  width: '32px',
-                                  height: '32px',
+                                  width: '40px',
+                                  height: '40px',
                                   borderRadius: '8px',
-                                  backgroundColor: 'var(--badge-danger-bg)',
-                                  color: 'var(--rose-600)',
+                                  backgroundColor: isDeleteBlockedByDefault
+                                    ? 'var(--bg-surface-hover)'
+                                    : 'var(--badge-danger-bg)',
+                                  color: isDeleteBlockedByDefault ? 'var(--text-subtle)' : 'var(--rose-600)',
                                   border: 'none',
                                   display: 'flex',
                                   alignItems: 'center',
                                   justifyContent: 'center',
-                                  cursor: 'pointer',
+                                  cursor: isDeleteBlockedByDefault ? 'not-allowed' : 'pointer',
+                                  opacity: isDeleteBlockedByDefault ? 0.5 : 1,
                                 }}
                               >
-                                <Trash2 size={14} />
+                                <Trash2 size={15} />
                               </button>
                             </Tooltip>
                           )}
@@ -773,13 +1127,326 @@ export const LabUsersTechniciansPage: React.FC = () => {
           </table>
         </div>
 
-        {/* Pagination */}
+        {/* Mobile Stacked Card View (< 768px) */}
+        <div className="tech-mobile-cards">
+          {loading ? (
+            <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px' }}>
+              {t('common.loading')}
+            </div>
+          ) : paginatedTechnicians.length === 0 ? (
+            <div style={{ padding: '36px 16px', textAlign: 'center' }}>
+              <div
+                style={{
+                  width: '48px',
+                  height: '48px',
+                  borderRadius: '12px',
+                  backgroundColor: 'var(--bg-surface-hover)',
+                  color: 'var(--text-muted)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  margin: '0 auto 12px',
+                }}
+              >
+                <UserCog size={24} />
+              </div>
+              <div style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-main)', marginBottom: '4px' }}>
+                {t('labTechnicians.table.noTechniciansTitle')}
+              </div>
+              <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '0 auto 14px' }}>
+                {t('labTechnicians.table.noTechniciansDesc')}
+              </p>
+              {isLabAdmin && (
+                <button
+                  onClick={() => setShowCreateModal(true)}
+                  className="btn btn-secondary btn-sm tech-touch-btn"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <Plus size={14} />
+                  <span>{t('labTechnicians.table.createFirstBtn')}</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            paginatedTechnicians.map((tech) => {
+              const initials = tech.name
+                ? tech.name
+                    .split(' ')
+                    .filter(Boolean)
+                    .map((n) => n[0])
+                    .slice(0, 2)
+                    .join('')
+                    .toUpperCase()
+                : 'LT';
+              const sameBranchOtherActiveCount = technicians.filter(
+                (other) =>
+                  other.id !== tech.id &&
+                  other.branch?.id === tech.branch?.id &&
+                  other.status === 'ACTIVE',
+              ).length;
+              const isDeleteBlockedByDefault = Boolean(
+                tech.isDefaultTechnician && sameBranchOtherActiveCount > 0,
+              );
+
+              return (
+                <div
+                  key={tech.id}
+                  style={{
+                    padding: '14px',
+                    borderRadius: '12px',
+                    border: '1px solid var(--border-color)',
+                    backgroundColor: 'var(--bg-surface)',
+                    opacity: tech.status === 'INACTIVE' ? 0.78 : 1,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '10px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                      <div
+                        style={{
+                          width: '40px',
+                          height: '40px',
+                          borderRadius: '10px',
+                          backgroundColor: tech.isDefaultTechnician
+                            ? 'var(--badge-warning-bg)'
+                            : 'var(--badge-primary-bg)',
+                          color: tech.isDefaultTechnician
+                            ? 'var(--amber-600, #d97706)'
+                            : 'var(--primary-600)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontWeight: 700,
+                          fontSize: '13px',
+                          flexShrink: 0,
+                        }}
+                      >
+                        {initials}
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-main)' }}>
+                            {tech.name}
+                          </span>
+                          {tech.isDefaultTechnician && (
+                            <span
+                              className="badge badge-warning"
+                              style={{ fontSize: '10.5px', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+                            >
+                              <Star size={10} fill="currentColor" />
+                              {t('labTechnicians.defaultBadge')}
+                            </span>
+                          )}
+                        </div>
+                        <div
+                          style={{
+                            fontSize: '12px',
+                            color: 'var(--text-muted)',
+                            overflowWrap: 'anywhere',
+                            marginTop: '2px',
+                          }}
+                        >
+                          {tech.email}
+                        </div>
+                      </div>
+                    </div>
+
+                    {tech.status === 'ACTIVE' ? (
+                      <span className="badge badge-success" style={{ fontSize: '11px', flexShrink: 0 }}>
+                        {t('common.statusActive')}
+                      </span>
+                    ) : tech.status === 'INVITED' ? (
+                      <span className="badge badge-warning" style={{ fontSize: '11px', flexShrink: 0 }}>
+                        {t('labTechnicians.statusInvited')}
+                      </span>
+                    ) : (
+                      <span className="badge badge-danger" style={{ fontSize: '11px', flexShrink: 0 }}>
+                        {t('common.statusInactive')}
+                      </span>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', fontSize: '12px', color: 'var(--text-muted)' }}>
+                    {isTenantAdmin && tech.branch && (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                        <Building2 size={12} /> {tech.branch.name}
+                      </span>
+                    )}
+                    {tech.phone && (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                        <Phone size={12} /> {tech.phone}
+                      </span>
+                    )}
+                    <span>{formatDate(tech.createdAt)}</span>
+                  </div>
+
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      gap: '8px',
+                      paddingTop: '8px',
+                      borderTop: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    {canManageTechnicians && tech.status === 'ACTIVE' && !tech.isDefaultTechnician && (
+                      <button
+                        type="button"
+                        onClick={() => handleSetDefault(tech)}
+                        disabled={settingDefaultId === tech.id}
+                        className="btn btn-sm tech-touch-btn"
+                        style={{
+                          flex: '1 1 auto',
+                          backgroundColor: 'var(--badge-warning-bg)',
+                          color: 'var(--amber-600, #d97706)',
+                          border: 'none',
+                          borderRadius: '8px',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '5px',
+                        }}
+                      >
+                        <Star size={13} />
+                        <span>{t('labTechnicians.table.setDefaultShort')}</span>
+                      </button>
+                    )}
+
+                    {canManageTechnicians && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditModal(tech)}
+                        className="btn btn-sm tech-touch-btn"
+                        style={{
+                          flex: '1 1 auto',
+                          backgroundColor: 'var(--bg-surface-hover)',
+                          color: 'var(--text-main)',
+                          border: 'none',
+                          borderRadius: '8px',
+                          fontSize: '12px',
+                          fontWeight: 600,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '5px',
+                        }}
+                      >
+                        <Edit2 size={13} />
+                        <span>{t('labTechnicians.table.editShort')}</span>
+                      </button>
+                    )}
+
+                    {canManageTechnicians &&
+                      (tech.status === 'INACTIVE' ? (
+                        <button
+                          type="button"
+                          onClick={() => handleReactivateTechnician(tech)}
+                          disabled={reactivatingId === tech.id}
+                          className="btn btn-sm tech-touch-btn"
+                          style={{
+                            flex: '1 1 auto',
+                            backgroundColor: 'var(--badge-success-bg)',
+                            color: 'var(--emerald-500)',
+                            border: 'none',
+                            borderRadius: '8px',
+                            fontSize: '12px',
+                            fontWeight: 700,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '5px',
+                          }}
+                        >
+                          <UserCheck size={13} />
+                          <span>{t('labTechnicians.table.reactivateShort')}</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleInitiateDeactivation(tech)}
+                          className="btn btn-sm tech-touch-btn"
+                          style={{
+                            flex: '1 1 auto',
+                            backgroundColor: tech.isDefaultTechnician
+                              ? 'var(--bg-surface-hover)'
+                              : 'var(--badge-warning-bg)',
+                            color: tech.isDefaultTechnician
+                              ? 'var(--text-subtle)'
+                              : 'var(--amber-600, #d97706)',
+                            border: 'none',
+                            borderRadius: '8px',
+                            fontSize: '12px',
+                            fontWeight: 700,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '5px',
+                          }}
+                        >
+                          <UserX size={13} />
+                          <span>{t('labTechnicians.table.deactivateShort')}</span>
+                        </button>
+                      ))}
+
+                    {isLabAdmin && tech.status !== 'INACTIVE' && (
+                      <button
+                        type="button"
+                        onClick={() => handleResendInvite(tech)}
+                        disabled={resendingId === tech.id}
+                        className="btn btn-sm tech-touch-btn"
+                        aria-label={t('labTechnicians.table.resendTooltip')}
+                        style={{
+                          backgroundColor: 'var(--bg-surface-hover)',
+                          color: 'var(--primary-600)',
+                          border: 'none',
+                          borderRadius: '8px',
+                          padding: '0 12px',
+                        }}
+                      >
+                        <Send size={14} />
+                      </button>
+                    )}
+
+                    {isTenantAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => !isDeleteBlockedByDefault && setDeletingTechnician(tech)}
+                        disabled={isDeleteBlockedByDefault}
+                        className="btn btn-sm tech-touch-btn"
+                        aria-label={t('labTechnicians.table.deleteTooltip')}
+                        style={{
+                          backgroundColor: isDeleteBlockedByDefault
+                            ? 'var(--bg-surface-hover)'
+                            : 'var(--badge-danger-bg)',
+                          color: isDeleteBlockedByDefault ? 'var(--text-subtle)' : 'var(--rose-600)',
+                          border: 'none',
+                          borderRadius: '8px',
+                          padding: '0 12px',
+                          opacity: isDeleteBlockedByDefault ? 0.5 : 1,
+                        }}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Pagination (always rendered when records > 0 per mandatory pagination standard) */}
         {filteredTechnicians.length > 0 && (
           <Pagination
             currentPage={currentPage}
             totalPages={totalPages}
             totalItems={filteredTechnicians.length}
             pageSize={pageSize}
+            pageSizeOptions={[10, 25, 50, 100]}
             onPageChange={setCurrentPage}
             onPageSizeChange={(size) => {
               setPageSize(size);
@@ -790,10 +1457,11 @@ export const LabUsersTechniciansPage: React.FC = () => {
       </div>
 
       {/* ────────────────────────────────────────────────────────── */}
-      {/* ─── CREATE TECHNICIAN MODAL (Pixel-Perfect Screenshot Fidelity) ─── */}
+      {/* ─── CREATE TECHNICIAN MODAL ─── */}
       {/* ────────────────────────────────────────────────────────── */}
       {showCreateModal && (
         <div
+          className="tech-modal-overlay"
           style={{
             position: 'fixed',
             inset: 0,
@@ -808,10 +1476,10 @@ export const LabUsersTechniciansPage: React.FC = () => {
           }}
         >
           <div
-            className="card"
+            className="card tech-modal-card"
             style={{
               width: '100%',
-              maxWidth: '460px',
+              maxWidth: '480px',
               padding: '24px',
               borderRadius: '16px',
               boxShadow: 'var(--shadow-xl)',
@@ -831,13 +1499,12 @@ export const LabUsersTechniciansPage: React.FC = () => {
               </div>
               <button
                 onClick={() => setShowCreateModal(false)}
-                className="btn btn-icon btn-sm"
+                className="btn btn-icon btn-sm tech-touch-btn"
                 style={{
                   border: 'none',
                   backgroundColor: 'transparent',
                   color: 'var(--text-muted)',
                   cursor: 'pointer',
-                  padding: '4px',
                 }}
               >
                 <X size={18} />
@@ -847,7 +1514,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
             {/* Form */}
             <form onSubmit={handleCreateSubmit}>
               {/* Row: First Name & Last Name */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '16px' }}>
+              <div className="tech-form-grid-2col" style={{ marginBottom: '16px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: 'var(--text-main)', marginBottom: '6px' }}>
                     {t('labTechnicians.modal.firstName')} <span style={{ color: 'var(--rose-500)' }}>*</span>
@@ -859,7 +1526,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
                     value={createFormData.firstName}
                     onChange={(e) => setCreateFormData({ ...createFormData, firstName: e.target.value })}
                     placeholder={t('labTechnicians.modal.firstNamePlaceholder')}
-                    style={{ width: '100%', height: '40px', fontSize: '13px', borderRadius: '10px' }}
+                    style={{ width: '100%', height: '42px', fontSize: '13px', borderRadius: '10px' }}
                   />
                 </div>
 
@@ -874,7 +1541,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
                     value={createFormData.lastName}
                     onChange={(e) => setCreateFormData({ ...createFormData, lastName: e.target.value })}
                     placeholder={t('labTechnicians.modal.lastNamePlaceholder')}
-                    style={{ width: '100%', height: '40px', fontSize: '13px', borderRadius: '10px' }}
+                    style={{ width: '100%', height: '42px', fontSize: '13px', borderRadius: '10px' }}
                   />
                 </div>
               </div>
@@ -891,12 +1558,12 @@ export const LabUsersTechniciansPage: React.FC = () => {
                   value={createFormData.email}
                   onChange={(e) => setCreateFormData({ ...createFormData, email: e.target.value })}
                   placeholder={t('labTechnicians.modal.emailPlaceholder')}
-                  style={{ width: '100%', height: '40px', fontSize: '13px', borderRadius: '10px' }}
+                  style={{ width: '100%', height: '42px', fontSize: '13px', borderRadius: '10px' }}
                 />
               </div>
 
               {/* Phone with Country Code Selector */}
-              <div style={{ marginBottom: '22px' }}>
+              <div style={{ marginBottom: '16px' }}>
                 <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: 'var(--text-main)', marginBottom: '6px' }}>
                   {t('labTechnicians.modal.phone')}
                 </label>
@@ -915,19 +1582,63 @@ export const LabUsersTechniciansPage: React.FC = () => {
                     value={createFormData.phoneNumber}
                     onChange={(e) => setCreateFormData({ ...createFormData, phoneNumber: e.target.value })}
                     placeholder={t('labTechnicians.modal.phonePlaceholder')}
-                    style={{ flex: 1, height: '40px', fontSize: '13px', borderRadius: '10px' }}
+                    style={{ flex: 1, height: '42px', fontSize: '13px', borderRadius: '10px' }}
                   />
                 </div>
+              </div>
+
+              {/* Default Technician Option */}
+              <div
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: '10px',
+                  backgroundColor:
+                    isFirstTechnicianForBranch || createFormData.isDefaultTechnician
+                      ? 'var(--badge-warning-bg)'
+                      : 'var(--bg-surface)',
+                  border: '1px solid var(--border-color)',
+                  marginBottom: '20px',
+                }}
+              >
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: '10px',
+                    cursor: isFirstTechnicianForBranch ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={isFirstTechnicianForBranch ? true : createFormData.isDefaultTechnician}
+                    disabled={isFirstTechnicianForBranch}
+                    onChange={(e) =>
+                      setCreateFormData({ ...createFormData, isDefaultTechnician: e.target.checked })
+                    }
+                    style={{ width: '18px', height: '18px', marginTop: '2px', flexShrink: 0 }}
+                  />
+                  <div>
+                    <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <Star size={14} style={{ color: 'var(--amber-600, #d97706)' }} />
+                      <span>{t('labTechnicians.modal.setDefaultLabel')}</span>
+                    </div>
+                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px', lineHeight: 1.45 }}>
+                      {isFirstTechnicianForBranch
+                        ? t('labTechnicians.modal.firstTechAutoDefault')
+                        : t('labTechnicians.modal.setDefaultDesc')}
+                    </div>
+                  </div>
+                </label>
               </div>
 
               <div style={{ height: '1px', backgroundColor: 'var(--border-subtle)', marginBottom: '18px' }} />
 
               {/* Modal Actions */}
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   onClick={() => setShowCreateModal(false)}
-                  className="btn btn-secondary"
+                  className="btn btn-secondary tech-touch-btn"
                   style={{
                     padding: '8px 18px',
                     fontSize: '13px',
@@ -941,7 +1652,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="btn btn-primary"
+                  className="btn btn-primary tech-touch-btn"
                   style={{
                     padding: '8px 20px',
                     fontSize: '13px',
@@ -964,6 +1675,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
       {/* ────────────────────────────────────────────────────────── */}
       {editingTechnician && (
         <div
+          className="tech-modal-overlay"
           style={{
             position: 'fixed',
             inset: 0,
@@ -978,10 +1690,10 @@ export const LabUsersTechniciansPage: React.FC = () => {
           }}
         >
           <div
-            className="card"
+            className="card tech-modal-card"
             style={{
               width: '100%',
-              maxWidth: '460px',
+              maxWidth: '480px',
               padding: '24px',
               borderRadius: '16px',
               boxShadow: 'var(--shadow-xl)',
@@ -1001,13 +1713,12 @@ export const LabUsersTechniciansPage: React.FC = () => {
               </div>
               <button
                 onClick={() => setEditingTechnician(null)}
-                className="btn btn-icon btn-sm"
+                className="btn btn-icon btn-sm tech-touch-btn"
                 style={{
                   border: 'none',
                   backgroundColor: 'transparent',
                   color: 'var(--text-muted)',
                   cursor: 'pointer',
-                  padding: '4px',
                 }}
               >
                 <X size={18} />
@@ -1016,7 +1727,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
 
             <form onSubmit={handleEditSubmit}>
               {/* Row: First Name & Last Name */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '16px' }}>
+              <div className="tech-form-grid-2col" style={{ marginBottom: '16px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: 'var(--text-main)', marginBottom: '6px' }}>
                     {t('labTechnicians.modal.firstName')}
@@ -1026,7 +1737,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
                     className="input"
                     value={editFormData.firstName}
                     onChange={(e) => setEditFormData({ ...editFormData, firstName: e.target.value })}
-                    style={{ width: '100%', height: '40px', fontSize: '13px', borderRadius: '10px' }}
+                    style={{ width: '100%', height: '42px', fontSize: '13px', borderRadius: '10px' }}
                   />
                 </div>
 
@@ -1039,7 +1750,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
                     className="input"
                     value={editFormData.lastName}
                     onChange={(e) => setEditFormData({ ...editFormData, lastName: e.target.value })}
-                    style={{ width: '100%', height: '40px', fontSize: '13px', borderRadius: '10px' }}
+                    style={{ width: '100%', height: '42px', fontSize: '13px', borderRadius: '10px' }}
                   />
                 </div>
               </div>
@@ -1063,13 +1774,13 @@ export const LabUsersTechniciansPage: React.FC = () => {
                     className="input"
                     value={editFormData.phoneNumber}
                     onChange={(e) => setEditFormData({ ...editFormData, phoneNumber: e.target.value })}
-                    style={{ flex: 1, height: '40px', fontSize: '13px', borderRadius: '10px' }}
+                    style={{ flex: 1, height: '42px', fontSize: '13px', borderRadius: '10px' }}
                   />
                 </div>
               </div>
 
               {/* Status Toggle */}
-              <div style={{ marginBottom: '22px' }}>
+              <div style={{ marginBottom: '16px' }}>
                 <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: 'var(--text-main)', marginBottom: '6px' }}>
                   {t('labTechnicians.modal.status')}
                 </label>
@@ -1077,6 +1788,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setEditFormData({ ...editFormData, status: 'ACTIVE' })}
+                    className="tech-touch-btn"
                     style={{
                       flex: 1,
                       padding: '8px',
@@ -1093,31 +1805,92 @@ export const LabUsersTechniciansPage: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setEditFormData({ ...editFormData, status: 'INACTIVE' })}
+                    disabled={isEditingDefaultTech}
+                    onClick={() =>
+                      !isEditingDefaultTech &&
+                      setEditFormData({ ...editFormData, status: 'INACTIVE', isDefaultTechnician: false })
+                    }
+                    className="tech-touch-btn"
                     style={{
                       flex: 1,
                       padding: '8px',
                       borderRadius: '8px',
                       border: editFormData.status === 'INACTIVE' ? '2px solid var(--rose-600)' : '1px solid var(--border-color)',
                       backgroundColor: editFormData.status === 'INACTIVE' ? 'var(--badge-danger-bg)' : 'var(--bg-surface)',
-                      color: editFormData.status === 'INACTIVE' ? 'var(--rose-600)' : 'var(--text-muted)',
+                      color: isEditingDefaultTech
+                        ? 'var(--text-subtle)'
+                        : editFormData.status === 'INACTIVE'
+                        ? 'var(--rose-600)'
+                        : 'var(--text-muted)',
                       fontWeight: 700,
                       fontSize: '12px',
-                      cursor: 'pointer',
+                      cursor: isEditingDefaultTech ? 'not-allowed' : 'pointer',
+                      opacity: isEditingDefaultTech ? 0.55 : 1,
                     }}
                   >
                     {t('common.statusInactive')}
                   </button>
                 </div>
+                {isEditingDefaultTech && (
+                  <p style={{ fontSize: '11.5px', color: 'var(--amber-600, #d97706)', margin: '6px 0 0', fontWeight: 600 }}>
+                    {t('labTechnicians.modal.defaultTechCannotDeactivateHint')}
+                  </p>
+                )}
               </div>
+
+              {/* Default Technician Setting in Edit Modal */}
+              {editFormData.status === 'ACTIVE' && (
+                <div
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: '10px',
+                    backgroundColor:
+                      isEditingDefaultTech || editFormData.isDefaultTechnician
+                        ? 'var(--badge-warning-bg)'
+                        : 'var(--bg-surface)',
+                    border: '1px solid var(--border-color)',
+                    marginBottom: '20px',
+                  }}
+                >
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: '10px',
+                      cursor: isEditingDefaultTech ? 'not-allowed' : 'pointer',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isEditingDefaultTech ? true : editFormData.isDefaultTechnician}
+                      disabled={isEditingDefaultTech}
+                      onChange={(e) =>
+                        setEditFormData({ ...editFormData, isDefaultTechnician: e.target.checked })
+                      }
+                      style={{ width: '18px', height: '18px', marginTop: '2px', flexShrink: 0 }}
+                    />
+                    <div>
+                      <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <Star size={14} style={{ color: 'var(--amber-600, #d97706)' }} />
+                        <span>{t('labTechnicians.modal.setDefaultLabel')}</span>
+                      </div>
+                      <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px', lineHeight: 1.45 }}>
+                        {isEditingDefaultTech
+                          ? t('labTechnicians.modal.currentlyDefaultHint')
+                          : t('labTechnicians.modal.setDefaultDesc')}
+                      </div>
+                    </div>
+                  </label>
+                </div>
+              )}
 
               <div style={{ height: '1px', backgroundColor: 'var(--border-subtle)', marginBottom: '18px' }} />
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   onClick={() => setEditingTechnician(null)}
-                  className="btn btn-secondary"
+                  className="btn btn-secondary tech-touch-btn"
                   style={{
                     padding: '8px 18px',
                     fontSize: '13px',
@@ -1131,7 +1904,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="btn btn-primary"
+                  className="btn btn-primary tech-touch-btn"
                   style={{
                     padding: '8px 20px',
                     fontSize: '13px',
@@ -1153,6 +1926,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
       {/* ────────────────────────────────────────────────────────── */}
       {deletingTechnician && (
         <div
+          className="tech-modal-overlay"
           style={{
             position: 'fixed',
             inset: 0,
@@ -1167,7 +1941,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
           }}
         >
           <div
-            className="card"
+            className="card tech-modal-card"
             style={{
               width: '100%',
               maxWidth: '420px',
@@ -1204,11 +1978,11 @@ export const LabUsersTechniciansPage: React.FC = () => {
               {t('labTechnicians.deleteModal.warning')}
             </p>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', flexWrap: 'wrap' }}>
               <button
                 type="button"
                 onClick={() => setDeletingTechnician(null)}
-                className="btn btn-secondary"
+                className="btn btn-secondary tech-touch-btn"
                 style={{
                   padding: '8px 16px',
                   fontSize: '13px',
@@ -1223,7 +1997,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
                 type="button"
                 disabled={submitting}
                 onClick={handleDeleteConfirm}
-                className="btn btn-danger"
+                className="btn btn-danger tech-touch-btn"
                 style={{
                   padding: '8px 18px',
                   fontSize: '13px',
@@ -1240,6 +2014,26 @@ export const LabUsersTechniciansPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* ────────────────────────────────────────────────────────── */}
+      {/* ─── DEACTIVATION VALIDATION & CONFIRMATION MODAL ─── */}
+      {/* ────────────────────────────────────────────────────────── */}
+      <TechnicianDeactivateModal
+        isOpen={Boolean(deactivatingTech)}
+        technicianName={deactivatingTech?.name || ''}
+        branchName={deactivatingTech?.branch?.name || null}
+        checking={deactivationChecking}
+        submitting={submitting}
+        checkError={deactivationCheckError}
+        checkResult={deactivationCheckResult}
+        onClose={() => {
+          setDeactivatingTech(null);
+          setDeactivationCheckResult(null);
+          setDeactivationCheckError(null);
+          setPendingDeactivationPayload(null);
+        }}
+        onConfirm={handleConfirmDeactivation}
+      />
     </div>
   );
 };

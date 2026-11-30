@@ -830,11 +830,14 @@ export class BulkUploadService {
       }
     }
 
-    // C. Existing Technicians & Staff in this branch
+    // C. Existing Active Technicians & Staff in this branch
     const existingBranchUsers = await this.prisma.userBranch.findMany({
       where: {
         branchId,
-        user: { memberships: { some: { tenantId } } },
+        user: {
+          status: UserStatus.ACTIVE,
+          memberships: { some: { tenantId, status: UserStatus.ACTIVE } },
+        },
       },
       include: {
         user: { select: { id: true, name: true, email: true } },
@@ -951,6 +954,7 @@ export class BulkUploadService {
       // 1. IMPORT TECHNICIANS
       // ─────────────────────────────────────────────────────────
       const techNameToId = new Map<string, string>(); // lowerFullName / lowerEmail -> userId
+      let firstImportedTechId: string | null = null;
 
       for (const tech of technicians) {
         let userId: string;
@@ -979,6 +983,10 @@ export class BulkUploadService {
               data: {
                 name: tech.fullName,
                 phone: tech.formattedPhone || existingUser.phone,
+                status:
+                  existingUser.status === UserStatus.INACTIVE
+                    ? UserStatus.ACTIVE
+                    : existingUser.status,
               },
             });
           } else {
@@ -1065,9 +1073,59 @@ export class BulkUploadService {
           }
         }
 
+        if (!firstImportedTechId) {
+          firstImportedTechId = userId;
+        }
         techNameToId.set(tech.fullName.toLowerCase(), userId);
         techNameToId.set(tech.firstName.toLowerCase(), userId);
         techNameToId.set(tech.email.toLowerCase(), userId);
+      }
+
+      // Auto-assign first technician as branch default if branch has no active default technician
+      const branchForDefaultCheck = await tx.branch.findUnique({
+        where: { id: branchId },
+        select: { defaultTechnicianId: true },
+      });
+      let hasActiveBranchDefault = false;
+      if (branchForDefaultCheck?.defaultTechnicianId) {
+        const activeDefaultRole = await tx.userRole.findFirst({
+          where: {
+            tenantId,
+            branchId,
+            userId: branchForDefaultCheck.defaultTechnicianId,
+            role: { slug: 'lab-technician' },
+            user: {
+              status: UserStatus.ACTIVE,
+              memberships: { some: { tenantId, status: UserStatus.ACTIVE } },
+            },
+          },
+        });
+        hasActiveBranchDefault = Boolean(activeDefaultRole);
+      }
+      if (!hasActiveBranchDefault) {
+        const candidateDefaultId =
+          firstImportedTechId ||
+          (
+            await tx.userRole.findFirst({
+              where: {
+                tenantId,
+                branchId,
+                role: { slug: 'lab-technician' },
+                user: {
+                  status: UserStatus.ACTIVE,
+                  memberships: { some: { tenantId, status: UserStatus.ACTIVE } },
+                },
+              },
+              orderBy: { user: { createdAt: 'asc' } },
+              select: { userId: true },
+            })
+          )?.userId;
+        if (candidateDefaultId) {
+          await tx.branch.update({
+            where: { id: branchId },
+            data: { defaultTechnicianId: candidateDefaultId },
+          });
+        }
       }
 
       // ─────────────────────────────────────────────────────────

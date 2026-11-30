@@ -771,11 +771,15 @@ export class TenancyService {
           }),
         ]);
 
-      // Count technicians assigned to lab branches (or tenant-wide if unassigned)
+      // Count active technicians assigned to lab branches (or tenant-wide if unassigned)
       const technicianRolesCount = await this.prisma.userRole.count({
         where: {
           tenantId,
           role: { slug: 'lab-technician' },
+          user: {
+            status: UserStatus.ACTIVE,
+            memberships: { some: { tenantId, status: UserStatus.ACTIVE } },
+          },
           ...(labBranchIds.length > 0
             ? { OR: [{ branchId: { in: labBranchIds } }, { branchId: null }] }
             : {}),

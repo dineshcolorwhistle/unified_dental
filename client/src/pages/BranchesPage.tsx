@@ -20,6 +20,7 @@ import {
   Trash2,
   Search,
   AlertTriangle,
+  Star,
 } from 'lucide-react';
 
 const COUNTRY_DIALING_CODES: SearchableSelectOption[] = [
@@ -530,6 +531,29 @@ export const BranchesPage: React.FC = () => {
                             ))}
                           </div>
                         )}
+                        {((b.moduleKey || (b.settings as any)?.moduleKey || '').toUpperCase() === 'LAB') &&
+                          (b as any).defaultTechnician && (
+                            <div
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                fontSize: '11px',
+                                fontWeight: 600,
+                                padding: '2px 7px',
+                                borderRadius: '6px',
+                                backgroundColor: 'var(--badge-warning-bg)',
+                                color: 'var(--amber-600, #d97706)',
+                              }}
+                            >
+                              <Star size={11} fill="currentColor" />
+                              <span>
+                                {t('branches.defaultTechnicianLabel', {
+                                  name: (b as any).defaultTechnician.name,
+                                })}
+                              </span>
+                            </div>
+                          )}
                       </div>
                     </td>
 

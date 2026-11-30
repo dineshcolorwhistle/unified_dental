@@ -70,6 +70,9 @@ export function formatAuditLog(
   } else if (action === 'FAIL') {
     dotColor = '#ef4444'; // Red
     actionTitle = t('technician.auditLog.processFailed', { defaultValue: 'Process Failed' });
+  } else if (action === 'TECHNICIAN_REASSIGNED') {
+    dotColor = '#f59e0b'; // Amber
+    actionTitle = t('technician.auditLog.technicianReassigned', { defaultValue: 'Technician Reassigned' });
   } else {
     actionTitle = log.action || t('technician.auditLog.processActivity', { defaultValue: 'Process Activity' });
   }
@@ -212,8 +215,21 @@ export function formatAuditLog(
                 defaultValue: `External verification auto-started for local doctor: ${doctor}.`,
               });
             } else {
-              // Unrecognized custom note format: display as is
-              notesText = rawNotes;
+              const reassignMatch = rawNotes.match(
+                /^Technician reassigned from (.+?) to (.+?) due to technician deactivation\.?$/i,
+              );
+              if (reassignMatch) {
+                const fromTech = reassignMatch[1].trim();
+                const toTech = reassignMatch[2].trim();
+                notesText = t('technician.auditLog.notes.technicianReassignedDeactivation', {
+                  fromTech,
+                  toTech,
+                  defaultValue: `Technician reassigned from ${fromTech} to ${toTech} due to technician deactivation.`,
+                });
+              } else {
+                // Unrecognized custom note format: display as is
+                notesText = rawNotes;
+              }
             }
           }
         }

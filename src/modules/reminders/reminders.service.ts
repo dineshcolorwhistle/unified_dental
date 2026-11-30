@@ -11,7 +11,7 @@ import { CreateReminderDto } from './dto/create-reminder.dto';
 import { UpdateReminderDto } from './dto/update-reminder.dto';
 import { QueryRemindersDto } from './dto/query-reminders.dto';
 import { parseCalendarDate, DEFAULT_TIMEZONE } from '../../shared/common/utils/timezone.util';
-import { ReminderPriority, ReminderRecurrence, ReminderEndType } from '@prisma/client';
+import { ReminderPriority, ReminderRecurrence, ReminderEndType, UserStatus } from '@prisma/client';
 import { computeReminderStatus } from './utils/reminder-status.util';
 
 export interface CandidateAssignee {
@@ -129,9 +129,13 @@ export class RemindersService {
     const candidates: CandidateAssignee[] = [];
     const seenIds = new Set<string>();
 
-    // 1. Fetch system users (Admins & Technicians) belonging to this tenant
+    // 1. Fetch active system users (Admins & Technicians) belonging to this tenant
     const memberships = await this.prisma.tenantMembership.findMany({
-      where: { tenantId, status: 'ACTIVE' },
+      where: {
+        tenantId,
+        status: UserStatus.ACTIVE,
+        user: { status: UserStatus.ACTIVE },
+      },
       include: {
         user: {
           include: {
@@ -163,7 +167,7 @@ export class RemindersService {
         profession = 'Clinic Staff';
       } else if (roleSlugs.includes('clinic-doctor') || roleSlugs.includes('doctor')) {
         profession = 'Doctor';
-      } else if (roleSlugs.includes('technician') || roleSlugs.includes('tech')) {
+      } else if (roleSlugs.includes('lab-technician') || roleSlugs.includes('technician') || roleSlugs.includes('tech')) {
         profession = 'Technician';
       } else if (u.isSuperAdmin) {
         profession = 'Tenant Admin';
@@ -469,7 +473,7 @@ export class RemindersService {
         profession = 'Clinic Staff';
       } else if (roleSlugs.includes('clinic-doctor') || roleSlugs.includes('doctor')) {
         profession = 'Doctor';
-      } else if (roleSlugs.includes('technician') || roleSlugs.includes('tech')) {
+      } else if (roleSlugs.includes('lab-technician') || roleSlugs.includes('technician') || roleSlugs.includes('tech')) {
         profession = 'Technician';
       } else {
         profession = 'Staff';

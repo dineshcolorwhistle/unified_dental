@@ -49,6 +49,7 @@ export interface ProcessEditItem {
   processName: string;
   processType: 'PRODUCTION' | 'INTERNAL_VERIFICATION' | 'EXTERNAL_VERIFICATION';
   technicianId?: string;
+  technicianName?: string;
   doctorId?: string;
   sequence: number;
   isVerification: boolean;
@@ -285,6 +286,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
           processName: p.processName || '',
           processType: p.processType || (isExt ? 'EXTERNAL_VERIFICATION' : isInt ? 'INTERNAL_VERIFICATION' : 'PRODUCTION'),
           technicianId: techId,
+          technicianName: p.technician?.name || undefined,
           doctorId: docId,
           sequence: p.sequence !== undefined ? p.sequence : idx,
           isVerification: Boolean(p.isVerification || isExt || isInt),
@@ -1768,7 +1770,8 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
 
                           const currentAssigneeName =
                             technicians.find((t) => t.id === step.technicianId)?.name ||
-                            labAdmins.find((a) => a.id === step.technicianId)?.name;
+                            labAdmins.find((a) => a.id === step.technicianId)?.name ||
+                            step.technicianName;
 
                           // Filter existing process assignee options based on process type:
                           // - Internal Verification: All Admins

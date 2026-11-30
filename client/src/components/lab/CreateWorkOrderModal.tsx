@@ -241,8 +241,12 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
               preselectedAssignee = labAdmins[0].id;
             }
           } else {
-            // Production: display all technician and admin in the dropdown, assigned person is preselected
-            if (proc.defaultTechnicianId) {
+            // Production: display all technician and admin in the dropdown, only preselect active assignee
+            if (
+              proc.defaultTechnicianId &&
+              (technicians.some((t) => t.id === proc.defaultTechnicianId) ||
+                labAdmins.some((a) => a.id === proc.defaultTechnicianId))
+            ) {
               preselectedAssignee = proc.defaultTechnicianId;
             }
           }
@@ -342,8 +346,12 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
         setNewProcessTechnicianId('');
       }
     } else {
-      // Production: preselect default technician/admin if set
-      if (proc.defaultTechnicianId) {
+      // Production: preselect active default technician/admin if set
+      if (
+        proc.defaultTechnicianId &&
+        (technicians.some((t) => t.id === proc.defaultTechnicianId) ||
+          labAdmins.some((a) => a.id === proc.defaultTechnicianId))
+      ) {
         setNewProcessTechnicianId(proc.defaultTechnicianId);
       } else {
         setNewProcessTechnicianId('');

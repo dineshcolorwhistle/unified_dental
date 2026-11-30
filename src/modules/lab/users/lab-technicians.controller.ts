@@ -26,8 +26,35 @@ export class LabTechniciansController {
     @CurrentUser() user: AuthenticatedUser,
     @Query('branchId') branchId?: string,
     @Query('search') search?: string,
+    @Query('includeInactive') includeInactive?: string,
+    @Query('status') status?: string,
   ) {
-    return this.labUsersService.findAllLabTechnicians(user.activeTenantId, user, branchId, search);
+    return this.labUsersService.findAllLabTechnicians(
+      user.activeTenantId,
+      user,
+      branchId,
+      search,
+      includeInactive === 'true',
+      status,
+    );
+  }
+
+  @Get(':id/deactivation-check')
+  @ApiOperation({ summary: 'Validate whether a Lab Technician can be deactivated and summarize reassignment impact' })
+  checkDeactivation(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.labUsersService.checkTechnicianDeactivation(id, user.activeTenantId, user);
+  }
+
+  @Patch(':id/set-default')
+  @ApiOperation({ summary: 'Set a Lab Technician as the default technician for their branch' })
+  setDefault(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.labUsersService.setDefaultTechnician(id, user.activeTenantId, user);
   }
 
   @Post()

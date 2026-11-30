@@ -1,7 +1,10 @@
 import {
+  IsBoolean,
+  IsEnum,
   IsOptional,
   IsString,
 } from 'class-validator';
+import { UserStatus } from '@prisma/client';
 
 export class UpdateLabTechnicianDto {
   @IsOptional()
@@ -21,6 +24,10 @@ export class UpdateLabTechnicianDto {
   phoneNumber?: string;
 
   @IsOptional()
-  @IsString()
-  status?: 'ACTIVE' | 'INACTIVE';
+  @IsEnum(UserStatus)
+  status?: UserStatus;
+
+  @IsOptional()
+  @IsBoolean()
+  isDefaultTechnician?: boolean;
 }

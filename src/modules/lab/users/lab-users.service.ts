@@ -9,12 +9,14 @@ import {
 import { PrismaService } from '../../../shared/prisma/prisma.service';
 import { AuthService } from '../../../core/auth/auth.service';
 import { MailService } from '../../../core/mail/mail.service';
+import { NotificationsService } from '../../../core/notifications/notifications.service';
+import { NotificationsGateway } from '../../../core/notifications/notifications.gateway';
 import { CreateLabAdminDto } from './dto/create-lab-admin.dto';
 import { UpdateLabAdminDto } from './dto/update-lab-admin.dto';
 import { CreateLabTechnicianDto } from './dto/create-lab-technician.dto';
 import { UpdateLabTechnicianDto } from './dto/update-lab-technician.dto';
 import { AuthenticatedUser } from '../../../shared/common/decorators/current-user.decorator';
-import { UserStatus } from '@prisma/client';
+import { ProcessStatus, UserStatus, WorkOrderStatus } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -26,6 +28,8 @@ export class LabUsersService {
     private readonly prisma: PrismaService,
     private readonly authService: AuthService,
     private readonly mailService: MailService,
+    private readonly notificationsService: NotificationsService,
+    private readonly notificationsGateway: NotificationsGateway,
   ) {}
 
   /**
@@ -1095,6 +1099,7 @@ export class LabUsersService {
           data: {
             name: fullName,
             phone: formattedPhone || user.phone,
+            status: user.status === UserStatus.INACTIVE ? UserStatus.ACTIVE : user.status,
           },
           include: { memberships: true },
         });
@@ -1147,6 +1152,37 @@ export class LabUsersService {
         },
       });
 
+      // Determine whether this technician becomes the branch default technician
+      const branchRecord = await tx.branch.findUnique({
+        where: { id: branchId },
+        select: { id: true, name: true, defaultTechnicianId: true },
+      });
+
+      let hasValidActiveDefault = false;
+      if (branchRecord?.defaultTechnicianId) {
+        const activeDefaultRole = await tx.userRole.findFirst({
+          where: {
+            tenantId,
+            branchId,
+            userId: branchRecord.defaultTechnicianId,
+            role: { slug: 'lab-technician' },
+            user: {
+              status: UserStatus.ACTIVE,
+              memberships: { some: { tenantId, status: UserStatus.ACTIVE } },
+            },
+          },
+        });
+        hasValidActiveDefault = Boolean(activeDefaultRole);
+      }
+
+      const shouldBecomeDefault = !hasValidActiveDefault || Boolean(dto.isDefaultTechnician);
+      if (shouldBecomeDefault) {
+        await tx.branch.update({
+          where: { id: branchId },
+          data: { defaultTechnicianId: user.id },
+        });
+      }
+
       // Audit Log
       await tx.auditLog.create({
         data: {
@@ -1164,46 +1200,50 @@ export class LabUsersService {
             branchId,
             branchName: branch.name,
             role: 'Lab Technician',
+            isDefaultTechnician: shouldBecomeDefault,
           },
         },
       });
 
-      return user;
+      return { user, isDefaultTechnician: shouldBecomeDefault };
     });
+
+    const createdUserEntity = createdUser.user;
 
     // 8. Generate Single-Use 24h Password Reset Token
     let resetToken: string | undefined;
     try {
-      resetToken = await this.authService.generatePasswordResetToken(createdUser.id);
+      resetToken = await this.authService.generatePasswordResetToken(createdUserEntity.id);
     } catch (tokenErr) {
       this.logger.error(`Failed to generate password reset token for technician: ${tokenErr.message}`);
     }
 
     // 9. Send Welcome / Password Reset Email
     try {
-      const isSpanish = (createdUser.locale || actor.locale || 'en').toLowerCase().startsWith('es');
+      const isSpanish = (createdUserEntity.locale || actor.locale || 'en').toLowerCase().startsWith('es');
       const roleDisplayName = isSpanish ? 'Técnico de Laboratorio' : 'Lab Technician';
 
       await this.mailService.sendWelcomeInvite(
-        createdUser.email,
-        createdUser.name,
+        createdUserEntity.email,
+        createdUserEntity.name,
         tenant.name,
         resetToken,
-        createdUser.locale || actor.locale || 'en',
+        createdUserEntity.locale || actor.locale || 'en',
         tenant.slug,
         roleDisplayName,
       );
-      this.logger.log(`📧 Welcome invite email dispatched to Lab Technician: ${createdUser.email}`);
+      this.logger.log(`📧 Welcome invite email dispatched to Lab Technician: ${createdUserEntity.email}`);
     } catch (mailErr) {
-      this.logger.warn(`⚠️ Failed to send welcome invite email to ${createdUser.email}: ${mailErr.message}`);
+      this.logger.warn(`⚠️ Failed to send welcome invite email to ${createdUserEntity.email}: ${mailErr.message}`);
     }
 
     return {
-      id: createdUser.id,
-      email: createdUser.email,
-      name: createdUser.name,
-      phone: createdUser.phone,
-      status: createdUser.status,
+      id: createdUserEntity.id,
+      email: createdUserEntity.email,
+      name: createdUserEntity.name,
+      phone: createdUserEntity.phone,
+      status: createdUserEntity.status,
+      isDefaultTechnician: createdUser.isDefaultTechnician,
       branch: {
         id: branch.id,
         name: branch.name,
@@ -1216,7 +1256,141 @@ export class LabUsersService {
   }
 
   /**
+   * Ensure a LAB branch has a valid ACTIVE default technician whenever active technicians exist.
+   * Returns the branch default technician ID (or null if the branch has no active technicians).
+   */
+  async ensureBranchDefaultTechnician(
+    txOrPrisma: any,
+    tenantId: string,
+    branchId: string,
+  ): Promise<string | null> {
+    const branch = await txOrPrisma.branch.findFirst({
+      where: { id: branchId, tenantId },
+      select: { id: true, defaultTechnicianId: true },
+    });
+    if (!branch) {
+      return null;
+    }
+
+    if (branch.defaultTechnicianId) {
+      const currentDefaultRole = await txOrPrisma.userRole.findFirst({
+        where: {
+          tenantId,
+          branchId,
+          userId: branch.defaultTechnicianId,
+          role: { slug: 'lab-technician' },
+          user: {
+            status: UserStatus.ACTIVE,
+            memberships: { some: { tenantId, status: UserStatus.ACTIVE } },
+          },
+        },
+        select: { userId: true },
+      });
+
+      if (currentDefaultRole) {
+        return currentDefaultRole.userId;
+      }
+    }
+
+    // Fallback to the earliest active technician in this branch
+    const firstActiveTechRole = await txOrPrisma.userRole.findFirst({
+      where: {
+        tenantId,
+        branchId,
+        role: { slug: 'lab-technician' },
+        user: {
+          status: UserStatus.ACTIVE,
+          memberships: { some: { tenantId, status: UserStatus.ACTIVE } },
+        },
+      },
+      orderBy: {
+        user: { createdAt: 'asc' },
+      },
+      select: { userId: true },
+    });
+
+    const nextDefaultId = firstActiveTechRole?.userId || null;
+    if (branch.defaultTechnicianId !== nextDefaultId) {
+      await txOrPrisma.branch.update({
+        where: { id: branchId },
+        data: { defaultTechnicianId: nextDefaultId },
+      });
+    }
+
+    return nextDefaultId;
+  }
+
+  /**
+   * Resolve a technician in the tenant and verify caller authorization (Tenant Admin or same-branch Lab Admin).
+   */
+  private async resolveAuthorizedTechnician(
+    technicianId: string,
+    tenantId: string,
+    actor: AuthenticatedUser,
+    txOrPrisma: any = this.prisma,
+  ) {
+    if (!tenantId) {
+      throw new BadRequestException('Tenant ID is required');
+    }
+
+    const isTenantAdmin = await this.isTenantAdminUser(actor, tenantId);
+    let labBranchId: string | undefined;
+
+    if (!isTenantAdmin) {
+      labBranchId = await this.assertLabAdmin(actor, tenantId);
+    }
+
+    const technician = await txOrPrisma.user.findFirst({
+      where: {
+        id: technicianId,
+        memberships: { some: { tenantId } },
+      },
+      include: {
+        memberships: {
+          where: { tenantId },
+        },
+        userRoles: {
+          where: { tenantId, role: { slug: 'lab-technician' } },
+          include: {
+            branch: {
+              include: {
+                defaultTechnician: {
+                  select: { id: true, name: true, email: true, status: true },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!technician || technician.userRoles.length === 0) {
+      throw new NotFoundException('Lab Technician not found in this organization');
+    }
+
+    if (labBranchId) {
+      const isSameBranch = technician.userRoles.some((ur: any) => ur.branchId === labBranchId);
+      if (!isSameBranch) {
+        throw new ForbiddenException('You can only manage technicians in your assigned laboratory branch.');
+      }
+    }
+
+    const scopedRole =
+      (labBranchId
+        ? technician.userRoles.find((ur: any) => ur.branchId === labBranchId)
+        : technician.userRoles.find((ur: any) => ur.branchId)) || technician.userRoles[0];
+
+    return {
+      technician,
+      branch: scopedRole?.branch || null,
+      branchId: scopedRole?.branchId || null,
+      membership: technician.memberships[0] || null,
+    };
+  }
+
+  /**
    * Find all Lab Technicians in current tenant.
+   * - Defaults to ACTIVE technicians only unless includeInactive = true.
    * - If Lab Admin: Scoped strictly to Lab Admin's branch.
    * - If Tenant Admin: Can view all branches or filter by branchId.
    */
@@ -1225,6 +1399,8 @@ export class LabUsersService {
     actor: AuthenticatedUser,
     branchId?: string,
     search?: string,
+    includeInactive = false,
+    statusFilter?: string,
   ) {
     if (!tenantId) {
       throw new BadRequestException('Tenant ID is required to fetch technicians');
@@ -1238,12 +1414,34 @@ export class LabUsersService {
       targetBranchId = await this.assertLabAdmin(actor, tenantId);
     }
 
+    const normalizedStatus = statusFilter?.trim().toUpperCase();
     const whereClause: any = {
       tenantId,
       role: {
         slug: 'lab-technician',
       },
     };
+
+    if (!includeInactive) {
+      whereClause.user = {
+        status: UserStatus.ACTIVE,
+        memberships: {
+          some: { tenantId, status: UserStatus.ACTIVE },
+        },
+      };
+    } else if (normalizedStatus === UserStatus.ACTIVE) {
+      whereClause.user = {
+        status: UserStatus.ACTIVE,
+        memberships: {
+          some: { tenantId, status: UserStatus.ACTIVE },
+        },
+      };
+    } else if (normalizedStatus === UserStatus.INACTIVE) {
+      whereClause.OR = [
+        { user: { status: UserStatus.INACTIVE } },
+        { user: { memberships: { some: { tenantId, status: UserStatus.INACTIVE } } } },
+      ];
+    }
 
     if (targetBranchId && targetBranchId !== 'all') {
       whereClause.branchId = targetBranchId;
@@ -1252,8 +1450,22 @@ export class LabUsersService {
     const technicianRoles = await this.prisma.userRole.findMany({
       where: whereClause,
       include: {
-        user: true,
-        branch: true,
+        user: {
+          include: {
+            memberships: {
+              where: { tenantId },
+              select: { status: true },
+            },
+          },
+        },
+        branch: {
+          select: {
+            id: true,
+            name: true,
+            code: true,
+            defaultTechnicianId: true,
+          },
+        },
         role: true,
       },
       orderBy: {
@@ -1261,10 +1473,29 @@ export class LabUsersService {
       },
     });
 
+    // Self-heal any branch that has active technicians but no defaultTechnicianId yet
+    const branchDefaultMap = new Map<string, string | null>();
+    for (const ur of technicianRoles) {
+      if (ur.branch && !branchDefaultMap.has(ur.branch.id)) {
+        if (ur.branch.defaultTechnicianId) {
+          branchDefaultMap.set(ur.branch.id, ur.branch.defaultTechnicianId);
+        } else {
+          const ensuredId = await this.ensureBranchDefaultTechnician(this.prisma, tenantId, ur.branch.id);
+          branchDefaultMap.set(ur.branch.id, ensuredId);
+        }
+      }
+    }
+
     let results = technicianRoles.map((ur) => {
       const parts = (ur.user.name || '').trim().split(' ');
       const firstName = parts[0] || '';
       const lastName = parts.slice(1).join(' ') || '';
+      const tenantMembershipStatus = ur.user.memberships?.[0]?.status;
+      const effectiveStatus =
+        tenantMembershipStatus === UserStatus.INACTIVE
+          ? UserStatus.INACTIVE
+          : ur.user.status;
+      const branchDefaultId = ur.branch ? branchDefaultMap.get(ur.branch.id) ?? ur.branch.defaultTechnicianId : null;
 
       return {
         id: ur.user.id,
@@ -1273,7 +1504,12 @@ export class LabUsersService {
         firstName,
         lastName,
         phone: ur.user.phone,
-        status: ur.user.status,
+        status: effectiveStatus,
+        isDefaultTechnician: Boolean(
+          branchDefaultId &&
+            branchDefaultId === ur.user.id &&
+            effectiveStatus === UserStatus.ACTIVE,
+        ),
         avatarUrl: ur.user.avatarUrl,
         createdAt: ur.user.createdAt,
         branch: ur.branch
@@ -1281,6 +1517,7 @@ export class LabUsersService {
               id: ur.branch.id,
               name: ur.branch.name,
               code: ur.branch.code,
+              defaultTechnicianId: branchDefaultId,
             }
           : null,
         roles: [ur.role.name],
@@ -1302,8 +1539,241 @@ export class LabUsersService {
   }
 
   /**
-   * Update Lab Technician profile.
-   * Enforces: Lab Admin only (scoped to their branch).
+   * Set an ACTIVE technician as the default technician for their assigned LAB branch.
+   */
+  async setDefaultTechnician(
+    technicianId: string,
+    tenantId: string,
+    actor: AuthenticatedUser,
+  ) {
+    const { technician, branch, branchId, membership } = await this.resolveAuthorizedTechnician(
+      technicianId,
+      tenantId,
+      actor,
+    );
+
+    if (!branchId || !branch) {
+      throw new BadRequestException('Technician is not assigned to any laboratory branch.');
+    }
+
+    const effectiveStatus =
+      membership?.status === UserStatus.INACTIVE ? UserStatus.INACTIVE : technician.status;
+
+    if (effectiveStatus !== UserStatus.ACTIVE) {
+      throw new BadRequestException(
+        'Only active technicians can be assigned as the branch default technician.',
+      );
+    }
+
+    if (branch.defaultTechnicianId === technicianId) {
+      return {
+        id: technician.id,
+        name: technician.name,
+        branchId,
+        branchName: branch.name,
+        isDefaultTechnician: true,
+        message: 'Technician is already the branch default technician.',
+      };
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.branch.update({
+        where: { id: branchId },
+        data: { defaultTechnicianId: technicianId },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          tenantId,
+          branchId,
+          userId: actor.id,
+          action: 'SET_DEFAULT_LAB_TECHNICIAN',
+          resourceType: 'BRANCH',
+          resourceId: branchId,
+          moduleKey: 'LAB',
+          oldValues: {
+            defaultTechnicianId: branch.defaultTechnicianId || null,
+          },
+          newValues: {
+            defaultTechnicianId: technicianId,
+            defaultTechnicianName: technician.name,
+          },
+        },
+      });
+    });
+
+    return {
+      id: technician.id,
+      name: technician.name,
+      branchId,
+      branchName: branch.name,
+      isDefaultTechnician: true,
+      message: `${technician.name} assigned as default technician for ${branch.name}.`,
+    };
+  }
+
+  /**
+   * Pre-flight validation before deactivating a technician:
+   * Checks default-technician lock, IN_PROGRESS / PAUSED Work Order processes,
+   * and summarizes pending NOT_STARTED steps & process templates that would transfer.
+   */
+  async checkTechnicianDeactivation(
+    technicianId: string,
+    tenantId: string,
+    actor: AuthenticatedUser,
+  ) {
+    const { technician, branch, branchId, membership } = await this.resolveAuthorizedTechnician(
+      technicianId,
+      tenantId,
+      actor,
+    );
+
+    const effectiveStatus =
+      membership?.status === UserStatus.INACTIVE ? UserStatus.INACTIVE : technician.status;
+
+    let resolvedDefaultId = branch?.defaultTechnicianId || null;
+    if (branchId && !resolvedDefaultId) {
+      resolvedDefaultId = await this.ensureBranchDefaultTechnician(this.prisma, tenantId, branchId);
+    }
+
+    const isDefaultTechnician = Boolean(resolvedDefaultId && resolvedDefaultId === technicianId);
+
+    const blockingProcesses = await this.prisma.workOrderProcess.findMany({
+      where: {
+        technicianId,
+        status: { in: [ProcessStatus.IN_PROGRESS, ProcessStatus.PAUSED] },
+        workOrder: {
+          tenantId,
+          status: {
+            notIn: [
+              WorkOrderStatus.COMPLETED,
+              WorkOrderStatus.CANCELLED,
+              WorkOrderStatus.FAILED,
+            ],
+          },
+        },
+      },
+      include: {
+        workOrder: {
+          select: {
+            id: true,
+            folioNumber: true,
+            patient: true,
+            status: true,
+          },
+        },
+      },
+      orderBy: [{ workOrder: { createdAt: 'desc' } }, { sequence: 'asc' }],
+    });
+
+    const groupedByWorkOrder = new Map<
+      string,
+      {
+        id: string;
+        folioNumber: string;
+        patient: string | null;
+        workOrderStatus: WorkOrderStatus;
+        processes: Array<{
+          id: string;
+          processName: string;
+          status: ProcessStatus;
+          sequence: number;
+        }>;
+      }
+    >();
+
+    for (const proc of blockingProcesses) {
+      const existing = groupedByWorkOrder.get(proc.workOrderId);
+      const stepSummary = {
+        id: proc.id,
+        processName: proc.processName,
+        status: proc.status,
+        sequence: proc.sequence,
+      };
+      if (existing) {
+        existing.processes.push(stepSummary);
+      } else {
+        groupedByWorkOrder.set(proc.workOrderId, {
+          id: proc.workOrder.id,
+          folioNumber: proc.workOrder.folioNumber,
+          patient: proc.workOrder.patient,
+          workOrderStatus: proc.workOrder.status,
+          processes: [stepSummary],
+        });
+      }
+    }
+
+    const [reassignedStepCount, reassignedTemplateCount] = await Promise.all([
+      this.prisma.workOrderProcess.count({
+        where: {
+          technicianId,
+          status: ProcessStatus.NOT_STARTED,
+          workOrder: {
+            tenantId,
+            status: {
+              notIn: [
+                WorkOrderStatus.COMPLETED,
+                WorkOrderStatus.CANCELLED,
+                WorkOrderStatus.FAILED,
+              ],
+            },
+          },
+        },
+      }),
+      branchId
+        ? this.prisma.process.count({
+            where: {
+              tenantId,
+              branchId,
+              defaultTechnicianId: technicianId,
+            },
+          })
+        : Promise.resolve(0),
+    ]);
+
+    let replacementTechnician: { id: string; name: string; email: string } | null = null;
+    if (resolvedDefaultId && resolvedDefaultId !== technicianId) {
+      const defaultTechUser = await this.prisma.user.findFirst({
+        where: {
+          id: resolvedDefaultId,
+          status: UserStatus.ACTIVE,
+          memberships: { some: { tenantId, status: UserStatus.ACTIVE } },
+        },
+        select: { id: true, name: true, email: true },
+      });
+      if (defaultTechUser) {
+        replacementTechnician = defaultTechUser;
+      }
+    }
+
+    const blockingWorkOrders = Array.from(groupedByWorkOrder.values());
+    const blockingProcessCount = blockingProcesses.length;
+    const missingDefaultReplacement =
+      !isDefaultTechnician && !replacementTechnician && (reassignedStepCount > 0 || reassignedTemplateCount > 0);
+    const canDeactivate =
+      !isDefaultTechnician && blockingProcessCount === 0 && !missingDefaultReplacement;
+
+    return {
+      technicianId,
+      technicianName: technician.name,
+      currentStatus: effectiveStatus,
+      branchId,
+      branchName: branch?.name || null,
+      isDefaultTechnician,
+      canDeactivate,
+      missingDefaultReplacement,
+      blockingProcessCount,
+      blockingWorkOrders,
+      reassignedStepCount,
+      reassignedTemplateCount,
+      replacementTechnician,
+    };
+  }
+
+  /**
+   * Update Lab Technician profile, default status, or ACTIVE/INACTIVE status.
+   * When deactivating, validates default-technician protection and IN_PROGRESS/PAUSED WOs,
+   * then atomically transfers process templates and NOT_STARTED WO steps to the branch default technician.
    */
   async updateLabTechnician(
     technicianId: string,
@@ -1315,40 +1785,21 @@ export class LabUsersService {
       throw new BadRequestException('Tenant ID is required');
     }
 
-    const isTenantAdmin = await this.isTenantAdminUser(actor, tenantId);
-    let labBranchId: string | undefined;
-
-    if (!isTenantAdmin) {
-      labBranchId = await this.assertLabAdmin(actor, tenantId);
+    if (dto.status === UserStatus.INVITED) {
+      throw new BadRequestException('Cannot set technician status to INVITED manually.');
     }
 
-    const technician = await this.prisma.user.findFirst({
-      where: {
-        id: technicianId,
-        memberships: { some: { tenantId } },
-      },
-      include: {
-        userRoles: {
-          where: { tenantId, role: { slug: 'lab-technician' } },
-          include: { branch: true },
-        },
-      },
-    });
-
-    if (!technician || technician.userRoles.length === 0) {
-      throw new NotFoundException('Lab Technician not found in this organization');
+    if (dto.status === UserStatus.INACTIVE && dto.isDefaultTechnician === true) {
+      throw new BadRequestException('Cannot set an inactive technician as the branch default technician.');
     }
 
-    // If Lab Admin, ensure technician belongs to their branch
-    if (labBranchId) {
-      const isSameBranch = technician.userRoles.some((ur) => ur.branchId === labBranchId);
-      if (!isSameBranch) {
-        throw new ForbiddenException('You can only update technicians in your assigned laboratory branch.');
-      }
-    }
+    const preAuth = await this.resolveAuthorizedTechnician(technicianId, tenantId, actor);
+    const { technician, branch, branchId, membership } = preAuth;
+    const currentEffectiveStatus =
+      membership?.status === UserStatus.INACTIVE ? UserStatus.INACTIVE : technician.status;
 
     const dataToUpdate: any = {};
-    if (dto.firstName || dto.lastName) {
+    if (dto.firstName !== undefined || dto.lastName !== undefined) {
       const currentParts = (technician.name || '').trim().split(' ');
       const newFirst = dto.firstName !== undefined ? dto.firstName.trim() : currentParts[0] || '';
       const newLast = dto.lastName !== undefined ? dto.lastName.trim() : currentParts.slice(1).join(' ') || '';
@@ -1365,40 +1816,428 @@ export class LabUsersService {
     }
 
     if (dto.status) {
-      dataToUpdate.status = dto.status as UserStatus;
+      dataToUpdate.status = dto.status;
     }
 
-    const updated = await this.prisma.user.update({
-      where: { id: technicianId },
-      data: dataToUpdate,
-    });
+    // Prevent leaving branch without a default technician via unchecking default
+    if (
+      dto.isDefaultTechnician === false &&
+      branch?.defaultTechnicianId === technicianId
+    ) {
+      throw new BadRequestException(
+        'Every branch must have one default technician. Assign another active technician as default instead.',
+      );
+    }
 
-    await this.prisma.auditLog.create({
-      data: {
-        tenantId,
-        userId: actor.id,
-        action: 'UPDATE_LAB_TECHNICIAN',
-        resourceType: 'USER',
-        resourceId: technicianId,
-        moduleKey: 'LAB',
-        oldValues: { name: technician.name, phone: technician.phone, status: technician.status },
-        newValues: dataToUpdate,
-      },
+    const isDeactivating =
+      dto.status === UserStatus.INACTIVE && currentEffectiveStatus !== UserStatus.INACTIVE;
+    const isActivating =
+      dto.status === UserStatus.ACTIVE && currentEffectiveStatus !== UserStatus.ACTIVE;
+
+    if (isDeactivating) {
+      if (!branchId) {
+        throw new BadRequestException('Technician is not assigned to a laboratory branch.');
+      }
+
+      const deactivationResult = await this.prisma.$transaction(async (tx) => {
+        // Ensure branch default is accurate under transaction lock
+        const resolvedDefaultId = await this.ensureBranchDefaultTechnician(tx, tenantId, branchId);
+
+        if (resolvedDefaultId === technicianId) {
+          throw new BadRequestException({
+            code: 'TECHNICIAN_IS_DEFAULT',
+            message:
+              'The branch default technician cannot be marked as inactive. Please assign another active technician as the branch default first.',
+          });
+        }
+
+        // Check for blocking IN_PROGRESS or PAUSED Work Order processes
+        const blockingProcesses = await tx.workOrderProcess.findMany({
+          where: {
+            technicianId,
+            status: { in: [ProcessStatus.IN_PROGRESS, ProcessStatus.PAUSED] },
+            workOrder: {
+              tenantId,
+              status: {
+                notIn: [
+                  WorkOrderStatus.COMPLETED,
+                  WorkOrderStatus.CANCELLED,
+                  WorkOrderStatus.FAILED,
+                ],
+              },
+            },
+          },
+          include: {
+            workOrder: {
+              select: {
+                id: true,
+                folioNumber: true,
+                patient: true,
+                status: true,
+              },
+            },
+          },
+          orderBy: [{ workOrder: { createdAt: 'desc' } }, { sequence: 'asc' }],
+        });
+
+        if (blockingProcesses.length > 0) {
+          const grouped = new Map<
+            string,
+            {
+              id: string;
+              folioNumber: string;
+              patient: string | null;
+              workOrderStatus: WorkOrderStatus;
+              processes: Array<{ id: string; processName: string; status: ProcessStatus; sequence: number }>;
+            }
+          >();
+          for (const proc of blockingProcesses) {
+            const entry = grouped.get(proc.workOrderId);
+            const procSummary = {
+              id: proc.id,
+              processName: proc.processName,
+              status: proc.status,
+              sequence: proc.sequence,
+            };
+            if (entry) {
+              entry.processes.push(procSummary);
+            } else {
+              grouped.set(proc.workOrderId, {
+                id: proc.workOrder.id,
+                folioNumber: proc.workOrder.folioNumber,
+                patient: proc.workOrder.patient,
+                workOrderStatus: proc.workOrder.status,
+                processes: [procSummary],
+              });
+            }
+          }
+          const blockingWorkOrders = Array.from(grouped.values());
+          const foliosText = blockingWorkOrders
+            .slice(0, 5)
+            .map((wo) => `${wo.folioNumber} (${wo.processes.map((p) => `${p.processName}: ${p.status}`).join(', ')})`)
+            .join('; ');
+          const extraCount = blockingWorkOrders.length > 5 ? ` (+${blockingWorkOrders.length - 5} more)` : '';
+
+          throw new BadRequestException({
+            code: 'TECHNICIAN_HAS_ACTIVE_WORK_ORDERS',
+            message: `Cannot deactivate technician '${technician.name}' because they have ${blockingProcesses.length} In Progress or Paused process step(s) across ${blockingWorkOrders.length} active Work Order(s): ${foliosText}${extraCount}.`,
+            blockingWorkOrders,
+            blockingProcessCount: blockingProcesses.length,
+          });
+        }
+
+        // Resolve active replacement default technician
+        let replacementTech: { id: string; name: string; email: string } | null = null;
+        if (resolvedDefaultId && resolvedDefaultId !== technicianId) {
+          replacementTech = await tx.user.findFirst({
+            where: {
+              id: resolvedDefaultId,
+              status: UserStatus.ACTIVE,
+              memberships: { some: { tenantId, status: UserStatus.ACTIVE } },
+            },
+            select: { id: true, name: true, email: true },
+          });
+        }
+
+        const [templatesToReassign, stepsToReassign] = await Promise.all([
+          tx.process.findMany({
+            where: {
+              tenantId,
+              branchId,
+              defaultTechnicianId: technicianId,
+            },
+            select: { id: true, name: true },
+          }),
+          tx.workOrderProcess.findMany({
+            where: {
+              technicianId,
+              status: ProcessStatus.NOT_STARTED,
+              workOrder: {
+                tenantId,
+                status: {
+                  notIn: [
+                    WorkOrderStatus.COMPLETED,
+                    WorkOrderStatus.CANCELLED,
+                    WorkOrderStatus.FAILED,
+                  ],
+                },
+              },
+            },
+            include: {
+              workOrder: {
+                select: {
+                  id: true,
+                  folioNumber: true,
+                  patient: true,
+                  status: true,
+                },
+              },
+            },
+            orderBy: [{ workOrderId: 'asc' }, { sequence: 'asc' }],
+          }),
+        ]);
+
+        if (!replacementTech && (templatesToReassign.length > 0 || stepsToReassign.length > 0)) {
+          throw new BadRequestException(
+            'Cannot deactivate technician because there is no active branch default technician to take over assigned processes.',
+          );
+        }
+
+        // Deactivate User, TenantMembership, and revoke active RefreshTokens
+        const updatedUser = await tx.user.update({
+          where: { id: technicianId },
+          data: {
+            ...dataToUpdate,
+            status: UserStatus.INACTIVE,
+          },
+        });
+
+        await tx.tenantMembership.updateMany({
+          where: { userId: technicianId, tenantId },
+          data: { status: UserStatus.INACTIVE },
+        });
+
+        await tx.refreshToken.updateMany({
+          where: { userId: technicianId, revoked: false },
+          data: { revoked: true },
+        });
+
+        // Clean up unread notifications for the deactivated technician in LAB
+        await tx.notification.deleteMany({
+          where: {
+            userId: technicianId,
+            tenantId,
+            moduleKey: 'LAB',
+            readAt: null,
+          },
+        });
+
+        // Reassign process templates to branch default technician
+        if (templatesToReassign.length > 0 && replacementTech) {
+          await tx.process.updateMany({
+            where: {
+              id: { in: templatesToReassign.map((t) => t.id) },
+            },
+            data: { defaultTechnicianId: replacementTech.id },
+          });
+        }
+
+        // Reassign all NOT_STARTED WorkOrderProcess steps (preserving COMPLETED / FAILED / CANCELLED history)
+        let readyReassignedFolios: string[] = [];
+        if (stepsToReassign.length > 0 && replacementTech) {
+          await tx.workOrderProcess.updateMany({
+            where: {
+              id: { in: stepsToReassign.map((s) => s.id) },
+            },
+            data: { technicianId: replacementTech.id },
+          });
+
+          await tx.processActivityLog.createMany({
+            data: stepsToReassign.map((step) => ({
+              workOrderProcessId: step.id,
+              userId: actor.id,
+              action: 'TECHNICIAN_REASSIGNED',
+              notes: `Technician reassigned from ${technician.name} to ${replacementTech!.name} due to technician deactivation.`,
+            })),
+          });
+
+          // Identify affected Work Orders where one of the transferred steps is immediately ready to execute
+          const affectedWoIds = Array.from(new Set(stepsToReassign.map((s) => s.workOrderId)));
+          const allStepsForAffectedWos = await tx.workOrderProcess.findMany({
+            where: { workOrderId: { in: affectedWoIds } },
+            select: { id: true, workOrderId: true, sequence: true, status: true, technicianId: true, reworkActive: true },
+            orderBy: { sequence: 'asc' },
+          });
+
+          const readyWoSet = new Set<string>();
+          for (const step of stepsToReassign) {
+            const siblingSteps = allStepsForAffectedWos.filter((s) => s.workOrderId === step.workOrderId);
+            const blockingPrior = siblingSteps.some(
+              (s) => s.sequence < step.sequence && s.status !== ProcessStatus.COMPLETED,
+            );
+            if (!blockingPrior || step.reworkActive) {
+              readyWoSet.add(step.workOrder.folioNumber);
+            }
+          }
+          readyReassignedFolios = Array.from(readyWoSet);
+        }
+
+        const uniqueFolios = Array.from(new Set(stepsToReassign.map((s) => s.workOrder.folioNumber)));
+
+        await tx.auditLog.create({
+          data: {
+            tenantId,
+            branchId,
+            userId: actor.id,
+            action: 'DEACTIVATE_LAB_TECHNICIAN',
+            resourceType: 'USER',
+            resourceId: technicianId,
+            moduleKey: 'LAB',
+            oldValues: {
+              name: technician.name,
+              phone: technician.phone,
+              status: currentEffectiveStatus,
+            },
+            newValues: {
+              name: updatedUser.name,
+              phone: updatedUser.phone,
+              status: UserStatus.INACTIVE,
+              replacementTechnicianId: replacementTech?.id || null,
+              replacementTechnicianName: replacementTech?.name || null,
+              reassignedTemplateCount: templatesToReassign.length,
+              reassignedStepCount: stepsToReassign.length,
+              reassignedWorkOrderFolios: uniqueFolios,
+            },
+          },
+        });
+
+        return {
+          updatedUser,
+          replacementTech,
+          reassignedTemplateCount: templatesToReassign.length,
+          reassignedStepCount: stepsToReassign.length,
+          reassignedFolios: uniqueFolios,
+          readyReassignedFolios,
+        };
+      });
+
+      // Notify replacement default technician & tenant listeners after transaction commits
+      if (
+        deactivationResult.replacementTech &&
+        (deactivationResult.reassignedStepCount > 0 || deactivationResult.reassignedTemplateCount > 0)
+      ) {
+        try {
+          const foliosPreview =
+            deactivationResult.readyReassignedFolios.length > 0
+              ? deactivationResult.readyReassignedFolios.slice(0, 4).join(', ')
+              : deactivationResult.reassignedFolios.slice(0, 4).join(', ');
+          const extraSuffix =
+            deactivationResult.reassignedFolios.length > 4
+              ? ` (+${deactivationResult.reassignedFolios.length - 4})`
+              : '';
+
+          await this.notificationsService.create({
+            tenantId,
+            userId: deactivationResult.replacementTech.id,
+            moduleKey: 'LAB',
+            type: 'WORK_ORDER',
+            title: 'Work Order Steps Reassigned to Branch Default',
+            body:
+              deactivationResult.reassignedStepCount > 0
+                ? `${deactivationResult.reassignedStepCount} process step(s) from deactivated technician ${technician.name} (${foliosPreview}${extraSuffix}) and ${deactivationResult.reassignedTemplateCount} process template(s) have been assigned to you as the branch default technician.`
+                : `${deactivationResult.reassignedTemplateCount} process template(s) from deactivated technician ${technician.name} have been assigned to you as the branch default technician.`,
+            data: {
+              deactivatedTechnicianId: technicianId,
+              deactivatedTechnicianName: technician.name,
+              reassignedStepCount: deactivationResult.reassignedStepCount,
+              reassignedTemplateCount: deactivationResult.reassignedTemplateCount,
+              folios: deactivationResult.reassignedFolios,
+            },
+          });
+        } catch (notifErr) {
+          this.logger.warn(`Failed to dispatch deactivation reassignment notification: ${notifErr.message}`);
+        }
+      }
+
+      try {
+        this.notificationsGateway.sendToTenant(tenantId, 'lab:technician-deactivated', {
+          technicianId,
+          branchId,
+          replacementTechnicianId: deactivationResult.replacementTech?.id || null,
+        });
+      } catch {
+        // Non-fatal socket dispatch error
+      }
+
+      return {
+        id: deactivationResult.updatedUser.id,
+        email: deactivationResult.updatedUser.email,
+        name: deactivationResult.updatedUser.name,
+        phone: deactivationResult.updatedUser.phone,
+        status: deactivationResult.updatedUser.status,
+        isDefaultTechnician: false,
+        reassignedStepCount: deactivationResult.reassignedStepCount,
+        reassignedTemplateCount: deactivationResult.reassignedTemplateCount,
+        replacementTechnician: deactivationResult.replacementTech,
+        message: 'Lab Technician deactivated and pending assignments transferred successfully',
+      };
+    }
+
+    // Standard profile update, reactivation, and/or default-technician switch
+    const updateTxResult = await this.prisma.$transaction(async (tx) => {
+      const updatedUser = await tx.user.update({
+        where: { id: technicianId },
+        data: dataToUpdate,
+      });
+
+      if (isActivating) {
+        await tx.tenantMembership.updateMany({
+          where: { userId: technicianId, tenantId },
+          data: { status: UserStatus.ACTIVE },
+        });
+      }
+
+      let resolvedDefaultId = branch?.defaultTechnicianId || null;
+      if (branchId) {
+        if (dto.isDefaultTechnician === true) {
+          if ((updatedUser.status as UserStatus) !== UserStatus.ACTIVE) {
+            throw new BadRequestException(
+              'Only active technicians can be assigned as the branch default technician.',
+            );
+          }
+          await tx.branch.update({
+            where: { id: branchId },
+            data: { defaultTechnicianId: technicianId },
+          });
+          resolvedDefaultId = technicianId;
+        } else if (isActivating) {
+          resolvedDefaultId = await this.ensureBranchDefaultTechnician(tx, tenantId, branchId);
+        }
+      }
+
+      await tx.auditLog.create({
+        data: {
+          tenantId,
+          branchId,
+          userId: actor.id,
+          action: isActivating ? 'ACTIVATE_LAB_TECHNICIAN' : 'UPDATE_LAB_TECHNICIAN',
+          resourceType: 'USER',
+          resourceId: technicianId,
+          moduleKey: 'LAB',
+          oldValues: {
+            name: technician.name,
+            phone: technician.phone,
+            status: currentEffectiveStatus,
+            isDefaultTechnician: branch?.defaultTechnicianId === technicianId,
+          },
+          newValues: {
+            ...dataToUpdate,
+            isDefaultTechnician: Boolean(resolvedDefaultId && resolvedDefaultId === technicianId),
+          },
+        },
+      });
+
+      return {
+        updatedUser,
+        isDefaultTechnician: Boolean(resolvedDefaultId && resolvedDefaultId === technicianId),
+      };
     });
 
     return {
-      id: updated.id,
-      email: updated.email,
-      name: updated.name,
-      phone: updated.phone,
-      status: updated.status,
+      id: updateTxResult.updatedUser.id,
+      email: updateTxResult.updatedUser.email,
+      name: updateTxResult.updatedUser.name,
+      phone: updateTxResult.updatedUser.phone,
+      status: updateTxResult.updatedUser.status,
+      isDefaultTechnician: updateTxResult.isDefaultTechnician,
       message: 'Lab Technician updated successfully',
     };
   }
 
   /**
    * Delete / remove a Lab Technician from tenant organization.
-   * Enforces: Tenant Admin only (Lab Admin cannot delete technicians).
+   * Enforces: Tenant Admin only, blocks removal if active IN_PROGRESS/PAUSED WOs exist
+   * or if technician is the branch default while other active technicians exist.
    */
   async deleteLabTechnician(
     technicianId: string,
@@ -1424,6 +2263,108 @@ export class LabUsersService {
     }
 
     await this.prisma.$transaction(async (tx) => {
+      // 1. Check active IN_PROGRESS / PAUSED Work Order processes
+      const blockingProcess = await tx.workOrderProcess.findFirst({
+        where: {
+          technicianId,
+          status: { in: [ProcessStatus.IN_PROGRESS, ProcessStatus.PAUSED] },
+          workOrder: {
+            tenantId,
+            status: {
+              notIn: [
+                WorkOrderStatus.COMPLETED,
+                WorkOrderStatus.CANCELLED,
+                WorkOrderStatus.FAILED,
+              ],
+            },
+          },
+        },
+        include: {
+          workOrder: { select: { folioNumber: true } },
+        },
+      });
+
+      if (blockingProcess) {
+        throw new BadRequestException(
+          `Cannot delete technician '${user.name}' because they have an active/paused process on Work Order ${blockingProcess.workOrder.folioNumber}.`,
+        );
+      }
+
+      // 2. Check branch default technician lock
+      const defaultBranches = await tx.branch.findMany({
+        where: { tenantId, moduleKey: 'LAB', defaultTechnicianId: technicianId },
+        select: { id: true, name: true },
+      });
+
+      for (const b of defaultBranches) {
+        const otherActiveTech = await tx.userRole.findFirst({
+          where: {
+            tenantId,
+            branchId: b.id,
+            userId: { not: technicianId },
+            role: { slug: 'lab-technician' },
+            user: {
+              status: UserStatus.ACTIVE,
+              memberships: { some: { tenantId, status: UserStatus.ACTIVE } },
+            },
+          },
+        });
+
+        if (otherActiveTech) {
+          throw new BadRequestException(
+            `Cannot remove '${user.name}' because they are the default technician for branch '${b.name}'. Please assign another active technician as default first.`,
+          );
+        }
+
+        // Clear defaultTechnicianId only when no other active technician exists in that branch
+        await tx.branch.update({
+          where: { id: b.id },
+          data: { defaultTechnicianId: null },
+        });
+      }
+
+      // 3. Reassign any pending NOT_STARTED steps & Process templates to the branch default if available
+      const tenantBranches = await tx.branch.findMany({
+        where: { tenantId, moduleKey: 'LAB' },
+        select: { id: true, defaultTechnicianId: true },
+      });
+      const branchIds = tenantBranches.map((b) => b.id);
+
+      for (const b of tenantBranches) {
+        const replacementId =
+          b.defaultTechnicianId && b.defaultTechnicianId !== technicianId
+            ? b.defaultTechnicianId
+            : null;
+        await tx.process.updateMany({
+          where: { tenantId, branchId: b.id, defaultTechnicianId: technicianId },
+          data: { defaultTechnicianId: replacementId },
+        });
+        await tx.workOrderProcess.updateMany({
+          where: {
+            technicianId,
+            status: ProcessStatus.NOT_STARTED,
+            workOrder: {
+              tenantId,
+              branchId: b.id,
+              status: {
+                notIn: [
+                  WorkOrderStatus.COMPLETED,
+                  WorkOrderStatus.CANCELLED,
+                  WorkOrderStatus.FAILED,
+                ],
+              },
+            },
+          },
+          data: { technicianId: replacementId },
+        });
+      }
+
+      // Revoke active refresh tokens
+      await tx.refreshToken.updateMany({
+        where: { userId: technicianId, revoked: false },
+        data: { revoked: true },
+      });
+
       // Remove membership in this tenant
       await tx.tenantMembership.deleteMany({
         where: { userId: technicianId, tenantId },
@@ -1435,12 +2376,6 @@ export class LabUsersService {
       });
 
       // Remove branch links in this tenant for LAB
-      const tenantBranches = await tx.branch.findMany({
-        where: { tenantId, moduleKey: 'LAB' },
-        select: { id: true },
-      });
-      const branchIds = tenantBranches.map((b) => b.id);
-
       await tx.userBranch.deleteMany({
         where: { userId: technicianId, branchId: { in: branchIds } },
       });

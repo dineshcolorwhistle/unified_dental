@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../shared/prisma/prisma.service';
+import { UserStatus } from '@prisma/client';
 import { CreateBranchDto, UpdateBranchDto } from './dto/branches.dto';
 
 @Injectable()
@@ -65,6 +66,14 @@ export class BranchesService {
             userBranches: true,
           },
         },
+        defaultTechnician: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            status: true,
+          },
+        },
         userBranches: {
           include: {
             user: {
@@ -102,6 +111,10 @@ export class BranchesService {
       for (const ub of b.userBranches || []) {
         const user = ub.user;
         if (!user || user.isSuperAdmin) continue;
+        const membershipStatus = user.memberships?.[0]?.status;
+        if (user.status === UserStatus.INACTIVE || membershipStatus === UserStatus.INACTIVE) {
+          continue;
+        }
 
         const isOwner = Boolean(user.memberships?.[0]?.isOwner);
 
@@ -189,6 +202,9 @@ export class BranchesService {
     const branch = await this.prisma.branch.findUnique({
       where: { id },
       include: {
+        defaultTechnician: {
+          select: { id: true, name: true, email: true, status: true },
+        },
         userBranches: {
           include: { user: true },
         },

@@ -248,6 +248,21 @@ export class UsersService {
   }
 
   async update(userId: string, dto: UpdateUserDto, currentTenantId?: string, actorId?: string) {
+    if (dto.status === UserStatus.INACTIVE) {
+      const labTechRole = await this.prisma.userRole.findFirst({
+        where: {
+          userId,
+          ...(currentTenantId ? { tenantId: currentTenantId } : {}),
+          role: { slug: 'lab-technician' },
+        },
+      });
+      if (labTechRole) {
+        throw new BadRequestException(
+          'Lab technicians cannot be deactivated here. Please use the Lab Technicians page so default-technician protection, active Work Order validation, and assignment transfers are enforced.',
+        );
+      }
+    }
+
     const user = await this.prisma.user.update({
       where: { id: userId },
       data: {

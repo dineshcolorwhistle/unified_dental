@@ -9,7 +9,7 @@ import {
 import { PrismaService } from '../../../shared/prisma/prisma.service';
 import { AuthenticatedUser } from '../../../shared/common/decorators/current-user.decorator';
 import { CreateProcessDto, UpdateProcessDto } from './dto';
-import { ProcessType } from '@prisma/client';
+import { ProcessType, UserStatus } from '@prisma/client';
 
 @Injectable()
 export class ProcessesService {
@@ -240,7 +240,8 @@ export class ProcessesService {
       const memberInBranch = await this.prisma.user.findFirst({
         where: {
           id: dto.defaultTechnicianId,
-          memberships: { some: { tenantId } },
+          status: UserStatus.ACTIVE,
+          memberships: { some: { tenantId, status: UserStatus.ACTIVE } },
           OR: [
             { userBranches: { some: { branchId } } },
             { userRoles: { some: { tenantId, branchId } } },
@@ -249,7 +250,7 @@ export class ProcessesService {
       });
       if (!memberInBranch) {
         throw new BadRequestException(
-          'Assigned technician or lab admin does not exist or does not belong to this branch.',
+          'Assigned technician or lab admin is inactive, does not exist, or does not belong to this branch.',
         );
       }
 
@@ -386,7 +387,8 @@ export class ProcessesService {
         const memberInBranch = await this.prisma.user.findFirst({
           where: {
             id: dto.defaultTechnicianId,
-            memberships: { some: { tenantId } },
+            status: UserStatus.ACTIVE,
+            memberships: { some: { tenantId, status: UserStatus.ACTIVE } },
             OR: [
               { userBranches: { some: { branchId: finalBranchId } } },
               { userRoles: { some: { tenantId, branchId: finalBranchId } } },
@@ -395,7 +397,7 @@ export class ProcessesService {
         });
         if (!memberInBranch) {
           throw new BadRequestException(
-            'Assigned technician or lab admin does not exist or does not belong to this branch.',
+            'Assigned technician or lab admin is inactive, does not exist, or does not belong to this branch.',
           );
         }
         finalDefaultTechnicianId = memberInBranch.id;
