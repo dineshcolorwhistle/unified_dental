@@ -1687,6 +1687,40 @@ button {
   gap: 20px;
 }
 
+/* Technician Portal Layout & Cards */
+.technician-main-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 3fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.technician-queue-item:hover {
+  border-color: var(--primary-500) !important;
+  box-shadow: var(--shadow-md);
+}
+
+.technician-wo-card {
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.technician-wo-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-lg) !important;
+  border-color: var(--primary-500) !important;
+}
+
+.technician-pagination-wrap .pagination-container {
+  border-top: none !important;
+  border-radius: 14px !important;
+}
+
+.technician-wo-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px 20px;
+}
+
 .finance-charts-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1965,7 +1999,8 @@ button {
   }
 
   .grid-split-2,
-  .finance-charts-grid {
+  .finance-charts-grid,
+  .technician-main-grid {
     grid-template-columns: 1fr !important;
     gap: 16px !important;
   }
@@ -2488,32 +2523,41 @@ button {
   }
 
   /* Queue item top line: stack on mobile */
-  .technician-queue-item > div:first-child {
+  .technician-queue-item-top {
     flex-direction: column !important;
     align-items: flex-start !important;
     gap: 6px !important;
   }
 
-  /* Queue item subtitle text */
-  .technician-queue-item > div:nth-child(2) {
-    font-size: 11.5px !important;
-    line-height: 1.5 !important;
+  /* Queue item metadata strip */
+  .technician-queue-meta {
+    font-size: 12px !important;
+    gap: 6px 12px !important;
   }
 
-  /* Queue item current step box */
-  .technician-queue-item > div:nth-child(3) {
-    padding: 10px 12px !important;
+  /* Queue item footer & action buttons */
+  .technician-queue-footer {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 10px !important;
   }
 
-  /* Queue item action buttons */
-  .technician-queue-item > div:last-child {
-    flex-wrap: wrap !important;
-    gap: 8px !important;
+  .technician-queue-actions {
+    width: 100% !important;
+    margin-left: 0 !important;
+    justify-content: flex-start !important;
   }
 
-  .technician-queue-item > div:last-child button {
+  .technician-queue-actions button {
     font-size: 12px !important;
     padding: 8px 12px !important;
+    min-height: 40px !important;
+  }
+
+  .technician-header-wo-btn {
+    width: 100% !important;
+    justify-content: center !important;
+    min-height: 40px !important;
   }
 
   /* ─── Technician WO Detail Modal: Header & Scrolling Fix ─── */
@@ -2603,6 +2647,24 @@ button {
     -webkit-overflow-scrolling: touch !important;
   }
 
+  .technician-common-control-bar {
+    padding: 10px 12px !important;
+  }
+
+  .technician-common-control-row {
+    gap: 8px !important;
+  }
+
+  .technician-common-control-actions {
+    width: 100% !important;
+  }
+
+  .technician-common-control-actions button {
+    flex: 1 !important;
+    min-height: 38px !important;
+    font-size: 12.5px !important;
+  }
+
   /* ─── Technician Modal: Notes History Fix ─── */
   .technician-note-form,
   .technician-wo-modal form.technician-note-form {
@@ -2672,8 +2734,9 @@ button {
   }
 
   /* ─── Technician: Metadata Grid Compact ─── */
+  .technician-wo-meta-grid,
   .technician-wo-modal div[style*="auto-fit"] {
-    grid-template-columns: repeat(2, 1fr) !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     gap: 12px !important;
     padding: 12px !important;
   }
@@ -2686,7 +2749,6 @@ button {
   /* ─── Technician Work Orders Page ─── */
   .technician-page-header {
     gap: 12px !important;
-    margin-bottom: 16px !important;
   }
 
   .technician-search-wrap,
@@ -2697,7 +2759,6 @@ button {
 
   .technician-filter-tabs {
     gap: 6px !important;
-    margin-bottom: 16px !important;
     padding-bottom: 4px !important;
   }
 
@@ -2709,9 +2770,9 @@ button {
   }
 
   .technician-wo-card {
-    padding: 14px 12px !important;
-    gap: 10px !important;
-    border-radius: 12px !important;
+    padding: 15px 14px !important;
+    gap: 12px !important;
+    border-radius: 14px !important;
   }
 
   /* ─── Technician Requested Orders Page ─── */
@@ -2746,19 +2807,13 @@ button {
   }
 
   /* ─── Technician: Operational Rules Section Compact ─── */
-  .technician-dashboard > div:last-of-type {
+  .technician-rules-card {
     padding: 14px 12px !important;
-    margin-top: 14px !important;
+    border-radius: 14px !important;
   }
 
-  .technician-dashboard > div:last-of-type h2 {
-    font-size: 14px !important;
-  }
-
-  .technician-dashboard > div:last-of-type ul {
-    font-size: 12px !important;
-    padding-left: 16px !important;
-    gap: 8px !important;
+  .technician-rules-card h2 {
+    font-size: 15px !important;
   }
 
   /* ─── Platform & Lab Support Portal Mobile ─── */
@@ -3444,6 +3499,13 @@ button {
     border-bottom-left-radius: 0 !important;
     border-bottom-right-radius: 0 !important;
     padding: 20px 16px !important;
+  }
+}
+
+@media (max-width: 380px) {
+  .technician-wo-card-meta-grid,
+  .technician-wo-meta-grid {
+    grid-template-columns: 1fr !important;
   }
 }
 

@@ -98,10 +98,17 @@ export const TechnicianWorkOrderDetailModal: React.FC<TechnicianWorkOrderDetailM
     };
   }, [socket, workOrderId, onRefresh]);
 
-  // Identify assigned step for current technician
-  const myProcess: WorkOrderProcessItem | undefined = workOrder?.processes?.find(
-    (p) => p.technicianId === user?.id,
-  );
+  // Identify assigned step for current technician (prioritize active/pending over completed)
+  const myProcess: WorkOrderProcessItem | undefined = React.useMemo(() => {
+    const mine = (workOrder?.processes || []).filter((p) => p.technicianId === user?.id);
+    if (mine.length === 0) return undefined;
+    if (mine.length === 1) return mine[0];
+    return (
+      mine.find((p) => p.status === 'IN_PROGRESS' || p.status === 'PAUSED') ||
+      mine.find((p) => p.status === 'NOT_STARTED') ||
+      mine[mine.length - 1]
+    );
+  }, [workOrder?.processes, user?.id]);
 
   // Live timer ticker when process is IN_PROGRESS
   useEffect(() => {
@@ -111,19 +118,35 @@ export const TechnicianWorkOrderDetailModal: React.FC<TechnicianWorkOrderDetailM
     }
 
     const baseDuration = myProcess.totalActiveDuration || 0;
-    const startRef = myProcess.lastPausedAt
-      ? new Date(myProcess.lastPausedAt).getTime()
+    const latestRunLog = Array.isArray(myProcess.activityLogs)
+      ? [...myProcess.activityLogs]
+          .filter((log) => log.action === 'START' || log.action === 'RESUME')
+          .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())[0]
+      : undefined;
+
+    const startRef = latestRunLog?.timestamp
+      ? new Date(latestRunLog.timestamp).getTime()
       : myProcess.startedAt
       ? new Date(myProcess.startedAt).getTime()
       : Date.now();
 
-    const interval = setInterval(() => {
+    const updateElapsed = () => {
       const currentElapsed = Math.max(0, Math.floor((Date.now() - startRef) / 1000));
       setActiveDurationSec(baseDuration + currentElapsed);
-    }, 1000);
+    };
+
+    updateElapsed();
+    const interval = setInterval(updateElapsed, 1000);
 
     return () => clearInterval(interval);
-  }, [myProcess?.status, myProcess?.startedAt, myProcess?.totalActiveDuration]);
+  }, [
+    myProcess?.id,
+    myProcess?.status,
+    myProcess?.startedAt,
+    myProcess?.lastPausedAt,
+    myProcess?.totalActiveDuration,
+    myProcess?.activityLogs,
+  ]);
 
   // Check if my step is ready to start (all prior steps completed)
   const isReadyToStart = React.useMemo(() => {
@@ -325,8 +348,8 @@ export const TechnicianWorkOrderDetailModal: React.FC<TechnicianWorkOrderDetailM
           backgroundColor: 'var(--bg-modal, var(--bg-card))',
           borderRadius: '16px',
           width: '100%',
-          maxWidth: '680px',
-          maxHeight: '90vh',
+          maxWidth: '900px',
+          maxHeight: '92vh',
           boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
           border: '1px solid var(--border-color)',
           overflow: 'hidden',
@@ -339,7 +362,7 @@ export const TechnicianWorkOrderDetailModal: React.FC<TechnicianWorkOrderDetailM
         <div
           className="view-wo-header"
           style={{
-            padding: '20px 24px 16px',
+            padding: '18px 24px 14px',
             borderBottom: '1px solid var(--border-color)',
             display: 'flex',
             justifyContent: 'space-between',
@@ -367,8 +390,8 @@ export const TechnicianWorkOrderDetailModal: React.FC<TechnicianWorkOrderDetailM
               {workOrder.patient && (
                 <span
                   style={{
-                    backgroundColor: '#e0f2fe',
-                    color: '#0284c7',
+                    backgroundColor: 'var(--badge-info-bg)',
+                    color: 'var(--badge-info-text, #0284c7)',
                     padding: '2px 10px',
                     borderRadius: '6px',
                     fontSize: '13px',
@@ -385,8 +408,8 @@ export const TechnicianWorkOrderDetailModal: React.FC<TechnicianWorkOrderDetailM
                   padding: '4px 10px',
                   borderRadius: '6px',
                   border: '1px solid #38bdf8',
-                  backgroundColor: '#f0f9ff',
-                  color: '#0284c7',
+                  backgroundColor: 'var(--badge-info-bg)',
+                  color: 'var(--badge-info-text, #0284c7)',
                   fontSize: '12px',
                   fontWeight: 600,
                   display: 'flex',
@@ -398,56 +421,8 @@ export const TechnicianWorkOrderDetailModal: React.FC<TechnicianWorkOrderDetailM
                 <Printer size={13} />
                 <span>{t('technician.printQr', { defaultValue: 'Print QR' })}</span>
               </button>
-              {workOrder.repetitionActive && (
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    backgroundColor: 'rgba(139, 92, 246, 0.14)',
-                    color: '#7c3aed',
-                    fontSize: '11px',
-                    fontWeight: 800,
-                    padding: '2px 8px',
-                    borderRadius: '6px',
-                    border: '1px solid rgba(139, 92, 246, 0.35)',
-                  }}
-                >
-                  <Repeat size={11} />
-                  <span>
-                    {t('repetition.activeAlertTitle', {
-                      count: workOrder.repetitionCount || 1,
-                      defaultValue: `Repetition Active (Cycle #${workOrder.repetitionCount || 1})`,
-                    })}
-                  </span>
-                </span>
-              )}
-              {!workOrder.repetitionActive && (workOrder.repetitionCount || 0) > 0 && (
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    backgroundColor: 'rgba(139, 92, 246, 0.08)',
-                    color: '#7c3aed',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    padding: '2px 8px',
-                    borderRadius: '6px',
-                    border: '1px solid rgba(139, 92, 246, 0.25)',
-                  }}
-                >
-                  <Repeat size={11} />
-                  <span>
-                    {t('repetition.repeatedBadge', {
-                      count: workOrder.repetitionCount,
-                      defaultValue: `Repeated (${workOrder.repetitionCount}x)`,
-                    })}
-                  </span>
-                </span>
-              )}
             </div>
-            <p style={{ margin: '6px 0 0', fontSize: '13px', color: 'var(--text-muted)' }}>
+            <p style={{ margin: '5px 0 0', fontSize: '13px', color: 'var(--text-muted)' }}>
               {t('technician.modalSubtitle', { defaultValue: 'Update active step status, request help, or audit logs' })}
             </p>
           </div>
@@ -466,6 +441,495 @@ export const TechnicianWorkOrderDetailModal: React.FC<TechnicianWorkOrderDetailM
           >
             <X size={20} />
           </button>
+        </div>
+
+        {/* Common Fixed Process Control Section (Visible across all tabs) */}
+        <div
+          className="technician-common-control-bar"
+          style={{
+            padding: '12px 24px',
+            borderBottom: '1px solid var(--border-color)',
+            backgroundColor: 'var(--bg-surface-muted, var(--bg-surface))',
+            flexShrink: 0,
+          }}
+        >
+          <div
+            className="technician-common-control-row"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '10px 14px',
+            }}
+          >
+            {/* Left: Step Badge, Process Name, Badges, Status & Timer */}
+            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px', flex: '1 1 320px', minWidth: 0 }}>
+              {myProcess ? (
+                <>
+                  <span
+                    style={{
+                      fontSize: '11px',
+                      fontWeight: 800,
+                      letterSpacing: '0.03em',
+                      padding: '3px 9px',
+                      borderRadius: '6px',
+                      backgroundColor: 'var(--badge-info-bg)',
+                      color: 'var(--badge-info-text, #0284c7)',
+                      border: '1px solid rgba(2, 132, 199, 0.22)',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {t('technician.timingPanel.stepOfSlash', {
+                      current: myProcess.sequence + 1,
+                      total: workOrder.processes?.length || 1,
+                      defaultValue: `STEP ${myProcess.sequence + 1} / ${workOrder.processes?.length || 1}`,
+                    })}
+                  </span>
+
+                  <span style={{ fontSize: '15px', fontWeight: 800, color: 'var(--text-heading)' }}>
+                    {myProcess.processName}
+                  </span>
+
+                  {(workOrder.repetitionCount || 0) > 0 && (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        backgroundColor: 'rgba(139, 92, 246, 0.12)',
+                        color: '#7c3aed',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        padding: '2px 8px',
+                        borderRadius: '999px',
+                        border: '1px solid rgba(139, 92, 246, 0.28)',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      <Repeat size={11} />
+                      <span>
+                        {t('repetition.repeatedBadge', {
+                          count: workOrder.repetitionCount,
+                          defaultValue: `Repeated (${workOrder.repetitionCount}x)`,
+                        })}
+                      </span>
+                    </span>
+                  )}
+
+                  {myProcess.reworkActive && (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        backgroundColor: 'rgba(239, 68, 68, 0.12)',
+                        color: 'var(--rose-600)',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        padding: '2px 8px',
+                        borderRadius: '999px',
+                        border: '1px solid rgba(239, 68, 68, 0.28)',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      <RotateCcw size={11} />
+                      <span>
+                        {t('rework.activeAlertTitle', {
+                          count: myProcess.reworkCount || 1,
+                          defaultValue: `Rework Active (Cycle #${myProcess.reworkCount || 1})`,
+                        })}
+                      </span>
+                    </span>
+                  )}
+
+                  {!myProcess.reworkActive && (myProcess.reworkCount || 0) > 0 && (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        backgroundColor: 'rgba(245, 158, 11, 0.12)',
+                        color: '#d97706',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        padding: '2px 8px',
+                        borderRadius: '999px',
+                        border: '1px solid rgba(245, 158, 11, 0.28)',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      <RotateCcw size={11} />
+                      <span>
+                        {t('rework.repeatedBadge', {
+                          count: myProcess.reworkCount,
+                          defaultValue: `Reworked (${myProcess.reworkCount}x)`,
+                        })}
+                      </span>
+                    </span>
+                  )}
+
+                  {/* Step Status Pill */}
+                  {myProcess.status === 'COMPLETED' ? (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        backgroundColor: 'var(--badge-success-bg)',
+                        color: 'var(--badge-success-text, #15803d)',
+                        fontSize: '11.5px',
+                        fontWeight: 700,
+                        padding: '3px 10px',
+                        borderRadius: '999px',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      <CheckCircle2 size={12} />
+                      <span>{t('technician.workOrders.stepCompleted', { defaultValue: 'Completed' })}</span>
+                    </span>
+                  ) : !isReadyToStart ? (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        backgroundColor: 'var(--bg-surface-hover)',
+                        color: 'var(--text-muted)',
+                        fontSize: '11.5px',
+                        fontWeight: 700,
+                        padding: '3px 10px',
+                        borderRadius: '999px',
+                        border: '1px solid var(--border-color)',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      <Lock size={11} />
+                      <span>{t('technician.status.waitingPrevious', { defaultValue: 'Waiting Previous Step' })}</span>
+                    </span>
+                  ) : myProcess.status === 'IN_PROGRESS' ? (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        backgroundColor: 'var(--badge-success-bg)',
+                        color: 'var(--badge-success-text, #059669)',
+                        fontSize: '11.5px',
+                        fontWeight: 700,
+                        padding: '3px 10px',
+                        borderRadius: '999px',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: '7px',
+                          height: '7px',
+                          borderRadius: '50%',
+                          backgroundColor: '#10b981',
+                          display: 'inline-block',
+                          animation: 'pulse 1.5s infinite',
+                        }}
+                      />
+                      <span>{t('technician.timingPanel.inProgress', { defaultValue: 'In Progress' })}</span>
+                      <span style={{ fontFamily: 'monospace', fontWeight: 800 }}>
+                        • {formatDurationDisplay(activeDurationSec)}
+                      </span>
+                    </span>
+                  ) : myProcess.status === 'PAUSED' ? (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        backgroundColor: 'var(--badge-warning-bg)',
+                        color: 'var(--badge-warning-text, #b45309)',
+                        fontSize: '11.5px',
+                        fontWeight: 700,
+                        padding: '3px 10px',
+                        borderRadius: '999px',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      <Pause size={11} />
+                      <span>{t('technician.timingPanel.paused', { defaultValue: 'Paused' })}</span>
+                      <span style={{ fontFamily: 'monospace', fontWeight: 800 }}>
+                        • {formatDurationDisplay(myProcess.totalActiveDuration || 0)}
+                      </span>
+                    </span>
+                  ) : (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        backgroundColor: 'var(--badge-info-bg)',
+                        color: 'var(--badge-info-text, #0284c7)',
+                        fontSize: '11.5px',
+                        fontWeight: 700,
+                        padding: '3px 10px',
+                        borderRadius: '999px',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      <Play size={10} />
+                      <span>{t('technician.status.notStarted', { defaultValue: 'Not Started' })}</span>
+                    </span>
+                  )}
+                </>
+              ) : (
+                <span style={{ fontSize: '12.5px', color: 'var(--text-muted)', fontWeight: 600 }}>
+                  {t('technician.timingPanel.notAssigned', { defaultValue: 'You are not assigned to any step on this Work Order.' })}
+                </span>
+              )}
+            </div>
+
+            {/* Right: Process Control Actions */}
+            {myProcess && (
+              <div
+                className="technician-common-control-actions"
+                style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flexShrink: 0 }}
+              >
+                {myProcess.status === 'COMPLETED' ? (
+                  <div
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '6px 12px',
+                      borderRadius: '8px',
+                      backgroundColor: 'var(--badge-success-bg)',
+                      color: 'var(--badge-success-text, #15803d)',
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                    }}
+                  >
+                    <CheckCircle2 size={14} />
+                    <span>
+                      {t('technician.timingPanel.completedMsg', {
+                        defaultValue: 'Completed! Total active time: {{duration}}',
+                        duration: formatDurationDisplay(myProcess.totalActiveDuration || 0),
+                      })}
+                    </span>
+                  </div>
+                ) : !isReadyToStart ? (
+                  <div
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '6px 12px',
+                      borderRadius: '8px',
+                      backgroundColor: 'var(--bg-card)',
+                      border: '1px solid var(--border-color)',
+                      color: 'var(--text-muted)',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                    }}
+                  >
+                    <Lock size={13} style={{ color: '#94a3b8', flexShrink: 0 }} />
+                    <span>
+                      {t('technician.timingPanel.waitingPriorShort', {
+                        defaultValue: 'Waiting on "{{stepName}}"',
+                        stepName: priorProcess?.processName || 'prior step',
+                      })}
+                    </span>
+                  </div>
+                ) : myProcess.status === 'NOT_STARTED' ? (
+                  <button
+                    type="button"
+                    onClick={handleStartProcess}
+                    disabled={actionLoading}
+                    style={{
+                      padding: '8px 18px',
+                      background: 'linear-gradient(135deg, #2563eb, #0284c7)',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '9px',
+                      fontSize: '13px',
+                      fontWeight: 700,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '7px',
+                      cursor: actionLoading ? 'not-allowed' : 'pointer',
+                      opacity: actionLoading ? 0.7 : 1,
+                      boxShadow: '0 2px 8px rgba(37, 99, 235, 0.25)',
+                    }}
+                  >
+                    <Play size={14} fill="currentColor" />
+                    <span>{t('technician.timingPanel.startProcess', { defaultValue: 'Start Process' })}</span>
+                  </button>
+                ) : myProcess.status === 'IN_PROGRESS' ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handlePauseProcess}
+                      disabled={actionLoading}
+                      style={{
+                        padding: '8px 14px',
+                        backgroundColor: 'var(--badge-warning-bg)',
+                        color: 'var(--badge-warning-text, #d97706)',
+                        border: '1px solid rgba(245, 158, 11, 0.35)',
+                        borderRadius: '9px',
+                        fontSize: '12.5px',
+                        fontWeight: 700,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px',
+                        cursor: actionLoading ? 'not-allowed' : 'pointer',
+                        opacity: actionLoading ? 0.7 : 1,
+                      }}
+                    >
+                      <Pause size={14} />
+                      <span>{t('technician.queue.pauseProcess', { defaultValue: 'Pause' })}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCompleteProcess}
+                      disabled={actionLoading}
+                      style={{
+                        padding: '8px 16px',
+                        background: 'linear-gradient(135deg, #059669, #10b981)',
+                        color: '#ffffff',
+                        border: 'none',
+                        borderRadius: '9px',
+                        fontSize: '12.5px',
+                        fontWeight: 700,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px',
+                        cursor: actionLoading ? 'not-allowed' : 'pointer',
+                        opacity: actionLoading ? 0.7 : 1,
+                        boxShadow: '0 2px 6px rgba(16, 185, 129, 0.25)',
+                      }}
+                    >
+                      <CheckCircle2 size={14} />
+                      <span>{t('technician.queue.completeProcess', { defaultValue: 'Complete' })}</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleResumeProcess}
+                      disabled={actionLoading}
+                      style={{
+                        padding: '8px 14px',
+                        background: 'linear-gradient(135deg, #0284c7, #0ea5e9)',
+                        color: '#ffffff',
+                        border: 'none',
+                        borderRadius: '9px',
+                        fontSize: '12.5px',
+                        fontWeight: 700,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px',
+                        cursor: actionLoading ? 'not-allowed' : 'pointer',
+                        opacity: actionLoading ? 0.7 : 1,
+                        boxShadow: '0 2px 6px rgba(2, 132, 199, 0.25)',
+                      }}
+                    >
+                      <Play size={14} fill="currentColor" />
+                      <span>{t('technician.queue.resumeProcess', { defaultValue: 'Resume' })}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCompleteProcess}
+                      disabled={actionLoading}
+                      style={{
+                        padding: '8px 16px',
+                        background: 'linear-gradient(135deg, #059669, #10b981)',
+                        color: '#ffffff',
+                        border: 'none',
+                        borderRadius: '9px',
+                        fontSize: '12.5px',
+                        fontWeight: 700,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px',
+                        cursor: actionLoading ? 'not-allowed' : 'pointer',
+                        opacity: actionLoading ? 0.7 : 1,
+                        boxShadow: '0 2px 6px rgba(16, 185, 129, 0.25)',
+                      }}
+                    >
+                      <CheckCircle2 size={14} />
+                      <span>{t('technician.queue.completeProcess', { defaultValue: 'Complete' })}</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Compact Repetition Active Banner */}
+          {workOrder?.repetitionActive && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '10px',
+                padding: '9px 12px',
+                borderRadius: '8px',
+                backgroundColor: 'rgba(139, 92, 246, 0.09)',
+                border: '1px solid rgba(139, 92, 246, 0.28)',
+                marginTop: '10px',
+                fontSize: '12px',
+                lineHeight: 1.4,
+              }}
+            >
+              <Repeat size={15} style={{ color: '#7c3aed', flexShrink: 0 }} />
+              <div style={{ color: 'var(--text-main)' }}>
+                <strong style={{ color: '#6d28d9' }}>
+                  {t('repetition.activeAlertTitle', {
+                    count: workOrder.repetitionCount || 1,
+                    defaultValue: `Repetition Active (Cycle #${workOrder.repetitionCount || 1})`,
+                  })}
+                  :
+                </strong>{' '}
+                {t('repetition.activeAlertDesc', {
+                  defaultValue: 'This work order was flagged for full repetition and restarted from Step 1.',
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Compact Rework Active Banner */}
+          {myProcess?.reworkActive && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '10px',
+                padding: '9px 12px',
+                borderRadius: '8px',
+                backgroundColor: 'rgba(239, 68, 68, 0.09)',
+                border: '1px solid rgba(239, 68, 68, 0.28)',
+                marginTop: '8px',
+                fontSize: '12px',
+                lineHeight: 1.4,
+              }}
+            >
+              <AlertTriangle size={15} style={{ color: 'var(--rose-600)', flexShrink: 0 }} />
+              <div style={{ color: 'var(--text-main)' }}>
+                <strong style={{ color: 'var(--rose-600)' }}>
+                  {t('rework.activeAlertTitle', {
+                    count: myProcess.reworkCount || 1,
+                    defaultValue: `Rework Active (Cycle #${myProcess.reworkCount || 1})`,
+                  })}
+                  :
+                </strong>{' '}
+                {t('rework.activeAlertDesc', {
+                  defaultValue: 'This step was flagged for rework during verification. Please re-perform the procedure and complete it to return the order for verification.',
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Tab Navigation */}
@@ -533,12 +997,13 @@ export const TechnicianWorkOrderDetailModal: React.FC<TechnicianWorkOrderDetailM
           </button>
         </div>
 
-        {/* Modal Scrollable Body */}
+        {/* Modal Scrollable Body (Tab Contents) */}
         <div
           className="modal-body view-wo-body technician-wo-body"
           style={{
-            padding: '24px',
+            padding: '20px 24px 24px',
             overflowY: 'auto',
+            WebkitOverflowScrolling: 'touch',
             flex: '1 1 auto',
             minHeight: 0,
             backgroundColor: 'var(--bg-app)',
@@ -546,70 +1011,78 @@ export const TechnicianWorkOrderDetailModal: React.FC<TechnicianWorkOrderDetailM
         >
           {activeTab === 'general' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-              {/* Metadata Grid (Screenshot 3) */}
+              {/* Metadata Grid (Balanced 3-column layout, zero overlap) */}
               <div
+                className="technician-wo-meta-grid"
                 style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
-                  gap: '16px',
                   backgroundColor: 'var(--bg-card)',
-                  padding: '16px',
+                  padding: '18px 20px',
                   borderRadius: '12px',
                   border: '1px solid var(--border-color)',
                 }}
               >
-                <div>
-                  <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
+                <div style={{ minWidth: 0 }}>
+                  <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', letterSpacing: '0.03em' }}>
                     {t('technician.createdOn', { defaultValue: 'CREATED ON' })}
                   </span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px', fontSize: '13px', fontWeight: 600, color: 'var(--text-main)' }}>
-                    <Calendar size={14} style={{ color: 'var(--primary-500)' }} />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '5px', fontSize: '13.5px', fontWeight: 600, color: 'var(--text-main)' }}>
+                    <Calendar size={14} style={{ color: 'var(--primary-500)', flexShrink: 0 }} />
                     <span>{formatDate(workOrder.createdAt)}</span>
                   </div>
                 </div>
 
-                <div>
-                  <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
+                <div style={{ minWidth: 0 }}>
+                  <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', letterSpacing: '0.03em' }}>
+                    {t('technician.deliveryDateUpper', { defaultValue: 'DELIVERY DATE' })}
+                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '5px', fontSize: '13.5px', fontWeight: 600, color: workOrder.deliveryDate ? 'var(--primary-600)' : 'var(--text-muted)' }}>
+                    <Calendar size={14} style={{ color: workOrder.deliveryDate ? 'var(--primary-500)' : 'var(--text-muted)', flexShrink: 0 }} />
+                    <span>{workOrder.deliveryDate ? formatDate(workOrder.deliveryDate) : '—'}</span>
+                  </div>
+                </div>
+
+                <div style={{ minWidth: 0 }}>
+                  <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', letterSpacing: '0.03em' }}>
                     {t('technician.doctor', { defaultValue: 'DOCTOR' })}
                   </span>
-                  <div style={{ marginTop: '4px' }}>
+                  <div style={{ marginTop: '5px', minWidth: 0 }}>
                     <UserRoleBadge
                       role="doctor"
                       name={workOrder.doctor?.name || '—'}
-                      subtext={workOrder.doctor?.clinicName}
+                      subtext={workOrder.doctor?.clinicName || undefined}
+                      style={{ flexWrap: 'wrap', maxWidth: '100%' }}
                     />
                   </div>
                 </div>
 
-                <div>
-                  <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
+                <div style={{ minWidth: 0 }}>
+                  <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', letterSpacing: '0.03em' }}>
+                    {t('technician.prosthesis', { defaultValue: 'Prosthesis' })}
+                  </span>
+                  <div style={{ marginTop: '5px', fontSize: '13.5px', fontWeight: 600, color: 'var(--text-main)', wordBreak: 'break-word' }}>
+                    {workOrder.prosthesisType?.name || '—'}
+                  </div>
+                </div>
+
+                <div style={{ minWidth: 0 }}>
+                  <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', letterSpacing: '0.03em' }}>
                     {t('technician.colorShade', { defaultValue: 'COLOR / SHADE' })}
                   </span>
-                  <div style={{ marginTop: '4px' }}>
-                    <span style={{ backgroundColor: 'var(--bg-surface)', padding: '3px 8px', borderRadius: '6px', border: '1px solid var(--border-color)', fontSize: '12px', fontWeight: 600 }}>
+                  <div style={{ marginTop: '5px' }}>
+                    <span style={{ display: 'inline-block', backgroundColor: 'var(--bg-surface)', padding: '3px 9px', borderRadius: '6px', border: '1px solid var(--border-color)', fontSize: '12.5px', fontWeight: 600 }}>
                       {workOrder.color || 'A1'}
                     </span>
                   </div>
                 </div>
 
-                <div>
-                  <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
+                <div style={{ minWidth: 0 }}>
+                  <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', letterSpacing: '0.03em' }}>
                     {t('technician.boxNumber', { defaultValue: 'BOX NUMBER' })}
                   </span>
-                  <div style={{ marginTop: '4px' }}>
-                    <span style={{ backgroundColor: 'var(--bg-surface)', padding: '3px 8px', borderRadius: '6px', border: '1px solid var(--border-color)', fontSize: '12px', fontWeight: 600 }}>
+                  <div style={{ marginTop: '5px' }}>
+                    <span style={{ display: 'inline-block', backgroundColor: 'var(--bg-surface)', padding: '3px 9px', borderRadius: '6px', border: '1px solid var(--border-color)', fontSize: '12.5px', fontWeight: 600 }}>
                       {workOrder.boxNumber || '—'}
                     </span>
-                  </div>
-                </div>
-
-                <div>
-                  <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
-                    {t('technician.deliveryDateUpper', { defaultValue: 'DELIVERY DATE' })}
-                  </span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px', fontSize: '13px', fontWeight: 600, color: workOrder.deliveryDate ? 'var(--primary-600)' : 'var(--text-muted)' }}>
-                    <Calendar size={14} style={{ color: workOrder.deliveryDate ? 'var(--primary-500)' : 'var(--text-muted)' }} />
-                    <span>{workOrder.deliveryDate ? formatDate(workOrder.deliveryDate) : '—'}</span>
                   </div>
                 </div>
               </div>
@@ -809,334 +1282,8 @@ export const TechnicianWorkOrderDetailModal: React.FC<TechnicianWorkOrderDetailM
           )}
 
           {activeTab === 'process' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-              {/* Process Timing Control Panel (Screenshot 4 & 5) */}
-              <div
-                style={{
-                  backgroundColor: 'var(--bg-card)',
-                  padding: '20px',
-                  borderRadius: '12px',
-                  border: '1px solid var(--border-color)',
-                }}
-              >
-                <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <Clock size={13} />
-                  <span>{t('technician.timingPanel.title', { defaultValue: 'PROCESS TIMING CONTROL PANEL' })}</span>
-                </div>
-
-                {/* Repetition Active Banner */}
-                {workOrder?.repetitionActive && (
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '12px',
-                      padding: '14px 18px',
-                      borderRadius: '10px',
-                      backgroundColor: 'rgba(139, 92, 246, 0.1)',
-                      border: '1px solid rgba(139, 92, 246, 0.3)',
-                      marginBottom: '16px',
-                    }}
-                  >
-                    <div
-                      style={{
-                        width: '36px',
-                        height: '36px',
-                        borderRadius: '8px',
-                        backgroundColor: 'rgba(139, 92, 246, 0.15)',
-                        color: '#7c3aed',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        flexShrink: 0,
-                      }}
-                    >
-                      <Repeat size={20} />
-                    </div>
-                    <div>
-                      <div style={{ fontSize: '14px', fontWeight: 800, color: '#6d28d9' }}>
-                        {t('repetition.activeAlertTitle', {
-                          count: workOrder.repetitionCount || 1,
-                          defaultValue: `Repetition Active (Cycle #${workOrder.repetitionCount || 1})`,
-                        })}
-                      </div>
-                      <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                        {t('repetition.activeAlertDesc', {
-                          defaultValue: 'This work order was flagged for full repetition and restarted from Step 1.',
-                        })}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Rework Active Banner */}
-                {myProcess?.reworkActive && (
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '12px',
-                      padding: '14px 18px',
-                      borderRadius: '10px',
-                      backgroundColor: 'rgba(239, 68, 68, 0.1)',
-                      border: '1px solid rgba(239, 68, 68, 0.3)',
-                      marginBottom: '16px',
-                    }}
-                  >
-                    <div
-                      style={{
-                        width: '36px',
-                        height: '36px',
-                        borderRadius: '8px',
-                        backgroundColor: 'rgba(239, 68, 68, 0.15)',
-                        color: 'var(--rose-600)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        flexShrink: 0,
-                      }}
-                    >
-                      <AlertTriangle size={20} />
-                    </div>
-                    <div>
-                      <div style={{ fontSize: '14px', fontWeight: 800, color: 'var(--rose-600)' }}>
-                        {t('rework.activeAlertTitle', {
-                          count: myProcess.reworkCount || 1,
-                          defaultValue: `Rework Active (Cycle #${myProcess.reworkCount || 1})`,
-                        })}
-                      </div>
-                      <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                        {t('rework.activeAlertDesc', {
-                          defaultValue: 'This step was flagged for rework during verification. Please re-perform the procedure and complete it to return the order for verification.',
-                        })}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {!myProcess ? (
-                  <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
-                    {t('technician.timingPanel.notAssigned', { defaultValue: 'You are not assigned to any step on this Work Order.' })}
-                  </div>
-                ) : myProcess.status === 'COMPLETED' ? (
-                  /* Completed State */
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: '#10b981', fontWeight: 600, fontSize: '14px' }}>
-                    <CheckCircle2 size={20} />
-                    <span>
-                      {t('technician.timingPanel.completedMsg', {
-                        defaultValue: 'Completed! Total active time: {{duration}}',
-                        duration: formatDurationDisplay(myProcess.totalActiveDuration || 0),
-                      })}
-                    </span>
-                  </div>
-                ) : !isReadyToStart ? (
-                  /* Locked / Waiting on Prior Step */
-                  <div
-                    style={{
-                      backgroundColor: 'var(--bg-surface)',
-                      border: '1px solid var(--border-subtle)',
-                      padding: '14px 18px',
-                      borderRadius: '8px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '10px',
-                      color: 'var(--text-muted)',
-                      fontSize: '13px',
-                    }}
-                  >
-                    <Lock size={18} style={{ color: '#94a3b8' }} />
-                    <span>
-                      {t('technician.timingPanel.waitingPrior', {
-                        defaultValue: 'Waiting for previous step "{{stepName}}" to be completed before you can start.',
-                        stepName: priorProcess?.processName || 'prior step',
-                      })}
-                    </span>
-                  </div>
-                ) : myProcess.status === 'NOT_STARTED' ? (
-                  /* Ready to Start */
-                  <div>
-                    {Boolean(myProcess.reworkActive) && (
-                      <div
-                        style={{
-                          backgroundColor: 'rgba(239, 68, 68, 0.08)',
-                          border: '1px solid rgba(239, 68, 68, 0.3)',
-                          borderRadius: '8px',
-                          padding: '10px 14px',
-                          marginBottom: '14px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '8px',
-                          color: '#ef4444',
-                          fontSize: '13px',
-                          fontWeight: 600,
-                        }}
-                      >
-                        <AlertTriangle size={16} style={{ flexShrink: 0 }} />
-                        <span>
-                          {t('technician.timingPanel.reworkNotice', {
-                            count: myProcess.reworkCount || 1,
-                            defaultValue: 'This process was sent for rework (Cycle #{{count}})',
-                          })}
-                        </span>
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      onClick={handleStartProcess}
-                      disabled={actionLoading}
-                      style={{
-                        width: '100%',
-                        padding: '12px 20px',
-                        backgroundColor: '#38bdf8',
-                        color: '#ffffff',
-                        border: 'none',
-                        borderRadius: '8px',
-                        fontSize: '14px',
-                        fontWeight: 700,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '8px',
-                        cursor: actionLoading ? 'not-allowed' : 'pointer',
-                        boxShadow: '0 2px 4px rgba(56, 189, 248, 0.25)',
-                      }}
-                    >
-                      <Play size={16} />
-                      <span>{t('technician.timingPanel.startProcess', { defaultValue: 'Start Process' })}</span>
-                    </button>
-                  </div>
-                ) : myProcess.status === 'IN_PROGRESS' ? (
-                  /* In Progress Controls with Live Timer */
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <span style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: '#10b981', display: 'inline-block', animation: 'pulse 1.5s infinite' }} />
-                        <span style={{ fontSize: '13px', fontWeight: 600, color: '#10b981' }}>
-                          {t('technician.timingPanel.inProgress', { defaultValue: 'In Progress' })}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: '16px', fontWeight: 800, fontFamily: 'monospace', color: 'var(--text-heading)' }}>
-                        ⏱ {formatDurationDisplay(activeDurationSec)}
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'flex', gap: '12px' }}>
-                      <button
-                        type="button"
-                        onClick={handlePauseProcess}
-                        disabled={actionLoading}
-                        style={{
-                          flex: 1,
-                          padding: '10px 16px',
-                          backgroundColor: '#fef3c7',
-                          color: '#d97706',
-                          border: '1px solid #fde68a',
-                          borderRadius: '8px',
-                          fontSize: '13px',
-                          fontWeight: 700,
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '6px',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <Pause size={15} />
-                        <span>{t('technician.timingPanel.pause', { defaultValue: 'Pause Process' })}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleCompleteProcess}
-                        disabled={actionLoading}
-                        style={{
-                          flex: 1,
-                          padding: '10px 16px',
-                          backgroundColor: '#10b981',
-                          color: '#ffffff',
-                          border: 'none',
-                          borderRadius: '8px',
-                          fontSize: '13px',
-                          fontWeight: 700,
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '6px',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <CheckCircle2 size={15} />
-                        <span>{t('technician.timingPanel.complete', { defaultValue: 'Complete Process' })}</span>
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  /* Paused Controls */
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <span style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: '#f59e0b', display: 'inline-block' }} />
-                        <span style={{ fontSize: '13px', fontWeight: 600, color: '#f59e0b' }}>
-                          {t('technician.timingPanel.paused', { defaultValue: 'Paused' })}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: '16px', fontWeight: 800, fontFamily: 'monospace', color: 'var(--text-heading)' }}>
-                        ⏱ {formatDurationDisplay(myProcess.totalActiveDuration || 0)}
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'flex', gap: '12px' }}>
-                      <button
-                        type="button"
-                        onClick={handleResumeProcess}
-                        disabled={actionLoading}
-                        style={{
-                          flex: 1,
-                          padding: '10px 16px',
-                          backgroundColor: '#38bdf8',
-                          color: '#ffffff',
-                          border: 'none',
-                          borderRadius: '8px',
-                          fontSize: '13px',
-                          fontWeight: 700,
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '6px',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <Play size={15} />
-                        <span>{t('technician.timingPanel.resume', { defaultValue: 'Resume Process' })}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleCompleteProcess}
-                        disabled={actionLoading}
-                        style={{
-                          flex: 1,
-                          padding: '10px 16px',
-                          backgroundColor: '#10b981',
-                          color: '#ffffff',
-                          border: 'none',
-                          borderRadius: '8px',
-                          fontSize: '13px',
-                          fontWeight: 700,
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '6px',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <CheckCircle2 size={15} />
-                        <span>{t('technician.timingPanel.complete', { defaultValue: 'Complete Process' })}</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Workflow Stepper Sequence (Screenshots 1 & 2 Comparison) */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              {/* Workflow Stepper Sequence */}
               <div
                 style={{
                   backgroundColor: 'var(--bg-card)',

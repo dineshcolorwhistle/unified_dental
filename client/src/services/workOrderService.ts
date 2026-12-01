@@ -82,8 +82,12 @@ export interface TechnicianQueueItem {
   deliveryDate?: string | null;
   currentProcessId: string;
   currentStepSequence: number;
+  totalSteps?: number;
   currentStepName: string;
   currentStepStatus: 'NOT_STARTED' | 'IN_PROGRESS' | 'PAUSED' | 'COMPLETED';
+  startedAt?: string | null;
+  lastPausedAt?: string | null;
+  totalActiveDuration?: number;
   isReadyToStart: boolean;
   reworkActive?: boolean;
   reworkCount?: number;

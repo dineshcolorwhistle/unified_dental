@@ -2261,8 +2261,12 @@ export class WorkOrdersService {
           deliveryDate: wo.deliveryDate,
           currentProcessId: ap.id,
           currentStepSequence: ap.sequence + 1,
+          totalSteps: wo.processes.length,
           currentStepName: ap.processName,
           currentStepStatus: ap.status,
+          startedAt: ap.startedAt,
+          lastPausedAt: ap.lastPausedAt,
+          totalActiveDuration: ap.totalActiveDuration || 0,
           isReadyToStart,
           reworkActive: Boolean(ap.reworkActive),
           reworkCount: ap.reworkCount || 0,
@@ -2366,6 +2370,7 @@ export class WorkOrdersService {
               status: true,
               startedAt: true,
               endedAt: true,
+              lastPausedAt: true,
               totalActiveDuration: true,
               reworkActive: true,
               reworkCount: true,
@@ -2382,13 +2387,44 @@ export class WorkOrdersService {
     ]);
 
     const data = orders.map((wo) => {
-      const myProcess = wo.processes.find((p) => p.technicianId === actor.id);
+      const myProcesses = wo.processes.filter((p) => p.technicianId === actor.id);
+      let myProcess = myProcesses[0] || null;
+
+      if (myProcesses.length > 1) {
+        if (query.status === 'COMPLETED') {
+          myProcess =
+            [...myProcesses].reverse().find((p) => p.status === ProcessStatus.COMPLETED) ||
+            myProcess;
+        } else if (query.status === 'IN_PROGRESS_PAUSED') {
+          myProcess =
+            myProcesses.find(
+              (p) =>
+                p.status === ProcessStatus.IN_PROGRESS ||
+                p.status === ProcessStatus.PAUSED,
+            ) || myProcess;
+        } else if (query.status === 'NOT_STARTED') {
+          myProcess =
+            myProcesses.find((p) => p.status === ProcessStatus.NOT_STARTED) ||
+            myProcess;
+        } else {
+          myProcess =
+            myProcesses.find(
+              (p) =>
+                p.status === ProcessStatus.IN_PROGRESS ||
+                p.status === ProcessStatus.PAUSED,
+            ) ||
+            myProcesses.find((p) => p.status === ProcessStatus.NOT_STARTED) ||
+            [...myProcesses].reverse().find((p) => p.status === ProcessStatus.COMPLETED) ||
+            myProcess;
+        }
+      }
+
       return {
         ...wo,
         totalQuote: 0,
         initialPayment: 0,
         paymentReferenceNumbers: [],
-        myProcess: myProcess || null,
+        myProcess,
       };
     });
 
@@ -2556,6 +2592,29 @@ export class WorkOrdersService {
   }
 
   /**
+   * Compute active seconds elapsed since the latest START/RESUME segment.
+   */
+  private async getCurrentSegmentElapsedSeconds(
+    processId: string,
+    startedAt: Date | null,
+    now: Date,
+  ): Promise<number> {
+    const lastRunLog = await this.prisma.processActivityLog.findFirst({
+      where: {
+        workOrderProcessId: processId,
+        action: { in: ['START', 'RESUME'] },
+      },
+      orderBy: { timestamp: 'desc' },
+      select: { timestamp: true },
+    });
+    const segmentStart = lastRunLog?.timestamp || startedAt || now;
+    return Math.max(
+      0,
+      Math.floor((now.getTime() - new Date(segmentStart).getTime()) / 1000),
+    );
+  }
+
+  /**
    * Pause an in-progress process step
    */
   async pauseProcess(
@@ -2593,12 +2652,10 @@ export class WorkOrdersService {
     }
 
     const now = new Date();
-    const lastActivityTime = currentProcess.lastPausedAt
-      ? currentProcess.updatedAt
-      : currentProcess.startedAt || now;
-    const elapsedSeconds = Math.max(
-      0,
-      Math.floor((now.getTime() - new Date(lastActivityTime).getTime()) / 1000),
+    const elapsedSeconds = await this.getCurrentSegmentElapsedSeconds(
+      processId,
+      currentProcess.startedAt,
+      now,
     );
     const newTotalActive = currentProcess.totalActiveDuration + elapsedSeconds;
 
@@ -2815,12 +2872,10 @@ export class WorkOrdersService {
     let finalActiveDuration = currentProcess.totalActiveDuration;
 
     if (currentProcess.status === ProcessStatus.IN_PROGRESS) {
-      const lastActivityTime = currentProcess.lastPausedAt
-        ? currentProcess.updatedAt
-        : currentProcess.startedAt || now;
-      const elapsedSeconds = Math.max(
-        0,
-        Math.floor((now.getTime() - new Date(lastActivityTime).getTime()) / 1000),
+      const elapsedSeconds = await this.getCurrentSegmentElapsedSeconds(
+        processId,
+        currentProcess.startedAt,
+        now,
       );
       finalActiveDuration += elapsedSeconds;
     }

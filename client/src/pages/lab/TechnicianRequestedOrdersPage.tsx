@@ -191,7 +191,7 @@ export const TechnicianRequestedOrdersPage: React.FC = () => {
   );
 
   return (
-    <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       {/* ─── PAGE HEADER ─────────────────────────────────────────── */}
       <div
         className="technician-page-header"
@@ -201,7 +201,6 @@ export const TechnicianRequestedOrdersPage: React.FC = () => {
           alignItems: 'flex-start',
           flexWrap: 'wrap',
           gap: '16px',
-          marginBottom: '24px',
         }}
       >
         <div>
@@ -271,7 +270,6 @@ export const TechnicianRequestedOrdersPage: React.FC = () => {
           borderRadius: '14px',
           border: '1px solid var(--border-color)',
           padding: '16px 20px',
-          marginBottom: '20px',
           display: 'flex',
           gap: '16px',
           flexWrap: 'wrap',

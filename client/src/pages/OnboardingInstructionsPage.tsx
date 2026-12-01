@@ -610,7 +610,7 @@ export const OnboardingInstructionsPage: React.FC = () => {
   }, [user, isTenantAdmin, isLabAdmin, navigate, t, i18n.language]);
 
   return (
-    <div className="onboarding-instructions-page" style={{ maxWidth: '1180px', margin: '0 auto', paddingBottom: '40px' }}>
+    <div className="onboarding-instructions-page" style={{ display: 'flex', flexDirection: 'column', paddingBottom: '40px' }}>
       {/* ──────────────── Top Header Bar ──────────────── */}
       <div
         className="onboarding-header"
