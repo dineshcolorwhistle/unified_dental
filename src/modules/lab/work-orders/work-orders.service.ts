@@ -994,8 +994,125 @@ export class WorkOrdersService {
 
     (workOrder as any).reworkCycles = this.computeReworkCycles(workOrder);
     (workOrder as any).repetitionCycles = this.computeRepetitionCycles(workOrder);
+    const completedTimeSummary = this.computeCompletedWorkTimeSummary(workOrder.processes);
+    (workOrder as any).totalCompletedWorkTimeSeconds =
+      completedTimeSummary.totalCompletedWorkTimeSeconds;
+    (workOrder as any).totalCompletedStepsCount =
+      completedTimeSummary.totalCompletedStepsCount;
 
     return workOrder;
+  }
+
+  /**
+   * Parse active duration seconds from a COMPLETE activity log note (e.g. "Process completed. Active time: 4 minutes 11s.")
+   */
+  private parseDurationSecondsFromAuditNote(notes?: string | null): number {
+    if (!notes) return 0;
+    const match = notes.match(/Active time:\s*(.+?)\.?$/i);
+    if (!match) return 0;
+    const durationText = match[1].trim();
+    let seconds = 0;
+    const hMatch = durationText.match(/(\d+)\s*(?:hours?|hrs?|h)\b/i);
+    const mMatch = durationText.match(/(\d+)\s*(?:minutes?|mins?|m)\b/i);
+    const sMatch = durationText.match(/(\d+)\s*(?:seconds?|secs?|s)\b/i);
+    if (hMatch) seconds += parseInt(hMatch[1], 10) * 3600;
+    if (mMatch) seconds += parseInt(mMatch[1], 10) * 60;
+    if (sMatch) seconds += parseInt(sMatch[1], 10);
+    return seconds;
+  }
+
+  /**
+   * Determine whether an activity log entry marks a repetition or rework reset boundary
+   */
+  private isResetBoundaryLog(log: { action?: string | null; notes?: string | null }): boolean {
+    const action = (log.action || '').toUpperCase();
+    const notes = log.notes || '';
+    return (
+      action === 'REPETITION_RESET' ||
+      action === 'REWORK_ASSIGNED' ||
+      action === 'VERIFICATION_RESET' ||
+      /repetition(?:\s+cycle\s+#\d+)?\s+initiated/i.test(notes) ||
+      /rework cycle/i.test(notes) ||
+      /rework initiated/i.test(notes)
+    );
+  }
+
+  /**
+   * Compute cumulative completed duration and count for a single process across prior repetition/rework cycles
+   * (with legacy fallback reconstruction from ProcessActivityLog when priorActiveDuration/priorCompletedCount are 0)
+   */
+  private getEffectiveProcessCompletedStats(proc: any): {
+    priorSeconds: number;
+    priorCount: number;
+    totalSeconds: number;
+    totalCount: number;
+  } {
+    let priorSeconds = proc?.priorActiveDuration || 0;
+    let priorCount = proc?.priorCompletedCount || 0;
+
+    if (
+      priorCount === 0 &&
+      priorSeconds === 0 &&
+      Array.isArray(proc?.activityLogs) &&
+      proc.activityLogs.length > 0
+    ) {
+      const sortedLogs = [...proc.activityLogs].sort(
+        (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
+      );
+      let latestResetMs: number | null = null;
+      for (const log of sortedLogs) {
+        if (this.isResetBoundaryLog(log)) {
+          const ts = new Date(log.timestamp).getTime();
+          if (latestResetMs === null || ts > latestResetMs) {
+            latestResetMs = ts;
+          }
+        }
+      }
+      if (latestResetMs !== null) {
+        for (const log of sortedLogs) {
+          const ts = new Date(log.timestamp).getTime();
+          if (ts > latestResetMs) continue;
+          const action = (log.action || '').toUpperCase();
+          if (action === 'COMPLETE' || action === 'VERIFICATION_APPROVED') {
+            priorSeconds += this.parseDurationSecondsFromAuditNote(log.notes);
+            priorCount += 1;
+          }
+        }
+      }
+    }
+
+    const isCurrentlyCompleted = proc?.status === ProcessStatus.COMPLETED;
+    const currentSeconds = isCurrentlyCompleted ? proc?.totalActiveDuration || 0 : 0;
+    const currentCount = isCurrentlyCompleted ? 1 : 0;
+
+    return {
+      priorSeconds,
+      priorCount,
+      totalSeconds: priorSeconds + currentSeconds,
+      totalCount: priorCount + currentCount,
+    };
+  }
+
+  /**
+   * Compute total completed work time (seconds) and total completed step executions across all processes
+   */
+  private computeCompletedWorkTimeSummary(processes: any[] = []): {
+    totalCompletedWorkTimeSeconds: number;
+    totalCompletedStepsCount: number;
+  } {
+    let totalCompletedWorkTimeSeconds = 0;
+    let totalCompletedStepsCount = 0;
+
+    for (const proc of processes) {
+      const stats = this.getEffectiveProcessCompletedStats(proc);
+      totalCompletedWorkTimeSeconds += stats.totalSeconds;
+      totalCompletedStepsCount += stats.totalCount;
+    }
+
+    return {
+      totalCompletedWorkTimeSeconds,
+      totalCompletedStepsCount,
+    };
   }
 
   /**
@@ -3488,7 +3605,10 @@ export class WorkOrdersService {
       include: {
         processes: {
           orderBy: { sequence: 'asc' },
-          include: { technician: { select: { id: true, name: true } } },
+          include: {
+            technician: { select: { id: true, name: true } },
+            activityLogs: { orderBy: { timestamp: 'asc' } },
+          },
         },
       },
     });
@@ -3636,6 +3756,21 @@ export class WorkOrdersService {
         }
       }
     } else if (dto.outcome === 'REPETITION') {
+      if (verificationProcess.status === ProcessStatus.COMPLETED) {
+        throw new BadRequestException('This verification step has already been completed.');
+      }
+
+      const priorIncomplete = sortedProcs.find(
+        (p) =>
+          p.sequence < verificationProcess.sequence &&
+          p.status !== ProcessStatus.COMPLETED,
+      );
+      if (priorIncomplete) {
+        throw new BadRequestException(
+          `Cannot initiate repetition from "${verificationProcess.processName}" while prior step "${priorIncomplete.processName}" is not completed.`,
+        );
+      }
+
       // Reset ALL processes to NOT_STARTED, restart from Step 1 (replacing inactive assignees with active branch default)
       const defaultAdmin = await this.findBranchDefaultAdmin(tenantId, workOrder.branchId);
       const resetAssigneeByProcessId = new Map<string, string | null>();
@@ -3662,6 +3797,7 @@ export class WorkOrdersService {
             defaultAdmin?.id || actor.id,
           );
           resetAssigneeByProcessId.set(proc.id, activeTechId);
+          const processCompletedStats = this.getEffectiveProcessCompletedStats(proc);
 
           await tx.workOrderProcess.update({
             where: { id: proc.id },
@@ -3671,6 +3807,8 @@ export class WorkOrdersService {
               startedAt: null,
               endedAt: null,
               lastPausedAt: null,
+              priorActiveDuration: processCompletedStats.totalSeconds,
+              priorCompletedCount: processCompletedStats.totalCount,
               totalActiveDuration: 0,
               totalPauseDuration: 0,
               pauseCount: 0,
@@ -3738,6 +3876,10 @@ export class WorkOrdersService {
               actorName: actor.name || 'Admin',
               cycleNumber: newRepetitionCount,
             },
+          });
+          this.notificationsGateway.sendToUser(step1AssigneeId, 'work_order:assigned', {
+            workOrderId: workOrder.id,
+            folioNumber: workOrder.folioNumber,
           });
         } catch (err) {
           this.logger.warn(`Failed to dispatch repetition notification: ${(err as any).message}`);
@@ -3815,7 +3957,10 @@ export class WorkOrdersService {
       include: {
         processes: {
           orderBy: { sequence: 'asc' },
-          include: { technician: { select: { id: true, name: true } } },
+          include: {
+            technician: { select: { id: true, name: true } },
+            activityLogs: { orderBy: { timestamp: 'asc' } },
+          },
         },
       },
     });
@@ -3906,6 +4051,8 @@ export class WorkOrdersService {
                 defaultAdmin?.id || actor.id,
               );
 
+        const procCompletedStats = this.getEffectiveProcessCompletedStats(proc);
+
         await tx.workOrderProcess.update({
           where: { id: pid },
           data: {
@@ -3916,6 +4063,8 @@ export class WorkOrdersService {
             startedAt: null,
             endedAt: null,
             lastPausedAt: null,
+            priorActiveDuration: procCompletedStats.totalSeconds,
+            priorCompletedCount: procCompletedStats.totalCount,
             totalActiveDuration: 0,
             totalPauseDuration: 0,
             pauseCount: 0,
@@ -3959,6 +4108,7 @@ export class WorkOrdersService {
 
       // Reset all verification steps in the rework pipeline to NOT_STARTED (intermediate + triggering stage)
       for (const vStep of verificationStepsToReset) {
+        const vStepCompletedStats = this.getEffectiveProcessCompletedStats(vStep);
         await tx.workOrderProcess.update({
           where: { id: vStep.id },
           data: {
@@ -3966,6 +4116,8 @@ export class WorkOrdersService {
             startedAt: null,
             endedAt: null,
             lastPausedAt: null,
+            priorActiveDuration: vStepCompletedStats.totalSeconds,
+            priorCompletedCount: vStepCompletedStats.totalCount,
             totalActiveDuration: 0,
             totalPauseDuration: 0,
             pauseCount: 0,

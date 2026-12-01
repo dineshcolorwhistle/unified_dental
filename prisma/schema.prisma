@@ -830,6 +830,8 @@ model WorkOrderProcess {
   endedAt             DateTime?          @map("ended_at")
   lastPausedAt        DateTime?          @map("last_paused_at")
   totalActiveDuration Int                @default(0) @map("total_active_duration")
+  priorActiveDuration Int                @default(0) @map("prior_active_duration")
+  priorCompletedCount Int                @default(0) @map("prior_completed_count")
   pauseCount          Int                @default(0) @map("pause_count")
   totalPauseDuration  Int                @default(0) @map("total_pause_duration")
   reworkCount         Int                @default(0) @map("rework_count")

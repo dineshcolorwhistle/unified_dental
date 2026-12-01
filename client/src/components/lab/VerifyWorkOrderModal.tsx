@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   X,
@@ -11,6 +11,7 @@ import {
 import { useToast } from '../../core/context/ToastContext';
 import { workOrderService, WorkOrderListItem } from '../../services/workOrderService';
 import { EditWorkOrderModal } from './EditWorkOrderModal';
+import { UserRoleBadge } from '../common/UserRoleBadge';
 
 interface VerifyWorkOrderModalProps {
   isOpen: boolean;
@@ -45,8 +46,56 @@ export const VerifyWorkOrderModal: React.FC<VerifyWorkOrderModalProps> = ({
   const [evaluationNotes, setEvaluationNotes] = useState('');
   const [showReworkModal, setShowReworkModal] = useState(false);
   const [reworkWOData, setReworkWOData] = useState<WorkOrderListItem | null>(null);
+  const [showRepetitionConfirm, setShowRepetitionConfirm] = useState(false);
+  const [step1Info, setStep1Info] = useState<{
+    processName: string;
+    technicianName: string | null;
+  } | null>(null);
+  const [loadingStep1Info, setLoadingStep1Info] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen || !workOrderId) {
+      setShowRepetitionConfirm(false);
+      setStep1Info(null);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingStep1Info(true);
+    workOrderService
+      .getById(workOrderId)
+      .then((wo) => {
+        if (cancelled) return;
+        const sorted = [...(wo.processes || [])].sort((a, b) => a.sequence - b.sequence);
+        const firstStep = sorted[0];
+        if (firstStep) {
+          setStep1Info({
+            processName: firstStep.processName,
+            technicianName: firstStep.technician?.name || null,
+          });
+        } else {
+          setStep1Info(null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setStep1Info(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingStep1Info(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, workOrderId]);
 
   if (!isOpen) return null;
+
+  const handleCloseModal = () => {
+    if (submitting) return;
+    setShowRepetitionConfirm(false);
+    onClose();
+  };
 
   const handleApprove = async () => {
     setSubmitting(true);
@@ -75,6 +124,7 @@ export const VerifyWorkOrderModal: React.FC<VerifyWorkOrderModalProps> = ({
       });
       toast.success(t('verifyWorkOrder.repetitionSuccess'));
       setEvaluationNotes('');
+      setShowRepetitionConfirm(false);
       onComplete();
       onClose();
     } catch (err: any) {
@@ -123,7 +173,7 @@ export const VerifyWorkOrderModal: React.FC<VerifyWorkOrderModalProps> = ({
     <>
       {/* Overlay */}
       <div
-        onClick={onClose}
+        onClick={handleCloseModal}
         style={{
           position: 'fixed', inset: 0, zIndex: 9998,
           backgroundColor: 'rgba(0,0,0,0.45)',
@@ -162,15 +212,17 @@ export const VerifyWorkOrderModal: React.FC<VerifyWorkOrderModalProps> = ({
             </div>
           </div>
           <button
-            onClick={onClose}
+            type="button"
+            onClick={handleCloseModal}
+            disabled={submitting}
             style={{
               display: 'flex', alignItems: 'center', justifyContent: 'center',
               width: '32px', height: '32px', borderRadius: '8px',
               border: '1px solid var(--border-color)', backgroundColor: 'transparent',
-              cursor: 'pointer', color: 'var(--text-muted)',
+              cursor: submitting ? 'not-allowed' : 'pointer', color: 'var(--text-muted)',
               transition: 'all 0.15s ease',
             }}
-            onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)'; }}
+            onMouseEnter={(e) => { if (!submitting) e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)'; }}
             onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}
           >
             <X size={16} />
@@ -295,7 +347,8 @@ export const VerifyWorkOrderModal: React.FC<VerifyWorkOrderModalProps> = ({
 
           {/* Repetition Button */}
           <button
-            onClick={handleRepetition}
+            type="button"
+            onClick={() => setShowRepetitionConfirm(true)}
             disabled={submitting}
             style={{
               display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
@@ -324,18 +377,257 @@ export const VerifyWorkOrderModal: React.FC<VerifyWorkOrderModalProps> = ({
           backgroundColor: 'var(--bg-surface-muted)',
         }}>
           <button
-            onClick={onClose}
+            type="button"
+            onClick={handleCloseModal}
+            disabled={submitting}
             style={{
               padding: '8px 20px', borderRadius: '8px',
               border: '1px solid var(--border-color)',
               backgroundColor: 'transparent', color: 'var(--text-main)',
-              cursor: 'pointer', fontSize: '13px', fontWeight: 600,
+              cursor: submitting ? 'not-allowed' : 'pointer', fontSize: '13px', fontWeight: 600,
             }}
           >
             {t('verifyWorkOrder.cancel')}
           </button>
         </div>
       </div>
+
+      {/* Repetition Confirmation Alert Dialog */}
+      {showRepetitionConfirm && (
+        <>
+          <div
+            onClick={() => !submitting && setShowRepetitionConfirm(false)}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 10000,
+              backgroundColor: 'rgba(15, 23, 42, 0.6)',
+              backdropFilter: 'blur(3px)',
+              animation: 'fadeIn 0.15s ease',
+            }}
+          />
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="repetition-confirm-title"
+            style={{
+              position: 'fixed',
+              top: '50%',
+              left: '50%',
+              transform: 'translate(-50%, -50%)',
+              zIndex: 10001,
+              width: 'calc(100% - 24px)',
+              maxWidth: '460px',
+              maxHeight: '90dvh',
+              overflowY: 'auto',
+              borderRadius: '16px',
+              backgroundColor: 'var(--bg-card)',
+              border: '1px solid var(--border-color)',
+              boxShadow: '0 24px 60px rgba(0, 0, 0, 0.28)',
+              animation: 'scaleIn 0.15s ease',
+            }}
+          >
+            {/* Header */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                padding: '18px 22px 14px',
+                borderBottom: '1px solid var(--border-subtle)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                <div
+                  style={{
+                    width: '38px',
+                    height: '38px',
+                    borderRadius: '10px',
+                    backgroundColor: 'rgba(239, 68, 68, 0.12)',
+                    color: 'var(--rose-600, #e11d48)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  <RotateCcw size={19} />
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <h3
+                    id="repetition-confirm-title"
+                    style={{ margin: 0, fontSize: '16px', fontWeight: 800, color: 'var(--text-heading)' }}
+                  >
+                    {t('verifyWorkOrder.repetitionConfirmTitle', 'Confirm Repetition')}
+                  </h3>
+                  <p style={{ margin: '2px 0 0', fontSize: '12px', color: 'var(--text-muted)' }}>
+                    {t('verifyWorkOrder.repetitionConfirmSubtitle', 'Restart workflow from initial process')}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => !submitting && setShowRepetitionConfirm(false)}
+                disabled={submitting}
+                aria-label={t('verifyWorkOrder.repetitionConfirmCancelBtn', 'Cancel')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: '36px',
+                  height: '36px',
+                  borderRadius: '8px',
+                  border: '1px solid var(--border-color)',
+                  backgroundColor: 'transparent',
+                  color: 'var(--text-muted)',
+                  cursor: submitting ? 'not-allowed' : 'pointer',
+                  flexShrink: 0,
+                }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <p style={{ margin: 0, fontSize: '13.5px', fontWeight: 600, color: 'var(--text-main)', lineHeight: 1.5 }}>
+                {t(
+                  'verifyWorkOrder.repetitionConfirmMessage',
+                  'Are you sure you want to mark this work order for repetition?',
+                )}
+              </p>
+
+              {/* Context Summary Card */}
+              <div
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: '10px',
+                  backgroundColor: 'var(--bg-surface)',
+                  border: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '7px',
+                  fontSize: '12.5px',
+                }}
+              >
+                <div style={{ color: 'var(--text-muted)' }}>
+                  {t('verifyWorkOrder.order', 'Order')}:{' '}
+                  <strong style={{ color: 'var(--text-heading)' }}>{folioNumber}</strong>
+                  {patient && <span> ({patient})</span>}
+                </div>
+                <div style={{ color: 'var(--text-muted)' }}>
+                  {t('verifyWorkOrder.repetitionConfirmStageLabel', 'Verification Stage')}:{' '}
+                  <strong style={{ color: 'var(--text-heading)' }}>{processName}</strong>
+                </div>
+                <div style={{ color: 'var(--text-muted)' }}>
+                  {t('verifyWorkOrder.repetitionConfirmProcessLabel', 'Process to Restart (Step 1)')}:{' '}
+                  <strong style={{ color: 'var(--text-heading)' }}>
+                    {loadingStep1Info ? '...' : step1Info?.processName || '—'}
+                  </strong>
+                </div>
+                <div style={{ color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                  <span>{t('verifyWorkOrder.repetitionConfirmTechnicianLabel', 'Assigned Technician (Will be Notified)')}:</span>
+                  {loadingStep1Info ? (
+                    <strong style={{ color: 'var(--text-heading)' }}>...</strong>
+                  ) : step1Info?.technicianName ? (
+                    <UserRoleBadge role="technician" name={step1Info.technicianName} />
+                  ) : (
+                    <strong style={{ color: 'var(--text-heading)' }}>—</strong>
+                  )}
+                </div>
+              </div>
+
+              {/* Impact Warning Callout */}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: '10px',
+                  padding: '12px 14px',
+                  borderRadius: '10px',
+                  backgroundColor: 'rgba(239, 68, 68, 0.08)',
+                  border: '1px solid rgba(239, 68, 68, 0.25)',
+                }}
+              >
+                <AlertTriangle size={18} style={{ color: 'var(--rose-600, #e11d48)', flexShrink: 0, marginTop: '2px' }} />
+                <div style={{ fontSize: '12px', color: 'var(--text-main)', lineHeight: 1.45 }}>
+                  <strong style={{ color: 'var(--rose-600, #e11d48)' }}>
+                    {t('verifyWorkOrder.repetitionConfirmWarningTitle', 'What happens next:')}{' '}
+                  </strong>
+                  {t(
+                    'verifyWorkOrder.repetitionConfirmWarningText',
+                    'Initiating a repetition will restart the selected process from Step 1 and trigger an instant notification to the originally assigned technician, placing it back in their Work Queue. Previously completed process history and work time records will be preserved.',
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Footer */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'flex-end',
+                gap: '10px',
+                flexWrap: 'wrap',
+                padding: '14px 22px',
+                borderTop: '1px solid var(--border-subtle)',
+                backgroundColor: 'var(--bg-surface-muted)',
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setShowRepetitionConfirm(false)}
+                disabled={submitting}
+                className="btn btn-secondary"
+                style={{
+                  minHeight: '42px',
+                  padding: '9px 18px',
+                  borderRadius: '8px',
+                  fontSize: '13px',
+                  fontWeight: 600,
+                }}
+              >
+                {t('verifyWorkOrder.repetitionConfirmCancelBtn', 'Cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={handleRepetition}
+                disabled={submitting}
+                style={{
+                  minHeight: '42px',
+                  padding: '9px 18px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  backgroundColor: 'var(--rose-600, #e11d48)',
+                  color: '#ffffff',
+                  cursor: submitting ? 'wait' : 'pointer',
+                  fontSize: '13px',
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '7px',
+                  opacity: submitting ? 0.75 : 1,
+                }}
+              >
+                {submitting ? (
+                  <>
+                    <Loader size={15} style={{ animation: 'spin 1s linear infinite' }} />
+                    <span>{t('verifyWorkOrder.repetitionConfirming', 'Initiating Repetition...')}</span>
+                  </>
+                ) : (
+                  <>
+                    <RotateCcw size={15} />
+                    <span>{t('verifyWorkOrder.repetitionConfirmBtn', 'Confirm Repetition')}</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </>
+      )}
     </>
   );
 };

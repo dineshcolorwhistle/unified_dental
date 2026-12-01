@@ -598,3 +598,85 @@ export function extractRepetitionCycles(workOrder: any) {
     };
   });
 }
+
+function parseDurationSecondsFromAuditNote(notes?: string | null): number {
+  if (!notes) return 0;
+  const match = notes.match(/Active time:\s*(.+?)\.?$/i);
+  if (!match) return 0;
+  const durationText = match[1].trim();
+  let seconds = 0;
+  const hMatch = durationText.match(/(\d+)\s*(?:hours?|hrs?|h)\b/i);
+  const mMatch = durationText.match(/(\d+)\s*(?:minutes?|mins?|m)\b/i);
+  const sMatch = durationText.match(/(\d+)\s*(?:seconds?|secs?|s)\b/i);
+  if (hMatch) seconds += parseInt(hMatch[1], 10) * 3600;
+  if (mMatch) seconds += parseInt(mMatch[1], 10) * 60;
+  if (sMatch) seconds += parseInt(sMatch[1], 10);
+  return seconds;
+}
+
+function isResetBoundaryAuditLog(log: { action?: string | null; notes?: string | null }): boolean {
+  const action = (log.action || '').toUpperCase();
+  const notes = log.notes || '';
+  return (
+    action === 'REPETITION_RESET' ||
+    action === 'REWORK_ASSIGNED' ||
+    action === 'VERIFICATION_RESET' ||
+    /repetition(?:\s+cycle\s+#\d+)?\s+initiated/i.test(notes) ||
+    /rework cycle/i.test(notes) ||
+    /rework initiated/i.test(notes)
+  );
+}
+
+/**
+ * Compute cumulative completed work seconds and execution count for a single process step,
+ * retaining persisted priorActiveDuration/priorCompletedCount across repetitions/reworks
+ * (with legacy fallback reconstruction from activityLogs when prior fields are 0).
+ */
+export function getProcessCompletedWorkStats(proc: {
+  status?: string;
+  totalActiveDuration?: number;
+  priorActiveDuration?: number;
+  priorCompletedCount?: number;
+  activityLogs?: Array<{ action?: string; notes?: string | null; timestamp: string | Date }>;
+}): {
+  totalSeconds: number;
+  totalCount: number;
+} {
+  let priorSeconds = proc.priorActiveDuration || 0;
+  let priorCount = proc.priorCompletedCount || 0;
+
+  if (priorCount === 0 && priorSeconds === 0 && Array.isArray(proc.activityLogs) && proc.activityLogs.length > 0) {
+    const sortedLogs = [...proc.activityLogs].sort(
+      (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
+    );
+    let latestResetMs: number | null = null;
+    for (const log of sortedLogs) {
+      if (isResetBoundaryAuditLog(log)) {
+        const ts = new Date(log.timestamp).getTime();
+        if (latestResetMs === null || ts > latestResetMs) {
+          latestResetMs = ts;
+        }
+      }
+    }
+    if (latestResetMs !== null) {
+      for (const log of sortedLogs) {
+        const ts = new Date(log.timestamp).getTime();
+        if (ts > latestResetMs) continue;
+        const action = (log.action || '').toUpperCase();
+        if (action === 'COMPLETE' || action === 'VERIFICATION_APPROVED') {
+          priorSeconds += parseDurationSecondsFromAuditNote(log.notes);
+          priorCount += 1;
+        }
+      }
+    }
+  }
+
+  const isCurrentlyCompleted = proc.status === 'COMPLETED';
+  const currentSeconds = isCurrentlyCompleted ? proc.totalActiveDuration || 0 : 0;
+  const currentCount = isCurrentlyCompleted ? 1 : 0;
+
+  return {
+    totalSeconds: priorSeconds + currentSeconds,
+    totalCount: priorCount + currentCount,
+  };
+}

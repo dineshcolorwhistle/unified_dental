@@ -28,6 +28,8 @@ export interface WorkOrderProcessItem {
   endedAt?: string | null;
   lastPausedAt?: string | null;
   totalActiveDuration?: number;
+  priorActiveDuration?: number;
+  priorCompletedCount?: number;
   pauseCount?: number;
   totalPauseDuration?: number;
   reworkCount?: number;
@@ -164,6 +166,8 @@ export interface WorkOrderListItem {
   repetitionCount?: number;
   repetitionActive?: boolean;
   repetitionCycles?: RepetitionCycleItem[];
+  totalCompletedWorkTimeSeconds?: number;
+  totalCompletedStepsCount?: number;
   myProcess?: WorkOrderProcessItem | null;
   createdById: string;
   createdAt: string;

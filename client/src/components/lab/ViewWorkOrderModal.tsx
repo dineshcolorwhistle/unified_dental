@@ -8,7 +8,6 @@ import {
   Layers,
   DollarSign,
   Clock,
-  ShieldCheck,
   CheckCircle2,
   AlertCircle,
   MessageSquare,
@@ -25,9 +24,6 @@ import {
   Check,
   RotateCcw,
   Repeat,
-  Play,
-  Pause,
-  Lock,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -39,14 +35,18 @@ import {
 } from '../../services/workOrderService';
 import { paymentMethodService, PaymentMethodItem } from '../../services/paymentMethodService';
 import { formatDate, formatDateTime, formatTime, formatCurrency } from '../../core/utils/dateUtils';
-import { formatAuditLog, extractReworkCycles, extractRepetitionCycles } from '../../core/utils/auditUtils';
+import {
+  formatAuditLog,
+  extractReworkCycles,
+  extractRepetitionCycles,
+  getProcessCompletedWorkStats,
+} from '../../core/utils/auditUtils';
 import { useToast } from '../../core/context/ToastContext';
 import { useAuth } from '../../core/context/AuthContext';
 import { useNotifications } from '../../core/context/NotificationContext';
 import { Tooltip } from '../common/Tooltip';
 import { WorkOrderChatTab } from './WorkOrderChatTab';
 import { EditWorkOrderModal } from './EditWorkOrderModal';
-import { VerifyWorkOrderModal } from './VerifyWorkOrderModal';
 import { UserRoleBadge } from '../common/UserRoleBadge';
 import { VerificationBadge } from '../common/VerificationBadge';
 
@@ -164,72 +164,6 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
 
   // Processes tab state
   const [expandedAuditProcessId, setExpandedAuditProcessId] = useState<string | null>(null);
-  const [actionLoadingProcessId, setActionLoadingProcessId] = useState<string | null>(null);
-  const [verifyModalProcess, setVerifyModalProcess] = useState<{
-    processId: string;
-    processName: string;
-    processType: string;
-  } | null>(null);
-
-  const handleStartStep = async (processId: string) => {
-    if (!targetId) return;
-    setActionLoadingProcessId(processId);
-    try {
-      await workOrderService.startProcess(targetId, processId);
-      toast.success(t('technician.alerts.processStarted', { defaultValue: 'Process started successfully' }));
-      fetchFullOrder(true);
-      if (onOrderUpdated) onOrderUpdated();
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || t('technician.errors.actionFailed', { defaultValue: 'Action failed' }));
-    } finally {
-      setActionLoadingProcessId(null);
-    }
-  };
-
-  const handlePauseStep = async (processId: string) => {
-    if (!targetId) return;
-    setActionLoadingProcessId(processId);
-    try {
-      await workOrderService.pauseProcess(targetId, processId);
-      toast.success(t('technician.alerts.processPaused', { defaultValue: 'Process paused' }));
-      fetchFullOrder(true);
-      if (onOrderUpdated) onOrderUpdated();
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || t('technician.errors.actionFailed', { defaultValue: 'Action failed' }));
-    } finally {
-      setActionLoadingProcessId(null);
-    }
-  };
-
-  const handleResumeStep = async (processId: string) => {
-    if (!targetId) return;
-    setActionLoadingProcessId(processId);
-    try {
-      await workOrderService.resumeProcess(targetId, processId);
-      toast.success(t('technician.alerts.processResumed', { defaultValue: 'Process resumed' }));
-      fetchFullOrder(true);
-      if (onOrderUpdated) onOrderUpdated();
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || t('technician.errors.actionFailed', { defaultValue: 'Action failed' }));
-    } finally {
-      setActionLoadingProcessId(null);
-    }
-  };
-
-  const handleCompleteStep = async (processId: string) => {
-    if (!targetId) return;
-    setActionLoadingProcessId(processId);
-    try {
-      await workOrderService.completeProcess(targetId, processId);
-      toast.success(t('technician.alerts.processCompleted', { defaultValue: 'Process completed! Next step notified.' }));
-      fetchFullOrder(true);
-      if (onOrderUpdated) onOrderUpdated();
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || t('technician.errors.actionFailed', { defaultValue: 'Action failed' }));
-    } finally {
-      setActionLoadingProcessId(null);
-    }
-  };
 
   // Payment tab state
   const [isRecordPaymentOpen, setIsRecordPaymentOpen] = useState(false);
@@ -352,12 +286,26 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
   const currentStepNum = currentProcess ? sortedProcesses.indexOf(currentProcess) + 1 : 0;
   const totalSteps = sortedProcesses.length;
 
-  // Calculate Total Completed Work Time
+  // Calculate Total Completed Work Time (retaining prior completed time across repetitions/reworks)
   const completedProcesses = sortedProcesses.filter((p) => p.status === 'COMPLETED');
-  const totalSeconds = completedProcesses.reduce(
-    (acc, p) => acc + (p.totalActiveDuration || 0),
-    0,
+  const clientWorkTimeSummary = sortedProcesses.reduce(
+    (acc, p) => {
+      const stats = getProcessCompletedWorkStats(p);
+      return {
+        totalSeconds: acc.totalSeconds + stats.totalSeconds,
+        totalCount: acc.totalCount + stats.totalCount,
+      };
+    },
+    { totalSeconds: 0, totalCount: 0 },
   );
+  const totalSeconds =
+    typeof currentWO?.totalCompletedWorkTimeSeconds === 'number'
+      ? currentWO.totalCompletedWorkTimeSeconds
+      : clientWorkTimeSummary.totalSeconds;
+  const totalCompletedExecutions =
+    typeof currentWO?.totalCompletedStepsCount === 'number'
+      ? currentWO.totalCompletedStepsCount
+      : clientWorkTimeSummary.totalCount;
   const totalMinutes = Math.round(totalSeconds / 60);
   const formattedWorkTime = totalMinutes >= 60
     ? `${Math.floor(totalMinutes / 60)}h ${totalMinutes % 60}m`
@@ -1822,8 +1770,8 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                         </div>
                         <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
                           {t('workOrders.viewModal.processesTab.calculatedSubtitle', {
-                            count: completedProcesses.length,
-                            defaultValue: `Calculated from completed processes & verification steps (${completedProcesses.length} completed)`,
+                            count: totalCompletedExecutions,
+                            defaultValue: `Calculated from completed processes & verification steps (${totalCompletedExecutions} completed)`,
                           })}
                         </div>
                       </div>
@@ -1895,7 +1843,7 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                         WebkitOverflowScrolling: 'touch',
                       }}
                     >
-                      <table style={{ width: '100%', minWidth: '680px', borderCollapse: 'collapse', fontSize: '13px' }}>
+                      <table style={{ width: '100%', minWidth: '560px', borderCollapse: 'collapse', fontSize: '13px' }}>
                         <thead>
                           <tr
                             style={{
@@ -1918,9 +1866,6 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                             </th>
                             <th style={{ padding: '12px 14px', fontWeight: 700, color: 'var(--text-muted)', width: '130px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                               {t('workOrders.viewModal.processesTab.status', 'Status')}
-                            </th>
-                            <th style={{ padding: '12px 14px', fontWeight: 700, color: 'var(--text-muted)', width: '160px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                              {t('workOrders.viewModal.processesTab.actions', 'Actions')}
                             </th>
                           </tr>
                         </thead>
@@ -2044,221 +1989,15 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                                       </span>
                                     </button>
                                   </td>
-                                   <td style={{ padding: '12px 14px', width: '130px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                  <td style={{ padding: '12px 14px', width: '130px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                                     {getStepStatusBadge(proc.status, proc.reworkActive)}
-                                  </td>
-                                  <td style={{ padding: '12px 14px', width: '160px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                                    {(() => {
-                                      const isProcReady = sortedProcesses
-                                        .filter((p) => p.sequence < proc.sequence)
-                                        .every((p) => p.status === 'COMPLETED');
-                                      const isLoadingThis = actionLoadingProcessId === proc.id;
-
-                                      if (proc.status === 'COMPLETED') {
-                                        return (
-                                          <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
-                                            <span style={{
-                                              display: 'inline-flex',
-                                              alignItems: 'center',
-                                              gap: '4px',
-                                              fontSize: '11px',
-                                              fontWeight: 700,
-                                              color: '#10b981',
-                                            }}>
-                                              <CheckCircle2 size={13} />
-                                              <span>{t('technician.status.completed', 'Completed')}</span>
-                                            </span>
-                                            {proc.endedAt && (
-                                              <span style={{ fontSize: '10px', fontWeight: 500, color: 'var(--text-muted)' }}>
-                                                {formatDateTime(proc.endedAt)}
-                                              </span>
-                                            )}
-                                          </div>
-                                        );
-                                      }
-
-                                      if (proc.status === 'IN_PROGRESS') {
-                                        if (isInt || isExt) {
-                                          return (
-                                            <button
-                                              type="button"
-                                              onClick={() => setVerifyModalProcess({
-                                                processId: proc.id,
-                                                processName: proc.processName,
-                                                processType: proc.processType,
-                                              })}
-                                              style={{
-                                                display: 'inline-flex',
-                                                alignItems: 'center',
-                                                gap: '5px',
-                                                padding: '4px 10px',
-                                                borderRadius: '6px',
-                                                border: 'none',
-                                                backgroundColor: '#10b981',
-                                                color: '#ffffff',
-                                                fontSize: '11px',
-                                                fontWeight: 700,
-                                                cursor: 'pointer',
-                                              }}
-                                            >
-                                              <ShieldCheck size={12} />
-                                              <span>{t('dashboard.labAdmin.endVerification', 'End Process')}</span>
-                                            </button>
-                                          );
-                                        }
-
-                                        return (
-                                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                                            <button
-                                              type="button"
-                                              onClick={() => handlePauseStep(proc.id)}
-                                              disabled={isLoadingThis}
-                                              style={{
-                                                display: 'inline-flex',
-                                                alignItems: 'center',
-                                                gap: '4px',
-                                                padding: '4px 8px',
-                                                borderRadius: '6px',
-                                                border: '1px solid #fde68a',
-                                                backgroundColor: '#fef3c7',
-                                                color: '#d97706',
-                                                fontSize: '11px',
-                                                fontWeight: 700,
-                                                cursor: 'pointer',
-                                              }}
-                                            >
-                                              <Pause size={11} />
-                                              <span>{t('workOrders.viewModal.processesTab.pause', 'Pause')}</span>
-                                            </button>
-                                            <button
-                                              type="button"
-                                              onClick={() => handleCompleteStep(proc.id)}
-                                              disabled={isLoadingThis}
-                                              style={{
-                                                display: 'inline-flex',
-                                                alignItems: 'center',
-                                                gap: '4px',
-                                                padding: '4px 10px',
-                                                borderRadius: '6px',
-                                                border: 'none',
-                                                backgroundColor: '#10b981',
-                                                color: '#ffffff',
-                                                fontSize: '11px',
-                                                fontWeight: 700,
-                                                cursor: 'pointer',
-                                              }}
-                                            >
-                                              <CheckCircle2 size={12} />
-                                              <span>{t('workOrders.viewModal.processesTab.complete', 'Complete')}</span>
-                                            </button>
-                                          </div>
-                                        );
-                                      }
-
-                                      if (proc.status === 'PAUSED') {
-                                        return (
-                                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                                            <button
-                                              type="button"
-                                              onClick={() => handleResumeStep(proc.id)}
-                                              disabled={isLoadingThis}
-                                              style={{
-                                                display: 'inline-flex',
-                                                alignItems: 'center',
-                                                gap: '4px',
-                                                padding: '4px 8px',
-                                                borderRadius: '6px',
-                                                border: 'none',
-                                                backgroundColor: '#38bdf8',
-                                                color: '#ffffff',
-                                                fontSize: '11px',
-                                                fontWeight: 700,
-                                                cursor: 'pointer',
-                                              }}
-                                            >
-                                              <Play size={11} fill="currentColor" />
-                                              <span>{t('workOrders.viewModal.processesTab.resume', 'Resume')}</span>
-                                            </button>
-                                            <button
-                                              type="button"
-                                              onClick={() => handleCompleteStep(proc.id)}
-                                              disabled={isLoadingThis}
-                                              style={{
-                                                display: 'inline-flex',
-                                                alignItems: 'center',
-                                                gap: '4px',
-                                                padding: '4px 10px',
-                                                borderRadius: '6px',
-                                                border: 'none',
-                                                backgroundColor: '#10b981',
-                                                color: '#ffffff',
-                                                fontSize: '11px',
-                                                fontWeight: 700,
-                                                cursor: 'pointer',
-                                              }}
-                                            >
-                                              <CheckCircle2 size={12} />
-                                              <span>{t('workOrders.viewModal.processesTab.complete', 'Complete')}</span>
-                                            </button>
-                                          </div>
-                                        );
-                                      }
-
-                                      if (proc.status === 'NOT_STARTED') {
-                                        if (isProcReady) {
-                                          return (
-                                            <button
-                                              type="button"
-                                              onClick={() => handleStartStep(proc.id)}
-                                              disabled={isLoadingThis}
-                                              style={{
-                                                display: 'inline-flex',
-                                                alignItems: 'center',
-                                                gap: '5px',
-                                                padding: '4px 12px',
-                                                borderRadius: '6px',
-                                                border: 'none',
-                                                backgroundColor: isInt || isExt ? '#0284c7' : '#38bdf8',
-                                                color: '#ffffff',
-                                                fontSize: '11px',
-                                                fontWeight: 700,
-                                                cursor: isLoadingThis ? 'wait' : 'pointer',
-                                              }}
-                                            >
-                                              <Play size={11} fill="currentColor" />
-                                              <span>
-                                                {isInt || isExt
-                                                  ? t('dashboard.labAdmin.startVerification', 'Start Verification')
-                                                  : t('workOrders.viewModal.processesTab.startProcess', 'Start Process')}
-                                              </span>
-                                            </button>
-                                          );
-                                        }
-
-                                        return (
-                                          <span style={{
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            gap: '4px',
-                                            fontSize: '11px',
-                                            fontWeight: 600,
-                                            color: 'var(--text-muted)',
-                                          }}>
-                                            <Lock size={12} />
-                                            <span>{t('workOrders.viewModal.processesTab.waitingPrior', { n: proc.sequence, defaultValue: 'Waiting Prior' })}</span>
-                                          </span>
-                                        );
-                                      }
-
-                                      return null;
-                                    })()}
                                   </td>
                                 </tr>
 
                                 {/* Expanded Process Activity History */}
                                 {isAuditExpanded && (
                                   <tr>
-                                    <td colSpan={6} style={{ padding: '14px 20px', backgroundColor: 'var(--bg-surface)' }}>
+                                    <td colSpan={5} style={{ padding: '14px 20px', backgroundColor: 'var(--bg-surface)' }}>
                                       <div
                                         style={{
                                           borderRadius: '8px',
@@ -3524,26 +3263,6 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
             fetchFullOrder(false);
             if (onOrderUpdated) onOrderUpdated();
             setIsEditModalOpen(false);
-          }}
-        />
-      )}
-      {/* ─── VERIFY WORK ORDER MODAL ─────────── */}
-      {verifyModalProcess && currentWO && (
-        <VerifyWorkOrderModal
-          isOpen={Boolean(verifyModalProcess)}
-          onClose={() => setVerifyModalProcess(null)}
-          workOrderId={currentWO.id}
-          folioNumber={currentWO.folioNumber}
-          patient={currentWO.patient || ''}
-          processId={verifyModalProcess.processId}
-          processName={verifyModalProcess.processName}
-          processType={verifyModalProcess.processType}
-          doctorName={currentWO.doctor?.name}
-          doctorType={currentWO.doctor?.type}
-          onComplete={() => {
-            setVerifyModalProcess(null);
-            fetchFullOrder(true);
-            if (onOrderUpdated) onOrderUpdated();
           }}
         />
       )}
