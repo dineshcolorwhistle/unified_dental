@@ -309,6 +309,78 @@ export class VerificationEvaluateDto {
   @IsString()
   @IsOptional()
   notes?: string;
+
+  @ApiProperty({
+    enum: ['WORK_ORDER', 'TECHNICIAN_STEP'],
+    example: 'WORK_ORDER',
+    required: false,
+    description: 'Repetition scope when outcome is REPETITION',
+  })
+  @IsEnum(['WORK_ORDER', 'TECHNICIAN_STEP'] as const)
+  @IsOptional()
+  repetitionScope?: 'WORK_ORDER' | 'TECHNICIAN_STEP';
+
+  @ApiProperty({
+    example: '123e4567-e89b-12d3-a456-426614174000',
+    required: false,
+    description: 'Responsible technician ID for repetition tracking',
+  })
+  @IsUUID()
+  @IsOptional()
+  responsibleTechnicianId?: string;
+
+  @ApiProperty({
+    example: '123e4567-e89b-12d3-a456-426614174000',
+    required: false,
+    description: 'Starting process ID when repetitionScope is TECHNICIAN_STEP',
+  })
+  @IsUUID()
+  @IsOptional()
+  startFromProcessId?: string;
+}
+
+export class InitiateRepetitionDto {
+  @ApiProperty({
+    enum: ['WORK_ORDER', 'TECHNICIAN_STEP'],
+    example: 'WORK_ORDER',
+    required: false,
+    description: 'Full work order restart from Step 1 or targeted from a specific technician/step',
+  })
+  @IsEnum(['WORK_ORDER', 'TECHNICIAN_STEP'] as const)
+  @IsOptional()
+  scope?: 'WORK_ORDER' | 'TECHNICIAN_STEP';
+
+  @ApiProperty({
+    example: '123e4567-e89b-12d3-a456-426614174000',
+    required: false,
+    description: 'Identified responsible technician user ID',
+  })
+  @IsUUID()
+  @IsOptional()
+  responsibleTechnicianId?: string;
+
+  @ApiProperty({
+    example: '123e4567-e89b-12d3-a456-426614174000',
+    required: false,
+    description: 'Specific process step ID to restart from when scope is TECHNICIAN_STEP',
+  })
+  @IsUUID()
+  @IsOptional()
+  startFromProcessId?: string;
+
+  @ApiProperty({
+    example: '123e4567-e89b-12d3-a456-426614174000',
+    required: false,
+    description: 'Optional verification step ID that triggered this repetition',
+  })
+  @IsUUID()
+  @IsOptional()
+  verificationProcessId?: string;
+
+  @ApiProperty({ example: 'Margin discrepancy found on final check', required: false })
+  @IsString()
+  @IsOptional()
+  notes?: string;
 }
 
 export class InitiateReworkDto {

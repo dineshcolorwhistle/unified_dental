@@ -181,17 +181,23 @@ export function formatAuditLog(
       //    or "Repetition cycle #1 initiated by Admin from verification stage: Internal. Note: ..."
       else {
         const repMatch = rawNotes.match(
-          /^Repetition(?:\s+cycle\s+#(\d+))?\s+initiated by (.*?) from verification stage:\s*([^\.]+)\.?(?:\s*Note:\s*(.*))?$/i,
+          /^Repetition(?:\s+cycle\s+#(\d+))?\s+initiated by (.*?) from verification stage:\s*([^\.]+)\.?(?:\s*Responsible Technician:\s*([^\.]+)\.?)?(?:\s*Note:\s*(.*))?$/i,
         );
         if (repMatch) {
           const cycle = repMatch[1];
           const initiator = repMatch[2].trim();
           let stage = repMatch[3].trim();
-          const noteExtra = repMatch[4] ? repMatch[4].trim() : '';
+          const respTech = repMatch[4] ? repMatch[4].trim() : '';
+          const noteExtra = repMatch[5] ? repMatch[5].trim() : '';
           if (isSpanish) {
             if (/^internal$/i.test(stage)) stage = 'Interna';
             if (/^external$/i.test(stage)) stage = 'Externa';
           }
+          const techFragment = respTech
+            ? isSpanish
+              ? ` Técnico responsable: ${respTech}.`
+              : ` Responsible Technician: ${respTech}.`
+            : '';
           const noteFragment = noteExtra
             ? isSpanish
               ? ` Nota: ${noteExtra}`
@@ -203,8 +209,8 @@ export function formatAuditLog(
               cycle,
               initiator,
               stage,
-              note: noteFragment,
-              defaultValue: `Repetition cycle #${cycle} initiated by ${initiator} from verification stage: ${stage}.${noteFragment}`,
+              note: `${techFragment}${noteFragment}`,
+              defaultValue: `Repetition cycle #${cycle} initiated by ${initiator} from verification stage: ${stage}.${techFragment}${noteFragment}`,
             });
           } else {
             notesText = t('technician.auditLog.notes.repetitionCycleInitiated', {
@@ -466,7 +472,7 @@ export function extractRepetitionCycles(workOrder: any) {
       if (!isRepAction) continue;
 
       const match = rawNotes.match(
-        /^Repetition(?:\s+cycle\s+#(\d+))?\s+initiated by (.*?) from verification stage:\s*([^\.]+)\.?(?:\s*Note:\s*(.*))?$/i,
+        /^Repetition(?:\s+cycle\s+#(\d+))?\s+initiated by (.*?) from verification stage:\s*([^\.]+)\.?(?:\s*Responsible Technician:\s*[^\.]+)?\.?(?:\s*Note:\s*(.*))?$/i,
       );
       const parsedCycle = match && match[1] ? parseInt(match[1], 10) : null;
       const initiatedBy = log.user?.name || (match ? match[2].trim() : 'Admin');

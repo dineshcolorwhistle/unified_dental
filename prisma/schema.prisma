@@ -294,6 +294,7 @@ model User {
   assignedWorkOrderProcesses WorkOrderProcess[] @relation("WorkOrderProcessTechnician")
   workOrderRepetitionsInitiated WorkOrderRepetition[] @relation("WorkOrderRepetitionInitiatedBy")
   workOrderRepetitionsStep1     WorkOrderRepetition[] @relation("WorkOrderRepetitionStep1Technician")
+  workOrderRepetitionsResponsible WorkOrderRepetition[] @relation("WorkOrderRepetitionResponsibleTechnician")
   workOrderNotes             WorkOrderNote[]
   processActivityLogs        ProcessActivityLog[]
   workOrderPayments          WorkOrderPayment[]
@@ -836,6 +837,8 @@ model WorkOrderProcess {
   totalPauseDuration  Int                @default(0) @map("total_pause_duration")
   reworkCount         Int                @default(0) @map("rework_count")
   reworkActive        Boolean            @default(false) @map("rework_active")
+  repetitionCount     Int                @default(0) @map("repetition_count")
+  repetitionActive    Boolean            @default(false) @map("repetition_active")
   createdAt           DateTime           @default(now()) @map("created_at")
   updatedAt           DateTime           @updatedAt @map("updated_at")
 
@@ -852,27 +855,34 @@ model WorkOrderProcess {
 }
 
 model WorkOrderRepetition {
-  id                  String    @id @default(uuid())
-  workOrderId         String    @map("work_order_id")
-  cycleNumber         Int       @map("cycle_number")
-  triggeringProcessId String?   @map("triggering_process_id")
-  triggeringStage     String    @map("triggering_stage")
-  initiatedById       String?   @map("initiated_by_id")
-  step1ProcessName    String?   @map("step1_process_name")
-  step1TechnicianId   String?   @map("step1_technician_id")
-  notes               String?
-  status              String    @default("Not Started")
-  initiatedAt         DateTime  @default(now()) @map("initiated_at")
-  completedAt         DateTime? @map("completed_at")
-  approvedAt          DateTime? @map("approved_at")
-  createdAt           DateTime  @default(now()) @map("created_at")
-  updatedAt           DateTime  @updatedAt @map("updated_at")
+  id                      String    @id @default(uuid())
+  workOrderId             String    @map("work_order_id")
+  cycleNumber             Int       @map("cycle_number")
+  triggeringProcessId     String?   @map("triggering_process_id")
+  triggeringStage         String    @map("triggering_stage")
+  initiatedById           String?   @map("initiated_by_id")
+  step1ProcessName        String?   @map("step1_process_name")
+  step1TechnicianId       String?   @map("step1_technician_id")
+  responsibleTechnicianId String?   @map("responsible_technician_id")
+  affectedTechnicianIds   String[]  @default([]) @map("affected_technician_ids")
+  resetProcessIds         String[]  @default([]) @map("reset_process_ids")
+  resetSteps              Json?     @default("[]") @map("reset_steps")
+  repetitionScope         String    @default("WORK_ORDER") @map("repetition_scope")
+  notes                   String?
+  status                  String    @default("Not Started")
+  initiatedAt             DateTime  @default(now()) @map("initiated_at")
+  completedAt             DateTime? @map("completed_at")
+  approvedAt              DateTime? @map("approved_at")
+  createdAt               DateTime  @default(now()) @map("created_at")
+  updatedAt               DateTime  @updatedAt @map("updated_at")
 
-  workOrder       WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
-  initiatedBy     User?     @relation("WorkOrderRepetitionInitiatedBy", fields: [initiatedById], references: [id], onDelete: SetNull)
-  step1Technician User?     @relation("WorkOrderRepetitionStep1Technician", fields: [step1TechnicianId], references: [id], onDelete: SetNull)
+  workOrder             WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  initiatedBy           User?     @relation("WorkOrderRepetitionInitiatedBy", fields: [initiatedById], references: [id], onDelete: SetNull)
+  step1Technician       User?     @relation("WorkOrderRepetitionStep1Technician", fields: [step1TechnicianId], references: [id], onDelete: SetNull)
+  responsibleTechnician User?     @relation("WorkOrderRepetitionResponsibleTechnician", fields: [responsibleTechnicianId], references: [id], onDelete: SetNull)
 
   @@index([workOrderId])
+  @@index([responsibleTechnicianId])
   @@map("work_order_repetitions")
 }
 

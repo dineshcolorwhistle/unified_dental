@@ -14,7 +14,7 @@ import {
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { WorkOrdersService } from './work-orders.service';
-import { AddWorkOrderNoteDto, CreateWorkOrderDto, InitiateReworkDto, QueryWorkOrdersDto, RecordWorkOrderPaymentDto, SendWorkOrderChatMessageDto, UpdateWorkOrderDto, VerificationEvaluateDto } from './dto';
+import { AddWorkOrderNoteDto, CreateWorkOrderDto, InitiateRepetitionDto, InitiateReworkDto, QueryWorkOrdersDto, RecordWorkOrderPaymentDto, SendWorkOrderChatMessageDto, UpdateWorkOrderDto, VerificationEvaluateDto } from './dto';
 import { CurrentUser, AuthenticatedUser } from '../../../shared/common/decorators/current-user.decorator';
 import { RequireModule } from '../../../core/modules/decorators/require-module.decorator';
 import { ModuleGuard } from '../../../core/modules/guards/module.guard';
@@ -52,9 +52,18 @@ export class WorkOrdersController {
   }
 
   @Get('admin/dashboard')
-  @ApiOperation({ summary: 'Get Lab Admin dashboard: KPIs, alerts, in-progress, verification orders' })
+  @ApiOperation({ summary: 'Get Lab Admin dashboard: KPIs, priority tasks, technician activity, and repetition WOs' })
   getLabAdminDashboard(@CurrentUser() user: AuthenticatedUser) {
     return this.workOrdersService.getLabAdminDashboard(user.activeTenantId, user);
+  }
+
+  @Get('admin/technician/:technicianId/activity')
+  @ApiOperation({ summary: 'Get detailed technician activity, reworks, repetitions, and assigned work orders' })
+  getTechnicianActivityDetail(
+    @Param('technicianId') technicianId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.workOrdersService.getTechnicianActivityDetail(user.activeTenantId, user, technicianId);
   }
 
   @Get('technician/my-orders')
@@ -154,6 +163,16 @@ export class WorkOrdersController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.workOrdersService.initiateRework(user.activeTenantId, user, workOrderId, dto);
+  }
+
+  @Post(':id/repetition')
+  @ApiOperation({ summary: 'Initiate repetition on a work order (full WO or technician/step-targeted)' })
+  initiateRepetition(
+    @Param('id') workOrderId: string,
+    @Body() dto: InitiateRepetitionDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.workOrdersService.initiateRepetition(user.activeTenantId, user, workOrderId, dto);
   }
 
   @Post()

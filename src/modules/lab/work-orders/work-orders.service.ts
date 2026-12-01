@@ -11,7 +11,7 @@ import { NotificationsService } from '../../../core/notifications/notifications.
 import { NotificationsGateway } from '../../../core/notifications/notifications.gateway';
 import { FilesService } from '../../../core/files/files.service';
 import { AuthenticatedUser } from '../../../shared/common/decorators/current-user.decorator';
-import { CreateWorkOrderDto, InitiateReworkDto, QueryWorkOrdersDto, RecordWorkOrderPaymentDto, SendWorkOrderChatMessageDto, UpdateWorkOrderDto, VerificationEvaluateDto } from './dto';
+import { CreateWorkOrderDto, InitiateRepetitionDto, InitiateReworkDto, QueryWorkOrdersDto, RecordWorkOrderPaymentDto, SendWorkOrderChatMessageDto, UpdateWorkOrderDto, VerificationEvaluateDto } from './dto';
 import { generateFolioNumber } from './utils/folio.util';
 import { parseCalendarDate, startOfDayInTz, endOfDayInTz, DEFAULT_TIMEZONE } from '../../../shared/common/utils/timezone.util';
 import { DoctorType, ProcessStatus, ProcessType, UserStatus, WorkOrderStatus } from '@prisma/client';
@@ -942,6 +942,7 @@ export class WorkOrdersService {
           include: {
             initiatedBy: { select: { id: true, name: true, email: true } },
             step1Technician: { select: { id: true, name: true, email: true } },
+            responsibleTechnician: { select: { id: true, name: true, email: true } },
           },
         },
         notesHistory: {
@@ -1144,6 +1145,10 @@ export class WorkOrdersService {
           where: { id: workOrderId, repetitionActive: true },
           data: { repetitionActive: false },
         });
+        await tx.workOrderProcess.updateMany({
+          where: { workOrderId, repetitionActive: true },
+          data: { repetitionActive: false },
+        });
       }
       return;
     }
@@ -1170,6 +1175,10 @@ export class WorkOrdersService {
         where: { id: workOrderId, repetitionActive: true },
         data: { repetitionActive: false },
       });
+      await tx.workOrderProcess.updateMany({
+        where: { workOrderId, repetitionActive: true },
+        data: { repetitionActive: false },
+      });
       return;
     }
 
@@ -1181,10 +1190,23 @@ export class WorkOrdersService {
       const triggerSeq = triggerProc ? triggerProc.sequence : null;
       const verSeq = options?.verificationSequence ?? 0;
 
+      const resetProcIds: string[] = Array.isArray(openRep.resetProcessIds)
+        ? openRep.resetProcessIds
+        : [];
+      const maxResetSeq = resetProcIds.length > 0
+        ? Math.max(
+            ...sortedProcs
+              .filter((p) => resetProcIds.includes(p.id))
+              .map((p) => p.sequence),
+            0,
+          )
+        : null;
+
       const reachedTriggerStage =
         Boolean(options?.allCompleted) ||
         Boolean(openRep.triggeringProcessId && options?.verificationProcessId === openRep.triggeringProcessId) ||
-        (triggerSeq !== null && verSeq >= triggerSeq);
+        (triggerSeq !== null && verSeq >= triggerSeq) ||
+        (triggerSeq === null && maxResetSeq !== null && verSeq >= maxResetSeq);
 
       if (reachedTriggerStage) {
         const lastCompletedBeforeVerif = [...sortedProcs]
@@ -1202,6 +1224,10 @@ export class WorkOrdersService {
 
         await tx.workOrder.updateMany({
           where: { id: workOrderId, repetitionActive: true },
+          data: { repetitionActive: false },
+        });
+        await tx.workOrderProcess.updateMany({
+          where: { workOrderId, repetitionActive: true },
           data: { repetitionActive: false },
         });
       }
@@ -1392,6 +1418,7 @@ export class WorkOrdersService {
           if (effectiveStatus === 'Not Started' && anyStepActiveOrDone) {
             effectiveStatus = 'In Progress';
           }
+          const rawResetSteps = Array.isArray(rep.resetSteps) ? rep.resetSteps : [];
           return {
             id: rep.id,
             cycleNumber: rep.cycleNumber,
@@ -1405,6 +1432,19 @@ export class WorkOrdersService {
             step1ProcessName: rep.step1ProcessName || step1?.processName || null,
             step1Technician: rep.step1Technician?.name || step1?.technician?.name || '—',
             step1TechnicianId: rep.step1TechnicianId || step1?.technicianId || null,
+            responsibleTechnician:
+              rep.responsibleTechnician?.name ||
+              rep.step1Technician?.name ||
+              step1?.technician?.name ||
+              '—',
+            responsibleTechnicianId:
+              rep.responsibleTechnicianId || rep.step1TechnicianId || step1?.technicianId || null,
+            affectedTechnicianIds: Array.isArray(rep.affectedTechnicianIds)
+              ? rep.affectedTechnicianIds
+              : [],
+            resetProcessIds: Array.isArray(rep.resetProcessIds) ? rep.resetProcessIds : [],
+            resetSteps: rawResetSteps,
+            repetitionScope: rep.repetitionScope || 'WORK_ORDER',
             notes: rep.notes || null,
             completionDateTime: rep.completedAt ? new Date(rep.completedAt).toISOString() : null,
             approvalDateTime: rep.approvedAt ? new Date(rep.approvedAt).toISOString() : null,
@@ -2320,10 +2360,14 @@ export class WorkOrdersService {
                 sequence: true,
                 processName: true,
                 status: true,
-              startedAt: true,
-              endedAt: true,
+                startedAt: true,
+                endedAt: true,
                 technicianId: true,
                 totalActiveDuration: true,
+                reworkActive: true,
+                reworkCount: true,
+                repetitionActive: true,
+                repetitionCount: true,
               },
             },
           },
@@ -2387,8 +2431,8 @@ export class WorkOrdersService {
           isReadyToStart,
           reworkActive: Boolean(ap.reworkActive),
           reworkCount: ap.reworkCount || 0,
-          repetitionActive: Boolean(wo.repetitionActive),
-          repetitionCount: wo.repetitionCount || 0,
+          repetitionActive: Boolean(ap.repetitionActive || wo.repetitionActive),
+          repetitionCount: Math.max(ap.repetitionCount || 0, wo.repetitionCount || 0),
           doctorName: wo.doctor?.name,
           clinicName: wo.doctor?.clinicName,
           createdAt: wo.createdAt,
@@ -2491,6 +2535,8 @@ export class WorkOrdersService {
               totalActiveDuration: true,
               reworkActive: true,
               reworkCount: true,
+              repetitionActive: true,
+              repetitionCount: true,
               technician: { select: { id: true, name: true } },
               doctor: { select: { id: true, name: true, clinicName: true } },
             },
@@ -2764,6 +2810,21 @@ export class WorkOrdersService {
       throw new ForbiddenException('You are not assigned to this process step.');
     }
 
+    if (currentProcess.processType === ProcessType.EXTERNAL_VERIFICATION) {
+      const assignedDocId = currentProcess.doctorId || workOrder.doctorId;
+      const doctorRecord = assignedDocId
+        ? await this.prisma.doctor.findFirst({ where: { id: assignedDocId, tenantId } })
+        : null;
+      if (doctorRecord?.type === DoctorType.LOCAL || !doctorRecord?.type) {
+        const isDefaultAdmin = await this.isBranchDefaultAdmin(actor, tenantId, workOrder.branchId);
+        if (!isDefaultAdmin) {
+          throw new ForbiddenException(
+            'Only the default administrator of this branch can pause external verification for local doctors.',
+          );
+        }
+      }
+    }
+
     if (currentProcess.status !== ProcessStatus.IN_PROGRESS) {
       throw new BadRequestException('Process is not currently in progress.');
     }
@@ -2870,6 +2931,21 @@ export class WorkOrdersService {
 
     if (!isAdmin && currentProcess.technicianId !== actor.id) {
       throw new ForbiddenException('You are not assigned to this process step.');
+    }
+
+    if (currentProcess.processType === ProcessType.EXTERNAL_VERIFICATION) {
+      const assignedDocId = currentProcess.doctorId || workOrder.doctorId;
+      const doctorRecord = assignedDocId
+        ? await this.prisma.doctor.findFirst({ where: { id: assignedDocId, tenantId } })
+        : null;
+      if (doctorRecord?.type === DoctorType.LOCAL || !doctorRecord?.type) {
+        const isDefaultAdmin = await this.isBranchDefaultAdmin(actor, tenantId, workOrder.branchId);
+        if (!isDefaultAdmin) {
+          throw new ForbiddenException(
+            'Only the default administrator of this branch can resume external verification for local doctors.',
+          );
+        }
+      }
     }
 
     if (currentProcess.status !== ProcessStatus.PAUSED) {
@@ -3021,6 +3097,7 @@ export class WorkOrdersService {
           lastPausedAt: null,
           totalActiveDuration: finalActiveDuration,
           reworkActive: false,
+          repetitionActive: false,
         },
       });
 
@@ -3339,7 +3416,8 @@ export class WorkOrdersService {
   // ─── Lab Admin Dashboard ───────────────────────────────────
 
   /**
-   * Get Lab Admin Dashboard: KPIs, Pending Verification Alerts, In-Progress Orders, Verification Orders
+   * Get Lab Admin Dashboard: KPIs, Priority Tasks (Production & Verification Alerts),
+   * Technician Activity & Involvement, and Repetition Work Orders (WO)
    */
   async getLabAdminDashboard(tenantId: string, actor: AuthenticatedUser) {
     const isAdmin =
@@ -3353,17 +3431,27 @@ export class WorkOrdersService {
     const branchId = await this.resolveLabAdminBranch(actor, tenantId).catch(() => undefined);
     const isDefaultAdmin = branchId ? await this.isBranchDefaultAdmin(actor, tenantId, branchId) : true;
 
+    const branchInfo = branchId
+      ? await this.prisma.branch.findUnique({
+          where: { id: branchId },
+          select: { id: true, name: true, code: true },
+        })
+      : await this.prisma.branch.findFirst({
+          where: { tenantId, moduleKey: 'LAB', status: 'ACTIVE' },
+          select: { id: true, name: true, code: true },
+        });
+
     const baseWhere: any = {
       tenantId,
       status: { notIn: [WorkOrderStatus.COMPLETED, WorkOrderStatus.CANCELLED] },
     };
     if (branchId) baseWhere.branchId = branchId;
 
-    // Fetch all active work orders with processes
+    // Fetch all active work orders with processes & doctor phone
     const activeOrders = await this.prisma.workOrder.findMany({
       where: baseWhere,
       include: {
-        doctor: { select: { id: true, name: true, type: true, clinicName: true } },
+        doctor: { select: { id: true, name: true, type: true, clinicName: true, phone: true } },
         prosthesisType: { select: { id: true, name: true } },
         processes: {
           orderBy: { sequence: 'asc' },
@@ -3376,27 +3464,64 @@ export class WorkOrdersService {
       orderBy: { createdAt: 'desc' },
     });
 
-    // Completed today (tenant timezone)
+    // Completed today & all-time completed (tenant timezone)
     const todayStart = startOfDayInTz(new Date(), DEFAULT_TIMEZONE);
     const todayEnd = endOfDayInTz(new Date(), DEFAULT_TIMEZONE);
-    const completedToday = await this.prisma.workOrder.count({
-      where: {
-        tenantId,
-        ...(branchId ? { branchId } : {}),
-        status: WorkOrderStatus.COMPLETED,
-        updatedAt: { gte: todayStart, lte: todayEnd },
-      },
-    });
 
-    // Categorize
+    const [completedToday, allTimeCompleted, techStepsCompletedToday] = await Promise.all([
+      this.prisma.workOrder.count({
+        where: {
+          tenantId,
+          ...(branchId ? { branchId } : {}),
+          status: WorkOrderStatus.COMPLETED,
+          updatedAt: { gte: todayStart, lte: todayEnd },
+        },
+      }),
+      this.prisma.workOrder.count({
+        where: {
+          tenantId,
+          ...(branchId ? { branchId } : {}),
+          status: WorkOrderStatus.COMPLETED,
+        },
+      }),
+      this.prisma.processActivityLog.count({
+        where: {
+          action: 'COMPLETE',
+          timestamp: { gte: todayStart, lte: todayEnd },
+          workOrderProcess: {
+            processType: ProcessType.PRODUCTION,
+            isVerification: false,
+            workOrder: {
+              tenantId,
+              ...(branchId ? { branchId } : {}),
+              status: { not: WorkOrderStatus.CANCELLED },
+            },
+          },
+        },
+      }),
+    ]);
+
+    // Categorize KPI breakdowns, Production Tasks, and Verification Alerts
     const pendingVerificationAlerts: any[] = [];
     const myProductionTasks: any[] = [];
-    const inProgressOrders: any[] = [];
-    const verificationOrders: any[] = [];
+
+    let inProductionOrdersCount = 0;
+    let assignedOrdersCount = 0;
+    let createdOrdersCount = 0;
+
     let pendingVerificationsCount = 0;
+    let pendingInternalVerifications = 0;
+    let pendingExternalVerifications = 0;
+
     let pendingTechSteps = 0;
+    let pendingTechStepsAssigned = 0;
+    let pendingTechStepsUnassigned = 0;
 
     for (const wo of activeOrders) {
+      if (wo.status === WorkOrderStatus.IN_PROGRESS) inProductionOrdersCount++;
+      else if (wo.status === WorkOrderStatus.ASSIGNED) assignedOrdersCount++;
+      else if (wo.status === WorkOrderStatus.CREATED) createdOrdersCount++;
+
       const sortedProcs = [...wo.processes].sort((a, b) => a.sequence - b.sequence);
 
       // Check for production steps assigned to the logged-in admin
@@ -3405,7 +3530,8 @@ export class WorkOrdersService {
           p.processType === ProcessType.PRODUCTION &&
           !p.isVerification &&
           p.technicianId === actor.id &&
-          p.status !== ProcessStatus.COMPLETED
+          p.status !== ProcessStatus.COMPLETED &&
+          p.status !== ProcessStatus.CANCELLED
         ) {
           const isReadyToStart = sortedProcs
             .filter((prev) => prev.sequence < p.sequence)
@@ -3417,21 +3543,26 @@ export class WorkOrdersService {
             boxNumber: wo.boxNumber || null,
             patient: wo.patient || null,
             doctorName: wo.doctor?.name || null,
+            doctorPhone: wo.doctor?.phone || null,
             clinicName: wo.doctor?.clinicName || null,
             prosthesisName: wo.prosthesisType?.name || null,
+            qrToken: wo.qrToken || null,
             processId: p.id,
             processName: p.processName,
             sequence: p.sequence + 1,
+            totalSteps: sortedProcs.length,
             status: p.status,
             isReadyToStart,
             reworkActive: Boolean(p.reworkActive),
             reworkCount: p.reworkCount || 0,
-            repetitionActive: Boolean(wo.repetitionActive),
-            repetitionCount: wo.repetitionCount || 0,
+            repetitionActive: Boolean(p.repetitionActive || wo.repetitionActive),
+            repetitionCount: Math.max(p.repetitionCount || 0, wo.repetitionCount || 0),
             startedAt: p.startedAt,
             totalActiveDuration: p.totalActiveDuration,
             deliveryDate: wo.deliveryDate,
             color: wo.color,
+            createdAt: wo.createdAt,
+            updatedAt: p.updatedAt || wo.updatedAt,
           });
         }
       }
@@ -3444,6 +3575,8 @@ export class WorkOrdersService {
           !p.isVerification
         ) {
           pendingTechSteps++;
+          if (p.technicianId) pendingTechStepsAssigned++;
+          else pendingTechStepsUnassigned++;
         }
       }
 
@@ -3456,7 +3589,6 @@ export class WorkOrdersService {
         currentStep.processType === ProcessType.INTERNAL_VERIFICATION ||
         currentStep.processType === ProcessType.EXTERNAL_VERIFICATION;
 
-      // Check if all prior steps are completed
       const priorAllCompleted = sortedProcs
         .filter((p) => p.sequence < currentStep.sequence)
         .every((p) => p.status === ProcessStatus.COMPLETED);
@@ -3465,97 +3597,54 @@ export class WorkOrdersService {
         pendingVerificationsCount++;
 
         const isExtVerif = currentStep.processType === ProcessType.EXTERNAL_VERIFICATION;
+        if (isExtVerif) pendingExternalVerifications++;
+        else pendingInternalVerifications++;
+
         const assignedDoc = currentStep.doctor || wo.doctor;
         const docType = assignedDoc?.type || 'LOCAL';
 
-        // Alert banner: verification is NOT_STARTED OR (EXTERNAL_VERIFICATION and IN_PROGRESS awaiting conclusion)
+        // Keep NOT_STARTED, IN_PROGRESS, and PAUSED visible for BOTH Internal and External verifications
+        // so starting or pausing a verification never removes it from Priority Tasks & Alerts.
         if (
           currentStep.status === ProcessStatus.NOT_STARTED ||
-          (isExtVerif && currentStep.status === ProcessStatus.IN_PROGRESS)
+          currentStep.status === ProcessStatus.IN_PROGRESS ||
+          currentStep.status === ProcessStatus.PAUSED
         ) {
           pendingVerificationAlerts.push({
             workOrderId: wo.id,
             folioNumber: wo.folioNumber,
-            patient: wo.patient,
-            processId: currentStep.id,
-            processName: currentStep.processName,
-            processType: currentStep.processType,
-            isVerification: currentStep.isVerification,
-            evaluatorId: isExtVerif ? (assignedDoc?.id || null) : currentStep.technicianId,
-            evaluatorName: isExtVerif
-              ? (assignedDoc?.name || 'Assigned Doctor')
-              : (currentStep.technician?.name || null),
-            doctorName: wo.doctor?.name || null,
-            doctorType: docType,
-            prosthesisName: wo.prosthesisType?.name || null,
-            status: currentStep.status,
-            startedAt: currentStep.startedAt,
-            totalActiveDuration: currentStep.totalActiveDuration,
-          });
-        }
-
-        // Verification orders: any verification in NOT_STARTED or IN_PROGRESS
-        if (
-          currentStep.status === ProcessStatus.NOT_STARTED ||
-          currentStep.status === ProcessStatus.IN_PROGRESS
-        ) {
-          verificationOrders.push({
-            workOrderId: wo.id,
-            folioNumber: wo.folioNumber,
-            patient: wo.patient,
-            processId: currentStep.id,
-            processName: currentStep.processName,
-            processType: currentStep.processType,
-            isVerification: currentStep.isVerification,
-            stepStatus: currentStep.status,
-            evaluatorId: isExtVerif ? (assignedDoc?.id || null) : currentStep.technicianId,
-            evaluatorName: isExtVerif
-              ? (assignedDoc?.name || 'Assigned Doctor')
-              : (currentStep.technician?.name || null),
-            doctorName: wo.doctor?.name || null,
-            doctorType: docType,
-            prosthesisName: wo.prosthesisType?.name || null,
-            repetitionActive: Boolean(wo.repetitionActive),
-            repetitionCount: wo.repetitionCount || 0,
-            startedAt: currentStep.startedAt,
-            totalActiveDuration: currentStep.totalActiveDuration,
-          });
-        }
-      } else if (!isCurrentVerification) {
-        // In-progress work orders (non-verification active step)
-        if (
-          wo.status === WorkOrderStatus.IN_PROGRESS ||
-          wo.status === WorkOrderStatus.ASSIGNED ||
-          wo.status === WorkOrderStatus.CREATED
-        ) {
-          // Find which step is actively in progress / ready
-          const activeStep = sortedProcs.find(
-            (p) => p.status === ProcessStatus.IN_PROGRESS || p.status === ProcessStatus.PAUSED,
-          );
-          const readyStep = activeStep || currentStep;
-
-          inProgressOrders.push({
-            workOrderId: wo.id,
-            folioNumber: wo.folioNumber,
             boxNumber: wo.boxNumber || null,
             patient: wo.patient,
+            processId: currentStep.id,
+            processName: currentStep.processName,
+            processType: currentStep.processType,
+            isVerification: currentStep.isVerification,
+            sequence: currentStep.sequence + 1,
+            totalSteps: sortedProcs.length,
+            evaluatorId: isExtVerif ? (assignedDoc?.id || null) : currentStep.technicianId,
+            evaluatorName: isExtVerif
+              ? (assignedDoc?.name || 'Assigned Doctor')
+              : (currentStep.technician?.name || null),
             doctorName: wo.doctor?.name || null,
+            doctorPhone: wo.doctor?.phone || null,
+            doctorType: docType,
+            clinicName: wo.doctor?.clinicName || null,
             prosthesisName: wo.prosthesisType?.name || null,
-            currentStepId: readyStep.id,
-            currentStepName: readyStep.processName,
-            currentStepStatus: readyStep.status,
-            currentStepSequence: readyStep.sequence + 1,
-            technicianName: readyStep.technician?.name || null,
-            technicianId: readyStep.technicianId || null,
-            isAssignedToMe: readyStep.technicianId === actor.id,
+            qrToken: wo.qrToken || null,
+            status: currentStep.status,
             repetitionActive: Boolean(wo.repetitionActive),
             repetitionCount: wo.repetitionCount || 0,
+            startedAt: currentStep.startedAt,
+            totalActiveDuration: currentStep.totalActiveDuration,
+            deliveryDate: wo.deliveryDate,
+            createdAt: wo.createdAt,
+            updatedAt: currentStep.updatedAt || wo.updatedAt,
           });
         }
       }
     }
 
-    // Sort production tasks: in progress / paused first, then ready to start, then pending
+    // Sort production tasks: IN_PROGRESS -> PAUSED -> NOT_STARTED & ready -> waiting; newest updated first within tier
     myProductionTasks.sort((a, b) => {
       const getPriority = (status: string, ready: boolean) => {
         if (status === ProcessStatus.IN_PROGRESS) return 1;
@@ -3563,23 +3652,1019 @@ export class WorkOrdersService {
         if (status === ProcessStatus.NOT_STARTED && ready) return 3;
         return 4;
       };
-      return getPriority(a.status, a.isReadyToStart) - getPriority(b.status, b.isReadyToStart);
+      const pDiff = getPriority(a.status, a.isReadyToStart) - getPriority(b.status, b.isReadyToStart);
+      if (pDiff !== 0) return pDiff;
+      return new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime();
     });
 
+    // Sort verification alerts: IN_PROGRESS -> PAUSED -> NOT_STARTED; newest updated first within tier
+    pendingVerificationAlerts.sort((a, b) => {
+      const getPriority = (status: string) => {
+        if (status === ProcessStatus.IN_PROGRESS) return 1;
+        if (status === ProcessStatus.PAUSED) return 2;
+        return 3;
+      };
+      const pDiff = getPriority(a.status) - getPriority(b.status);
+      if (pDiff !== 0) return pDiff;
+      return new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime();
+    });
+
+    // ─── Technician Activity & Involvement ───
+    const [branchTechRoles, todayCompleteLogs, branchProdProcesses, branchRepetitions] =
+      await Promise.all([
+        this.prisma.userRole.findMany({
+          where: {
+            tenantId,
+            role: { slug: 'lab-technician' },
+            ...(branchId
+              ? {
+                  OR: [
+                    { branchId },
+                    { branchId: null, user: { userBranches: { some: { branchId } } } },
+                  ],
+                }
+              : {}),
+            user: {
+              status: UserStatus.ACTIVE,
+              memberships: { some: { tenantId, status: UserStatus.ACTIVE } },
+            },
+          },
+          include: {
+            user: { select: { id: true, name: true, email: true } },
+          },
+        }),
+        this.prisma.processActivityLog.findMany({
+          where: {
+            action: 'COMPLETE',
+            timestamp: { gte: todayStart, lte: todayEnd },
+            workOrderProcess: {
+              processType: ProcessType.PRODUCTION,
+              isVerification: false,
+              workOrder: {
+                tenantId,
+                ...(branchId ? { branchId } : {}),
+                status: { not: WorkOrderStatus.CANCELLED },
+              },
+            },
+          },
+          select: {
+            userId: true,
+            workOrderProcess: { select: { technicianId: true } },
+          },
+        }),
+        this.prisma.workOrderProcess.findMany({
+          where: {
+            processType: ProcessType.PRODUCTION,
+            isVerification: false,
+            technicianId: { not: null },
+            workOrder: {
+              tenantId,
+              ...(branchId ? { branchId } : {}),
+              status: { not: WorkOrderStatus.CANCELLED },
+            },
+          },
+          select: {
+            technicianId: true,
+            status: true,
+            reworkCount: true,
+            priorCompletedCount: true,
+            workOrder: { select: { status: true } },
+          },
+        }),
+        this.prisma.workOrderRepetition.findMany({
+          where: {
+            status: { not: 'Superseded' },
+            workOrder: {
+              tenantId,
+              ...(branchId ? { branchId } : {}),
+              status: { not: WorkOrderStatus.CANCELLED },
+            },
+          },
+          select: {
+            id: true,
+            workOrderId: true,
+            responsibleTechnicianId: true,
+            step1TechnicianId: true,
+            affectedTechnicianIds: true,
+          },
+        }),
+      ]);
+
+    const techMap = new Map<
+      string,
+      {
+        technicianId: string;
+        name: string;
+        email: string;
+        completedToday: number;
+        allTimeCompleted: number;
+        reworksCount: number;
+        repetitionsCount: number;
+        activeAssignedCount: number;
+      }
+    >();
+
+    for (const tr of branchTechRoles) {
+      if (tr.user && !techMap.has(tr.user.id)) {
+        techMap.set(tr.user.id, {
+          technicianId: tr.user.id,
+          name: tr.user.name,
+          email: tr.user.email,
+          completedToday: 0,
+          allTimeCompleted: 0,
+          reworksCount: 0,
+          repetitionsCount: 0,
+          activeAssignedCount: 0,
+        });
+      }
+    }
+
+    for (const log of todayCompleteLogs) {
+      const targetTechId = log.workOrderProcess?.technicianId || log.userId;
+      if (targetTechId && techMap.has(targetTechId)) {
+        techMap.get(targetTechId)!.completedToday += 1;
+      }
+    }
+
+    for (const proc of branchProdProcesses) {
+      if (!proc.technicianId || !techMap.has(proc.technicianId)) continue;
+      const entry = techMap.get(proc.technicianId)!;
+      entry.allTimeCompleted +=
+        (proc.priorCompletedCount || 0) + (proc.status === ProcessStatus.COMPLETED ? 1 : 0);
+      entry.reworksCount += proc.reworkCount || 0;
+      if (
+        proc.status !== ProcessStatus.COMPLETED &&
+        proc.status !== ProcessStatus.CANCELLED &&
+        proc.workOrder?.status !== WorkOrderStatus.COMPLETED &&
+        proc.workOrder?.status !== WorkOrderStatus.CANCELLED
+      ) {
+        entry.activeAssignedCount += 1;
+      }
+    }
+
+    const repWorkOrderIdsWithRows = new Set<string>();
+    for (const rep of branchRepetitions) {
+      repWorkOrderIdsWithRows.add(rep.workOrderId);
+      const creditedTechId = rep.responsibleTechnicianId || rep.step1TechnicianId;
+      if (creditedTechId && techMap.has(creditedTechId)) {
+        techMap.get(creditedTechId)!.repetitionsCount += 1;
+      } else if (Array.isArray(rep.affectedTechnicianIds) && rep.affectedTechnicianIds.length > 0) {
+        const firstMatching = rep.affectedTechnicianIds.find((id) => techMap.has(id));
+        if (firstMatching) {
+          techMap.get(firstMatching)!.repetitionsCount += 1;
+        }
+      }
+    }
+
+    // Legacy fallback: work orders with repetitionCount > 0 without WorkOrderRepetition rows
+    for (const wo of activeOrders) {
+      if ((wo.repetitionCount || 0) > 0 && !repWorkOrderIdsWithRows.has(wo.id)) {
+        const sortedProcs = [...wo.processes].sort((a, b) => a.sequence - b.sequence);
+        const step1TechId = sortedProcs[0]?.technicianId;
+        if (step1TechId && techMap.has(step1TechId)) {
+          techMap.get(step1TechId)!.repetitionsCount += wo.repetitionCount || 1;
+        }
+      }
+    }
+
+    const technicianActivity = Array.from(techMap.values()).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    );
+
+    // ─── Repetition Work Orders (WO) ───
+    const openRepetitions = await this.prisma.workOrderRepetition.findMany({
+      where: {
+        status: { in: ['Not Started', 'In Progress'] },
+        workOrder: {
+          tenantId,
+          ...(branchId ? { branchId } : {}),
+          repetitionActive: true,
+          status: { not: WorkOrderStatus.CANCELLED },
+        },
+      },
+      include: {
+        initiatedBy: { select: { id: true, name: true } },
+        step1Technician: { select: { id: true, name: true } },
+        responsibleTechnician: { select: { id: true, name: true } },
+        workOrder: {
+          select: {
+            id: true,
+            folioNumber: true,
+            patient: true,
+            repetitionCount: true,
+            processes: {
+              orderBy: { sequence: 'asc' },
+              select: {
+                id: true,
+                processName: true,
+                processType: true,
+                sequence: true,
+                technicianId: true,
+                technician: { select: { id: true, name: true } },
+              },
+            },
+          },
+        },
+      },
+      orderBy: { initiatedAt: 'desc' },
+    });
+
+    const openRepWoIdSet = new Set<string>();
+    const repetitionWorkOrders: any[] = openRepetitions.map((rep) => {
+      openRepWoIdSet.add(rep.workOrderId);
+      const storedSteps = Array.isArray(rep.resetSteps) ? (rep.resetSteps as any[]) : [];
+      let resetSteps = storedSteps;
+      if (resetSteps.length === 0 && Array.isArray(rep.workOrder?.processes)) {
+        const procs = rep.workOrder.processes;
+        const trigProc = rep.triggeringProcessId
+          ? procs.find((p) => p.id === rep.triggeringProcessId)
+          : undefined;
+        const filtered = trigProc
+          ? procs.filter((p) => p.sequence <= trigProc.sequence)
+          : procs;
+        resetSteps = filtered.map((p) => ({
+          processId: p.id,
+          processName: p.processName,
+          sequence: p.sequence + 1,
+          technicianId: p.technicianId,
+          technicianName: p.technician?.name || null,
+          processType: p.processType,
+        }));
+      }
+
+      return {
+        id: rep.id,
+        workOrderId: rep.workOrderId,
+        folioNumber: rep.workOrder?.folioNumber || '',
+        patient: rep.workOrder?.patient || null,
+        cycleNumber: rep.cycleNumber,
+        status: rep.status,
+        repetitionScope: rep.repetitionScope || 'WORK_ORDER',
+        triggeredById: rep.initiatedById || null,
+        triggeredByName: rep.initiatedBy?.name || 'Admin',
+        triggeredAt: rep.initiatedAt ? new Date(rep.initiatedAt).toISOString() : new Date().toISOString(),
+        triggeringStage: rep.triggeringStage,
+        responsibleTechnicianId: rep.responsibleTechnicianId || rep.step1TechnicianId || null,
+        responsibleTechnicianName:
+          rep.responsibleTechnician?.name || rep.step1Technician?.name || null,
+        step1ProcessName: rep.step1ProcessName || resetSteps[0]?.processName || null,
+        step1TechnicianId: rep.step1TechnicianId || null,
+        step1TechnicianName: rep.step1Technician?.name || null,
+        resetSteps,
+        notes: rep.notes || null,
+      };
+    });
+
+    // Legacy fallback if any active order has repetitionActive = true without an open WorkOrderRepetition row
+    for (const wo of activeOrders) {
+      if (wo.repetitionActive && !openRepWoIdSet.has(wo.id)) {
+        const sortedProcs = [...wo.processes].sort((a, b) => a.sequence - b.sequence);
+        repetitionWorkOrders.push({
+          id: `legacy-${wo.id}`,
+          workOrderId: wo.id,
+          folioNumber: wo.folioNumber,
+          patient: wo.patient || null,
+          cycleNumber: wo.repetitionCount || 1,
+          status: 'In Progress',
+          repetitionScope: 'WORK_ORDER',
+          triggeredById: null,
+          triggeredByName: 'Admin',
+          triggeredAt: wo.updatedAt ? new Date(wo.updatedAt).toISOString() : new Date().toISOString(),
+          triggeringStage: 'Verification',
+          responsibleTechnicianId: sortedProcs[0]?.technicianId || null,
+          responsibleTechnicianName: sortedProcs[0]?.technician?.name || null,
+          step1ProcessName: sortedProcs[0]?.processName || null,
+          step1TechnicianId: sortedProcs[0]?.technicianId || null,
+          step1TechnicianName: sortedProcs[0]?.technician?.name || null,
+          resetSteps: sortedProcs.map((p) => ({
+            processId: p.id,
+            processName: p.processName,
+            sequence: p.sequence + 1,
+            technicianId: p.technicianId,
+            technicianName: p.technician?.name || null,
+            processType: p.processType,
+          })),
+          notes: null,
+        });
+      }
+    }
+
     return {
+      branch: branchInfo || null,
       stats: {
         activeOrders: activeOrders.length,
+        activeOrdersBreakdown: {
+          inProduction: inProductionOrdersCount,
+          assigned: assignedOrdersCount,
+          created: createdOrdersCount,
+        },
         pendingVerifications: pendingVerificationsCount,
+        pendingVerificationsBreakdown: {
+          internal: pendingInternalVerifications,
+          external: pendingExternalVerifications,
+        },
         pendingTechSteps,
+        pendingTechStepsBreakdown: {
+          assigned: pendingTechStepsAssigned,
+          unassigned: pendingTechStepsUnassigned,
+        },
         completedToday,
+        completedTodayBreakdown: {
+          allTimeCompleted,
+          techStepsCompletedToday,
+        },
         myProductionTasksCount: myProductionTasks.length,
       },
       isDefaultAdmin,
       pendingVerificationAlerts,
       myProductionTasks,
-      inProgressOrders,
-      verificationOrders,
+      technicianActivity,
+      repetitionWorkOrders,
     };
+  }
+
+  /**
+   * Get detailed technician activity, assigned orders, rework history, and repetition history
+   */
+  async getTechnicianActivityDetail(
+    tenantId: string,
+    actor: AuthenticatedUser,
+    technicianId: string,
+  ) {
+    const isAdmin =
+      (await this.isTenantAdminUser(actor, tenantId)) ||
+      (await this.isLabAdminUser(actor, tenantId));
+
+    if (!isAdmin) {
+      throw new ForbiddenException('Only Lab Administrators can view technician activity details.');
+    }
+
+    const branchId = await this.resolveLabAdminBranch(actor, tenantId).catch(() => undefined);
+
+    const technician = await this.prisma.user.findFirst({
+      where: {
+        id: technicianId,
+        memberships: { some: { tenantId } },
+      },
+      select: { id: true, name: true, email: true, phone: true, status: true },
+    });
+
+    if (!technician) {
+      throw new NotFoundException(`Technician with ID "${technicianId}" not found.`);
+    }
+
+    const assignedProcesses = await this.prisma.workOrderProcess.findMany({
+      where: {
+        technicianId,
+        processType: ProcessType.PRODUCTION,
+        isVerification: false,
+        workOrder: {
+          tenantId,
+          ...(branchId ? { branchId } : {}),
+          status: { not: WorkOrderStatus.CANCELLED },
+        },
+      },
+      include: {
+        workOrder: {
+          select: {
+            id: true,
+            folioNumber: true,
+            patient: true,
+            status: true,
+            repetitionActive: true,
+            repetitionCount: true,
+            createdAt: true,
+            updatedAt: true,
+            doctor: { select: { id: true, name: true } },
+            prosthesisType: { select: { id: true, name: true } },
+          },
+        },
+      },
+      orderBy: { updatedAt: 'desc' },
+    });
+
+    const repetitions = await this.prisma.workOrderRepetition.findMany({
+      where: {
+        status: { not: 'Superseded' },
+        OR: [
+          { responsibleTechnicianId: technicianId },
+          { step1TechnicianId: technicianId },
+          { affectedTechnicianIds: { has: technicianId } },
+        ],
+        workOrder: {
+          tenantId,
+          ...(branchId ? { branchId } : {}),
+          status: { not: WorkOrderStatus.CANCELLED },
+        },
+      },
+      include: {
+        initiatedBy: { select: { id: true, name: true } },
+        responsibleTechnician: { select: { id: true, name: true } },
+        workOrder: {
+          select: { id: true, folioNumber: true, patient: true, status: true },
+        },
+      },
+      orderBy: { initiatedAt: 'desc' },
+      take: 30,
+    });
+
+    // Group distinct eligible work orders assigned to this technician (for initiating repetition)
+    const workOrdersMap = new Map<string, any>();
+    let totalReworks = 0;
+    let allTimeCompleted = 0;
+
+    for (const p of assignedProcesses) {
+      totalReworks += p.reworkCount || 0;
+      allTimeCompleted +=
+        (p.priorCompletedCount || 0) + (p.status === ProcessStatus.COMPLETED ? 1 : 0);
+
+      const wo = p.workOrder;
+      if (!wo) continue;
+      if (!workOrdersMap.has(wo.id)) {
+        workOrdersMap.set(wo.id, {
+          workOrderId: wo.id,
+          folioNumber: wo.folioNumber,
+          patient: wo.patient,
+          workOrderStatus: wo.status,
+          doctorName: wo.doctor?.name || null,
+          prosthesisName: wo.prosthesisType?.name || null,
+          repetitionActive: Boolean(wo.repetitionActive),
+          repetitionCount: wo.repetitionCount || 0,
+          steps: [],
+        });
+      }
+      workOrdersMap.get(wo.id).steps.push({
+        processId: p.id,
+        processName: p.processName,
+        sequence: p.sequence + 1,
+        status: p.status,
+        reworkCount: p.reworkCount || 0,
+        reworkActive: Boolean(p.reworkActive),
+        repetitionCount: p.repetitionCount || 0,
+        repetitionActive: Boolean(p.repetitionActive),
+      });
+    }
+
+    const creditedRepetitionsCount = repetitions.filter(
+      (r) =>
+        r.responsibleTechnicianId === technicianId ||
+        (!r.responsibleTechnicianId && r.step1TechnicianId === technicianId),
+    ).length;
+
+    return {
+      technician,
+      summary: {
+        allTimeCompleted,
+        totalReworks,
+        totalRepetitions: creditedRepetitionsCount,
+        assignedWorkOrdersCount: workOrdersMap.size,
+      },
+      workOrders: Array.from(workOrdersMap.values()),
+      repetitions: repetitions.map((r) => ({
+        id: r.id,
+        workOrderId: r.workOrderId,
+        folioNumber: r.workOrder?.folioNumber || '',
+        patient: r.workOrder?.patient || null,
+        cycleNumber: r.cycleNumber,
+        triggeringStage: r.triggeringStage,
+        step1ProcessName: r.step1ProcessName,
+        responsibleTechnicianName: r.responsibleTechnician?.name || technician.name,
+        initiatedByName: r.initiatedBy?.name || 'Admin',
+        initiatedAt: r.initiatedAt ? new Date(r.initiatedAt).toISOString() : null,
+        status: r.status,
+        repetitionScope: r.repetitionScope || 'WORK_ORDER',
+        notes: r.notes || null,
+      })),
+    };
+  }
+
+  /**
+   * Core Repetition Execution Helper (shared by evaluateVerification & initiateRepetition)
+   * Preserves existing process history, durations, and assignments; tracks both WO and Technician attribution;
+   * and triggers actions & notifications for the assigned restart and affected technicians.
+   */
+  private async executeRepetitionCycle(
+    tenantId: string,
+    actor: AuthenticatedUser,
+    workOrder: any,
+    options: {
+      scope?: 'WORK_ORDER' | 'TECHNICIAN_STEP';
+      responsibleTechnicianId?: string;
+      startFromProcessId?: string;
+      triggeringVerificationProcess?: any;
+      notes?: string;
+    },
+  ) {
+    if (workOrder.status === WorkOrderStatus.CANCELLED) {
+      throw new BadRequestException('Cannot initiate repetition on a cancelled work order.');
+    }
+
+    const now = new Date();
+    const sortedProcs = [...workOrder.processes].sort((a, b) => a.sequence - b.sequence);
+    if (sortedProcs.length === 0) {
+      throw new BadRequestException('Cannot initiate repetition: work order has no process steps.');
+    }
+
+    const scope: 'WORK_ORDER' | 'TECHNICIAN_STEP' =
+      options.scope === 'TECHNICIAN_STEP' ? 'TECHNICIAN_STEP' : 'WORK_ORDER';
+    const trigVerif = options.triggeringVerificationProcess || null;
+
+    if (trigVerif) {
+      if (trigVerif.status === ProcessStatus.COMPLETED) {
+        throw new BadRequestException('This verification step has already been completed.');
+      }
+      const priorIncomplete = sortedProcs.find(
+        (p) => p.sequence < trigVerif.sequence && p.status !== ProcessStatus.COMPLETED,
+      );
+      if (priorIncomplete) {
+        throw new BadRequestException(
+          `Cannot initiate repetition from "${trigVerif.processName}" while prior step "${priorIncomplete.processName}" is not completed.`,
+        );
+      }
+    }
+
+    // Determine end boundary sequence for reset
+    let resetEndSeq: number;
+    if (trigVerif) {
+      resetEndSeq = trigVerif.sequence;
+    } else if (workOrder.status === WorkOrderStatus.COMPLETED) {
+      resetEndSeq = sortedProcs[sortedProcs.length - 1].sequence;
+    } else {
+      const activeOrDoneProcs = sortedProcs.filter(
+        (p) => p.status !== ProcessStatus.NOT_STARTED,
+      );
+      if (activeOrDoneProcs.length === 0) {
+        throw new BadRequestException(
+          'Cannot initiate repetition before any process step has started or completed.',
+        );
+      }
+      resetEndSeq = activeOrDoneProcs[activeOrDoneProcs.length - 1].sequence;
+    }
+
+    // Determine start boundary sequence for reset
+    let startProc = sortedProcs[0];
+    if (scope === 'TECHNICIAN_STEP') {
+      if (options.startFromProcessId) {
+        const explicitStart = sortedProcs.find((p) => p.id === options.startFromProcessId);
+        if (!explicitStart) {
+          throw new NotFoundException(
+            `Start process step "${options.startFromProcessId}" not found in this Work Order.`,
+          );
+        }
+        if (explicitStart.sequence > resetEndSeq) {
+          throw new BadRequestException(
+            `Cannot restart from "${explicitStart.processName}" because it occurs after the active/triggering stage.`,
+          );
+        }
+        if (explicitStart.processType === ProcessType.EXTERNAL_VERIFICATION) {
+          throw new BadRequestException(
+            'Cannot target an External Verification step as the repetition restart step.',
+          );
+        }
+        startProc = explicitStart;
+      } else if (options.responsibleTechnicianId) {
+        const techStep =
+          sortedProcs.find(
+            (p) =>
+              p.sequence <= resetEndSeq &&
+              p.processType === ProcessType.PRODUCTION &&
+              !p.isVerification &&
+              p.technicianId === options.responsibleTechnicianId &&
+              p.status !== ProcessStatus.NOT_STARTED,
+          ) ||
+          sortedProcs.find(
+            (p) =>
+              p.sequence <= resetEndSeq &&
+              p.processType === ProcessType.PRODUCTION &&
+              !p.isVerification &&
+              p.technicianId === options.responsibleTechnicianId,
+          );
+        if (!techStep) {
+          throw new BadRequestException(
+            'Selected technician has no eligible production step in this Work Order up to the current stage.',
+          );
+        }
+        startProc = techStep;
+      } else {
+        throw new BadRequestException(
+          'Please select a technician or starting step for technician-scoped repetition.',
+        );
+      }
+    }
+
+    const stepsToReset = sortedProcs.filter(
+      (p) => p.sequence >= startProc.sequence && p.sequence <= resetEndSeq,
+    );
+    if (stepsToReset.length === 0) {
+      throw new BadRequestException('No eligible process steps found to reset for repetition.');
+    }
+
+    const defaultAdmin = await this.findBranchDefaultAdmin(tenantId, workOrder.branchId);
+    const resetAssigneeByProcessId = new Map<string, string | null>();
+    const newRepetitionCount = (workOrder.repetitionCount || 0) + 1;
+    const repNote = options.notes?.trim() || '';
+    const triggeringStageName = trigVerif
+      ? trigVerif.processName
+      : workOrder.status === WorkOrderStatus.COMPLETED
+      ? 'Completed Order Review'
+      : 'Admin Direct Review';
+
+    // Resolve responsible technician (explicit -> start step tech -> last reset production tech)
+    const lastResetProdStep = [...stepsToReset]
+      .reverse()
+      .find((p) => p.processType === ProcessType.PRODUCTION && !p.isVerification);
+    let candidateResponsibleTechId: string | null =
+      options.responsibleTechnicianId ||
+      (scope === 'TECHNICIAN_STEP'
+        ? startProc.technicianId
+        : lastResetProdStep?.technicianId || startProc.technicianId) ||
+      null;
+
+    if (candidateResponsibleTechId) {
+      const resolvedResp = await this.resolveActiveFallbackAssignee(
+        this.prisma,
+        tenantId,
+        workOrder.branchId,
+        ProcessType.PRODUCTION,
+        candidateResponsibleTechId,
+        defaultAdmin?.id || actor.id,
+      );
+      candidateResponsibleTechId = resolvedResp;
+    }
+
+    let responsibleTechName: string | null = null;
+    if (candidateResponsibleTechId) {
+      const respUser = await this.prisma.user.findUnique({
+        where: { id: candidateResponsibleTechId },
+        select: { name: true },
+      });
+      responsibleTechName = respUser?.name || null;
+    }
+
+    const affectedTechnicianIdsSet = new Set<string>();
+    const resetStepsSnapshot: Array<{
+      processId: string;
+      processName: string;
+      sequence: number;
+      technicianId: string | null;
+      technicianName: string | null;
+      processType: ProcessType;
+    }> = [];
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.workOrderRepetition.updateMany({
+        where: {
+          workOrderId: workOrder.id,
+          status: { in: ['Not Started', 'In Progress'] },
+        },
+        data: { status: 'Superseded' },
+      });
+
+      // Clear any previous active step flags so only current cycle steps are marked active
+      await tx.workOrderProcess.updateMany({
+        where: { workOrderId: workOrder.id, repetitionActive: true },
+        data: { repetitionActive: false },
+      });
+
+      const hasMatchingResponsibleStep = Boolean(
+        candidateResponsibleTechId &&
+          stepsToReset.some(
+            (p) =>
+              p.processType === ProcessType.PRODUCTION &&
+              !p.isVerification &&
+              p.technicianId === candidateResponsibleTechId,
+          ),
+      );
+      const firstResetProdStep = stepsToReset.find(
+        (p) => p.processType === ProcessType.PRODUCTION && !p.isVerification,
+      );
+
+      for (const proc of stepsToReset) {
+        const activeTechId = await this.resolveActiveFallbackAssignee(
+          tx,
+          tenantId,
+          workOrder.branchId,
+          proc.processType,
+          proc.technicianId,
+          defaultAdmin?.id || actor.id,
+        );
+        resetAssigneeByProcessId.set(proc.id, activeTechId);
+
+        if (
+          activeTechId &&
+          proc.processType === ProcessType.PRODUCTION &&
+          !proc.isVerification
+        ) {
+          affectedTechnicianIdsSet.add(activeTechId);
+        }
+
+        // Preserve any active elapsed seconds if the step was currently running
+        let processCompletedStats = this.getEffectiveProcessCompletedStats(proc);
+        if (proc.status === ProcessStatus.IN_PROGRESS) {
+          const runningElapsed = await this.getCurrentSegmentElapsedSeconds(
+            proc.id,
+            proc.startedAt,
+            now,
+          );
+          processCompletedStats = {
+            ...processCompletedStats,
+            totalSeconds:
+              processCompletedStats.priorSeconds +
+              (proc.totalActiveDuration || 0) +
+              runningElapsed,
+          };
+        } else if (proc.status === ProcessStatus.PAUSED) {
+          processCompletedStats = {
+            ...processCompletedStats,
+            totalSeconds:
+              processCompletedStats.priorSeconds + (proc.totalActiveDuration || 0),
+          };
+        }
+
+        const isProdStep =
+          proc.processType === ProcessType.PRODUCTION && !proc.isVerification;
+        const shouldMarkProcRepetition =
+          isProdStep &&
+          (hasMatchingResponsibleStep
+            ? activeTechId === candidateResponsibleTechId ||
+              proc.technicianId === candidateResponsibleTechId
+            : firstResetProdStep?.id === proc.id);
+
+        await tx.workOrderProcess.update({
+          where: { id: proc.id },
+          data: {
+            status: ProcessStatus.NOT_STARTED,
+            technicianId:
+              proc.processType === ProcessType.EXTERNAL_VERIFICATION
+                ? null
+                : activeTechId,
+            startedAt: null,
+            endedAt: null,
+            lastPausedAt: null,
+            priorActiveDuration: processCompletedStats.totalSeconds,
+            priorCompletedCount: processCompletedStats.totalCount,
+            totalActiveDuration: 0,
+            totalPauseDuration: 0,
+            pauseCount: 0,
+            reworkActive: false,
+            ...(shouldMarkProcRepetition
+              ? {
+                  repetitionActive: true,
+                  repetitionCount: (proc.repetitionCount || 0) + 1,
+                }
+              : { repetitionActive: false }),
+          },
+        });
+
+        let assignedTechName = proc.technician?.name || null;
+        if (activeTechId && activeTechId !== proc.technicianId) {
+          const fallbackUser = await tx.user.findUnique({
+            where: { id: activeTechId },
+            select: { name: true },
+          });
+          assignedTechName = fallbackUser?.name || assignedTechName;
+        }
+
+        resetStepsSnapshot.push({
+          processId: proc.id,
+          processName: proc.processName,
+          sequence: proc.sequence + 1,
+          technicianId:
+            proc.processType === ProcessType.EXTERNAL_VERIFICATION
+              ? null
+              : activeTechId,
+          technicianName:
+            proc.processType === ProcessType.EXTERNAL_VERIFICATION
+              ? null
+              : assignedTechName,
+          processType: proc.processType,
+        });
+
+        const techAttributionSuffix = responsibleTechName
+          ? ` Responsible Technician: ${responsibleTechName}.`
+          : '';
+        await tx.processActivityLog.create({
+          data: {
+            workOrderProcessId: proc.id,
+            userId: actor.id,
+            action: 'REPETITION_RESET',
+            notes: `Repetition cycle #${newRepetitionCount} initiated by ${actor.name || 'Admin'} from verification stage: ${triggeringStageName}.${techAttributionSuffix}${repNote ? ' Note: ' + repNote : ''}`,
+            timestamp: now,
+          },
+        });
+      }
+
+      const restartStepTechId =
+        resetAssigneeByProcessId.get(startProc.id) ?? startProc.technicianId ?? null;
+      const finalResponsibleTechId =
+        candidateResponsibleTechId || restartStepTechId || null;
+
+      await tx.workOrderRepetition.create({
+        data: {
+          workOrderId: workOrder.id,
+          cycleNumber: newRepetitionCount,
+          triggeringProcessId: trigVerif?.id || null,
+          triggeringStage: triggeringStageName,
+          initiatedById: actor.id,
+          step1ProcessName: startProc.processName,
+          step1TechnicianId: restartStepTechId,
+          responsibleTechnicianId: finalResponsibleTechId,
+          affectedTechnicianIds: Array.from(affectedTechnicianIdsSet),
+          resetProcessIds: stepsToReset.map((p) => p.id),
+          resetSteps: resetStepsSnapshot,
+          repetitionScope: scope,
+          notes: repNote || null,
+          status: 'Not Started',
+          initiatedAt: now,
+        },
+      });
+
+      await tx.workOrder.update({
+        where: { id: workOrder.id },
+        data: {
+          status: WorkOrderStatus.IN_PROGRESS,
+          repetitionCount: newRepetitionCount,
+          repetitionActive: true,
+        },
+      });
+    });
+
+    // Dispatch notifications to the restart step technician & all other affected technicians
+    const restartAssigneeId =
+      resetAssigneeByProcessId.get(startProc.id) ?? startProc.technicianId ?? null;
+
+    if (restartAssigneeId) {
+      try {
+        await this.notificationsService.create({
+          tenantId,
+          userId: restartAssigneeId,
+          moduleKey: 'LAB',
+          type: 'WORK_ORDER',
+          title: 'Work Order Restarted (Repetition)',
+          body: `Work Order "${workOrder.folioNumber}" has been flagged for repetition by ${actor.name || 'Admin'}. Please restart from Step ${startProc.sequence + 1}: "${startProc.processName}".`,
+          data: {
+            templateKey: 'REPETITION_INITIATED',
+            workOrderId: workOrder.id,
+            folioNumber: workOrder.folioNumber,
+            processId: startProc.id,
+            step1: startProc.processName,
+            actorName: actor.name || 'Admin',
+            responsibleTechnicianName: responsibleTechName,
+            cycleNumber: newRepetitionCount,
+          },
+        });
+        this.notificationsGateway.sendToUser(restartAssigneeId, 'work_order:assigned', {
+          workOrderId: workOrder.id,
+          folioNumber: workOrder.folioNumber,
+        });
+      } catch (err) {
+        this.logger.warn(`Failed to dispatch restart repetition notification: ${(err as any).message}`);
+      }
+    }
+
+    // Notify other affected production technicians whose steps were reset (and responsible tech if different)
+    const secondaryRecipients = new Set<string>(Array.from(affectedTechnicianIdsSet));
+    if (candidateResponsibleTechId) secondaryRecipients.add(candidateResponsibleTechId);
+    if (restartAssigneeId) secondaryRecipients.delete(restartAssigneeId);
+
+    for (const techId of secondaryRecipients) {
+      const techStepNames = resetStepsSnapshot
+        .filter((s) => s.technicianId === techId && s.processType === ProcessType.PRODUCTION)
+        .map((s) => s.processName);
+      const stepLabel = techStepNames.join(', ') || startProc.processName;
+      try {
+        await this.notificationsService.create({
+          tenantId,
+          userId: techId,
+          moduleKey: 'LAB',
+          type: 'WORK_ORDER',
+          title: 'Repetition Assigned (Step Reset)',
+          body: `Work Order "${workOrder.folioNumber}" entered Repetition Cycle #${newRepetitionCount} (initiated by ${actor.name || 'Admin'}). Your assigned step(s) (${stepLabel}) have been reset.`,
+          data: {
+            templateKey: 'REPETITION_STEP_RESET',
+            workOrderId: workOrder.id,
+            folioNumber: workOrder.folioNumber,
+            processName: stepLabel,
+            actorName: actor.name || 'Admin',
+            cycleNumber: newRepetitionCount,
+          },
+        });
+        this.notificationsGateway.sendToUser(techId, 'work_order:assigned', {
+          workOrderId: workOrder.id,
+          folioNumber: workOrder.folioNumber,
+        });
+      } catch (err) {
+        this.logger.warn(
+          `Failed to dispatch secondary repetition notification to ${techId}: ${(err as any).message}`,
+        );
+      }
+    }
+
+    return {
+      cycleNumber: newRepetitionCount,
+      scope,
+      responsibleTechnicianId: candidateResponsibleTechId || restartAssigneeId || null,
+      affectedTechnicianIds: Array.from(affectedTechnicianIdsSet),
+      resetProcessIds: stepsToReset.map((p) => p.id),
+      triggeringStage: triggeringStageName,
+      now,
+    };
+  }
+
+  /**
+   * Initiate Repetition directly on a Work Order (supporting both WO-wide and Technician/Step-targeted repetition)
+   */
+  async initiateRepetition(
+    tenantId: string,
+    actor: AuthenticatedUser,
+    workOrderId: string,
+    dto: InitiateRepetitionDto,
+  ) {
+    const isAdmin =
+      (await this.isTenantAdminUser(actor, tenantId)) ||
+      (await this.isLabAdminUser(actor, tenantId));
+
+    if (!isAdmin) {
+      throw new ForbiddenException('Only Lab Administrators can initiate repetition.');
+    }
+
+    const workOrder = await this.prisma.workOrder.findFirst({
+      where: { id: workOrderId, tenantId },
+      include: {
+        processes: {
+          orderBy: { sequence: 'asc' },
+          include: {
+            technician: { select: { id: true, name: true } },
+            activityLogs: { orderBy: { timestamp: 'asc' } },
+          },
+        },
+      },
+    });
+
+    if (!workOrder) {
+      throw new NotFoundException(`Work Order with ID "${workOrderId}" not found.`);
+    }
+
+    let triggeringVerifProc: any = undefined;
+    if (dto.verificationProcessId) {
+      triggeringVerifProc = workOrder.processes.find(
+        (p) => p.id === dto.verificationProcessId,
+      );
+      if (!triggeringVerifProc) {
+        throw new NotFoundException(
+          `Verification process "${dto.verificationProcessId}" not found in this Work Order.`,
+        );
+      }
+    }
+
+    const repResult = await this.executeRepetitionCycle(tenantId, actor, workOrder, {
+      scope: dto.scope || 'WORK_ORDER',
+      responsibleTechnicianId: dto.responsibleTechnicianId,
+      startFromProcessId: dto.startFromProcessId,
+      triggeringVerificationProcess: triggeringVerifProc,
+      notes: dto.notes,
+    });
+
+    await this.auditService.log({
+      tenantId,
+      branchId: workOrder.branchId,
+      moduleKey: 'LAB',
+      userId: actor.id,
+      action: 'REPETITION_INITIATED',
+      resourceType: 'WORK_ORDER',
+      resourceId: workOrderId,
+      newValues: {
+        cycleNumber: repResult.cycleNumber,
+        scope: repResult.scope,
+        responsibleTechnicianId: repResult.responsibleTechnicianId,
+        affectedTechnicianIds: repResult.affectedTechnicianIds,
+        resetProcessIds: repResult.resetProcessIds,
+        triggeringStage: repResult.triggeringStage,
+        notes: dto.notes,
+      },
+    });
+
+    try {
+      this.notificationsGateway.sendToTenant(tenantId, 'work_order:updated', {
+        workOrderId,
+        folioNumber: workOrder.folioNumber,
+        status: WorkOrderStatus.IN_PROGRESS,
+        repetitionCycle: repResult.cycleNumber,
+        updatedAt: repResult.now.toISOString(),
+      });
+      this.notificationsGateway.sendToTenant(tenantId, 'work_order:process_updated', {
+        workOrderId,
+        folioNumber: workOrder.folioNumber,
+        outcome: 'REPETITION',
+        workOrderStatus: WorkOrderStatus.IN_PROGRESS,
+        actorId: actor.id,
+        actorName: actor.name,
+      });
+    } catch (err) {
+      this.logger.warn(`Failed to broadcast initiateRepetition updates: ${(err as any).message}`);
+    }
+
+    return this.findOne(tenantId, actor, workOrderId);
   }
 
   /**
@@ -3650,17 +4735,26 @@ export class WorkOrdersService {
 
     const now = new Date();
     const sortedProcs = [...workOrder.processes].sort((a, b) => a.sequence - b.sequence);
+    let repetitionResult: { cycleNumber: number; responsibleTechnicianId: string | null } | null = null;
 
     if (dto.outcome === 'SUCCESS') {
-      // Calculate final active duration
+      // Calculate accurate active & pause duration across pause/resume cycles
       let finalActiveDuration = verificationProcess.totalActiveDuration;
+      let finalPauseDuration = verificationProcess.totalPauseDuration;
+
       if (verificationProcess.status === ProcessStatus.IN_PROGRESS) {
-        const lastActivityTime = verificationProcess.startedAt || now;
-        const elapsedSeconds = Math.max(
-          0,
-          Math.floor((now.getTime() - new Date(lastActivityTime).getTime()) / 1000),
+        const elapsedSeconds = await this.getCurrentSegmentElapsedSeconds(
+          processId,
+          verificationProcess.startedAt,
+          now,
         );
         finalActiveDuration += elapsedSeconds;
+      } else if (verificationProcess.status === ProcessStatus.PAUSED && verificationProcess.lastPausedAt) {
+        const extraPause = Math.max(
+          0,
+          Math.floor((now.getTime() - new Date(verificationProcess.lastPausedAt).getTime()) / 1000),
+        );
+        finalPauseDuration += extraPause;
       }
 
       await this.prisma.$transaction(async (tx) => {
@@ -3672,6 +4766,7 @@ export class WorkOrdersService {
             endedAt: now,
             lastPausedAt: null,
             totalActiveDuration: finalActiveDuration,
+            totalPauseDuration: finalPauseDuration,
           },
         });
 
@@ -3756,135 +4851,17 @@ export class WorkOrdersService {
         }
       }
     } else if (dto.outcome === 'REPETITION') {
-      if (verificationProcess.status === ProcessStatus.COMPLETED) {
-        throw new BadRequestException('This verification step has already been completed.');
-      }
-
-      const priorIncomplete = sortedProcs.find(
-        (p) =>
-          p.sequence < verificationProcess.sequence &&
-          p.status !== ProcessStatus.COMPLETED,
-      );
-      if (priorIncomplete) {
-        throw new BadRequestException(
-          `Cannot initiate repetition from "${verificationProcess.processName}" while prior step "${priorIncomplete.processName}" is not completed.`,
-        );
-      }
-
-      // Reset ALL processes to NOT_STARTED, restart from Step 1 (replacing inactive assignees with active branch default)
-      const defaultAdmin = await this.findBranchDefaultAdmin(tenantId, workOrder.branchId);
-      const resetAssigneeByProcessId = new Map<string, string | null>();
-      const newRepetitionCount = (workOrder.repetitionCount || 0) + 1;
-      const step1 = sortedProcs[0];
-      const repNote = dto.notes?.trim() || '';
-
-      await this.prisma.$transaction(async (tx) => {
-        await tx.workOrderRepetition.updateMany({
-          where: {
-            workOrderId,
-            status: { in: ['Not Started', 'In Progress'] },
-          },
-          data: { status: 'Superseded' },
-        });
-
-        for (const proc of sortedProcs) {
-          const activeTechId = await this.resolveActiveFallbackAssignee(
-            tx,
-            tenantId,
-            workOrder.branchId,
-            proc.processType,
-            proc.technicianId,
-            defaultAdmin?.id || actor.id,
-          );
-          resetAssigneeByProcessId.set(proc.id, activeTechId);
-          const processCompletedStats = this.getEffectiveProcessCompletedStats(proc);
-
-          await tx.workOrderProcess.update({
-            where: { id: proc.id },
-            data: {
-              status: ProcessStatus.NOT_STARTED,
-              technicianId: proc.processType === ProcessType.EXTERNAL_VERIFICATION ? null : activeTechId,
-              startedAt: null,
-              endedAt: null,
-              lastPausedAt: null,
-              priorActiveDuration: processCompletedStats.totalSeconds,
-              priorCompletedCount: processCompletedStats.totalCount,
-              totalActiveDuration: 0,
-              totalPauseDuration: 0,
-              pauseCount: 0,
-              reworkActive: false,
-            },
-          });
-
-          await tx.processActivityLog.create({
-            data: {
-              workOrderProcessId: proc.id,
-              userId: actor.id,
-              action: 'REPETITION_RESET',
-              notes: `Repetition cycle #${newRepetitionCount} initiated by ${actor.name || 'Admin'} from verification stage: ${verificationProcess.processName}.${repNote ? ' Note: ' + repNote : ''}`,
-              timestamp: now,
-            },
-          });
-        }
-
-        const step1TechId = step1
-          ? (resetAssigneeByProcessId.get(step1.id) ?? step1.technicianId ?? null)
-          : null;
-
-        await tx.workOrderRepetition.create({
-          data: {
-            workOrderId,
-            cycleNumber: newRepetitionCount,
-            triggeringProcessId: verificationProcess.id,
-            triggeringStage: verificationProcess.processName,
-            initiatedById: actor.id,
-            step1ProcessName: step1?.processName || null,
-            step1TechnicianId: step1TechId,
-            notes: repNote || null,
-            status: 'Not Started',
-            initiatedAt: now,
-          },
-        });
-
-        await tx.workOrder.update({
-          where: { id: workOrderId },
-          data: {
-            status: WorkOrderStatus.IN_PROGRESS,
-            repetitionCount: newRepetitionCount,
-            repetitionActive: true,
-          },
-        });
+      const result = await this.executeRepetitionCycle(tenantId, actor, workOrder, {
+        scope: dto.repetitionScope || 'WORK_ORDER',
+        responsibleTechnicianId: dto.responsibleTechnicianId,
+        startFromProcessId: dto.startFromProcessId,
+        triggeringVerificationProcess: verificationProcess,
+        notes: dto.notes,
       });
-
-      // Notify Step 1 active technician
-      const step1AssigneeId = step1 ? (resetAssigneeByProcessId.get(step1.id) ?? step1.technicianId) : null;
-      if (step1 && step1AssigneeId) {
-        try {
-          await this.notificationsService.create({
-            tenantId,
-            userId: step1AssigneeId,
-            moduleKey: 'LAB',
-            type: 'WORK_ORDER',
-            title: 'Work Order Restarted (Repetition)',
-            body: `Work Order "${workOrder.folioNumber}" has been flagged for full repetition by ${actor.name || 'Admin'}. Please restart from Step 1: "${step1.processName}".`,
-            data: {
-              templateKey: 'REPETITION_INITIATED',
-              workOrderId: workOrder.id,
-              folioNumber: workOrder.folioNumber,
-              processId: step1.id,
-              step1: step1.processName,
-              actorName: actor.name || 'Admin',
-              cycleNumber: newRepetitionCount,
-            },
-          });
-          this.notificationsGateway.sendToUser(step1AssigneeId, 'work_order:assigned', {
-            workOrderId: workOrder.id,
-            folioNumber: workOrder.folioNumber,
-          });
-        } catch (err) {
-          this.logger.warn(`Failed to dispatch repetition notification: ${(err as any).message}`);
-        }
-      }
+      repetitionResult = {
+        cycleNumber: result.cycleNumber,
+        responsibleTechnicianId: result.responsibleTechnicianId,
+      };
     }
     // REWORK outcome is handled separately via initiateRework endpoint
 
@@ -3900,7 +4877,12 @@ export class WorkOrdersService {
         workOrderId,
         outcome: dto.outcome,
         notes: dto.notes,
-        ...(dto.outcome === 'REPETITION' ? { cycleNumber: (workOrder.repetitionCount || 0) + 1 } : {}),
+        ...(repetitionResult
+          ? {
+              cycleNumber: repetitionResult.cycleNumber,
+              responsibleTechnicianId: repetitionResult.responsibleTechnicianId,
+            }
+          : {}),
       },
     });
 

@@ -165,6 +165,17 @@ export const NotificationDropdown: React.FC = () => {
               defaultValue: n.body,
             }),
           };
+        case 'REPETITION_STEP_RESET':
+          return {
+            displayTitle: t('notifications.titles.repetitionStepReset', 'Repetition Assigned (Step Reset)'),
+            displayBody: t('notifications.messages.repetitionStepReset', {
+              folioNumber: n.data?.folioNumber || '',
+              actorName: n.data?.actorName || 'Admin',
+              processName: n.data?.processName || '',
+              cycleNumber: n.data?.cycleNumber || 1,
+              defaultValue: n.body,
+            }),
+          };
         case 'EXT_VERIF_AUTO_STARTED':
           return {
             displayTitle: t('notifications.titles.extVerifAuto', 'External Verification Auto-Started'),
@@ -262,8 +273,24 @@ export const NotificationDropdown: React.FC = () => {
       };
     }
 
+    if (/Repetition Assigned/i.test(title)) {
+      const match = body.match(/Work Order "(.*?)" entered Repetition Cycle #(\d+) \(initiated by (.*?)\)\. Your assigned step\(s\) \((.*?)\) have been reset/i);
+      return {
+        displayTitle: t('notifications.titles.repetitionStepReset', 'Repetition Assigned (Step Reset)'),
+        displayBody: match
+          ? t('notifications.messages.repetitionStepReset', {
+              folioNumber: match[1],
+              cycleNumber: match[2],
+              actorName: match[3],
+              processName: match[4],
+              defaultValue: body,
+            })
+          : body,
+      };
+    }
+
     if (/Work Order Restarted|Repetition/i.test(title)) {
-      const match = body.match(/Work Order "(.*?)" has been flagged for full repetition by (.*?)\. Please restart from Step 1: "(.*?)"/i);
+      const match = body.match(/Work Order "(.*?)" has been flagged for (?:full )?repetition by (.*?)\. Please restart from Step (?:\d+|1): "(.*?)"/i);
       return {
         displayTitle: t('notifications.titles.repetition', 'Work Order Restarted (Repetition)'),
         displayBody: match

@@ -34,6 +34,8 @@ export interface WorkOrderProcessItem {
   totalPauseDuration?: number;
   reworkCount?: number;
   reworkActive?: boolean;
+  repetitionCount?: number;
+  repetitionActive?: boolean;
   technician?: { id: string; name: string } | null;
   doctor?: { id: string; name: string; clinicName?: string | null } | null;
   activityLogs?: ProcessActivityLogItem[];
@@ -54,6 +56,15 @@ export interface ReworkCycleItem {
   status: 'Completed' | 'In Progress' | 'Not Started' | 'Approved' | 'Superseded';
 }
 
+export interface RepetitionResetStepItem {
+  processId: string;
+  processName: string;
+  sequence: number;
+  technicianId?: string | null;
+  technicianName?: string | null;
+  processType?: string;
+}
+
 export interface RepetitionCycleItem {
   id?: string;
   cycleNumber: number;
@@ -65,6 +76,12 @@ export interface RepetitionCycleItem {
   step1ProcessName?: string | null;
   step1Technician?: string | null;
   step1TechnicianId?: string | null;
+  responsibleTechnician?: string | null;
+  responsibleTechnicianId?: string | null;
+  affectedTechnicianIds?: string[];
+  resetProcessIds?: string[];
+  resetSteps?: RepetitionResetStepItem[];
+  repetitionScope?: 'WORK_ORDER' | 'TECHNICIAN_STEP' | string;
   notes?: string | null;
   completionDateTime: string | null;
   approvalDateTime: string | null;
@@ -391,15 +408,42 @@ export const workOrderService = {
     return res.data;
   },
 
+  getTechnicianActivityDetail: async (
+    technicianId: string,
+  ): Promise<TechnicianActivityDetailData> => {
+    const res = await api.get(`/lab/work-orders/admin/technician/${technicianId}/activity`);
+    return res.data;
+  },
+
   evaluateVerification: async (
     workOrderId: string,
     processId: string,
-    payload: { outcome: 'SUCCESS' | 'REPETITION'; notes?: string },
+    payload: {
+      outcome: 'SUCCESS' | 'REPETITION';
+      notes?: string;
+      repetitionScope?: 'WORK_ORDER' | 'TECHNICIAN_STEP';
+      responsibleTechnicianId?: string;
+      startFromProcessId?: string;
+    },
   ): Promise<WorkOrderListItem> => {
     const res = await api.post(
       `/lab/work-orders/${workOrderId}/processes/${processId}/verification-evaluate`,
       payload,
     );
+    return res.data;
+  },
+
+  initiateRepetition: async (
+    workOrderId: string,
+    payload: {
+      scope?: 'WORK_ORDER' | 'TECHNICIAN_STEP';
+      responsibleTechnicianId?: string;
+      startFromProcessId?: string;
+      verificationProcessId?: string;
+      notes?: string;
+    },
+  ): Promise<WorkOrderListItem> => {
+    const res = await api.post(`/lab/work-orders/${workOrderId}/repetition`, payload);
     return res.data;
   },
 
@@ -526,19 +570,30 @@ export interface WorkOrderChatData {
 export interface LabAdminVerificationAlertItem {
   workOrderId: string;
   folioNumber: string;
+  boxNumber?: string | null;
   patient?: string | null;
   processId: string;
   processName: string;
   processType: 'PRODUCTION' | 'INTERNAL_VERIFICATION' | 'EXTERNAL_VERIFICATION';
   isVerification: boolean;
+  sequence?: number;
+  totalSteps?: number;
   evaluatorId?: string | null;
   evaluatorName?: string | null;
   doctorName?: string | null;
+  doctorPhone?: string | null;
   doctorType?: string | null;
+  clinicName?: string | null;
   prosthesisName?: string | null;
+  qrToken?: string | null;
   status: string;
+  repetitionActive?: boolean;
+  repetitionCount?: number;
   startedAt?: string | null;
   totalActiveDuration?: number;
+  deliveryDate?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface LabAdminProductionTaskItem {
@@ -547,11 +602,14 @@ export interface LabAdminProductionTaskItem {
   boxNumber?: string | null;
   patient?: string | null;
   doctorName?: string | null;
+  doctorPhone?: string | null;
   clinicName?: string | null;
   prosthesisName?: string | null;
+  qrToken?: string | null;
   processId: string;
   processName: string;
   sequence: number;
+  totalSteps?: number;
   status: 'NOT_STARTED' | 'IN_PROGRESS' | 'PAUSED' | 'COMPLETED' | string;
   isReadyToStart: boolean;
   reworkActive?: boolean;
@@ -562,58 +620,127 @@ export interface LabAdminProductionTaskItem {
   totalActiveDuration?: number;
   deliveryDate?: string | null;
   color?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
-export interface LabAdminInProgressItem {
-  workOrderId: string;
-  folioNumber: string;
-  boxNumber?: string | null;
-  patient?: string | null;
-  doctorName?: string | null;
-  prosthesisName?: string | null;
-  currentStepId: string;
-  currentStepName: string;
-  currentStepStatus: string;
-  currentStepSequence: number;
-  technicianName?: string | null;
-  technicianId?: string | null;
-  isAssignedToMe?: boolean;
-  repetitionActive?: boolean;
-  repetitionCount?: number;
+export interface LabAdminTechnicianActivityItem {
+  technicianId: string;
+  name: string;
+  email: string;
+  completedToday: number;
+  allTimeCompleted: number;
+  reworksCount: number;
+  repetitionsCount: number;
+  activeAssignedCount: number;
 }
 
-export interface LabAdminVerificationItem {
+export interface LabAdminRepetitionOrderItem {
+  id: string;
   workOrderId: string;
   folioNumber: string;
   patient?: string | null;
-  processId: string;
-  processName: string;
-  processType: 'PRODUCTION' | 'INTERNAL_VERIFICATION' | 'EXTERNAL_VERIFICATION';
-  isVerification: boolean;
-  stepStatus: string;
-  evaluatorId?: string | null;
-  evaluatorName?: string | null;
-  doctorName?: string | null;
-  doctorType?: string | null;
-  prosthesisName?: string | null;
-  repetitionActive?: boolean;
-  repetitionCount?: number;
-  startedAt?: string | null;
-  totalActiveDuration?: number;
+  cycleNumber: number;
+  status: string;
+  repetitionScope?: 'WORK_ORDER' | 'TECHNICIAN_STEP' | string;
+  triggeredById?: string | null;
+  triggeredByName: string;
+  triggeredAt: string;
+  triggeringStage: string;
+  responsibleTechnicianId?: string | null;
+  responsibleTechnicianName?: string | null;
+  step1ProcessName?: string | null;
+  step1TechnicianId?: string | null;
+  step1TechnicianName?: string | null;
+  resetSteps: RepetitionResetStepItem[];
+  notes?: string | null;
+}
+
+export interface TechnicianActivityDetailData {
+  technician: {
+    id: string;
+    name: string;
+    email: string;
+    phone?: string | null;
+    status: string;
+  };
+  summary: {
+    allTimeCompleted: number;
+    totalReworks: number;
+    totalRepetitions: number;
+    assignedWorkOrdersCount: number;
+  };
+  workOrders: Array<{
+    workOrderId: string;
+    folioNumber: string;
+    patient?: string | null;
+    workOrderStatus: string;
+    doctorName?: string | null;
+    prosthesisName?: string | null;
+    repetitionActive: boolean;
+    repetitionCount: number;
+    steps: Array<{
+      processId: string;
+      processName: string;
+      sequence: number;
+      status: string;
+      reworkCount: number;
+      reworkActive: boolean;
+      repetitionCount: number;
+      repetitionActive: boolean;
+    }>;
+  }>;
+  repetitions: Array<{
+    id: string;
+    workOrderId: string;
+    folioNumber: string;
+    patient?: string | null;
+    cycleNumber: number;
+    triggeringStage: string;
+    step1ProcessName?: string | null;
+    responsibleTechnicianName?: string | null;
+    initiatedByName: string;
+    initiatedAt?: string | null;
+    status: string;
+    repetitionScope: string;
+    notes?: string | null;
+  }>;
 }
 
 export interface LabAdminDashboardData {
+  branch?: {
+    id: string;
+    name: string;
+    code?: string | null;
+  } | null;
   stats: {
     activeOrders: number;
+    activeOrdersBreakdown?: {
+      inProduction: number;
+      assigned: number;
+      created: number;
+    };
     pendingVerifications: number;
+    pendingVerificationsBreakdown?: {
+      internal: number;
+      external: number;
+    };
     pendingTechSteps: number;
+    pendingTechStepsBreakdown?: {
+      assigned: number;
+      unassigned: number;
+    };
     completedToday: number;
+    completedTodayBreakdown?: {
+      allTimeCompleted: number;
+      techStepsCompletedToday: number;
+    };
     myProductionTasksCount?: number;
   };
   isDefaultAdmin?: boolean;
   pendingVerificationAlerts: LabAdminVerificationAlertItem[];
   myProductionTasks?: LabAdminProductionTaskItem[];
-  inProgressOrders: LabAdminInProgressItem[];
-  verificationOrders: LabAdminVerificationItem[];
+  technicianActivity: LabAdminTechnicianActivityItem[];
+  repetitionWorkOrders: LabAdminRepetitionOrderItem[];
 }
 

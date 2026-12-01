@@ -2153,6 +2153,10 @@ button {
     gap: 16px !important;
   }
 
+  .lab-priority-cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
   /* ─── Tables: horizontal scroll ─── */
   .table-container, .table-responsive {
     overflow-x: auto !important;
@@ -3719,6 +3723,79 @@ button {
     grid-template-columns: 1fr !important;
   }
 }
+
+/* ═════════════════════════════════════════════════════════════════════ */
+/* Lab Admin Dashboard & Priority Tasks Responsive Styles                */
+/* ═════════════════════════════════════════════════════════════════════ */
+.lab-priority-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.lab-tech-activity-desktop {
+  display: block;
+}
+
+.lab-tech-activity-mobile {
+  display: none;
+}
+
+@media (max-width: 1100px) {
+  .lab-priority-cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .lab-priority-cards-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .lab-tech-activity-desktop {
+    display: none !important;
+  }
+
+  .lab-tech-activity-mobile {
+    display: flex !important;
+    flex-direction: column;
+    gap: 10px;
+  }
+}
+
+@media (max-width: 640px) {
+  .lab-dashboard-header-card {
+    padding: 16px !important;
+  }
+
+  .lab-dashboard-header-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .lab-dashboard-header-actions .btn-primary {
+    flex: 1;
+    justify-content: center;
+    min-height: 42px;
+  }
+
+  .lab-dashboard-refresh-btn {
+    min-width: 42px !important;
+    min-height: 42px !important;
+  }
+
+  .lab-priority-card-actions {
+    flex-wrap: wrap;
+    gap: 8px !important;
+  }
+
+  .lab-priority-card-actions button {
+    min-height: 40px !important;
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}
+
 
 
 

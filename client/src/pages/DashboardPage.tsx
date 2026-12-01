@@ -63,6 +63,10 @@ export const DashboardPage: React.FC = () => {
   const isLabMode = activeModuleMode === 'LAB';
   const isClinicMode = activeModuleMode === 'CLINIC';
 
+  if (isTenantContext && isLabMode) {
+    return <LabAdminDashboard />;
+  }
+
   return (
     <div>
       {/* Page Header / Welcome Message */}

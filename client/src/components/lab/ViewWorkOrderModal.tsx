@@ -47,6 +47,7 @@ import { useNotifications } from '../../core/context/NotificationContext';
 import { Tooltip } from '../common/Tooltip';
 import { WorkOrderChatTab } from './WorkOrderChatTab';
 import { EditWorkOrderModal } from './EditWorkOrderModal';
+import { InitiateRepetitionModal } from './InitiateRepetitionModal';
 import { UserRoleBadge } from '../common/UserRoleBadge';
 import { VerificationBadge } from '../common/VerificationBadge';
 
@@ -89,8 +90,16 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
 
   const [currentWO, setCurrentWO] = useState<WorkOrderListItem | null>(initialWorkOrder || null);
   const canEdit = isAdmin && currentWO?.status !== 'COMPLETED';
+  const canInitiateRepetition = Boolean(
+    isAdmin &&
+      currentWO &&
+      currentWO.status !== 'COMPLETED' &&
+      currentWO.status !== 'CANCELLED' &&
+      (currentWO.processes || []).some((p) => p.processType === 'PRODUCTION' || !p.processType),
+  );
   const [loadingDetails, setLoadingDetails] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [isInitiateRepetitionOpen, setIsInitiateRepetitionOpen] = useState(false);
 
   const handleNavigateToEdit = () => {
     if (!currentWO) return;
@@ -747,6 +756,33 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                   {completionDate ? ` (${formatDate(completionDate)})` : ''}
                 </span>
               </span>
+            )}
+
+            {canInitiateRepetition && (
+              <button
+                type="button"
+                onClick={() => setIsInitiateRepetitionOpen(true)}
+                className="btn btn-secondary"
+                title={t('repetition.initiateBtn', 'Initiate Repetition')}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '6px 12px',
+                  minHeight: '38px',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  borderRadius: '8px',
+                  border: '1px solid rgba(139, 92, 246, 0.35)',
+                  backgroundColor: 'rgba(139, 92, 246, 0.08)',
+                  color: '#6d28d9',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                <Repeat size={13} />
+                <span>{t('repetition.initiateBtn', 'Initiate Repetition')}</span>
+              </button>
             )}
 
             {canEdit && (
@@ -2305,7 +2341,7 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                                           whiteSpace: 'nowrap',
                                         }}
                                       >
-                                        {t(`rework.statusLabels.${cycle.status}`, cycle.status)}
+                                        {t(`rework.statusLabels.${cycle.status}`, { defaultValue: cycle.status })}
                                       </span>
                                     </td>
                                   </tr>
@@ -2361,7 +2397,7 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                                       border: st.border,
                                     }}
                                   >
-                                    {t(`rework.statusLabels.${cycle.status}`, cycle.status)}
+                                    {t(`rework.statusLabels.${cycle.status}`, { defaultValue: cycle.status })}
                                   </span>
                                 </div>
                                 <div className="rg-2" style={{ gap: '8px', fontSize: '12px' }}>
@@ -2514,7 +2550,13 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                                   {t('repetition.columns.triggeringStage', 'Triggering Stage')}
                                 </th>
                                 <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)' }}>
+                                  {t('repetition.columns.scope', 'Scope')}
+                                </th>
+                                <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)' }}>
                                   {t('repetition.columns.restartedFrom', 'Restarted From (Step 1)')}
+                                </th>
+                                <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)' }}>
+                                  {t('repetition.columns.responsibleTechnician', 'Responsible Technician')}
                                 </th>
                                 <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)' }}>
                                   {t('repetition.columns.notes', 'Notes / Reason')}
@@ -2533,6 +2575,7 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                             <tbody>
                               {repetitionCycles.map((rep, rIdx) => {
                                 const st = getCycleStatusStyle(rep.status);
+                                const scopeKey = rep.repetitionScope === 'TECHNICIAN_STEP' ? 'TECHNICIAN_STEP' : 'WORK_ORDER';
                                 return (
                                   <tr
                                     key={(rep.id || 'rep') + '-' + rIdx}
@@ -2553,6 +2596,24 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                                     <td style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--text-main)' }}>
                                       {rep.triggeringStage || '—'}
                                     </td>
+                                    <td style={{ padding: '14px 16px', whiteSpace: 'nowrap' }}>
+                                      <span
+                                        style={{
+                                          display: 'inline-block',
+                                          padding: '2px 8px',
+                                          borderRadius: '999px',
+                                          fontSize: '11px',
+                                          fontWeight: 700,
+                                          backgroundColor:
+                                            scopeKey === 'TECHNICIAN_STEP'
+                                              ? 'rgba(139, 92, 246, 0.12)'
+                                              : 'rgba(100, 116, 139, 0.12)',
+                                          color: scopeKey === 'TECHNICIAN_STEP' ? '#6d28d9' : 'var(--text-main)',
+                                        }}
+                                      >
+                                        {t(`repetition.scopeLabels.${scopeKey}`, scopeKey === 'TECHNICIAN_STEP' ? 'Tech Step' : 'Full WO')}
+                                      </span>
+                                    </td>
                                     <td style={{ padding: '14px 16px' }}>
                                       <div style={{ fontWeight: 700, color: 'var(--text-heading)', fontSize: '12px' }}>
                                         {rep.step1ProcessName || '—'}
@@ -2561,6 +2622,15 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                                         <div style={{ marginTop: '3px' }}>
                                           <UserRoleBadge role="technician" name={rep.step1Technician} />
                                         </div>
+                                      )}
+                                    </td>
+                                    <td style={{ padding: '14px 16px' }}>
+                                      {rep.responsibleTechnician?.name ? (
+                                        <UserRoleBadge role="technician" name={rep.responsibleTechnician.name} />
+                                      ) : rep.step1Technician && rep.step1Technician !== '—' ? (
+                                        <UserRoleBadge role="technician" name={rep.step1Technician} />
+                                      ) : (
+                                        '—'
                                       )}
                                     </td>
                                     <td style={{ padding: '14px 16px', color: 'var(--text-muted)', fontSize: '12px', maxWidth: '220px' }}>
@@ -2586,7 +2656,7 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                                           whiteSpace: 'nowrap',
                                         }}
                                       >
-                                        {t(`rework.statusLabels.${rep.status}`, rep.status)}
+                                        {t(`rework.statusLabels.${rep.status}`, { defaultValue: rep.status })}
                                       </span>
                                     </td>
                                   </tr>
@@ -2600,6 +2670,7 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                         <div className="view-wo-mobile-cards" style={{ padding: '12px' }}>
                           {repetitionCycles.map((rep, rIdx) => {
                             const st = getCycleStatusStyle(rep.status);
+                            const scopeKey = rep.repetitionScope === 'TECHNICIAN_STEP' ? 'TECHNICIAN_STEP' : 'WORK_ORDER';
                             return (
                               <div
                                 key={'mobile-rep-' + (rep.id || rIdx)}
@@ -2614,7 +2685,7 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                                 }}
                               >
                                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                                     <span
                                       style={{
                                         fontSize: '11px',
@@ -2626,6 +2697,21 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                                       }}
                                     >
                                       {t('repetition.columns.cycleNumber', 'Cycle #')} {rep.cycleNumber}
+                                    </span>
+                                    <span
+                                      style={{
+                                        fontSize: '10.5px',
+                                        fontWeight: 700,
+                                        padding: '2px 7px',
+                                        borderRadius: '999px',
+                                        backgroundColor:
+                                          scopeKey === 'TECHNICIAN_STEP'
+                                            ? 'rgba(139, 92, 246, 0.12)'
+                                            : 'rgba(100, 116, 139, 0.12)',
+                                        color: scopeKey === 'TECHNICIAN_STEP' ? '#6d28d9' : 'var(--text-main)',
+                                      }}
+                                    >
+                                      {t(`repetition.scopeLabels.${scopeKey}`, scopeKey === 'TECHNICIAN_STEP' ? 'Tech Step' : 'Full WO')}
                                     </span>
                                     <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-heading)' }}>
                                       {rep.triggeringStage}
@@ -2642,7 +2728,7 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                                       border: st.border,
                                     }}
                                   >
-                                    {t(`rework.statusLabels.${rep.status}`, rep.status)}
+                                    {t(`rework.statusLabels.${rep.status}`, { defaultValue: rep.status })}
                                   </span>
                                 </div>
                                 <div className="rg-2" style={{ gap: '8px', fontSize: '12px' }}>
@@ -2674,6 +2760,20 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                                         <UserRoleBadge role="technician" name={rep.step1Technician} />
                                       </div>
                                     )}
+                                  </div>
+                                  <div>
+                                    <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                                      {t('repetition.columns.responsibleTechnician', 'Responsible Technician')}
+                                    </div>
+                                    <div style={{ marginTop: '2px' }}>
+                                      {rep.responsibleTechnician?.name ? (
+                                        <UserRoleBadge role="technician" name={rep.responsibleTechnician.name} />
+                                      ) : rep.step1Technician && rep.step1Technician !== '—' ? (
+                                        <UserRoleBadge role="technician" name={rep.step1Technician} />
+                                      ) : (
+                                        '—'
+                                      )}
+                                    </div>
                                   </div>
                                   <div>
                                     <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
@@ -3024,7 +3124,34 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
             justifyContent: 'space-between',
           }}
         >
-          <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            {canInitiateRepetition && (
+              <button
+                type="button"
+                onClick={() => setIsInitiateRepetitionOpen(true)}
+                className="btn btn-secondary"
+                title={t('repetition.initiateBtn', 'Initiate Repetition')}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '8px 14px',
+                  minHeight: '40px',
+                  fontSize: '13px',
+                  fontWeight: 700,
+                  borderRadius: '8px',
+                  border: '1px solid rgba(139, 92, 246, 0.35)',
+                  backgroundColor: 'rgba(139, 92, 246, 0.08)',
+                  color: '#6d28d9',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                <Repeat size={14} />
+                <span>{t('repetition.initiateBtn', 'Initiate Repetition')}</span>
+              </button>
+            )}
+
             {canEdit && (
               <button
                 type="button"
@@ -3257,6 +3384,20 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
             fetchFullOrder(false);
             if (onOrderUpdated) onOrderUpdated();
             setIsEditModalOpen(false);
+          }}
+        />
+      )}
+
+      {/* ─── INITIATE REPETITION MODAL ─────────────────────────── */}
+      {isInitiateRepetitionOpen && currentWO && (
+        <InitiateRepetitionModal
+          isOpen={isInitiateRepetitionOpen}
+          onClose={() => setIsInitiateRepetitionOpen(false)}
+          workOrderId={currentWO.id}
+          onSuccess={() => {
+            fetchFullOrder(false);
+            if (onOrderUpdated) onOrderUpdated();
+            setIsInitiateRepetitionOpen(false);
           }}
         />
       )}

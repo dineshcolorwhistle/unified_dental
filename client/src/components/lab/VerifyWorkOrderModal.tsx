@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   X,
@@ -9,9 +9,14 @@ import {
   Loader,
 } from 'lucide-react';
 import { useToast } from '../../core/context/ToastContext';
-import { workOrderService, WorkOrderListItem } from '../../services/workOrderService';
+import {
+  workOrderService,
+  WorkOrderListItem,
+  WorkOrderProcessItem,
+} from '../../services/workOrderService';
 import { EditWorkOrderModal } from './EditWorkOrderModal';
 import { UserRoleBadge } from '../common/UserRoleBadge';
+import { SearchableSelect } from '../common/SearchableSelect';
 
 interface VerifyWorkOrderModalProps {
   isOpen: boolean;
@@ -47,6 +52,10 @@ export const VerifyWorkOrderModal: React.FC<VerifyWorkOrderModalProps> = ({
   const [showReworkModal, setShowReworkModal] = useState(false);
   const [reworkWOData, setReworkWOData] = useState<WorkOrderListItem | null>(null);
   const [showRepetitionConfirm, setShowRepetitionConfirm] = useState(false);
+  const [orderProcesses, setOrderProcesses] = useState<WorkOrderProcessItem[]>([]);
+  const [repetitionScope, setRepetitionScope] = useState<'WORK_ORDER' | 'TECHNICIAN_STEP'>('WORK_ORDER');
+  const [responsibleTechnicianId, setResponsibleTechnicianId] = useState('');
+  const [startFromProcessId, setStartFromProcessId] = useState('');
   const [step1Info, setStep1Info] = useState<{
     processName: string;
     technicianName: string | null;
@@ -56,29 +65,48 @@ export const VerifyWorkOrderModal: React.FC<VerifyWorkOrderModalProps> = ({
   useEffect(() => {
     if (!isOpen || !workOrderId) {
       setShowRepetitionConfirm(false);
+      setOrderProcesses([]);
+      setRepetitionScope('WORK_ORDER');
+      setResponsibleTechnicianId('');
+      setStartFromProcessId('');
       setStep1Info(null);
       return;
     }
 
     let cancelled = false;
     setLoadingStep1Info(true);
+    setRepetitionScope('WORK_ORDER');
     workOrderService
       .getById(workOrderId)
       .then((wo) => {
         if (cancelled) return;
         const sorted = [...(wo.processes || [])].sort((a, b) => a.sequence - b.sequence);
+        setOrderProcesses(sorted);
         const firstStep = sorted[0];
         if (firstStep) {
           setStep1Info({
             processName: firstStep.processName,
             technicianName: firstStep.technician?.name || null,
           });
+          setStartFromProcessId(firstStep.id);
+          const defaultTech =
+            firstStep.technician?.id ||
+            sorted.find((p) => p.technician?.id && p.processType === 'PRODUCTION')?.technician?.id ||
+            '';
+          setResponsibleTechnicianId(defaultTech);
         } else {
           setStep1Info(null);
+          setStartFromProcessId('');
+          setResponsibleTechnicianId('');
         }
       })
       .catch(() => {
-        if (!cancelled) setStep1Info(null);
+        if (!cancelled) {
+          setOrderProcesses([]);
+          setStep1Info(null);
+          setStartFromProcessId('');
+          setResponsibleTechnicianId('');
+        }
       })
       .finally(() => {
         if (!cancelled) setLoadingStep1Info(false);
@@ -88,6 +116,68 @@ export const VerifyWorkOrderModal: React.FC<VerifyWorkOrderModalProps> = ({
       cancelled = true;
     };
   }, [isOpen, workOrderId]);
+
+  const productionStepsUpToVerification = useMemo(() => {
+    const currentProc = orderProcesses.find((p) => p.id === processId);
+    const maxSeq = currentProc ? currentProc.sequence : Infinity;
+    return orderProcesses.filter(
+      (p) =>
+        p.sequence <= maxSeq &&
+        p.processType !== 'INTERNAL_VERIFICATION' &&
+        p.processType !== 'EXTERNAL_VERIFICATION',
+    );
+  }, [orderProcesses, processId]);
+
+  const technicianOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    productionStepsUpToVerification.forEach((p) => {
+      if (p.technician?.id && p.technician?.name && !map.has(p.technician.id)) {
+        map.set(p.technician.id, p.technician.name);
+      }
+    });
+    return Array.from(map.entries()).map(([value, label]) => ({ value, label }));
+  }, [productionStepsUpToVerification]);
+
+  const startStepOptions = useMemo(() => {
+    return productionStepsUpToVerification.map((p) => ({
+      value: p.id,
+      label: `#${p.sequence} — ${p.processName}${p.technician?.name ? ` (${p.technician.name})` : ''}`,
+    }));
+  }, [productionStepsUpToVerification]);
+
+  const selectedStartStep = useMemo(() => {
+    if (repetitionScope === 'TECHNICIAN_STEP' && startFromProcessId) {
+      return (
+        productionStepsUpToVerification.find((p) => p.id === startFromProcessId) ||
+        productionStepsUpToVerification[0] ||
+        null
+      );
+    }
+    return productionStepsUpToVerification[0] || orderProcesses[0] || null;
+  }, [repetitionScope, startFromProcessId, productionStepsUpToVerification, orderProcesses]);
+
+  const selectedTechName = useMemo(() => {
+    if (responsibleTechnicianId) {
+      return technicianOptions.find((o) => o.value === responsibleTechnicianId)?.label || null;
+    }
+    return selectedStartStep?.technician?.name || step1Info?.technicianName || null;
+  }, [responsibleTechnicianId, technicianOptions, selectedStartStep, step1Info]);
+
+  const stepsToResetCount = useMemo(() => {
+    if (productionStepsUpToVerification.length === 0) return 0;
+    const minSeq = selectedStartStep?.sequence ?? productionStepsUpToVerification[0].sequence;
+    return productionStepsUpToVerification.filter((p) => p.sequence >= minSeq).length;
+  }, [productionStepsUpToVerification, selectedStartStep]);
+
+  const handleTechnicianChange = (techId: string) => {
+    setResponsibleTechnicianId(techId);
+    if (techId) {
+      const firstTechStep = productionStepsUpToVerification.find((p) => p.technician?.id === techId);
+      if (firstTechStep) {
+        setStartFromProcessId(firstTechStep.id);
+      }
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -121,6 +211,12 @@ export const VerifyWorkOrderModal: React.FC<VerifyWorkOrderModalProps> = ({
       await workOrderService.evaluateVerification(workOrderId, processId, {
         outcome: 'REPETITION',
         notes: evaluationNotes.trim() || undefined,
+        repetitionScope,
+        responsibleTechnicianId: responsibleTechnicianId || undefined,
+        startFromProcessId:
+          repetitionScope === 'TECHNICIAN_STEP' && startFromProcessId
+            ? startFromProcessId
+            : undefined,
       });
       toast.success(t('verifyWorkOrder.repetitionSuccess'));
       setEvaluationNotes('');
@@ -498,6 +594,131 @@ export const VerifyWorkOrderModal: React.FC<VerifyWorkOrderModalProps> = ({
                 )}
               </p>
 
+              {/* Repetition Scope & Responsible Technician Controls */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <div>
+                  <div
+                    style={{
+                      fontSize: '11.5px',
+                      fontWeight: 700,
+                      color: 'var(--text-muted)',
+                      textTransform: 'uppercase',
+                      letterSpacing: '0.04em',
+                      marginBottom: '6px',
+                    }}
+                  >
+                    {t('verifyWorkOrder.repetitionScopeLabel', 'Repetition Scope')}
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => setRepetitionScope('WORK_ORDER')}
+                      style={{
+                        minHeight: '40px',
+                        padding: '8px 10px',
+                        borderRadius: '8px',
+                        border:
+                          repetitionScope === 'WORK_ORDER'
+                            ? '1.5px solid var(--rose-600, #e11d48)'
+                            : '1px solid var(--border-color)',
+                        backgroundColor:
+                          repetitionScope === 'WORK_ORDER'
+                            ? 'rgba(239, 68, 68, 0.08)'
+                            : 'var(--bg-surface)',
+                        color:
+                          repetitionScope === 'WORK_ORDER'
+                            ? 'var(--rose-600, #e11d48)'
+                            : 'var(--text-main)',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        cursor: submitting ? 'not-allowed' : 'pointer',
+                        textAlign: 'left',
+                      }}
+                    >
+                      {t('verifyWorkOrder.repetitionFullOrder', 'Full Work Order (Restart from Step 1)')}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => setRepetitionScope('TECHNICIAN_STEP')}
+                      style={{
+                        minHeight: '40px',
+                        padding: '8px 10px',
+                        borderRadius: '8px',
+                        border:
+                          repetitionScope === 'TECHNICIAN_STEP'
+                            ? '1.5px solid #7c3aed'
+                            : '1px solid var(--border-color)',
+                        backgroundColor:
+                          repetitionScope === 'TECHNICIAN_STEP'
+                            ? 'rgba(139, 92, 246, 0.08)'
+                            : 'var(--bg-surface)',
+                        color:
+                          repetitionScope === 'TECHNICIAN_STEP' ? '#6d28d9' : 'var(--text-main)',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        cursor: submitting ? 'not-allowed' : 'pointer',
+                        textAlign: 'left',
+                      }}
+                    >
+                      {t('verifyWorkOrder.repetitionTechStep', 'Technician / Step-Targeted')}
+                    </button>
+                  </div>
+                </div>
+
+                {technicianOptions.length > 0 && (
+                  <div>
+                    <div
+                      style={{
+                        fontSize: '11.5px',
+                        fontWeight: 700,
+                        color: 'var(--text-muted)',
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.04em',
+                        marginBottom: '6px',
+                      }}
+                    >
+                      {t(
+                        'verifyWorkOrder.repetitionResponsibleTechLabel',
+                        'Responsible / Attributed Technician',
+                      )}
+                    </div>
+                    <SearchableSelect
+                      options={technicianOptions}
+                      value={responsibleTechnicianId}
+                      onChange={handleTechnicianChange}
+                      placeholder={t('repetition.selectTechnicianPlaceholder', 'Select technician...')}
+                      disabled={submitting}
+                    />
+                  </div>
+                )}
+
+                {repetitionScope === 'TECHNICIAN_STEP' && startStepOptions.length > 0 && (
+                  <div>
+                    <div
+                      style={{
+                        fontSize: '11.5px',
+                        fontWeight: 700,
+                        color: 'var(--text-muted)',
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.04em',
+                        marginBottom: '6px',
+                      }}
+                    >
+                      {t('verifyWorkOrder.repetitionStartStepLabel', 'Restart From Step')}
+                    </div>
+                    <SearchableSelect
+                      options={startStepOptions}
+                      value={startFromProcessId}
+                      onChange={(val) => setStartFromProcessId(val)}
+                      placeholder={t('repetition.selectStartStepPlaceholder', 'Select starting step...')}
+                      disabled={submitting}
+                    />
+                  </div>
+                )}
+              </div>
+
               {/* Context Summary Card */}
               <div
                 style={{
@@ -521,17 +742,42 @@ export const VerifyWorkOrderModal: React.FC<VerifyWorkOrderModalProps> = ({
                   <strong style={{ color: 'var(--text-heading)' }}>{processName}</strong>
                 </div>
                 <div style={{ color: 'var(--text-muted)' }}>
-                  {t('verifyWorkOrder.repetitionConfirmProcessLabel', 'Process to Restart (Step 1)')}:{' '}
+                  {repetitionScope === 'TECHNICIAN_STEP'
+                    ? t('verifyWorkOrder.repetitionStartStepLabel', 'Restart From Step')
+                    : t('verifyWorkOrder.repetitionConfirmProcessLabel', 'Process to Restart (Step 1)')}
+                  :{' '}
                   <strong style={{ color: 'var(--text-heading)' }}>
-                    {loadingStep1Info ? '...' : step1Info?.processName || '—'}
+                    {loadingStep1Info
+                      ? '...'
+                      : selectedStartStep
+                        ? `#${selectedStartStep.sequence} ${selectedStartStep.processName}`
+                        : step1Info?.processName || '—'}
                   </strong>
+                  {!loadingStep1Info && stepsToResetCount > 0 && (
+                    <span
+                      style={{
+                        marginLeft: '8px',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        color: '#6d28d9',
+                        backgroundColor: 'rgba(139, 92, 246, 0.1)',
+                        padding: '1px 7px',
+                        borderRadius: '999px',
+                      }}
+                    >
+                      {t('verifyWorkOrder.repetitionResetStepsCount', {
+                        count: stepsToResetCount,
+                        defaultValue: `Steps to reset: ${stepsToResetCount}`,
+                      })}
+                    </span>
+                  )}
                 </div>
                 <div style={{ color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                   <span>{t('verifyWorkOrder.repetitionConfirmTechnicianLabel', 'Assigned Technician (Will be Notified)')}:</span>
                   {loadingStep1Info ? (
                     <strong style={{ color: 'var(--text-heading)' }}>...</strong>
-                  ) : step1Info?.technicianName ? (
-                    <UserRoleBadge role="technician" name={step1Info.technicianName} />
+                  ) : selectedTechName ? (
+                    <UserRoleBadge role="technician" name={selectedTechName} />
                   ) : (
                     <strong style={{ color: 'var(--text-heading)' }}>—</strong>
                   )}

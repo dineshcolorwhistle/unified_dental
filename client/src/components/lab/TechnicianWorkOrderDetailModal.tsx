@@ -491,7 +491,7 @@ export const TechnicianWorkOrderDetailModal: React.FC<TechnicianWorkOrderDetailM
                     {myProcess.processName}
                   </span>
 
-                  {(workOrder.repetitionCount || 0) > 0 && (
+                  {(workOrder.repetitionCount || 0) > 0 && !myProcess.repetitionActive && (
                     <span
                       style={{
                         display: 'inline-flex',
@@ -512,6 +512,58 @@ export const TechnicianWorkOrderDetailModal: React.FC<TechnicianWorkOrderDetailM
                         {t('repetition.repeatedBadge', {
                           count: workOrder.repetitionCount,
                           defaultValue: `Repeated (${workOrder.repetitionCount}x)`,
+                        })}
+                      </span>
+                    </span>
+                  )}
+
+                  {myProcess.repetitionActive && (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        backgroundColor: 'rgba(139, 92, 246, 0.15)',
+                        color: '#6d28d9',
+                        fontSize: '11px',
+                        fontWeight: 800,
+                        padding: '2px 8px',
+                        borderRadius: '999px',
+                        border: '1px solid rgba(139, 92, 246, 0.35)',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      <Repeat size={11} />
+                      <span>
+                        {t('repetition.activeAlertTitle', {
+                          count: myProcess.repetitionCount || workOrder.repetitionCount || 1,
+                          defaultValue: `Repetition Active (Cycle #${myProcess.repetitionCount || workOrder.repetitionCount || 1})`,
+                        })}
+                      </span>
+                    </span>
+                  )}
+
+                  {!myProcess.repetitionActive && (myProcess.repetitionCount || 0) > 0 && !(workOrder.repetitionCount || 0) && (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        backgroundColor: 'rgba(139, 92, 246, 0.12)',
+                        color: '#7c3aed',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        padding: '2px 8px',
+                        borderRadius: '999px',
+                        border: '1px solid rgba(139, 92, 246, 0.28)',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      <Repeat size={11} />
+                      <span>
+                        {t('repetition.repeatedBadge', {
+                          count: myProcess.repetitionCount,
+                          defaultValue: `Repeated (${myProcess.repetitionCount}x)`,
                         })}
                       </span>
                     </span>
@@ -868,7 +920,7 @@ export const TechnicianWorkOrderDetailModal: React.FC<TechnicianWorkOrderDetailM
           </div>
 
           {/* Compact Repetition Active Banner */}
-          {workOrder?.repetitionActive && (
+          {(workOrder?.repetitionActive || myProcess?.repetitionActive) && (
             <div
               style={{
                 display: 'flex',
@@ -1437,6 +1489,50 @@ export const TechnicianWorkOrderDetailModal: React.FC<TechnicianWorkOrderDetailM
                                   }}
                                 >
                                   {t('technician.assignedToMe', { defaultValue: 'Assigned to Me' })}
+                                </span>
+                              )}
+                              {proc.repetitionActive && (
+                                <span
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                    backgroundColor: 'rgba(139, 92, 246, 0.14)',
+                                    color: '#6d28d9',
+                                    fontSize: '11px',
+                                    fontWeight: 800,
+                                    padding: '2px 8px',
+                                    borderRadius: '4px',
+                                    border: '1px solid rgba(139, 92, 246, 0.32)',
+                                  }}
+                                >
+                                  <Repeat size={11} />
+                                  {t('repetition.activeAlertTitle', {
+                                    count: proc.repetitionCount || 1,
+                                    defaultValue: `Repetition Active (Cycle #${proc.repetitionCount || 1})`,
+                                  })}
+                                </span>
+                              )}
+                              {!proc.repetitionActive && (proc.repetitionCount || 0) > 0 && (
+                                <span
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                    backgroundColor: 'rgba(139, 92, 246, 0.1)',
+                                    color: '#7c3aed',
+                                    fontSize: '11px',
+                                    fontWeight: 700,
+                                    padding: '2px 8px',
+                                    borderRadius: '4px',
+                                    border: '1px solid rgba(139, 92, 246, 0.28)',
+                                  }}
+                                >
+                                  <Repeat size={11} />
+                                  {t('repetition.repeatedBadge', {
+                                    count: proc.repetitionCount,
+                                    defaultValue: `Repeated (${proc.repetitionCount}x)`,
+                                  })}
                                 </span>
                               )}
                               {proc.reworkActive && (
