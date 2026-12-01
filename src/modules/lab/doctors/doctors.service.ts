@@ -183,6 +183,9 @@ export class DoctorsService {
             },
           },
         },
+        _count: {
+          select: { workOrders: true },
+        },
       },
       orderBy: [{ createdAt: 'desc' }],
     });
@@ -330,6 +333,9 @@ export class DoctorsService {
             },
           },
         },
+        _count: {
+          select: { workOrders: true },
+        },
       },
     });
 
@@ -369,10 +375,21 @@ export class DoctorsService {
 
     const existing = await this.prisma.doctor.findFirst({
       where: { id, tenantId, moduleKey: 'LAB' },
+      include: {
+        _count: {
+          select: { workOrders: true },
+        },
+      },
     });
 
     if (!existing) {
       throw new NotFoundException(`Doctor with ID "${id}" was not found.`);
+    }
+
+    if (existing._count.workOrders > 0) {
+      throw new ConflictException(
+        `Cannot delete doctor "${existing.name}" because they are already assigned to ${existing._count.workOrders} existing work order(s).`,
+      );
     }
 
     await this.prisma.doctor.delete({

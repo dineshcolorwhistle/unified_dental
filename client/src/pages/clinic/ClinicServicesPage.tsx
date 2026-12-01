@@ -6,6 +6,7 @@ import { useToast } from '../../core/context/ToastContext';
 import { SearchableSelect, SearchableSelectOption } from '../../components/common/SearchableSelect';
 import { Tooltip } from '../../components/common/Tooltip';
 import { Pagination } from '../../components/common/Pagination';
+import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
 import {
   Wrench,
   Plus,
@@ -247,12 +248,6 @@ export const ClinicServicesPage: React.FC = () => {
       );
       setDeletingItem(null);
       fetchServices();
-    } catch (err: any) {
-      console.error('Failed to delete service', err);
-      toast.error(
-        err?.response?.data?.message ||
-          t('clinicServices.alerts.deleteFailed', 'Failed to delete service.'),
-      );
     } finally {
       setSubmitting(false);
     }
@@ -1133,76 +1128,22 @@ export const ClinicServicesPage: React.FC = () => {
       )}
 
       {/* ─── DELETE CONFIRMATION MODAL ─── */}
-      {deletingItem && (
-        <div className="modal-overlay" style={{ zIndex: 1080 }} onClick={() => !submitting && setDeletingItem(null)}>
-          <div
-            className="modal-content"
-            style={{
-              maxWidth: '440px',
-              width: '100%',
-              padding: '24px',
-              backgroundColor: 'var(--bg-card)',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', color: 'var(--rose-500)', marginBottom: '14px' }}>
-              <div
-                style={{
-                  width: '40px',
-                  height: '40px',
-                  borderRadius: '10px',
-                  backgroundColor: 'rgba(244, 63, 94, 0.12)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <AlertTriangle size={22} />
-              </div>
-              <div>
-                <h3 style={{ fontSize: '16px', fontWeight: 800, margin: 0, color: 'var(--text-heading)' }}>
-                  {t('clinicServices.deleteModal.title', 'Delete Service')}
-                </h3>
-                <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '2px 0 0' }}>
-                  {t('clinicServices.deleteModal.warning', 'This action cannot be undone.')}
-                </p>
-              </div>
-            </div>
-
-            <p style={{ fontSize: '13.5px', color: 'var(--text-main)', marginBottom: '20px' }}>
-              {t(
-                'clinicServices.deleteModal.confirmPrompt',
-                'Are you sure you want to permanently delete "{{name}}"?',
-                { name: deletingItem.name },
-              )}
-            </p>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setDeletingItem(null)}
-                disabled={submitting}
-              >
-                {t('common.cancel', 'Cancel')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={handleDeleteConfirm}
-                disabled={submitting}
-              >
-                {submitting && (
-                  <div className="spinner-border spinner-border-sm" role="status" style={{ width: '14px', height: '14px' }} />
-                )}
-                <span>{t('common.delete', 'Delete')}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeleteConfirmationModal
+        isOpen={Boolean(deletingItem)}
+        onClose={() => !submitting && setDeletingItem(null)}
+        onConfirm={handleDeleteConfirm}
+        title={t('clinicServices.deleteModal.title', 'Delete Service')}
+        entityName={deletingItem?.name}
+        message={t(
+          'clinicServices.deleteModal.confirmPrompt',
+          'Are you sure you want to permanently delete "{{name}}"?',
+          { name: deletingItem?.name || '' },
+        )}
+        warning={t('clinicServices.deleteModal.warning', 'This action cannot be undone.')}
+        confirmText={t('common.delete', 'Delete')}
+        loading={submitting}
+        zIndex={1080}
+      />
     </div>
   );
 };

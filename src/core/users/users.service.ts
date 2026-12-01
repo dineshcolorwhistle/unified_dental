@@ -435,6 +435,26 @@ export class UsersService {
       throw new BadRequestException('The organization owner / primary tenant administrator cannot be removed.');
     }
 
+    const userRoles = await this.prisma.userRole.findMany({
+      where: { userId, tenantId },
+      include: { role: { select: { slug: true, name: true } } },
+    });
+
+    const protectedRoleSlugs = new Set([
+      'lab-admin',
+      'lab-technician',
+      'clinic-admin',
+      'clinic-staff',
+    ]);
+    const hasProtectedRole = userRoles.some(
+      (ur) => ur.role?.slug && protectedRoleSlugs.has(ur.role.slug.toLowerCase()),
+    );
+    if (hasProtectedRole) {
+      throw new ForbiddenException(
+        'Users with Lab Admin, Lab Technician, Clinic Admin, or Clinic Staff roles cannot be deleted through the application.',
+      );
+    }
+
     return this.prisma.$transaction(async (tx) => {
       // 1. Remove all roles in this tenant
       await tx.userRole.deleteMany({

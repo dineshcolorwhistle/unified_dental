@@ -6,6 +6,7 @@ import { useToast } from '../../core/context/ToastContext';
 import { SearchableSelect, SearchableSelectOption } from '../../components/common/SearchableSelect';
 import { Tooltip } from '../../components/common/Tooltip';
 import { Pagination } from '../../components/common/Pagination';
+import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
 import { formatDate, getTodayDateString } from '../../core/utils/dateUtils';
 import { exportToCSV, type ExportColumnDef } from '../../core/utils/exportUtils';
 import {
@@ -1038,12 +1039,6 @@ export const ClinicUsersDoctorsPage: React.FC = () => {
       );
       setDeletingDoctor(null);
       loadData();
-    } catch (err: any) {
-      const msg =
-        err.response?.data?.error?.message ||
-        err.response?.data?.message ||
-        t('clinicDoctors.alerts.deleteFailed', 'Failed to remove Doctor');
-      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
@@ -2279,69 +2274,20 @@ export const ClinicUsersDoctorsPage: React.FC = () => {
       )}
 
       {/* DELETE CONFIRMATION MODAL */}
-      {deletingDoctor && (
-        <div
-          className="modal-backdrop"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(15, 23, 42, 0.65)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1050,
-            padding: '16px',
-          }}
-        >
-          <div
-            className="modal-content"
-            style={{
-              width: '100%',
-              maxWidth: '440px',
-              backgroundColor: 'var(--bg-card)',
-              borderRadius: '12px',
-              border: '1px solid var(--border-color)',
-              padding: '24px',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '14px' }}>
-              <div style={{ width: '40px', height: '40px', borderRadius: '10px', background: 'var(--badge-danger-bg)', color: '#ef4444', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <AlertTriangle size={22} />
-              </div>
-              <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                {t('clinicDoctors.deleteModal.title', 'Remove Doctor?')}
-              </h3>
-            </div>
-
-            <p style={{ fontSize: '13.5px', color: 'var(--text-muted)', lineHeight: '1.5', margin: '0 0 20px' }}>
-              {t(
-                'clinicDoctors.deleteModal.confirmText',
-                'Are you sure you want to remove Dr. {{name}}? This will revoke their access to the clinic branch.',
-                { name: deletingDoctor.name },
-              )}
-            </p>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setDeletingDoctor(null)}
-                disabled={submitting}
-              >
-                {t('common.cancel', 'Cancel')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={handleConfirmDelete}
-                disabled={submitting}
-              >
-                {submitting ? t('common.deleting', 'Removing...') : t('common.confirmDelete', 'Remove Doctor')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeleteConfirmationModal
+        isOpen={Boolean(deletingDoctor)}
+        onClose={() => !submitting && setDeletingDoctor(null)}
+        onConfirm={handleConfirmDelete}
+        title={t('clinicDoctors.deleteModal.title', 'Remove Doctor?')}
+        entityName={deletingDoctor?.name}
+        message={t(
+          'clinicDoctors.deleteModal.confirmText',
+          'Are you sure you want to remove Dr. {{name}}? This will revoke their access to the clinic branch.',
+          { name: deletingDoctor?.name || '' },
+        )}
+        confirmText={t('common.confirmDelete', 'Remove Doctor')}
+        loading={submitting}
+      />
     </div>
   );
 };

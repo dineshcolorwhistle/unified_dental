@@ -24,6 +24,7 @@ import { useToast } from '../core/context/ToastContext';
 import { SearchableSelect } from '../components/common/SearchableSelect';
 import { Tooltip } from '../components/common/Tooltip';
 import { Pagination } from '../components/common/Pagination';
+import { DeleteConfirmationModal } from '../components/common/DeleteConfirmationModal';
 import { CalendarView, CalendarEvent } from '../components/common/CalendarView';
 import { formatDate } from '../core/utils/dateUtils';
 import {
@@ -163,8 +164,6 @@ export const RemindersPage: React.FC = () => {
       toast.success(t('reminders.notifications.deleteSuccess', 'Reminder deleted successfully.'));
       setReminderToDelete(null);
       fetchReminders();
-    } catch (err: any) {
-      toast.error(err.response?.data?.message || t('reminders.notifications.actionFailed', 'Failed to delete reminder.'));
     } finally {
       setDeleting(false);
     }
@@ -833,105 +832,20 @@ export const RemindersPage: React.FC = () => {
       />
 
       {/* Delete Confirmation Modal (Tenant Admin ONLY) */}
-      {reminderToDelete && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.55)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1100,
-            padding: '16px',
-          }}
-        >
-          <div
-            className="card"
-            style={{
-              width: '100%',
-              maxWidth: '440px',
-              padding: 0,
-              overflow: 'hidden',
-              borderRadius: '16px',
-              backgroundColor: 'var(--bg-modal, var(--bg-card))',
-              boxShadow: '0 20px 40px rgba(0, 0, 0, 0.25)',
-            }}
-          >
-            <div style={{ padding: '24px', display: 'flex', gap: '16px' }}>
-              <div
-                style={{
-                  width: '42px',
-                  height: '42px',
-                  borderRadius: '10px',
-                  backgroundColor: 'var(--badge-danger-bg, #fee2e2)',
-                  color: 'var(--rose-600, #e11d48)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <AlertTriangle size={22} />
-              </div>
-
-              <div>
-                <h3 style={{ fontSize: '17px', fontWeight: 700, color: 'var(--text-heading)', margin: '0 0 6px 0' }}>
-                  {t('reminders.actions.deleteConfirmTitle', 'Delete Reminder')}
-                </h3>
-                <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: 0, lineHeight: 1.5 }}>
-                  {t(
-                    'reminders.actions.deleteConfirmDesc',
-                    'Are you sure you want to permanently delete this reminder? This action cannot be undone and will cancel all future notifications.',
-                  )}
-                </p>
-                <div
-                  style={{
-                    marginTop: '12px',
-                    padding: '8px 12px',
-                    borderRadius: '8px',
-                    backgroundColor: 'var(--bg-surface, #f8fafc)',
-                    border: '1px solid var(--border-color)',
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    color: 'var(--text-main)',
-                  }}
-                >
-                  {reminderToDelete.title}
-                </div>
-              </div>
-            </div>
-
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'flex-end',
-                gap: '12px',
-                padding: '16px 24px',
-                borderTop: '1px solid var(--border-color)',
-                backgroundColor: 'var(--bg-surface, #f8fafc)',
-              }}
-            >
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setReminderToDelete(null)}
-                disabled={deleting}
-              >
-                {t('reminders.actions.cancel', 'Cancel')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={handleDeleteConfirm}
-                disabled={deleting}
-              >
-                {deleting ? t('common.deleting', 'Deleting...') : t('reminders.actions.confirmDelete', 'Yes, Delete')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeleteConfirmationModal
+        isOpen={Boolean(reminderToDelete)}
+        onClose={() => !deleting && setReminderToDelete(null)}
+        onConfirm={handleDeleteConfirm}
+        title={t('reminders.actions.deleteConfirmTitle', 'Delete Reminder')}
+        entityName={reminderToDelete?.title}
+        message={t(
+          'reminders.actions.deleteConfirmDesc',
+          'Are you sure you want to permanently delete this reminder? This action cannot be undone and will cancel all future notifications.',
+        )}
+        confirmText={t('reminders.actions.confirmDelete', 'Yes, Delete')}
+        cancelText={t('reminders.actions.cancel', 'Cancel')}
+        loading={deleting}
+      />
 
       {/* Cancel Confirmation Modal */}
       {reminderToCancel && (

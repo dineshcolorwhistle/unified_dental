@@ -6,6 +6,7 @@ import { useToast } from '../../core/context/ToastContext';
 import { SearchableSelect, SearchableSelectOption } from '../../components/common/SearchableSelect';
 import { Tooltip } from '../../components/common/Tooltip';
 import { Pagination } from '../../components/common/Pagination';
+import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
 import { formatDate } from '../../core/utils/dateUtils';
 import {
   MessageSquare,
@@ -382,12 +383,6 @@ export const LabWhatsappTemplatesPage: React.FC = () => {
       );
       setDeletingTemplate(null);
       fetchTemplates();
-    } catch (err: any) {
-      console.error('Delete failed', err);
-      toast.error(
-        err?.response?.data?.message ||
-          t('labWhatsappTemplates.alerts.deleteFailed', 'Failed to delete template'),
-      );
     } finally {
       setDeleting(false);
     }
@@ -1834,100 +1829,21 @@ export const LabWhatsappTemplatesPage: React.FC = () => {
       )}
 
       {/* ─── DELETE CONFIRMATION MODAL (Tenant Admin Only) ─── */}
-      {isTenantAdmin && deletingTemplate && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.55)',
-            backdropFilter: 'blur(3px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1100,
-            padding: '20px',
-          }}
-        >
-          <div
-            className="card"
-            style={{
-              width: '100%',
-              maxWidth: '460px',
-              padding: '24px',
-              borderRadius: '14px',
-              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.25)',
-              backgroundColor: 'var(--bg-card)',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px' }}>
-              <div
-                style={{
-                  width: '40px',
-                  height: '40px',
-                  borderRadius: '10px',
-                  backgroundColor: 'var(--badge-danger-bg, #fff1f2)',
-                  color: 'var(--badge-danger-text, #e11d48)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <AlertTriangle size={22} />
-              </div>
-              <div>
-                <h3 style={{ fontSize: '17px', fontWeight: 700, margin: 0, color: 'var(--text-heading)' }}>
-                  {t('labWhatsappTemplates.deleteModal.title', 'Delete WhatsApp Template')}
-                </h3>
-              </div>
-            </div>
-
-            <p style={{ fontSize: '13.5px', color: 'var(--text-muted)', lineHeight: '1.5', margin: '0 0 24px' }}>
-              {t('labWhatsappTemplates.deleteModal.message', {
-                name: deletingTemplate.name,
-                defaultValue: `Are you sure you want to delete template "${deletingTemplate.name}"? This action cannot be undone.`,
-              })}
-            </p>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => setDeletingTemplate(null)}
-                disabled={deleting}
-                style={{ padding: '8px 16px', borderRadius: '8px', fontSize: '13.5px' }}
-              >
-                {t('labWhatsappTemplates.deleteModal.cancel', 'Cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleDeleteConfirm}
-                disabled={deleting}
-                style={{
-                  backgroundColor: '#ef4444',
-                  color: '#ffffff',
-                  border: 'none',
-                  padding: '8px 18px',
-                  borderRadius: '8px',
-                  fontSize: '13.5px',
-                  fontWeight: 600,
-                  cursor: deleting ? 'not-allowed' : 'pointer',
-                  opacity: deleting ? 0.7 : 1,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                }}
-              >
-                <Trash2 size={15} />
-                <span>
-                  {deleting
-                    ? t('labWhatsappTemplates.deleteModal.deleting', 'Deleting...')
-                    : t('labWhatsappTemplates.deleteModal.confirm', 'Delete Template')}
-                </span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeleteConfirmationModal
+        isOpen={Boolean(isTenantAdmin && deletingTemplate)}
+        onClose={() => !deleting && setDeletingTemplate(null)}
+        onConfirm={handleDeleteConfirm}
+        title={t('labWhatsappTemplates.deleteModal.title', 'Delete WhatsApp Template')}
+        entityName={deletingTemplate?.name}
+        message={t('labWhatsappTemplates.deleteModal.message', {
+          name: deletingTemplate?.name || '',
+          defaultValue: `Are you sure you want to delete template "${deletingTemplate?.name || ''}"? This action cannot be undone.`,
+        })}
+        confirmText={t('labWhatsappTemplates.deleteModal.confirm', 'Delete Template')}
+        cancelText={t('labWhatsappTemplates.deleteModal.cancel', 'Cancel')}
+        loading={deleting}
+        zIndex={1100}
+      />
     </div>
   );
 };

@@ -402,17 +402,20 @@ export class PaymentMethodsService {
       }
     }
 
-    // Check if referenced by expenses or work order payments
-    const [linkedExpenses, linkedPayments] = await Promise.all([
+    // Check if referenced by expenses, work order payments, or clinic income payments
+    const [linkedExpenses, linkedPayments, linkedIncomePayments] = await Promise.all([
       this.prisma.expense.count({
         where: { tenantId, paymentMethod: existing.name },
       }),
       this.prisma.workOrderPayment.count({
         where: { paymentMethod: existing.name },
       }),
+      this.prisma.incomePayment.count({
+        where: { tenantId, paymentMethodId: id },
+      }),
     ]);
 
-    if (linkedExpenses > 0 || linkedPayments > 0) {
+    if (linkedExpenses > 0 || linkedPayments > 0 || linkedIncomePayments > 0) {
       // Soft-deactivate instead of throwing hard error to preserve audit trails
       await this.prisma.paymentMethod.update({
         where: { id },
@@ -421,7 +424,7 @@ export class PaymentMethodsService {
       return {
         success: true,
         deactivated: true,
-        message: `Payment method "${existing.name}" is used in ${linkedExpenses} expense(s) and ${linkedPayments} payment(s), so it was deactivated instead of deleted.`,
+        message: `Payment method "${existing.name}" is used in ${linkedExpenses} expense(s) and ${linkedPayments + linkedIncomePayments} payment(s), so it was deactivated instead of deleted.`,
       };
     }
 

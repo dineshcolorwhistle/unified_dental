@@ -29,6 +29,7 @@ import { useNotifications } from '../../core/context/NotificationContext';
 import { SearchableSelect } from '../../components/common/SearchableSelect';
 import { Tooltip } from '../../components/common/Tooltip';
 import { Pagination } from '../../components/common/Pagination';
+import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
 import { CalendarView, CalendarEvent } from '../../components/common/CalendarView';
 import { workOrderService, WorkOrderListItem } from '../../services/workOrderService';
 import { CreateWorkOrderModal } from '../../components/lab/CreateWorkOrderModal';
@@ -179,9 +180,6 @@ export const LabWorkOrdersPage: React.FC = () => {
       );
       setOrderToDelete(null);
       fetchWorkOrders();
-    } catch (err: any) {
-      console.error('Failed to delete work order', err);
-      toast.error(err?.response?.data?.message || t('workOrders.alerts.deleteFailed', 'Failed to delete work order'));
     } finally {
       setDeleting(false);
     }
@@ -1151,58 +1149,24 @@ export const LabWorkOrdersPage: React.FC = () => {
       />
 
       {/* ─── DELETE CONFIRMATION MODAL ──────────────────────────── */}
-      {orderToDelete && (
-        <div className="modal-overlay" style={{ zIndex: 1070 }}>
-          <div className="modal-content" style={{ maxWidth: '420px', padding: '24px', textAlign: 'center' }}>
-            <div
-              style={{
-                width: '48px',
-                height: '48px',
-                borderRadius: '12px',
-                backgroundColor: 'rgba(239, 68, 68, 0.12)',
-                color: 'var(--rose-500)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginBottom: '14px',
-              }}
-            >
-              <AlertTriangle size={24} />
-            </div>
-            <h3 style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text-heading)', margin: '0 0 6px' }}>
-              {t('workOrders.deleteModal.title', 'Delete Work Order')}
-            </h3>
-            <p style={{ fontSize: '13px', color: 'var(--text-main)', margin: '0 0 4px', fontWeight: 600 }}>
-              {t('workOrders.deleteModal.confirm', {
-                folio: orderToDelete.folioNumber,
-                defaultValue: `Are you sure you want to delete ${orderToDelete.folioNumber}?`,
-              })}
-            </p>
-            <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '0 0 20px' }}>
-              {t('workOrders.deleteModal.warning', 'This will delete all associated process records and notes. This action cannot be undone.')}
-            </p>
-
-            <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setOrderToDelete(null)}
-                disabled={deleting}
-              >
-                {t('common.cancel', 'Cancel')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={handleDeleteOrder}
-                disabled={deleting}
-              >
-                {deleting ? <Loader2 size={16} className="spinner" /> : t('common.delete', 'Delete')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeleteConfirmationModal
+        isOpen={Boolean(orderToDelete)}
+        onClose={() => !deleting && setOrderToDelete(null)}
+        onConfirm={handleDeleteOrder}
+        title={t('workOrders.deleteModal.title', 'Delete Work Order')}
+        entityName={orderToDelete?.folioNumber}
+        message={t('workOrders.deleteModal.confirm', {
+          folio: orderToDelete?.folioNumber || '',
+          defaultValue: `Are you sure you want to delete ${orderToDelete?.folioNumber || ''}?`,
+        })}
+        warning={t(
+          'workOrders.deleteModal.warning',
+          'This will delete all associated process records and notes. This action cannot be undone.',
+        )}
+        confirmText={t('common.delete', 'Delete')}
+        loading={deleting}
+        zIndex={1070}
+      />
 
       {/* QR Code Modal */}
       {qrOrderToView && (

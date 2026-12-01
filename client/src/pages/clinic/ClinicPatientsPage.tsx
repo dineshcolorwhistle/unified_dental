@@ -7,6 +7,7 @@ import { useToast } from '../../core/context/ToastContext';
 import { ToothIcon } from '../../components/common/ToothIcon';
 import { SearchableSelect, SearchableSelectOption } from '../../components/common/SearchableSelect';
 import { Pagination } from '../../components/common/Pagination';
+import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
 import { Tooltip } from '../../components/common/Tooltip';
 import { formatDate } from '../../core/utils/dateUtils';
 import {
@@ -463,8 +464,6 @@ export const ClinicPatientsPage: React.FC = () => {
       setDeletePatientTarget(null);
       fetchPatients();
       fetchStats();
-    } catch (err: any) {
-      error(err.response?.data?.message || t('clinicPatients.alerts.deleteFailed'));
     } finally {
       setIsDeleting(false);
     }
@@ -2318,85 +2317,29 @@ export const ClinicPatientsPage: React.FC = () => {
       )}
 
       {/* ──────────────── DELETE CONFIRMATION DIALOG (STRICT TENANT ADMIN) ──────────────── */}
-      {deletePatientTarget && (
-        <div
-          className="modal-backdrop"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 1070,
-            backgroundColor: 'rgba(15, 23, 42, 0.65)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '16px',
-          }}
-        >
-          <div
-            className="modal-content"
-            style={{
-              width: '100%',
-              maxWidth: '440px',
-              padding: '24px',
-              borderRadius: '16px',
-              textAlign: 'center',
-              backgroundColor: 'var(--card-bg, #ffffff)',
-            }}
-          >
-            <div
-              style={{
-                width: '48px',
-                height: '48px',
-                borderRadius: '12px',
-                backgroundColor: 'rgba(239, 68, 68, 0.12)',
-                color: '#ef4444',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                margin: '0 auto 16px',
-              }}
-            >
-              <Trash2 size={24} />
-            </div>
-
-            <h3 style={{ fontSize: '17px', fontWeight: 700, margin: '0 0 8px', color: 'var(--text-heading)' }}>
-              {t('clinicPatients.deleteModal.title', 'Delete Patient Record?')}
-            </h3>
-
-            <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '0 0 20px' }}>
-              {t(
-                'clinicPatients.deleteModal.confirmText',
-                'Are you sure you want to delete patient {{name}} ({{recordNumber}})? This action cannot be undone.',
-                {
-                  name: formatFullName(deletePatientTarget),
-                  recordNumber: deletePatientTarget.recordNumber,
-                }
-              )}
-            </p>
-
-            <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setDeletePatientTarget(null)}
-                disabled={isDeleting}
-                style={{ fontSize: '13px' }}
-              >
-                {t('clinicPatients.modal.cancelBtn', 'Cancel')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={handleDeleteConfirm}
-                disabled={isDeleting}
-                style={{ fontSize: '13px' }}
-              >
-                {isDeleting ? t('clinicPatients.modal.savingBtn', 'Deleting...') : t('clinicPatients.table.delete', 'Delete Patient')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeleteConfirmationModal
+        isOpen={Boolean(deletePatientTarget)}
+        onClose={() => !isDeleting && setDeletePatientTarget(null)}
+        onConfirm={handleDeleteConfirm}
+        title={t('clinicPatients.deleteModal.title', 'Delete Patient Record?')}
+        entityName={
+          deletePatientTarget
+            ? `${formatFullName(deletePatientTarget)} (${deletePatientTarget.recordNumber})`
+            : undefined
+        }
+        message={t(
+          'clinicPatients.deleteModal.confirmText',
+          'Are you sure you want to delete patient {{name}} ({{recordNumber}})? This action cannot be undone.',
+          {
+            name: deletePatientTarget ? formatFullName(deletePatientTarget) : '',
+            recordNumber: deletePatientTarget?.recordNumber || '',
+          },
+        )}
+        confirmText={t('clinicPatients.table.delete', 'Delete Patient')}
+        cancelText={t('clinicPatients.modal.cancelBtn', 'Cancel')}
+        loading={isDeleting}
+        zIndex={1070}
+      />
 
       {/* ──────────────── ADD PATIENT NOTE MODAL ──────────────── */}
       <AddPatientNoteModal

@@ -5,6 +5,7 @@ import api from '../../services/api';
 import { useAuth } from '../../core/context/AuthContext';
 import { useToast } from '../../core/context/ToastContext';
 import { Pagination } from '../../components/common/Pagination';
+import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
 import { SearchableSelect, SearchableSelectOption } from '../../components/common/SearchableSelect';
 import { DateRangePicker, DateRange } from '../../components/common/DateRangePicker';
 import { Tooltip } from '../../components/common/Tooltip';
@@ -897,9 +898,6 @@ export const ClinicAppointmentsPage: React.FC = () => {
       } else {
         fetchCalendarAppointments();
       }
-    } catch (err: any) {
-      const msg = err.response?.data?.message || 'Failed to delete appointment';
-      error(msg);
     } finally {
       setIsDeleting(false);
     }
@@ -3950,70 +3948,29 @@ export const ClinicAppointmentsPage: React.FC = () => {
       )}
 
       {/* MODAL 3: DELETE CONFIRMATION (Tenant Admin ONLY) */}
-      {deletingAppointment && canDelete && (
-        <div className="modal-backdrop">
-          <div className="modal-content" style={{ maxWidth: '440px', width: '95%' }}>
-            <div className="modal-header">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--rose-600)' }}>
-                <AlertCircle size={20} />
-                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 600 }}>
-                  {isSpanish ? 'Confirmar Eliminación' : 'Confirm Deletion'}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDeletingAppointment(null)}
-                className="btn-icon"
-                style={{ border: 'none', background: 'none', cursor: 'pointer' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="modal-body" style={{ padding: '20px' }}>
-              <p style={{ fontSize: '13.5px', color: 'var(--text-body)', margin: '0 0 12px' }}>
-                {isSpanish
-                  ? `¿Estás seguro de que deseas eliminar permanentemente la cita #${deletingAppointment.appointmentNumber}? Esta acción no se puede deshacer.`
-                  : `Are you sure you want to permanently delete appointment #${deletingAppointment.appointmentNumber}? This action cannot be undone.`}
-              </p>
-              <div
-                style={{
-                  padding: '10px 14px',
-                  borderRadius: '6px',
-                  backgroundColor: 'rgba(239, 68, 68, 0.08)',
-                  fontSize: '12px',
-                  color: '#dc2626',
-                  fontWeight: 500,
-                }}
-              >
-                <Shield size={14} style={{ display: 'inline', marginRight: '6px' }} />
-                {isSpanish
-                  ? 'Autorización exclusiva: Solo los Administradores de Tenant pueden eliminar registros de citas.'
-                  : 'Exclusive authorization: Only Tenant Administrators have privilege to purge appointments.'}
-              </div>
-            </div>
-
-            <div className="modal-footer" style={{ padding: '14px 20px', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button
-                type="button"
-                onClick={() => setDeletingAppointment(null)}
-                className="btn btn-secondary"
-                disabled={isDeleting}
-              >
-                {isSpanish ? 'Cancelar' : 'Cancel'}
-              </button>
-              <button
-                type="button"
-                onClick={handleDeleteAppointment}
-                className="btn btn-danger"
-                disabled={isDeleting}
-              >
-                {isDeleting ? (isSpanish ? 'Eliminando...' : 'Deleting...') : isSpanish ? 'Sí, Eliminar' : 'Yes, Delete'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeleteConfirmationModal
+        isOpen={Boolean(deletingAppointment && canDelete)}
+        onClose={() => !isDeleting && setDeletingAppointment(null)}
+        onConfirm={handleDeleteAppointment}
+        title={t('common.deleteModal.confirmTitle')}
+        entityName={
+          deletingAppointment ? `#${deletingAppointment.appointmentNumber}` : undefined
+        }
+        message={
+          deletingAppointment
+            ? isSpanish
+              ? `¿Estás seguro de que deseas eliminar permanentemente la cita #${deletingAppointment.appointmentNumber}? Esta acción no se puede deshacer.`
+              : `Are you sure you want to permanently delete appointment #${deletingAppointment.appointmentNumber}? This action cannot be undone.`
+            : undefined
+        }
+        warning={
+          isSpanish
+            ? 'Autorización exclusiva: Solo los Administradores de Organización pueden eliminar registros de citas.'
+            : 'Exclusive authorization: Only Tenant Administrators have privilege to purge appointments.'
+        }
+        confirmText={isSpanish ? 'Sí, Eliminar' : 'Yes, Delete'}
+        loading={isDeleting}
+      />
 
       {/* MODAL 4: CANCEL APPOINTMENT CONFIRMATION */}
       {cancellingAppointment && (

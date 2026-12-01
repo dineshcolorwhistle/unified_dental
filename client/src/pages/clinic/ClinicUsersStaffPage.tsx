@@ -15,7 +15,6 @@ import {
   Mail,
   Phone,
   CheckCircle2,
-  AlertTriangle,
   Send,
   Trash2,
   Edit2,
@@ -79,7 +78,6 @@ export const ClinicUsersStaffPage: React.FC = () => {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [editingStaff, setEditingStaff] = useState<ClinicStaffRecord | null>(null);
-  const [deletingStaff, setDeletingStaff] = useState<ClinicStaffRecord | null>(null);
   const [resendingId, setResendingId] = useState<string | null>(null);
 
   // Create Form State
@@ -307,28 +305,6 @@ export const ClinicUsersStaffPage: React.FC = () => {
       toast.error(msg);
     } finally {
       setResendingId(null);
-    }
-  };
-
-  const handleConfirmDelete = async () => {
-    if (!deletingStaff) return;
-
-    try {
-      setSubmitting(true);
-      await api.delete(`/clinic/users/staff/${deletingStaff.id}`);
-      toast.success(
-        t('clinicStaff.alerts.deleteSuccess', 'Clinic Staff member removed successfully'),
-      );
-      setDeletingStaff(null);
-      loadData();
-    } catch (err: any) {
-      const msg =
-        err.response?.data?.error?.message ||
-        err.response?.data?.message ||
-        t('clinicStaff.alerts.deleteFailed', 'Failed to remove Staff member');
-      toast.error(msg);
-    } finally {
-      setSubmitting(false);
     }
   };
 
@@ -680,12 +656,23 @@ export const ClinicUsersStaffPage: React.FC = () => {
                         )}
 
                         {(isClinicAdmin || isTenantAdmin) && (
-                          <Tooltip content={t('clinicStaff.actions.delete', 'Remove Staff Member')}>
+                          <Tooltip
+                            content={t('clinicStaff.actions.deleteDisabledTooltip')}
+                            style={{ cursor: 'not-allowed' }}
+                          >
                             <button
                               type="button"
-                              className="btn btn-sm btn-outline-danger"
-                              onClick={() => setDeletingStaff(staff)}
-                              style={{ padding: '6px', borderRadius: '6px' }}
+                              disabled
+                              aria-disabled="true"
+                              aria-label={t('clinicStaff.actions.deleteDisabledTooltip')}
+                              className="btn btn-sm btn-outline-secondary"
+                              style={{
+                                padding: '6px',
+                                borderRadius: '6px',
+                                opacity: 0.45,
+                                pointerEvents: 'none',
+                                color: 'var(--text-subtle)',
+                              }}
                             >
                               <Trash2 size={14} />
                             </button>
@@ -1040,70 +1027,6 @@ export const ClinicUsersStaffPage: React.FC = () => {
         </div>
       )}
 
-      {/* DELETE CONFIRMATION MODAL */}
-      {deletingStaff && (
-        <div
-          className="modal-backdrop"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(15, 23, 42, 0.65)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1050,
-            padding: '16px',
-          }}
-        >
-          <div
-            className="modal-content"
-            style={{
-              width: '100%',
-              maxWidth: '440px',
-              backgroundColor: 'var(--bg-card)',
-              borderRadius: '12px',
-              border: '1px solid var(--border-color)',
-              padding: '24px',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '14px' }}>
-              <div style={{ width: '40px', height: '40px', borderRadius: '10px', background: 'var(--badge-danger-bg)', color: '#ef4444', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <AlertTriangle size={22} />
-              </div>
-              <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                {t('clinicStaff.deleteModal.title', 'Remove Staff Member?')}
-              </h3>
-            </div>
-
-            <p style={{ fontSize: '13.5px', color: 'var(--text-muted)', lineHeight: '1.5', margin: '0 0 20px' }}>
-              {t(
-                'clinicStaff.deleteModal.confirmText',
-                'Are you sure you want to remove staff member "{{name}}"? This will revoke their access to the branch.',
-                { name: deletingStaff.name },
-              )}
-            </p>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setDeletingStaff(null)}
-                disabled={submitting}
-              >
-                {t('common.cancel', 'Cancel')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={handleConfirmDelete}
-                disabled={submitting}
-              >
-                {submitting ? t('common.deleting', 'Removing...') : t('common.confirmDelete', 'Remove Staff')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

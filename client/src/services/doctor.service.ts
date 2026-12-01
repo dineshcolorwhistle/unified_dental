@@ -25,6 +25,9 @@ export interface DoctorListItem {
       name: string;
     };
   }>;
+  _count?: {
+    workOrders: number;
+  };
 }
 
 export interface DoctorGroupListItem {

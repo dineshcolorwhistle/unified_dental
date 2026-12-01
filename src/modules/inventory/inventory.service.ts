@@ -288,6 +288,9 @@ export class InventoryService {
           createdBy: {
             select: { id: true, name: true, email: true },
           },
+          _count: {
+            select: { incomeProductLines: true },
+          },
         },
         orderBy: [{ status: 'asc' }, { updatedAt: 'desc' }],
         skip,
@@ -978,10 +981,21 @@ export class InventoryService {
 
     const item = await (this.prisma as any).inventoryItem.findUnique({
       where: { id },
+      include: {
+        _count: {
+          select: { incomeProductLines: true },
+        },
+      },
     });
 
     if (!item || item.tenantId !== tenantId) {
       throw new NotFoundException('Inventory item not found.');
+    }
+
+    if ((item._count?.incomeProductLines || 0) > 0) {
+      throw new ConflictException(
+        `Cannot delete inventory item "${item.name}" because it is already associated with ${item._count.incomeProductLines} existing clinic income record(s).`,
+      );
     }
 
     return (this.prisma as any).inventoryItem.delete({

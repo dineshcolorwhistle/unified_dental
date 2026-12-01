@@ -22,6 +22,7 @@ import { useAuth } from '../../core/context/AuthContext';
 import { useToast } from '../../core/context/ToastContext';
 import { ToothIcon } from '../../components/common/ToothIcon';
 import { Pagination } from '../../components/common/Pagination';
+import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
 import { Tooltip } from '../../components/common/Tooltip';
 import { formatDate } from '../../core/utils/dateUtils';
 import {
@@ -259,9 +260,6 @@ export const ClinicOdontogramSettingsPage: React.FC = () => {
       setShowDeleteTreatmentModal(false);
       setTreatmentToDelete(null);
       await fetchData();
-    } catch (err: any) {
-      const msg = err?.response?.data?.message || t('odontogramSettings.treatmentsTab.deleteFailed', 'Failed to delete treatment');
-      toast.error(Array.isArray(msg) ? msg[0] : msg);
     } finally {
       setDeletingTreatment(false);
     }
@@ -345,9 +343,6 @@ export const ClinicOdontogramSettingsPage: React.FC = () => {
       setShowDeleteDiagnosticModal(false);
       setDiagnosticToDelete(null);
       await fetchData();
-    } catch (err: any) {
-      const msg = err?.response?.data?.message || t('odontogramSettings.diagnosticsTab.deleteFailed', 'Failed to delete diagnostic');
-      toast.error(Array.isArray(msg) ? msg[0] : msg);
     } finally {
       setDeletingDiagnostic(false);
     }
@@ -2428,219 +2423,35 @@ export const ClinicOdontogramSettingsPage: React.FC = () => {
       {/* ═════════════════════════════════════════════════ */}
       {/* MODAL: DELETE CONFIRMATION (TREATMENT / DIAGNOSTIC)   */}
       {/* ═════════════════════════════════════════════════ */}
-      {showDeleteTreatmentModal && treatmentToDelete && (
-        <div
-          className="modal-overlay"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.65)',
-            backdropFilter: 'blur(4px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1050,
-            padding: '16px',
-          }}
-          onClick={() => !deletingTreatment && setShowDeleteTreatmentModal(false)}
-        >
-          <div
-            className="modal-content"
-            style={{
-              maxWidth: '440px',
-              width: '100%',
-              backgroundColor: 'var(--bg-card)',
-              borderRadius: '16px',
-              boxShadow: 'var(--shadow-xl)',
-              border: '1px solid var(--border-color)',
-              overflow: 'hidden',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '20px 24px',
-                borderBottom: '1px solid var(--border-color)',
-              }}
-            >
-              <h3 style={{ fontSize: '17px', fontWeight: 800, color: 'var(--rose-500, #f43f5e)', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <AlertCircle size={20} />
-                <span>{t('odontogramSettings.treatmentsTab.deleteModalTitle', 'Delete Treatment')}</span>
-              </h3>
-              <button
-                type="button"
-                className="btn-icon"
-                onClick={() => setShowDeleteTreatmentModal(false)}
-                style={{
-                  border: 'none',
-                  background: 'transparent',
-                  cursor: 'pointer',
-                  color: 'var(--text-muted)',
-                }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <div style={{ padding: '24px' }}>
-              <p style={{ margin: 0, fontSize: '13.5px', color: 'var(--text-main)', lineHeight: 1.55 }}>
-                {t(
-                  'odontogramSettings.treatmentsTab.deleteConfirm',
-                  'Are you sure you want to delete the treatment "{{name}}"? This action cannot be undone.',
-                  { name: treatmentToDelete.name }
-                )}
-              </p>
-            </div>
-            <div
-              style={{
-                padding: '16px 24px',
-                display: 'flex',
-                justifyContent: 'flex-end',
-                gap: '12px',
-                backgroundColor: 'var(--bg-modal-footer, #f8fafc)',
-                borderTop: '1px solid var(--border-color)',
-              }}
-            >
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setShowDeleteTreatmentModal(false)}
-                style={{ height: '38px', borderRadius: 'var(--radius-md)', fontWeight: 600 }}
-              >
-                {t('common.cancel', 'Cancel')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={handleDeleteTreatment}
-                disabled={deletingTreatment}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  height: '38px',
-                  borderRadius: 'var(--radius-md)',
-                  fontWeight: 600,
-                  backgroundColor: 'var(--rose-500, #f43f5e)',
-                  color: '#fff',
-                }}
-              >
-                {deletingTreatment ? <Loader2 size={16} className="spinner" /> : <Trash2 size={16} />}
-                <span>{t('common.delete', 'Delete')}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeleteConfirmationModal
+        isOpen={Boolean(showDeleteTreatmentModal && treatmentToDelete)}
+        onClose={() => !deletingTreatment && setShowDeleteTreatmentModal(false)}
+        onConfirm={handleDeleteTreatment}
+        title={t('odontogramSettings.treatmentsTab.deleteModalTitle', 'Delete Treatment')}
+        entityName={treatmentToDelete?.name}
+        message={t(
+          'odontogramSettings.treatmentsTab.deleteConfirm',
+          'Are you sure you want to delete the treatment "{{name}}"? This action cannot be undone.',
+          { name: treatmentToDelete?.name || '' },
+        )}
+        confirmText={t('common.delete', 'Delete')}
+        loading={deletingTreatment}
+      />
 
-      {showDeleteDiagnosticModal && diagnosticToDelete && (
-        <div
-          className="modal-overlay"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.65)',
-            backdropFilter: 'blur(4px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1050,
-            padding: '16px',
-          }}
-          onClick={() => !deletingDiagnostic && setShowDeleteDiagnosticModal(false)}
-        >
-          <div
-            className="modal-content"
-            style={{
-              maxWidth: '440px',
-              width: '100%',
-              backgroundColor: 'var(--bg-card)',
-              borderRadius: '16px',
-              boxShadow: 'var(--shadow-xl)',
-              border: '1px solid var(--border-color)',
-              overflow: 'hidden',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '20px 24px',
-                borderBottom: '1px solid var(--border-color)',
-              }}
-            >
-              <h3 style={{ fontSize: '17px', fontWeight: 800, color: 'var(--rose-500, #f43f5e)', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <AlertCircle size={20} />
-                <span>{t('odontogramSettings.diagnosticsTab.deleteModalTitle', 'Delete Diagnostic')}</span>
-              </h3>
-              <button
-                type="button"
-                className="btn-icon"
-                onClick={() => setShowDeleteDiagnosticModal(false)}
-                style={{
-                  border: 'none',
-                  background: 'transparent',
-                  cursor: 'pointer',
-                  color: 'var(--text-muted)',
-                }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <div style={{ padding: '24px' }}>
-              <p style={{ margin: 0, fontSize: '13.5px', color: 'var(--text-main)', lineHeight: 1.55 }}>
-                {t(
-                  'odontogramSettings.diagnosticsTab.deleteConfirm',
-                  'Are you sure you want to delete the diagnostic "{{name}}"? This action cannot be undone.',
-                  { name: diagnosticToDelete.name }
-                )}
-              </p>
-            </div>
-            <div
-              style={{
-                padding: '16px 24px',
-                display: 'flex',
-                justifyContent: 'flex-end',
-                gap: '12px',
-                backgroundColor: 'var(--bg-modal-footer, #f8fafc)',
-                borderTop: '1px solid var(--border-color)',
-              }}
-            >
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setShowDeleteDiagnosticModal(false)}
-                style={{ height: '38px', borderRadius: 'var(--radius-md)', fontWeight: 600 }}
-              >
-                {t('common.cancel', 'Cancel')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={handleDeleteDiagnostic}
-                disabled={deletingDiagnostic}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  height: '38px',
-                  borderRadius: 'var(--radius-md)',
-                  fontWeight: 600,
-                  backgroundColor: 'var(--rose-500, #f43f5e)',
-                  color: '#fff',
-                }}
-              >
-                {deletingDiagnostic ? <Loader2 size={16} className="spinner" /> : <Trash2 size={16} />}
-                <span>{t('common.delete', 'Delete')}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeleteConfirmationModal
+        isOpen={Boolean(showDeleteDiagnosticModal && diagnosticToDelete)}
+        onClose={() => !deletingDiagnostic && setShowDeleteDiagnosticModal(false)}
+        onConfirm={handleDeleteDiagnostic}
+        title={t('odontogramSettings.diagnosticsTab.deleteModalTitle', 'Delete Diagnostic')}
+        entityName={diagnosticToDelete?.name}
+        message={t(
+          'odontogramSettings.diagnosticsTab.deleteConfirm',
+          'Are you sure you want to delete the diagnostic "{{name}}"? This action cannot be undone.',
+          { name: diagnosticToDelete?.name || '' },
+        )}
+        confirmText={t('common.delete', 'Delete')}
+        loading={deletingDiagnostic}
+      />
     </div>
   );
 };

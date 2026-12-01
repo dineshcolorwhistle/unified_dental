@@ -6,6 +6,7 @@ import { useToast } from '../../core/context/ToastContext';
 import { SearchableSelect, SearchableSelectOption } from '../../components/common/SearchableSelect';
 import { Tooltip } from '../../components/common/Tooltip';
 import { Pagination } from '../../components/common/Pagination';
+import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
 import { formatDate, formatCurrency } from '../../core/utils/dateUtils';
 import {
   Shapes,
@@ -387,8 +388,6 @@ export const LabProsthesisPage: React.FC = () => {
       toast.success(t('labProsthesisTypes.alerts.deleteSuccess', { name: deletingType.name }));
       setDeletingType(null);
       fetchTypes();
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || t('labProsthesisTypes.alerts.deleteFailed'));
     } finally {
       setSubmitting(false);
     }
@@ -1256,96 +1255,37 @@ export const LabProsthesisPage: React.FC = () => {
         </div>
       )}
 
-      {/* Delete Confirmation Modal (Tenant Admin Only) */}
-      {deletingType && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.55)',
-            backdropFilter: 'blur(2px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000,
-            padding: '20px',
-          }}
-        >
-          <div
-            className="card"
-            style={{
-              width: '100%',
-              maxWidth: '460px',
-              padding: '24px',
-              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.25)',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '14px', marginBottom: '16px' }}>
-              <div
-                style={{
-                  width: '44px',
-                  height: '44px',
-                  borderRadius: '12px',
-                  backgroundColor: 'var(--badge-danger-bg)',
-                  color: 'var(--badge-danger-text)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <AlertTriangle size={22} />
-              </div>
-              <div>
-                <h3 style={{ fontSize: '17px', fontWeight: 700, color: 'var(--text-heading)', margin: 0 }}>
-                  {t('labProsthesisTypes.deleteModal.title')}
-                </h3>
-                <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
-                  {t('labProsthesisTypes.deleteModal.confirm', { name: deletingType.name })}
-                </p>
-              </div>
-            </div>
-
-            <div
-              style={{
-                backgroundColor: 'var(--bg-surface-muted)',
-                padding: '12px 14px',
-                borderRadius: '8px',
-                fontSize: '12px',
-                color: 'var(--text-muted)',
-                marginBottom: '24px',
-                lineHeight: 1.5,
-              }}
-            >
-              {t('labProsthesisTypes.deleteModal.warning')}
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '12px' }}>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => setDeletingType(null)}
-                disabled={submitting}
-              >
-                {t('common.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleDelete}
-                disabled={submitting}
-                className="btn"
-                style={{
-                  backgroundColor: 'var(--rose-600, #e11d48)',
-                  color: '#ffffff',
-                  fontWeight: 600,
-                }}
-              >
-                {submitting ? t('common.loading') : t('labProsthesisTypes.deleteModal.confirmBtn')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Delete Confirmation & Restriction Modal (Tenant Admin Only) */}
+      <DeleteConfirmationModal
+        isOpen={Boolean(deletingType)}
+        onClose={() => !submitting && setDeletingType(null)}
+        onConfirm={handleDelete}
+        title={t('labProsthesisTypes.deleteModal.title')}
+        entityName={deletingType?.name}
+        message={t('labProsthesisTypes.deleteModal.confirm', { name: deletingType?.name || '' })}
+        warning={t('labProsthesisTypes.deleteModal.warning')}
+        confirmText={t('labProsthesisTypes.deleteModal.confirmBtn')}
+        loading={submitting}
+        isBlocked={Boolean(deletingType && ((deletingType as any)._count?.workOrders || 0) > 0)}
+        blockedMessage={
+          deletingType
+            ? t('common.deleteBlocked.labProsthesis', {
+                name: deletingType.name,
+                count: (deletingType as any)._count?.workOrders || 0,
+              })
+            : undefined
+        }
+        dependencies={
+          deletingType && ((deletingType as any)._count?.workOrders || 0) > 0
+            ? [
+                {
+                  label: t('common.deleteBlocked.labProsthesisDepLabel'),
+                  count: (deletingType as any)._count?.workOrders || 0,
+                },
+              ]
+            : undefined
+        }
+      />
     </div>
   );
 };

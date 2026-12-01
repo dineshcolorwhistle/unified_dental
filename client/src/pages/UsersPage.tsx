@@ -4,6 +4,9 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../core/context/AuthContext';
 import { useToast } from '../core/context/ToastContext';
 import { Pagination } from '../components/common/Pagination';
+import { Tooltip } from '../components/common/Tooltip';
+import { DeleteConfirmationModal } from '../components/common/DeleteConfirmationModal';
+import { getApiErrorMessage } from '../core/utils/apiError';
 import {
   Users,
   Plus,
@@ -14,8 +17,14 @@ import {
   Building,
   CheckCircle2,
   Trash2,
-  AlertTriangle,
 } from 'lucide-react';
+
+const PROTECTED_DELETE_ROLES = new Set([
+  'lab-admin',
+  'lab-technician',
+  'clinic-admin',
+  'clinic-staff',
+]);
 
 export const UsersPage: React.FC = () => {
   const { t } = useTranslation();
@@ -96,8 +105,7 @@ export const UsersPage: React.FC = () => {
       });
       loadData();
     } catch (err: any) {
-      const msg = err.response?.data?.error?.message || err.response?.data?.message || 'Failed to create/invite user';
-      toast.error(msg, 'User Creation Failed');
+      toast.error(getApiErrorMessage(err, 'Failed to create/invite user'), 'User Creation Failed');
     }
   };
 
@@ -115,9 +123,6 @@ export const UsersPage: React.FC = () => {
       );
       setDeletingUser(null);
       loadData();
-    } catch (err: any) {
-      const msg = err.response?.data?.error?.message || err.response?.data?.message || 'Failed to remove user';
-      toast.error(msg, 'Removal Failed');
     } finally {
       setDeleteLoading(false);
     }
@@ -252,21 +257,48 @@ export const UsersPage: React.FC = () => {
                             <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>
                               {t('users.youBadge', { defaultValue: 'You' })}
                             </span>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setDeletingUser(u)}
-                              className="btn btn-secondary btn-sm"
-                              title={t('users.removeBtn', { defaultValue: 'Remove from Organization' })}
-                              aria-label={t('users.removeBtn', { defaultValue: 'Remove from Organization' })}
-                              style={{
-                                padding: '5px 8px',
-                                color: '#ef4444',
-                                borderColor: 'rgba(239, 68, 68, 0.25)',
-                              }}
+                          ) : u.userRoles?.some(
+                              (ur: any) =>
+                                ur.role?.slug &&
+                                PROTECTED_DELETE_ROLES.has(String(ur.role.slug).toLowerCase()),
+                            ) ? (
+                            <Tooltip
+                              content={t('users.protectedRoleDeleteTooltip')}
+                              style={{ cursor: 'not-allowed' }}
                             >
-                              <Trash2 size={13} />
-                            </button>
+                              <button
+                                type="button"
+                                disabled
+                                aria-disabled="true"
+                                className="btn btn-secondary btn-sm"
+                                aria-label={t('users.protectedRoleDeleteTooltip')}
+                                style={{
+                                  padding: '5px 8px',
+                                  color: 'var(--text-subtle)',
+                                  borderColor: 'var(--border-color)',
+                                  opacity: 0.45,
+                                  pointerEvents: 'none',
+                                }}
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </Tooltip>
+                          ) : (
+                            <Tooltip content={t('users.removeBtn')}>
+                              <button
+                                type="button"
+                                onClick={() => setDeletingUser(u)}
+                                className="btn btn-secondary btn-sm"
+                                aria-label={t('users.removeBtn')}
+                                style={{
+                                  padding: '5px 8px',
+                                  color: '#ef4444',
+                                  borderColor: 'rgba(239, 68, 68, 0.25)',
+                                }}
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </Tooltip>
                           )}
                         </td>
                       )}
@@ -427,77 +459,20 @@ export const UsersPage: React.FC = () => {
       )}
 
       {/* Delete User Confirmation Modal */}
-      {deletingUser && (
-        <div className="modal-overlay">
-          <div className="modal-content" style={{ maxWidth: '440px' }}>
-            <div className="modal-header" style={{ borderBottom: '1px solid var(--border-color)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#ef4444' }}>
-                <AlertTriangle size={18} />
-                <h3 style={{ fontSize: '16px', margin: 0, fontWeight: 700 }}>
-                  {t('users.removeModalTitle', { defaultValue: 'Remove User from Organization' })}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDeletingUser(null)}
-                className="btn-secondary btn-sm"
-                disabled={deleteLoading}
-              >
-                ✕
-              </button>
-            </div>
-            <div className="modal-body" style={{ padding: '20px 24px' }}>
-              <p style={{ fontSize: '13.5px', color: 'var(--text-main)', margin: '0 0 12px 0' }}>
-                {t('users.removeModalPrompt', {
-                  defaultValue: 'Are you sure you want to remove this user from the organization? Their roles, module access, and branch assignments will be revoked, and their seat will be freed.',
-                })}
-              </p>
-              <div
-                style={{
-                  padding: '12px',
-                  backgroundColor: 'var(--bg-app)',
-                  borderRadius: '8px',
-                  border: '1px solid var(--border-color)',
-                  fontSize: '13px',
-                }}
-              >
-                <div><strong>{deletingUser.name}</strong></div>
-                <div style={{ color: 'var(--text-muted)', fontSize: '12px' }}>{deletingUser.email}</div>
-              </div>
-            </div>
-            <div
-              className="modal-footer"
-              style={{
-                display: 'flex',
-                justifyContent: 'flex-end',
-                gap: '10px',
-                padding: '14px 24px',
-                borderTop: '1px solid var(--border-color)',
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => setDeletingUser(null)}
-                className="btn btn-secondary"
-                disabled={deleteLoading}
-              >
-                {t('common.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleDeleteConfirm}
-                className="btn btn-danger"
-                disabled={deleteLoading}
-                style={{ backgroundColor: '#ef4444', borderColor: '#ef4444', color: '#ffffff' }}
-              >
-                {deleteLoading
-                  ? t('common.loading')
-                  : t('users.confirmRemoveBtn', { defaultValue: 'Remove User' })}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeleteConfirmationModal
+        isOpen={Boolean(deletingUser)}
+        onClose={() => !deleteLoading && setDeletingUser(null)}
+        onConfirm={handleDeleteConfirm}
+        title={t('users.removeModalTitle')}
+        entityName={
+          deletingUser
+            ? `${deletingUser.name || ''}${deletingUser.email ? ` (${deletingUser.email})` : ''}`.trim()
+            : undefined
+        }
+        message={t('users.removeModalPrompt')}
+        confirmText={t('users.confirmRemoveBtn')}
+        loading={deleteLoading}
+      />
     </div>
   );
 };

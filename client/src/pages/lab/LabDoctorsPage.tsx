@@ -12,6 +12,7 @@ import api from '../../services/api';
 import { SearchableSelect, SearchableSelectOption } from '../../components/common/SearchableSelect';
 import { Tooltip } from '../../components/common/Tooltip';
 import { Pagination } from '../../components/common/Pagination';
+import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
 import { exportToCSV, type ExportColumnDef } from '../../core/utils/exportUtils';
 import { getTodayDateString } from '../../core/utils/dateUtils';
 import {
@@ -419,8 +420,6 @@ export const LabDoctorsPage: React.FC = () => {
       toast.success(t('labDoctors.alerts.deleteSuccess'));
       setDeletingDoctor(null);
       fetchDoctors();
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || err.message || t('labDoctors.alerts.deleteFailed'));
     } finally {
       setSubmittingDoctor(false);
     }
@@ -1931,57 +1930,36 @@ export const LabDoctorsPage: React.FC = () => {
       )}
 
       {/* ─── MODAL: DELETE DOCTOR ─────────────────────────── */}
-      {deletingDoctor && (
-        <div className="modal-overlay">
-          <div className="modal-content" style={{ maxWidth: '440px' }}>
-            <div className="modal-body" style={{ padding: '24px', textAlign: 'center' }}>
-              <div
-                style={{
-                  width: '50px',
-                  height: '50px',
-                  borderRadius: '12px',
-                  backgroundColor: 'rgba(239, 68, 68, 0.12)',
-                  color: 'var(--rose-500)',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  marginBottom: '16px',
-                }}
-              >
-                <AlertTriangle size={24} />
-              </div>
-              <h3 style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text-heading)', margin: '0 0 8px' }}>
-                {t('labDoctors.deleteModal.title')}
-              </h3>
-              <p style={{ fontSize: '13px', color: 'var(--text-main)', margin: '0 0 6px', fontWeight: 600 }}>
-                {t('labDoctors.deleteModal.confirm', { name: deletingDoctor.name })}
-              </p>
-              <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: 0 }}>
-                {t('labDoctors.deleteModal.warning')}
-              </p>
-            </div>
-
-            <div className="modal-footer">
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setDeletingDoctor(null)}
-                disabled={submittingDoctor}
-              >
-                {t('common.cancel')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={handleDeleteDoctor}
-                disabled={submittingDoctor}
-              >
-                {submittingDoctor ? t('common.loading') : t('labDoctors.deleteModal.confirmBtn')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeleteConfirmationModal
+        isOpen={Boolean(deletingDoctor)}
+        onClose={() => !submittingDoctor && setDeletingDoctor(null)}
+        onConfirm={handleDeleteDoctor}
+        title={t('labDoctors.deleteModal.title')}
+        entityName={deletingDoctor?.name}
+        message={t('labDoctors.deleteModal.confirm', { name: deletingDoctor?.name || '' })}
+        warning={t('labDoctors.deleteModal.warning')}
+        confirmText={t('labDoctors.deleteModal.confirmBtn')}
+        loading={submittingDoctor}
+        isBlocked={Boolean(deletingDoctor && (deletingDoctor._count?.workOrders || 0) > 0)}
+        blockedMessage={
+          deletingDoctor
+            ? t('common.deleteBlocked.labDoctor', {
+                name: deletingDoctor.name,
+                count: deletingDoctor._count?.workOrders || 0,
+              })
+            : undefined
+        }
+        dependencies={
+          deletingDoctor && (deletingDoctor._count?.workOrders || 0) > 0
+            ? [
+                {
+                  label: t('common.deleteBlocked.labDoctorDepLabel'),
+                  count: deletingDoctor._count?.workOrders || 0,
+                },
+              ]
+            : undefined
+        }
+      />
 
       {/* ─── MODAL: CREATE / EDIT DOCTOR GROUP ─────────────── */}
       {(showCreateGroupModal || editingGroup) && (
@@ -2245,57 +2223,17 @@ export const LabDoctorsPage: React.FC = () => {
       )}
 
       {/* ─── MODAL: DELETE DOCTOR GROUP ─────────────────────── */}
-      {deletingGroup && (
-        <div className="modal-overlay">
-          <div className="modal-content" style={{ maxWidth: '440px' }}>
-            <div className="modal-body" style={{ padding: '24px', textAlign: 'center' }}>
-              <div
-                style={{
-                  width: '50px',
-                  height: '50px',
-                  borderRadius: '12px',
-                  backgroundColor: 'rgba(239, 68, 68, 0.12)',
-                  color: 'var(--rose-500)',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  marginBottom: '16px',
-                }}
-              >
-                <AlertTriangle size={24} />
-              </div>
-              <h3 style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text-heading)', margin: '0 0 8px' }}>
-                {t('labDoctors.deleteGroupModal.title')}
-              </h3>
-              <p style={{ fontSize: '13px', color: 'var(--text-main)', margin: '0 0 6px', fontWeight: 600 }}>
-                {t('labDoctors.deleteGroupModal.confirm', { name: deletingGroup.name })}
-              </p>
-              <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: 0 }}>
-                {t('labDoctors.deleteGroupModal.warning')}
-              </p>
-            </div>
-
-            <div className="modal-footer">
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setDeletingGroup(null)}
-                disabled={submittingGroup}
-              >
-                {t('common.cancel')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={handleDeleteGroup}
-                disabled={submittingGroup}
-              >
-                {submittingGroup ? t('common.loading') : t('labDoctors.deleteGroupModal.confirmBtn')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeleteConfirmationModal
+        isOpen={Boolean(deletingGroup)}
+        onClose={() => !submittingGroup && setDeletingGroup(null)}
+        onConfirm={handleDeleteGroup}
+        title={t('labDoctors.deleteGroupModal.title')}
+        entityName={deletingGroup?.name}
+        message={t('labDoctors.deleteGroupModal.confirm', { name: deletingGroup?.name || '' })}
+        warning={t('labDoctors.deleteGroupModal.warning')}
+        confirmText={t('labDoctors.deleteGroupModal.confirmBtn')}
+        loading={submittingGroup}
+      />
 
       {/* ─── MODAL: MANAGE GROUP MEMBERS ───────────────────── */}
       {managingGroup && (

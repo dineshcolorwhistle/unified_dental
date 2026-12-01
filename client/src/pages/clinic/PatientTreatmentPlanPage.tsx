@@ -37,6 +37,7 @@ import {
 } from 'lucide-react';
 import api from '../../services/api';
 import { Tooltip } from '../../components/common/Tooltip';
+import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
 import { useAuth } from '../../core/context/AuthContext';
 import { useNotifications } from '../../core/context/NotificationContext';
 import { ToothIcon } from '../../components/common/ToothIcon';
@@ -6640,87 +6641,19 @@ export const PatientTreatmentPlanPage: React.FC = () => {
     })()}
 
     {/* ─── Delete Treatment Plan Confirmation Modal ─── */}
-    {planToDelete && (
-      <div
-        style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: 'rgba(0, 0, 0, 0.5)',
-          zIndex: 10000,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: '16px',
-        }}
-      >
-        <div
-          style={{
-            backgroundColor: 'var(--bg-card, #ffffff)',
-            borderRadius: '14px',
-            padding: '24px',
-            maxWidth: '440px',
-            width: '100%',
-            boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
-            <div
-              style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: '8px',
-                backgroundColor: '#fee2e2',
-                color: '#b91c1c',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-              }}
-            >
-              <Trash2 size={18} />
-            </div>
-            <h3 style={{ fontSize: '17px', fontWeight: 800, margin: 0, color: 'var(--text-heading, #0f172a)' }}>
-              {t('patientTreatmentPlan.deletePlan', 'Delete Plan')}
-            </h3>
-          </div>
-          <p style={{ fontSize: '13.5px', color: 'var(--text-muted, #64748b)', margin: '0 0 20px', lineHeight: 1.5 }}>
-            {t(
-              'patientTreatmentPlan.deletePlanConfirm',
-              'Are you sure you want to delete this treatment plan and all its services?'
-            )}
-          </p>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setPlanToDelete(null)}
-              style={{ padding: '8px 16px', borderRadius: '8px', fontSize: '13px', fontWeight: 600 }}
-            >
-              {t('common.cancel', 'Cancel')}
-            </button>
-            <button
-              type="button"
-              className="btn btn-danger"
-              onClick={confirmDeleteGroup}
-              style={{
-                padding: '8px 18px',
-                borderRadius: '8px',
-                fontSize: '13px',
-                fontWeight: 700,
-                backgroundColor: '#ef4444',
-                color: '#ffffff',
-                border: 'none',
-              }}
-            >
-              {t('common.delete', 'Delete')}
-            </button>
-          </div>
-        </div>
-      </div>
-    )}
+    <DeleteConfirmationModal
+      isOpen={Boolean(planToDelete)}
+      onClose={() => setPlanToDelete(null)}
+      onConfirm={confirmDeleteGroup}
+      title={t('patientTreatmentPlan.deletePlan', 'Delete Plan')}
+      entityName={planToDelete?.name}
+      message={t(
+        'patientTreatmentPlan.deletePlanConfirm',
+        'Are you sure you want to delete this treatment plan and all its services?',
+      )}
+      confirmText={t('common.delete', 'Delete')}
+      zIndex={10000}
+    />
 
     {/* ─── Add Patient Note Modal (Opens existing notes & clinical note creator) ─── */}
     <AddPatientNoteModal

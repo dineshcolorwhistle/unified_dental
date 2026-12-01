@@ -23,6 +23,7 @@ import {
   Eye,
 } from 'lucide-react';
 import { Tooltip } from '../components/common/Tooltip';
+import { DeleteConfirmationModal } from '../components/common/DeleteConfirmationModal';
 
 interface SystemModule {
   id: string;
@@ -211,9 +212,6 @@ export const PlansPage: React.FC = () => {
       toast.success(`Plan deleted successfully`, 'Plan Deleted');
       setDeletingPlan(null);
       fetchData();
-    } catch (err: any) {
-      const msg = err.response?.data?.error?.message || err.response?.data?.message || t('plans.alerts.deleteFailed');
-      toast.error(msg, 'Delete Failed');
     } finally {
       setDeleting(false);
     }
@@ -1200,69 +1198,40 @@ export const PlansPage: React.FC = () => {
         </div>
       )}
 
-      {/* Delete Confirmation Modal */}
-      {deletingPlan && (
-        <div className="modal-backdrop">
-          <div className="modal-dialog" style={{ maxWidth: '440px' }}>
-            <div className="modal-header">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--rose-500)' }}>
-                <AlertCircle size={20} />
-                <h3 style={{ fontSize: '18px', fontWeight: 800, margin: 0, color: 'var(--rose-500)' }}>{t('plans.deleteModalTitle')}</h3>
-              </div>
-              <button
-                onClick={() => setDeletingPlan(null)}
-                style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--text-muted)' }}
-              >
-                <X size={20} />
-              </button>
-            </div>
-            <div className="modal-body">
-              <p style={{ fontSize: '14px', color: 'var(--text-main)', lineHeight: '1.5' }}>
-                {t('plans.deleteModalConfirm', { name: deletingPlan.name, code: deletingPlan.code })}
-              </p>
-              <div
-                style={{
-                  marginTop: '12px',
-                  padding: '10px 14px',
-                  backgroundColor: 'var(--badge-danger-bg)',
-                  border: '1px solid var(--border-color)',
-                  borderRadius: '8px',
-                  fontSize: '12px',
-                  color: 'var(--badge-danger-text)',
-                }}
-              >
-                {t('plans.deleteModalWarning')}
-              </div>
-            </div>
-            <div className="modal-footer">
-              <button
-                type="button"
-                onClick={() => setDeletingPlan(null)}
-                className="btn btn-secondary"
-                disabled={deleting}
-              >
-                {t('common.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleDeletePlan}
-                style={{
-                  padding: '8px 16px',
-                  backgroundColor: '#dc2626',
-                  color: '#ffffff',
-                  border: 'none',
-                  borderRadius: '8px',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-                disabled={deleting}
-              >
-                {deleting ? t('plans.deleting') : t('plans.confirmDelete')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Delete Confirmation & Restriction Modal */}
+      <DeleteConfirmationModal
+        isOpen={Boolean(deletingPlan)}
+        onClose={() => !deleting && setDeletingPlan(null)}
+        onConfirm={handleDeletePlan}
+        title={t('plans.deleteModalTitle')}
+        entityName={deletingPlan ? `${deletingPlan.name} (${deletingPlan.code})` : undefined}
+        message={t('plans.deleteModalConfirm', {
+          name: deletingPlan?.name || '',
+          code: deletingPlan?.code || '',
+        })}
+        warning={t('plans.deleteModalWarning')}
+        confirmText={t('plans.confirmDelete')}
+        loading={deleting}
+        isBlocked={Boolean(deletingPlan && (deletingPlan._count?.tenants || 0) > 0)}
+        blockedMessage={
+          deletingPlan
+            ? t('common.deleteBlocked.plan', {
+                name: deletingPlan.name,
+                count: deletingPlan._count?.tenants || 0,
+              })
+            : undefined
+        }
+        dependencies={
+          deletingPlan && (deletingPlan._count?.tenants || 0) > 0
+            ? [
+                {
+                  label: t('common.deleteBlocked.planDepLabel'),
+                  count: deletingPlan._count?.tenants || 0,
+                },
+              ]
+            : undefined
+        }
+      />
     </div>
   );
 };

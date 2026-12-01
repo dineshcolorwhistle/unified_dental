@@ -25,6 +25,7 @@ import { useToast } from '../core/context/ToastContext';
 import { SearchableSelect } from '../components/common/SearchableSelect';
 import { Tooltip } from '../components/common/Tooltip';
 import { Pagination } from '../components/common/Pagination';
+import { DeleteConfirmationModal } from '../components/common/DeleteConfirmationModal';
 import { DateRangePicker, DateRange } from '../components/common/DateRangePicker';
 import { formatDate, formatCurrency } from '../core/utils/dateUtils';
 import { ViewExpenseModal } from '../components/expenses/ViewExpenseModal';
@@ -374,9 +375,6 @@ export const ExpensesPage: React.FC = () => {
       setDeletingExpense(null);
       fetchExpenses();
       fetchCategories();
-    } catch (err: any) {
-      const msg = err.response?.data?.message || t('expenses.toast.errorExpense');
-      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
@@ -445,9 +443,6 @@ export const ExpensesPage: React.FC = () => {
       setDeletingCategory(null);
       fetchCategories();
       fetchExpenses();
-    } catch (err: any) {
-      const msg = err.response?.data?.message || t('expenses.toast.errorCategory');
-      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
@@ -519,9 +514,6 @@ export const ExpensesPage: React.FC = () => {
       setDeletingSubcategory(null);
       fetchCategories();
       fetchExpenses();
-    } catch (err: any) {
-      const msg = err.response?.data?.message || t('expenses.toast.errorSubcategory');
-      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
@@ -2059,158 +2051,60 @@ export const ExpensesPage: React.FC = () => {
       )}
 
       {/* Delete Expense Modal (Tenant Admin ONLY) */}
-      {deletingExpense && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.55)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1060,
-            padding: '16px',
-          }}
-        >
-          <div
-            className="card"
-            style={{
-              backgroundColor: 'var(--bg-modal)',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-              width: '100%',
-              maxWidth: '440px',
-              padding: '24px',
-              textAlign: 'center',
-              boxShadow: '0 20px 40px rgba(0, 0, 0, 0.3)',
-            }}
-          >
-            <div
-              style={{
-                width: '48px',
-                height: '48px',
-                borderRadius: '12px',
-                backgroundColor: 'rgba(244, 63, 94, 0.15)',
-                color: '#f43f5e',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                margin: '0 auto 16px auto',
-              }}
-            >
-              <AlertTriangle size={24} />
-            </div>
-            <h3 style={{ fontSize: '17px', fontWeight: 800, color: 'var(--text-heading)', margin: '0 0 8px 0' }}>
-              {t('expenses.deleteModal.titleExpense')}
-            </h3>
-            <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '0 0 20px 0' }}>
-              {t('expenses.deleteModal.msgExpense')}
-            </p>
-            <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
-              <button
-                type="button"
-                onClick={() => setDeletingExpense(null)}
-                className="btn btn-secondary"
-                style={{
-                  padding: '8px 18px',
-                  fontSize: '13px',
-                }}
-              >
-                {t('expenses.deleteModal.cancel')}
-              </button>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={handleConfirmDeleteExpense}
-                className="btn btn-danger"
-                style={{
-                  padding: '8px 20px',
-                  fontSize: '13px',
-                }}
-              >
-                {submitting ? t('expenses.deleteModal.deleting') : t('expenses.deleteModal.confirm')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeleteConfirmationModal
+        isOpen={Boolean(deletingExpense)}
+        onClose={() => !submitting && setDeletingExpense(null)}
+        onConfirm={handleConfirmDeleteExpense}
+        title={t('expenses.deleteModal.titleExpense')}
+        entityName={deletingExpense?.title}
+        message={t('expenses.deleteModal.msgExpense')}
+        confirmText={t('expenses.deleteModal.confirm')}
+        cancelText={t('expenses.deleteModal.cancel')}
+        loading={submitting}
+      />
 
       {/* Delete Category Modal (Tenant Admin ONLY) */}
-      {deletingCategory && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.55)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1060,
-            padding: '16px',
-          }}
-        >
-          <div
-            className="card"
-            style={{
-              backgroundColor: 'var(--bg-modal)',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-              width: '100%',
-              maxWidth: '440px',
-              padding: '24px',
-              textAlign: 'center',
-              boxShadow: '0 20px 40px rgba(0, 0, 0, 0.3)',
-            }}
-          >
-            <div
-              style={{
-                width: '48px',
-                height: '48px',
-                borderRadius: '12px',
-                backgroundColor: 'rgba(244, 63, 94, 0.15)',
-                color: '#f43f5e',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                margin: '0 auto 16px auto',
-              }}
-            >
-              <AlertTriangle size={24} />
-            </div>
-            <h3 style={{ fontSize: '17px', fontWeight: 800, color: 'var(--text-heading)', margin: '0 0 8px 0' }}>
-              {t('expenses.deleteModal.titleCategory')}
-            </h3>
-            <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '0 0 20px 0' }}>
-              {t('expenses.deleteModal.msgCategory')}
-            </p>
-            <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
-              <button
-                type="button"
-                onClick={() => setDeletingCategory(null)}
-                className="btn btn-secondary"
-                style={{
-                  padding: '8px 18px',
-                  fontSize: '13px',
-                }}
-              >
-                {t('expenses.deleteModal.cancel')}
-              </button>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={handleConfirmDeleteCategory}
-                className="btn btn-danger"
-                style={{
-                  padding: '8px 20px',
-                  fontSize: '13px',
-                }}
-              >
-                {submitting ? t('expenses.deleteModal.deleting') : t('expenses.deleteModal.confirm')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeleteConfirmationModal
+        isOpen={Boolean(deletingCategory)}
+        onClose={() => !submitting && setDeletingCategory(null)}
+        onConfirm={handleConfirmDeleteCategory}
+        title={t('expenses.deleteModal.titleCategory')}
+        entityName={deletingCategory?.name}
+        message={t('expenses.deleteModal.msgCategory')}
+        confirmText={t('expenses.deleteModal.confirm')}
+        cancelText={t('expenses.deleteModal.cancel')}
+        loading={submitting}
+        isBlocked={Boolean(
+          deletingCategory &&
+            ((deletingCategory._count?.expenses || 0) > 0 ||
+              (deletingCategory._count?.subcategories || deletingCategory.subcategories?.length || 0) > 0),
+        )}
+        blockedMessage={
+          deletingCategory
+            ? t('common.deleteBlocked.expenseCategory', {
+                name: deletingCategory.name,
+                expenseCount: deletingCategory._count?.expenses || 0,
+                subCount:
+                  deletingCategory._count?.subcategories ?? deletingCategory.subcategories?.length ?? 0,
+              })
+            : undefined
+        }
+        dependencies={
+          deletingCategory
+            ? [
+                {
+                  label: t('common.deleteBlocked.expensesDepLabel'),
+                  count: deletingCategory._count?.expenses || 0,
+                },
+                {
+                  label: t('common.deleteBlocked.subcategoriesDepLabel'),
+                  count:
+                    deletingCategory._count?.subcategories ?? deletingCategory.subcategories?.length ?? 0,
+                },
+              ]
+            : undefined
+        }
+      />
 
       {/* Add / Edit Subcategory Modal */}
       {isSubcategoryModalOpen && (
@@ -2366,81 +2260,38 @@ export const ExpensesPage: React.FC = () => {
       )}
 
       {/* Delete Subcategory Modal (Tenant Admin ONLY) */}
-      {deletingSubcategory && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.55)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1060,
-            padding: '16px',
-          }}
-        >
-          <div
-            className="card"
-            style={{
-              backgroundColor: 'var(--bg-modal)',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-              width: '100%',
-              maxWidth: '440px',
-              padding: '24px',
-              textAlign: 'center',
-              boxShadow: '0 20px 40px rgba(0, 0, 0, 0.3)',
-            }}
-          >
-            <div
-              style={{
-                width: '48px',
-                height: '48px',
-                borderRadius: '12px',
-                backgroundColor: 'rgba(244, 63, 94, 0.15)',
-                color: '#f43f5e',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                margin: '0 auto 16px auto',
-              }}
-            >
-              <AlertTriangle size={24} />
-            </div>
-            <h3 style={{ fontSize: '17px', fontWeight: 800, color: 'var(--text-heading)', margin: '0 0 8px 0' }}>
-              {t('expenses.deleteModal.titleSubcategory')}
-            </h3>
-            <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '0 0 20px 0' }}>
-              {t('expenses.deleteModal.msgSubcategory')}
-            </p>
-            <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
-              <button
-                type="button"
-                onClick={() => setDeletingSubcategory(null)}
-                className="btn btn-secondary"
-                style={{
-                  padding: '8px 18px',
-                  fontSize: '13px',
-                }}
-              >
-                {t('expenses.deleteModal.cancel')}
-              </button>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={handleConfirmDeleteSubcategory}
-                className="btn btn-danger"
-                style={{
-                  padding: '8px 20px',
-                  fontSize: '13px',
-                }}
-              >
-                {submitting ? t('expenses.deleteModal.deleting') : t('expenses.deleteModal.confirm')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeleteConfirmationModal
+        isOpen={Boolean(deletingSubcategory)}
+        onClose={() => !submitting && setDeletingSubcategory(null)}
+        onConfirm={handleConfirmDeleteSubcategory}
+        title={t('expenses.deleteModal.titleSubcategory')}
+        entityName={deletingSubcategory?.name}
+        message={t('expenses.deleteModal.msgSubcategory')}
+        confirmText={t('expenses.deleteModal.confirm')}
+        cancelText={t('expenses.deleteModal.cancel')}
+        loading={submitting}
+        isBlocked={Boolean(
+          deletingSubcategory && (deletingSubcategory._count?.expenses || 0) > 0,
+        )}
+        blockedMessage={
+          deletingSubcategory
+            ? t('common.deleteBlocked.expenseSubcategory', {
+                name: deletingSubcategory.name,
+                count: deletingSubcategory._count?.expenses || 0,
+              })
+            : undefined
+        }
+        dependencies={
+          deletingSubcategory && (deletingSubcategory._count?.expenses || 0) > 0
+            ? [
+                {
+                  label: t('common.deleteBlocked.expensesDepLabel'),
+                  count: deletingSubcategory._count?.expenses || 0,
+                },
+              ]
+            : undefined
+        }
+      />
 
       {/* View Expense Modal (Both Lab Admin and Tenant Admin) */}
       <ViewExpenseModal

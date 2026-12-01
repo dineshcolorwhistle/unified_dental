@@ -5,6 +5,7 @@ import { useAuth } from '../core/context/AuthContext';
 import { useModule } from '../core/context/ModuleContext';
 import { useToast } from '../core/context/ToastContext';
 import { Pagination } from '../components/common/Pagination';
+import { DeleteConfirmationModal } from '../components/common/DeleteConfirmationModal';
 import { SearchableSelect, SearchableSelectOption } from '../components/common/SearchableSelect';
 import { Tooltip } from '../components/common/Tooltip';
 import {
@@ -214,9 +215,6 @@ export const BranchesPage: React.FC = () => {
       setDeletingBranch(null);
       fetchBranches();
       refreshProfile();
-    } catch (err: any) {
-      const errMsg = err.response?.data?.error?.message || err.response?.data?.message || 'Failed to delete branch';
-      toast.error(errMsg, 'Branch Deletion Failed');
     } finally {
       setActionLoading(false);
     }
@@ -814,43 +812,17 @@ export const BranchesPage: React.FC = () => {
       )}
 
       {/* Delete Branch Confirmation Modal */}
-      {deletingBranch && (
-        <div className="modal-overlay">
-          <div className="modal-content" style={{ maxWidth: '440px' }}>
-            <div className="modal-header">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--rose-500)' }}>
-                <AlertTriangle size={20} />
-                <h3 style={{ fontSize: '16px', fontWeight: 700, margin: 0, color: 'var(--text-heading)' }}>
-                  {t('branches.deleteModalTitle')}
-                </h3>
-              </div>
-              <button onClick={() => setDeletingBranch(null)} className="btn-secondary btn-sm">✕</button>
-            </div>
-            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              <p style={{ fontSize: '14px', color: 'var(--text-main)', margin: 0 }}>
-                {t('branches.deleteModalConfirm', { name: deletingBranch.name })}
-              </p>
-              <p style={{ fontSize: '12px', color: 'var(--rose-500)', margin: 0 }}>
-                {t('branches.deleteModalWarning')}
-              </p>
-            </div>
-            <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-              <button type="button" onClick={() => setDeletingBranch(null)} className="btn btn-secondary">
-                {t('common.cancel')}
-              </button>
-              <button
-                type="button"
-                disabled={actionLoading}
-                onClick={handleDeleteBranch}
-                className="btn btn-danger"
-                style={{ backgroundColor: 'var(--rose-600)', color: '#ffffff', border: 'none' }}
-              >
-                {actionLoading ? t('common.loading') : t('common.delete')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeleteConfirmationModal
+        isOpen={Boolean(deletingBranch)}
+        onClose={() => !actionLoading && setDeletingBranch(null)}
+        onConfirm={handleDeleteBranch}
+        title={t('branches.deleteModalTitle')}
+        entityName={deletingBranch?.name}
+        message={t('branches.deleteModalConfirm', { name: deletingBranch?.name || '' })}
+        warning={t('branches.deleteModalWarning')}
+        confirmText={t('common.delete')}
+        loading={actionLoading}
+      />
     </div>
   );
 };

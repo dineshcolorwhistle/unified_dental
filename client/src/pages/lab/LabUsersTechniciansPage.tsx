@@ -91,7 +91,6 @@ export const LabUsersTechniciansPage: React.FC = () => {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [editingTechnician, setEditingTechnician] = useState<LabTechnicianRecord | null>(null);
-  const [deletingTechnician, setDeletingTechnician] = useState<LabTechnicianRecord | null>(null);
   const [resendingId, setResendingId] = useState<string | null>(null);
   const [settingDefaultId, setSettingDefaultId] = useState<string | null>(null);
   const [reactivatingId, setReactivatingId] = useState<string | null>(null);
@@ -464,26 +463,6 @@ export const LabUsersTechniciansPage: React.FC = () => {
     }
   };
 
-  // Delete Technician (Tenant Admin only)
-  const handleDeleteConfirm = async () => {
-    if (!deletingTechnician) return;
-    try {
-      setSubmitting(true);
-      await api.delete(`/lab/users/technicians/${deletingTechnician.id}`);
-      toast.success(t('labTechnicians.alerts.deleteSuccess'));
-      setDeletingTechnician(null);
-      loadData();
-    } catch (err: any) {
-      const errMsg =
-        err.response?.data?.error?.message ||
-        err.response?.data?.message ||
-        t('labTechnicians.alerts.deleteFailed');
-      toast.error(errMsg);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   const defaultTechnicians = technicians.filter((t) => t.isDefaultTechnician && t.status === 'ACTIVE');
   const singleBranchSelected = isLabAdmin || selectedBranchFilter !== 'all';
   const defaultTechnicianDisplay = singleBranchSelected
@@ -803,19 +782,9 @@ export const LabUsersTechniciansPage: React.FC = () => {
                         .filter(Boolean)
                         .map((n) => n[0])
                         .slice(0, 2)
-                        .join('')
-                        .toUpperCase()
-                    : 'LT';
-
-                  const sameBranchOtherActiveCount = technicians.filter(
-                    (other) =>
-                      other.id !== tech.id &&
-                      other.branch?.id === tech.branch?.id &&
-                      other.status === 'ACTIVE',
-                  ).length;
-                  const isDeleteBlockedByDefault = Boolean(
-                    tech.isDefaultTechnician && sameBranchOtherActiveCount > 0,
-                  );
+                    .join('')
+                    .toUpperCase()
+                : 'LT';
 
                   return (
                     <tr
@@ -1083,34 +1052,30 @@ export const LabUsersTechniciansPage: React.FC = () => {
                             </Tooltip>
                           )}
 
-                          {/* Tenant Admin only can delete (disabled when default & other active techs exist) */}
+                          {/* Deletion disabled for Lab Technicians — keep visible with informative hover tooltip */}
                           {isTenantAdmin && (
                             <Tooltip
-                              content={
-                                isDeleteBlockedByDefault
-                                  ? t('labTechnicians.table.defaultDeleteBlockedTooltip')
-                                  : t('labTechnicians.table.deleteTooltip')
-                              }
+                              content={t('labTechnicians.table.deleteDisabledTooltip')}
+                              style={{ cursor: 'not-allowed' }}
                             >
                               <button
-                                onClick={() => !isDeleteBlockedByDefault && setDeletingTechnician(tech)}
-                                disabled={isDeleteBlockedByDefault}
+                                type="button"
+                                disabled
+                                aria-disabled="true"
                                 className="btn btn-icon btn-sm tech-touch-btn"
-                                aria-label={t('labTechnicians.table.deleteTooltip')}
+                                aria-label={t('labTechnicians.table.deleteDisabledTooltip')}
                                 style={{
                                   width: '40px',
                                   height: '40px',
                                   borderRadius: '8px',
-                                  backgroundColor: isDeleteBlockedByDefault
-                                    ? 'var(--bg-surface-hover)'
-                                    : 'var(--badge-danger-bg)',
-                                  color: isDeleteBlockedByDefault ? 'var(--text-subtle)' : 'var(--rose-600)',
+                                  backgroundColor: 'var(--bg-surface-hover)',
+                                  color: 'var(--text-subtle)',
                                   border: 'none',
                                   display: 'flex',
                                   alignItems: 'center',
                                   justifyContent: 'center',
-                                  cursor: isDeleteBlockedByDefault ? 'not-allowed' : 'pointer',
-                                  opacity: isDeleteBlockedByDefault ? 0.5 : 1,
+                                  opacity: 0.45,
+                                  pointerEvents: 'none',
                                 }}
                               >
                                 <Trash2 size={15} />
@@ -1178,15 +1143,6 @@ export const LabUsersTechniciansPage: React.FC = () => {
                     .join('')
                     .toUpperCase()
                 : 'LT';
-              const sameBranchOtherActiveCount = technicians.filter(
-                (other) =>
-                  other.id !== tech.id &&
-                  other.branch?.id === tech.branch?.id &&
-                  other.status === 'ACTIVE',
-              ).length;
-              const isDeleteBlockedByDefault = Boolean(
-                tech.isDefaultTechnician && sameBranchOtherActiveCount > 0,
-              );
 
               return (
                 <div
@@ -1412,25 +1368,29 @@ export const LabUsersTechniciansPage: React.FC = () => {
                     )}
 
                     {isTenantAdmin && (
-                      <button
-                        type="button"
-                        onClick={() => !isDeleteBlockedByDefault && setDeletingTechnician(tech)}
-                        disabled={isDeleteBlockedByDefault}
-                        className="btn btn-sm tech-touch-btn"
-                        aria-label={t('labTechnicians.table.deleteTooltip')}
-                        style={{
-                          backgroundColor: isDeleteBlockedByDefault
-                            ? 'var(--bg-surface-hover)'
-                            : 'var(--badge-danger-bg)',
-                          color: isDeleteBlockedByDefault ? 'var(--text-subtle)' : 'var(--rose-600)',
-                          border: 'none',
-                          borderRadius: '8px',
-                          padding: '0 12px',
-                          opacity: isDeleteBlockedByDefault ? 0.5 : 1,
-                        }}
+                      <Tooltip
+                        content={t('labTechnicians.table.deleteDisabledTooltip')}
+                        style={{ cursor: 'not-allowed' }}
                       >
-                        <Trash2 size={14} />
-                      </button>
+                        <button
+                          type="button"
+                          disabled
+                          aria-disabled="true"
+                          className="btn btn-sm tech-touch-btn"
+                          aria-label={t('labTechnicians.table.deleteDisabledTooltip')}
+                          style={{
+                            backgroundColor: 'var(--bg-surface-hover)',
+                            color: 'var(--text-subtle)',
+                            border: 'none',
+                            borderRadius: '8px',
+                            padding: '0 12px',
+                            opacity: 0.45,
+                            pointerEvents: 'none',
+                          }}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </Tooltip>
                     )}
                   </div>
                 </div>
@@ -1917,100 +1877,6 @@ export const LabUsersTechniciansPage: React.FC = () => {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
-
-      {/* ────────────────────────────────────────────────────────── */}
-      {/* ─── DELETE TECHNICIAN MODAL (Tenant Admin only) ─── */}
-      {/* ────────────────────────────────────────────────────────── */}
-      {deletingTechnician && (
-        <div
-          className="tech-modal-overlay"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(15, 23, 42, 0.6)',
-            backdropFilter: 'blur(3px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 100,
-            padding: '16px',
-            animation: 'fadeIn 0.15s ease-out',
-          }}
-        >
-          <div
-            className="card tech-modal-card"
-            style={{
-              width: '100%',
-              maxWidth: '420px',
-              padding: '24px',
-              borderRadius: '16px',
-              boxShadow: 'var(--shadow-xl)',
-              backgroundColor: 'var(--bg-modal)',
-              border: '1px solid var(--border-color)',
-            }}
-          >
-            <div
-              style={{
-                width: '44px',
-                height: '44px',
-                borderRadius: '12px',
-                backgroundColor: 'var(--badge-danger-bg)',
-                color: 'var(--rose-600)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginBottom: '14px',
-              }}
-            >
-              <Trash2 size={22} />
-            </div>
-
-            <h3 style={{ fontSize: '17px', fontWeight: 800, color: 'var(--text-heading)', margin: '0 0 6px' }}>
-              {t('labTechnicians.deleteModal.title')}
-            </h3>
-            <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '0 0 10px', lineHeight: 1.5 }}>
-              {t('labTechnicians.deleteModal.confirm', { name: deletingTechnician.name })}
-            </p>
-            <p style={{ fontSize: '12px', color: 'var(--rose-600)', margin: '0 0 20px', fontWeight: 600 }}>
-              {t('labTechnicians.deleteModal.warning')}
-            </p>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                onClick={() => setDeletingTechnician(null)}
-                className="btn btn-secondary tech-touch-btn"
-                style={{
-                  padding: '8px 16px',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  borderRadius: '10px',
-                  border: '1px solid var(--border-color)',
-                }}
-              >
-                {t('common.cancel')}
-              </button>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={handleDeleteConfirm}
-                className="btn btn-danger tech-touch-btn"
-                style={{
-                  padding: '8px 18px',
-                  fontSize: '13px',
-                  fontWeight: 700,
-                  borderRadius: '10px',
-                  backgroundColor: 'var(--rose-600)',
-                  color: '#ffffff',
-                  opacity: submitting ? 0.7 : 1,
-                }}
-              >
-                {t('labTechnicians.deleteModal.confirmBtn')}
-              </button>
-            </div>
           </div>
         </div>
       )}

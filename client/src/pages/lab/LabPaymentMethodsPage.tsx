@@ -6,6 +6,7 @@ import { useToast } from '../../core/context/ToastContext';
 import { SearchableSelect } from '../../components/common/SearchableSelect';
 import { Tooltip } from '../../components/common/Tooltip';
 import { Pagination } from '../../components/common/Pagination';
+import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
 import { formatDate } from '../../core/utils/dateUtils';
 import {
   CreditCard,
@@ -212,8 +213,6 @@ export const LabPaymentMethodsPage: React.FC = () => {
       toast.success(res.message || t('labPaymentMethods.alerts.deleteSuccess', { name: deletingMethod.name, defaultValue: `Payment method "${deletingMethod.name}" deleted` }));
       setDeletingMethod(null);
       fetchMethods();
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || t('labPaymentMethods.alerts.deleteFailed', 'Failed to delete payment method'));
     } finally {
       setSubmitting(false);
     }
@@ -829,53 +828,20 @@ export const LabPaymentMethodsPage: React.FC = () => {
       )}
 
       {/* ─── DELETE MODAL ─── */}
-      {deletingMethod && (
-        <div className="modal-overlay" style={{ zIndex: 1070 }}>
-          <div
-            className="modal-content"
-            style={{
-              maxWidth: '440px',
-              padding: '24px',
-              backgroundColor: 'var(--bg-card)',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '14px', color: 'var(--rose-500)' }}>
-              <AlertTriangle size={24} />
-              <h3 style={{ fontSize: '17px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
-                {t('labPaymentMethods.modals.deleteTitle', 'Delete Payment Method')}
-              </h3>
-            </div>
-            <p style={{ fontSize: '13px', color: 'var(--text-main)', lineHeight: 1.5, margin: '0 0 16px' }}>
-              {t(
-                'labPaymentMethods.modals.deleteConfirm',
-                { name: deletingMethod.name, defaultValue: `Are you sure you want to delete payment method "${deletingMethod.name}"? If it has linked transactions, it will be safely deactivated.` },
-              )}
-            </p>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setDeletingMethod(null)}
-                disabled={submitting}
-              >
-                {t('common.cancel', 'Cancel')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={handleDelete}
-                disabled={submitting}
-                style={{ fontWeight: 700 }}
-              >
-                {t('common.delete', 'Delete')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeleteConfirmationModal
+        isOpen={Boolean(deletingMethod)}
+        onClose={() => !submitting && setDeletingMethod(null)}
+        onConfirm={handleDelete}
+        title={t('labPaymentMethods.modals.deleteTitle', 'Delete Payment Method')}
+        entityName={deletingMethod?.name}
+        message={t('labPaymentMethods.modals.deleteConfirm', {
+          name: deletingMethod?.name || '',
+          defaultValue: `Are you sure you want to delete payment method "${deletingMethod?.name || ''}"? If it has linked transactions, it will be safely deactivated.`,
+        })}
+        confirmText={t('common.delete', 'Delete')}
+        loading={submitting}
+        zIndex={1070}
+      />
     </div>
   );
 };

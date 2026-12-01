@@ -729,78 +729,13 @@ export class ClinicUsersService {
   }
 
   async deleteClinicAdmin(
-    id: string,
-    tenantId: string,
-    actor: AuthenticatedUser,
+    _id: string,
+    _tenantId: string,
+    _actor: AuthenticatedUser,
   ) {
-    await this.assertTenantAdmin(actor, tenantId);
-
-    const userBranch = await this.prisma.userBranch.findFirst({
-      where: {
-        userId: id,
-        branch: { tenantId, moduleKey: 'CLINIC' },
-      },
-      include: { branch: true },
-    });
-
-    // Rule 3: Safeguard default admin - check if deleting the sole default admin
-    if (userBranch?.isDefault) {
-      const otherAdminsCount = await this.prisma.userBranch.count({
-        where: {
-          branchId: userBranch.branchId,
-          userId: { not: id },
-          user: {
-            userRoles: {
-              some: {
-                tenantId,
-                role: { slug: 'clinic-admin' },
-              },
-            },
-          },
-        },
-      });
-
-      if (otherAdminsCount > 0) {
-        throw new BadRequestException(
-          'Cannot delete the Default Clinic Admin while other administrators exist in the branch. Please transfer the Default Admin role to another administrator first.',
-        );
-      }
-    }
-
-    await this.prisma.$transaction(async (tx) => {
-      // Unlink roles for this tenant
-      await tx.userRole.deleteMany({
-        where: { userId: id, tenantId },
-      });
-
-      // Unlink branches
-      await tx.userBranch.deleteMany({
-        where: { userId: id, branch: { tenantId, moduleKey: 'CLINIC' } },
-      });
-
-      // Unlink module access
-      await tx.userModuleAccess.deleteMany({
-        where: { userId: id, tenantId },
-      });
-
-      // Delete membership
-      await tx.tenantMembership.deleteMany({
-        where: { userId: id, tenantId },
-      });
-
-      await tx.auditLog.create({
-        data: {
-          tenantId,
-          userId: actor.id,
-          action: 'DELETE_CLINIC_ADMIN',
-          resourceType: 'USER',
-          resourceId: id,
-          moduleKey: 'CLINIC',
-        },
-      });
-    });
-
-    return { success: true, message: 'Clinic Administrator removed successfully' };
+    throw new ForbiddenException(
+      'Clinic Admin records cannot be deleted through the application. You can edit or deactivate their status instead.',
+    );
   }
 
   async resendAdminInvite(id: string, tenantId: string, actor: AuthenticatedUser) {
@@ -1222,47 +1157,10 @@ export class ClinicUsersService {
     return updated;
   }
 
-  async deleteClinicStaff(id: string, tenantId: string, actor: AuthenticatedUser) {
-    const isTenantAdmin = await this.checkIsTenantAdmin(actor, tenantId);
-    let clinicBranchId: string | undefined;
-    if (!isTenantAdmin && !actor.isSuperAdmin) {
-      clinicBranchId = await this.assertClinicAdmin(actor, tenantId);
-    }
-
-    const user = await this.prisma.user.findUnique({
-      where: { id },
-      include: {
-        userBranches: { where: { branch: { tenantId, moduleKey: 'CLINIC' } } },
-      },
-    });
-
-    if (!user) {
-      throw new NotFoundException(`Staff user '${id}' not found`);
-    }
-
-    if (clinicBranchId && !user.userBranches.some((ub) => ub.branchId === clinicBranchId)) {
-      throw new ForbiddenException('You can only delete staff members within your assigned branch.');
-    }
-
-    await this.prisma.$transaction(async (tx) => {
-      await tx.userRole.deleteMany({ where: { userId: id, tenantId, role: { slug: 'clinic-staff' } } });
-      await tx.userBranch.deleteMany({ where: { userId: id, branch: { tenantId, moduleKey: 'CLINIC' } } });
-      await tx.userModuleAccess.deleteMany({ where: { userId: id, tenantId, moduleKey: 'CLINIC' } });
-      await tx.tenantMembership.deleteMany({ where: { userId: id, tenantId } });
-
-      await tx.auditLog.create({
-        data: {
-          tenantId,
-          userId: actor.id,
-          action: 'DELETE_CLINIC_STAFF',
-          resourceType: 'USER',
-          resourceId: id,
-          moduleKey: 'CLINIC',
-        },
-      });
-    });
-
-    return { success: true, message: 'Clinic staff member removed successfully' };
+  async deleteClinicStaff(_id: string, _tenantId: string, _actor: AuthenticatedUser) {
+    throw new ForbiddenException(
+      'Clinic Staff records cannot be deleted through the application. You can edit or deactivate their status instead.',
+    );
   }
 
   async resendStaffInvite(id: string, tenantId: string, actor: AuthenticatedUser) {
@@ -1909,7 +1807,17 @@ export class ClinicUsersService {
       await tx.userRole.deleteMany({ where: { userId: id, tenantId, role: { slug: 'clinic-doctor' } } });
       await tx.userBranch.deleteMany({ where: { userId: id, branch: { tenantId, moduleKey: 'CLINIC' } } });
       await tx.userModuleAccess.deleteMany({ where: { userId: id, tenantId, moduleKey: 'CLINIC' } });
-      await tx.tenantMembership.deleteMany({ where: { userId: id, tenantId } });
+
+      // Preserve tenant membership if user holds any other roles or tenant ownership
+      const remainingRoles = await tx.userRole.count({
+        where: { userId: id, tenantId },
+      });
+      const membership = await tx.tenantMembership.findUnique({
+        where: { userId_tenantId: { userId: id, tenantId } },
+      });
+      if (remainingRoles === 0 && !membership?.isOwner) {
+        await tx.tenantMembership.deleteMany({ where: { userId: id, tenantId } });
+      }
 
       // Deactivate doctor record
       await tx.doctor.updateMany({

@@ -26,6 +26,7 @@ import { useToast } from '../core/context/ToastContext';
 import { SearchableSelect } from '../components/common/SearchableSelect';
 import { Tooltip } from '../components/common/Tooltip';
 import { Pagination } from '../components/common/Pagination';
+import { DeleteConfirmationModal } from '../components/common/DeleteConfirmationModal';
 import { formatDate, formatCurrency } from '../core/utils/dateUtils';
 import { ViewInventoryItemModal, InventoryItem } from '../components/inventory/ViewInventoryItemModal';
 import { AddStockModal } from '../components/inventory/AddStockModal';
@@ -376,9 +377,6 @@ export const InventoryPage: React.FC = () => {
       setDeletingItem(null);
       fetchItems();
       fetchCategories();
-    } catch (err: any) {
-      const msg = err.response?.data?.message || t('inventory.toast.errorItem');
-      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
@@ -457,9 +455,6 @@ export const InventoryPage: React.FC = () => {
       setDeletingCategory(null);
       fetchCategories();
       fetchItems();
-    } catch (err: any) {
-      const msg = err.response?.data?.message || t('inventory.toast.errorCategory');
-      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
@@ -2213,154 +2208,68 @@ export const InventoryPage: React.FC = () => {
       />
 
       {/* ─── DELETE ITEM CONFIRMATION MODAL ─── */}
-      {deletingItem && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.55)',
-            backdropFilter: 'blur(2px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1060,
-            padding: '16px',
-          }}
-          onClick={() => setDeletingItem(null)}
-        >
-          <div
-            className="card"
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              backgroundColor: 'var(--bg-modal, var(--bg-card))',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-              width: '100%',
-              maxWidth: '440px',
-              padding: '24px',
-              textAlign: 'center',
-              boxShadow: '0 20px 40px rgba(0, 0, 0, 0.3)',
-            }}
-          >
-            <div
-              style={{
-                width: '48px',
-                height: '48px',
-                borderRadius: '12px',
-                backgroundColor: 'rgba(244, 63, 94, 0.15)',
-                color: '#f43f5e',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                margin: '0 auto 16px auto',
-              }}
-            >
-              <AlertTriangle size={24} />
-            </div>
-            <h3 style={{ fontSize: '17px', fontWeight: 800, color: 'var(--text-heading)', margin: '0 0 8px 0' }}>
-              {t('inventory.deleteModal.titleItem')}
-            </h3>
-            <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '0 0 20px 0', lineHeight: 1.5 }}>
-              {t('inventory.deleteModal.msgItem')}
-            </p>
-            <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
-              <button
-                type="button"
-                onClick={() => setDeletingItem(null)}
-                className="btn btn-secondary"
-                style={{ padding: '8px 18px', fontSize: '13px' }}
-                disabled={submitting}
-              >
-                {t('inventory.deleteModal.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDeleteItem}
-                className="btn btn-danger"
-                style={{ padding: '8px 20px', fontSize: '13px' }}
-                disabled={submitting}
-              >
-                {submitting ? t('inventory.deleteModal.deleting') : t('inventory.deleteModal.confirm')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeleteConfirmationModal
+        isOpen={Boolean(deletingItem)}
+        onClose={() => !submitting && setDeletingItem(null)}
+        onConfirm={handleConfirmDeleteItem}
+        title={t('inventory.deleteModal.titleItem')}
+        entityName={deletingItem?.name}
+        message={t('inventory.deleteModal.msgItem')}
+        confirmText={t('inventory.deleteModal.confirm')}
+        cancelText={t('inventory.deleteModal.cancel')}
+        loading={submitting}
+        isBlocked={Boolean(deletingItem && (deletingItem._count?.incomeProductLines || 0) > 0)}
+        blockedMessage={
+          deletingItem
+            ? t('common.deleteBlocked.inventoryItem', {
+                name: deletingItem.name,
+                count: deletingItem._count?.incomeProductLines || 0,
+              })
+            : undefined
+        }
+        dependencies={
+          deletingItem && (deletingItem._count?.incomeProductLines || 0) > 0
+            ? [
+                {
+                  label: t('common.deleteBlocked.inventoryItemDepLabel'),
+                  count: deletingItem._count?.incomeProductLines || 0,
+                },
+              ]
+            : undefined
+        }
+      />
 
       {/* ─── DELETE CATEGORY CONFIRMATION MODAL ─── */}
-      {deletingCategory && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.55)',
-            backdropFilter: 'blur(2px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1060,
-            padding: '16px',
-          }}
-          onClick={() => setDeletingCategory(null)}
-        >
-          <div
-            className="card"
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              backgroundColor: 'var(--bg-modal, var(--bg-card))',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-              width: '100%',
-              maxWidth: '440px',
-              padding: '24px',
-              textAlign: 'center',
-              boxShadow: '0 20px 40px rgba(0, 0, 0, 0.3)',
-            }}
-          >
-            <div
-              style={{
-                width: '48px',
-                height: '48px',
-                borderRadius: '12px',
-                backgroundColor: 'rgba(244, 63, 94, 0.15)',
-                color: '#f43f5e',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                margin: '0 auto 16px auto',
-              }}
-            >
-              <AlertTriangle size={24} />
-            </div>
-            <h3 style={{ fontSize: '17px', fontWeight: 800, color: 'var(--text-heading)', margin: '0 0 8px 0' }}>
-              {t('inventory.deleteModal.titleCategory')}
-            </h3>
-            <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '0 0 20px 0', lineHeight: 1.5 }}>
-              {t('inventory.deleteModal.msgCategory')}
-            </p>
-            <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
-              <button
-                type="button"
-                onClick={() => setDeletingCategory(null)}
-                className="btn btn-secondary"
-                style={{ padding: '8px 18px', fontSize: '13px' }}
-                disabled={submitting}
-              >
-                {t('inventory.deleteModal.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDeleteCategory}
-                className="btn btn-danger"
-                style={{ padding: '8px 20px', fontSize: '13px' }}
-                disabled={submitting}
-              >
-                {submitting ? t('inventory.deleteModal.deleting') : t('inventory.deleteModal.confirm')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeleteConfirmationModal
+        isOpen={Boolean(deletingCategory)}
+        onClose={() => !submitting && setDeletingCategory(null)}
+        onConfirm={handleConfirmDeleteCategory}
+        title={t('inventory.deleteModal.titleCategory')}
+        entityName={deletingCategory?.name}
+        message={t('inventory.deleteModal.msgCategory')}
+        confirmText={t('inventory.deleteModal.confirm')}
+        cancelText={t('inventory.deleteModal.cancel')}
+        loading={submitting}
+        isBlocked={Boolean(deletingCategory && (deletingCategory._count?.items || 0) > 0)}
+        blockedMessage={
+          deletingCategory
+            ? t('common.deleteBlocked.inventoryCategory', {
+                name: deletingCategory.name,
+                count: deletingCategory._count?.items || 0,
+              })
+            : undefined
+        }
+        dependencies={
+          deletingCategory && (deletingCategory._count?.items || 0) > 0
+            ? [
+                {
+                  label: t('common.deleteBlocked.inventoryCategoryDepLabel'),
+                  count: deletingCategory._count?.items || 0,
+                },
+              ]
+            : undefined
+        }
+      />
     </div>
   );
 };

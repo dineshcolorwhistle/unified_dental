@@ -1087,8 +1087,10 @@ export const ModulesPage: React.FC = () => {
                     }}
                   >
                     <AlertCircle size={16} style={{ display: 'inline', marginRight: '6px', verticalAlign: 'middle' }} />
-                    Cannot delete system module <strong>{deletingModule.name}</strong> because it is actively associated with{' '}
-                    <strong>{deletingModule.tenantCount} organization(s)</strong>. You must remove this module from all organizations before deleting.
+                    {t('modules.deleteBlockedTenants', {
+                      name: deletingModule.name,
+                      count: deletingModule.tenantCount || 0,
+                    })}
                   </div>
                 ) : hasClinicTypes ? (
                   <div
@@ -1103,8 +1105,10 @@ export const ModulesPage: React.FC = () => {
                     }}
                   >
                     <AlertCircle size={16} style={{ display: 'inline', marginRight: '6px', verticalAlign: 'middle' }} />
-                    Cannot delete system module <strong>{deletingModule.name}</strong> because{' '}
-                    <strong>{deletingModule.clinicTypesCount} clinic specialization type(s)</strong> (e.g. Dental Clinic) are defined under it. Please delete all clinic types first in the Clinic Types tab.
+                    {t('modules.deleteBlockedClinicTypes', {
+                      name: deletingModule.name,
+                      count: deletingModule.clinicTypesCount || 0,
+                    })}
                   </div>
                 ) : (
                   <>

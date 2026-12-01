@@ -48,6 +48,9 @@ export interface InventoryItem {
   createdBy?: { id: string; name: string; email: string };
   createdAt?: string;
   updatedAt?: string;
+  _count?: {
+    incomeProductLines: number;
+  };
 }
 
 export interface InventoryActivityRecord {

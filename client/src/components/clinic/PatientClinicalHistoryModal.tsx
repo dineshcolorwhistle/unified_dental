@@ -6,6 +6,7 @@ import { clinicOdontogramService } from '../../services/clinicOdontogramService'
 import { useToast } from '../../core/context/ToastContext';
 import { useAuth } from '../../core/context/AuthContext';
 import { Pagination } from '../common/Pagination';
+import { DeleteConfirmationModal } from '../common/DeleteConfirmationModal';
 import { ToothIcon } from '../common/ToothIcon';
 import { Tooltip } from '../common/Tooltip';
 import { formatDate, formatDateTime } from '../../core/utils/dateUtils';
@@ -174,14 +175,6 @@ export const PatientClinicalHistoryModal: React.FC<PatientClinicalHistoryModalPr
       );
       setDeleteTargetId(null);
       fetchHistory();
-    } catch (err: any) {
-      error(
-        err.response?.data?.message ||
-          t(
-            'clinicPatients.clinicalHistoryModal.deleteFailed',
-            'Failed to delete clinical note.'
-          )
-      );
     } finally {
       setIsDeleting(false);
     }
@@ -709,100 +702,25 @@ export const PatientClinicalHistoryModal: React.FC<PatientClinicalHistoryModalPr
         )}
 
         {/* Delete Confirmation Dialog */}
-        {deleteTargetId && (
-          <div
-            style={{
-              position: 'absolute',
-              inset: 0,
-              zIndex: 1070,
-              backgroundColor: 'rgba(15, 23, 42, 0.55)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: '16px',
-            }}
-          >
-            <div
-              style={{
-                width: '100%',
-                maxWidth: '420px',
-                backgroundColor: 'var(--card-bg, #ffffff)',
-                borderRadius: '14px',
-                padding: '20px 24px',
-                boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.2)',
-                border: '1px solid var(--border-color)',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
-                <div
-                  style={{
-                    width: '36px',
-                    height: '36px',
-                    borderRadius: '10px',
-                    backgroundColor: 'rgba(239, 68, 68, 0.1)',
-                    color: '#ef4444',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <AlertCircle size={20} />
-                </div>
-                <h3
-                  style={{
-                    fontSize: '16px',
-                    fontWeight: 700,
-                    margin: 0,
-                    color: 'var(--text-heading)',
-                  }}
-                >
-                  {t(
-                    'clinicPatients.clinicalHistoryModal.deleteNoteTitle',
-                    'Delete Clinical Note'
-                  )}
-                </h3>
-              </div>
-              <p
-                style={{
-                  fontSize: '13px',
-                  color: 'var(--text-muted, #64748b)',
-                  margin: '0 0 18px',
-                  lineHeight: '1.5',
-                }}
-              >
-                {t(
-                  'clinicPatients.clinicalHistoryModal.deleteNoteConfirm',
-                  'Are you sure you want to delete this clinical note? This action cannot be undone.'
-                )}
-              </p>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={isDeleting}
-                  onClick={() => setDeleteTargetId(null)}
-                  style={{ fontSize: '13px' }}
-                >
-                  {t('clinicPatients.addNoteModal.cancelBtn', 'Cancel')}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-danger"
-                  disabled={isDeleting}
-                  onClick={() => handleDeleteNote(deleteTargetId)}
-                  style={{
-                    fontSize: '13px',
-                    backgroundColor: '#ef4444',
-                    color: '#ffffff',
-                    border: 'none',
-                  }}
-                >
-                  {isDeleting ? t('common.deleting', 'Deleting...') : t('common.delete', 'Delete')}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        <DeleteConfirmationModal
+          isOpen={Boolean(deleteTargetId)}
+          onClose={() => !isDeleting && setDeleteTargetId(null)}
+          onConfirm={() =>
+            deleteTargetId ? handleDeleteNote(deleteTargetId) : Promise.resolve()
+          }
+          title={t(
+            'clinicPatients.clinicalHistoryModal.deleteNoteTitle',
+            'Delete Clinical Note',
+          )}
+          message={t(
+            'clinicPatients.clinicalHistoryModal.deleteNoteConfirm',
+            'Are you sure you want to delete this clinical note? This action cannot be undone.',
+          )}
+          confirmText={t('common.delete', 'Delete')}
+          cancelText={t('clinicPatients.addNoteModal.cancelBtn', 'Cancel')}
+          loading={isDeleting}
+          zIndex={1300}
+        />
       </div>
     </div>
   );

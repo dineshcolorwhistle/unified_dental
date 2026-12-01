@@ -21,6 +21,9 @@ export class ProsthesisTypesService {
     branch: {
       select: { id: true, name: true, code: true },
     },
+    _count: {
+      select: { workOrders: true },
+    },
     processAssignments: {
       orderBy: { sequence: 'asc' as const },
       include: {
@@ -473,10 +476,21 @@ export class ProsthesisTypesService {
 
     const existing = await this.prisma.prosthesisType.findFirst({
       where: { id, tenantId, moduleKey: 'LAB' },
+      include: {
+        _count: {
+          select: { workOrders: true },
+        },
+      },
     });
 
     if (!existing) {
       throw new NotFoundException(`Prosthesis Type with ID "${id}" not found.`);
+    }
+
+    if (existing._count.workOrders > 0) {
+      throw new ConflictException(
+        `Cannot delete Prosthesis Type "${existing.name}" because it is already associated with ${existing._count.workOrders} existing work order(s).`,
+      );
     }
 
     await this.prisma.$transaction(async (tx) => {

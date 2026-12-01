@@ -15,7 +15,6 @@ import {
   Mail,
   Phone,
   CheckCircle2,
-  AlertTriangle,
   Send,
   Trash2,
   Edit2,
@@ -73,7 +72,6 @@ export const ClinicUsersAdminPage: React.FC = () => {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [editingAdmin, setEditingAdmin] = useState<ClinicAdminRecord | null>(null);
-  const [deletingAdmin, setDeletingAdmin] = useState<ClinicAdminRecord | null>(null);
   const [resendingId, setResendingId] = useState<string | null>(null);
 
   // Create Form State
@@ -358,29 +356,6 @@ export const ClinicUsersAdminPage: React.FC = () => {
       toast.error(msg);
     } finally {
       setResendingId(null);
-    }
-  };
-
-  // Delete Admin
-  const handleConfirmDelete = async () => {
-    if (!deletingAdmin) return;
-
-    try {
-      setSubmitting(true);
-      await api.delete(`/clinic/users/admin/${deletingAdmin.id}`);
-      toast.success(
-        t('clinicAdmin.alerts.deleteSuccess', 'Clinic Administrator removed successfully'),
-      );
-      setDeletingAdmin(null);
-      loadData();
-    } catch (err: any) {
-      const msg =
-        err.response?.data?.error?.message ||
-        err.response?.data?.message ||
-        t('clinicAdmin.alerts.deleteFailed', 'Failed to remove Clinic Administrator');
-      toast.error(msg);
-    } finally {
-      setSubmitting(false);
     }
   };
 
@@ -748,14 +723,28 @@ export const ClinicUsersAdminPage: React.FC = () => {
                           </Tooltip>
                         )}
 
-                        {/* Delete Admin */}
+                        {/* Delete Admin (Disabled — Clinic Admin records cannot be deleted) */}
                         {isTenantAdmin && (
-                          <Tooltip content={t('clinicAdmin.actions.delete', 'Remove Administrator')}>
+                          <Tooltip
+                            content={t('clinicAdmin.actions.deleteDisabledTooltip')}
+                            style={{ cursor: 'not-allowed' }}
+                          >
                             <button
                               type="button"
-                              className="btn btn-sm btn-outline-danger"
-                              onClick={() => setDeletingAdmin(admin)}
-                              style={{ padding: '6px', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                              disabled
+                              aria-disabled="true"
+                              aria-label={t('clinicAdmin.actions.deleteDisabledTooltip')}
+                              className="btn btn-sm btn-outline-secondary"
+                              style={{
+                                padding: '6px',
+                                borderRadius: '6px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                opacity: 0.45,
+                                pointerEvents: 'none',
+                                color: 'var(--text-subtle)',
+                              }}
                             >
                               <Trash2 size={14} />
                             </button>
@@ -1177,78 +1166,6 @@ export const ClinicUsersAdminPage: React.FC = () => {
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* DELETE CONFIRMATION MODAL                                                 */}
-      {/* ========================================================================= */}
-      {deletingAdmin && (
-        <div
-          className="modal-backdrop"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(15, 23, 42, 0.65)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1050,
-            padding: '16px',
-          }}
-        >
-          <div
-            className="modal-content"
-            style={{
-              width: '100%',
-              maxWidth: '460px',
-              backgroundColor: 'var(--bg-card)',
-              borderRadius: '12px',
-              border: '1px solid var(--border-color)',
-              padding: '24px',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '14px' }}>
-              <div style={{ width: '40px', height: '40px', borderRadius: '10px', background: 'var(--badge-danger-bg)', color: '#ef4444', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <AlertTriangle size={22} />
-              </div>
-              <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                {t('clinicAdmin.deleteModal.title', 'Remove Clinic Administrator?')}
-              </h3>
-            </div>
-
-            <p style={{ fontSize: '13.5px', color: 'var(--text-muted)', lineHeight: '1.5', margin: '0 0 16px' }}>
-              {t(
-                'clinicAdmin.deleteModal.confirmText',
-                'Are you sure you want to remove administrator "{{name}}"? This will revoke their access to the organization and branch.',
-                { name: deletingAdmin.name },
-              )}
-            </p>
-
-            {deletingAdmin.isDefaultAdmin && (
-              <div style={{ padding: '10px 14px', borderRadius: '8px', background: '#fef2f2', border: '1px solid #fee2e2', color: '#991b1b', fontSize: '12.5px', marginBottom: '16px' }}>
-                <strong>Note:</strong> This administrator is currently designated as the Default Admin for branch "{deletingAdmin.branch?.name}".
-              </div>
-            )}
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setDeletingAdmin(null)}
-                disabled={submitting}
-              >
-                {t('common.cancel', 'Cancel')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={handleConfirmDelete}
-                disabled={submitting}
-              >
-                {submitting ? t('common.deleting', 'Removing...') : t('common.confirmDelete', 'Remove Administrator')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

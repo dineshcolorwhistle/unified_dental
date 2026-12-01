@@ -6,6 +6,7 @@ import { useToast } from '../../core/context/ToastContext';
 import { SearchableSelect } from '../../components/common/SearchableSelect';
 import { Tooltip } from '../../components/common/Tooltip';
 import { Pagination } from '../../components/common/Pagination';
+import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
 import {
   CreditCard,
   Plus,
@@ -264,11 +265,6 @@ export const ClinicPaymentMethodsPage: React.FC = () => {
       );
       setDeletingMethod(null);
       fetchMethods();
-    } catch (err: any) {
-      toast.error(
-        err?.response?.data?.message ||
-          t('clinicPaymentMethods.alerts.deleteFailed', 'Failed to remove clinic payment method'),
-      );
     } finally {
       setSubmitting(false);
     }
@@ -1310,72 +1306,21 @@ export const ClinicPaymentMethodsPage: React.FC = () => {
       )}
 
       {/* ─── DELETE CONFIRMATION MODAL (Tenant Admin ONLY) ─── */}
-      {deletingMethod && (
-        <div className="modal-overlay" style={{ zIndex: 1070 }} onClick={() => !submitting && setDeletingMethod(null)}>
-          <div
-            className="modal-content"
-            style={{
-              maxWidth: '440px',
-              width: '100%',
-              padding: '24px',
-              backgroundColor: 'var(--bg-card)',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ display: 'flex', gap: '16px', marginBottom: '20px' }}>
-              <div
-                style={{
-                  width: '42px',
-                  height: '42px',
-                  borderRadius: '12px',
-                  backgroundColor: 'rgba(239, 68, 68, 0.12)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: 'var(--rose-500)',
-                  flexShrink: 0,
-                }}
-              >
-                <AlertTriangle size={22} />
-              </div>
-              <div>
-                <h3 style={{ fontSize: '17px', fontWeight: 800, margin: '0 0 6px 0', color: 'var(--text-heading)' }}>
-                  {t('clinicPaymentMethods.modals.deleteTitle', 'Remove Payment Method')}
-                </h3>
-                <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: 0, lineHeight: 1.5 }}>
-                  {t(
-                    'clinicPaymentMethods.modals.deleteConfirm',
-                    'Are you sure you want to remove "{{name}}"? If this payment method has existing records in expenses or invoices, it will be deactivated safely instead of permanently deleted.',
-                    { name: deletingMethod.name },
-                  )}
-                </p>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setDeletingMethod(null)}
-                disabled={submitting}
-              >
-                {t('common.cancel', 'Cancel')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={handleDeleteConfirm}
-                disabled={submitting}
-                style={{ fontWeight: 700 }}
-              >
-                {submitting ? t('common.processing', 'Processing...') : t('common.delete', 'Remove Method')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeleteConfirmationModal
+        isOpen={Boolean(deletingMethod)}
+        onClose={() => !submitting && setDeletingMethod(null)}
+        onConfirm={handleDeleteConfirm}
+        title={t('clinicPaymentMethods.modals.deleteTitle', 'Remove Payment Method')}
+        entityName={deletingMethod?.name}
+        message={t(
+          'clinicPaymentMethods.modals.deleteConfirm',
+          'Are you sure you want to remove "{{name}}"? If this payment method has existing records in expenses or invoices, it will be deactivated safely instead of permanently deleted.',
+          { name: deletingMethod?.name || '' },
+        )}
+        confirmText={t('common.delete', 'Remove Method')}
+        loading={submitting}
+        zIndex={1070}
+      />
     </div>
   );
 };

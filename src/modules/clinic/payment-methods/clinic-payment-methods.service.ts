@@ -444,15 +444,23 @@ export class ClinicPaymentMethodsService {
 
     const existing = await this.findOne(tenantId, id, actor);
 
-    // Check if used in expenses
-    const usedInExpenses = await this.prisma.expense.count({
-      where: {
-        tenantId,
-        paymentMethod: { equals: existing.name, mode: 'insensitive' },
-      },
-    });
+    // Check if used in expenses or clinic income payments
+    const [usedInExpenses, usedInIncomePayments] = await Promise.all([
+      this.prisma.expense.count({
+        where: {
+          tenantId,
+          paymentMethod: { equals: existing.name, mode: 'insensitive' },
+        },
+      }),
+      this.prisma.incomePayment.count({
+        where: {
+          tenantId,
+          paymentMethodId: id,
+        },
+      }),
+    ]);
 
-    if (usedInExpenses > 0) {
+    if (usedInExpenses > 0 || usedInIncomePayments > 0) {
       // Soft deactivate
       await this.prisma.paymentMethod.update({
         where: { id },
@@ -461,7 +469,7 @@ export class ClinicPaymentMethodsService {
       return {
         success: true,
         deactivated: true,
-        message: `Payment method "${existing.name}" is used in ${usedInExpenses} expense record(s). It has been deactivated instead of permanently deleted.`,
+        message: `Payment method "${existing.name}" is used in ${usedInExpenses} expense record(s) and ${usedInIncomePayments} income payment record(s). It has been deactivated instead of permanently deleted.`,
       };
     }
 

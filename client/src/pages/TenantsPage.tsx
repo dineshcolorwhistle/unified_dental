@@ -3,6 +3,7 @@ import api from '../services/api';
 import { useTranslation } from 'react-i18next';
 import { useToast } from '../core/context/ToastContext';
 import { Pagination } from '../components/common/Pagination';
+import { DeleteConfirmationModal } from '../components/common/DeleteConfirmationModal';
 import { formatDate, formatCurrency, getTodayDateString, toInputDateString } from '../core/utils/dateUtils';
 import { SearchableSelect } from '../components/common/SearchableSelect';
 import {
@@ -398,9 +399,6 @@ export const TenantsPage: React.FC = () => {
       toast.success(`Organization "${deletingTenant.name}" deleted successfully`, 'Organization Deleted');
       setDeletingTenant(null);
       fetchTenantsAndPlans();
-    } catch (err: any) {
-      const msg = err.response?.data?.error?.message || err.response?.data?.message || t('tenants.alerts.deleteFailed');
-      toast.error(msg, 'Delete Failed');
     } finally {
       setDeleting(false);
     }
@@ -1851,66 +1849,22 @@ export const TenantsPage: React.FC = () => {
       )}
 
       {/* Delete Tenant Modal */}
-      {deletingTenant && (
-        <div className="modal-backdrop">
-          <div className="modal-dialog" style={{ maxWidth: '480px' }}>
-            <div className="modal-header">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <AlertTriangle size={20} color="#dc2626" />
-                <h3 style={{ fontSize: '18px', fontWeight: 800, margin: 0, color: '#dc2626' }}>
-                  {t('tenants.deleteModalTitle')}
-                </h3>
-              </div>
-              <button
-                onClick={() => setDeletingTenant(null)}
-                style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#64748b' }}
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <div className="modal-body">
-              <p style={{ fontSize: '14px', color: 'var(--text-main)', lineHeight: 1.5, marginTop: 0 }}>
-                {t('tenants.deleteModalConfirm', { name: deletingTenant.name, slug: deletingTenant.slug })}
-              </p>
-              <div
-                style={{
-                  padding: '12px 14px',
-                  backgroundColor: 'var(--badge-danger-bg)',
-                  border: '1px solid var(--border-color)',
-                  borderRadius: '8px',
-                  fontSize: '12px',
-                  color: 'var(--badge-danger-text)',
-                  lineHeight: 1.4,
-                }}
-              >
-                {t('tenants.deleteModalWarning')}
-              </div>
-            </div>
-
-            <div className="modal-footer">
-              <button
-                type="button"
-                onClick={() => setDeletingTenant(null)}
-                className="btn btn-secondary"
-                disabled={deleting}
-              >
-                {t('common.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleDeleteTenant}
-                className="btn btn-danger"
-                disabled={deleting}
-                style={{ display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: '#dc2626', color: '#fff', border: 'none' }}
-              >
-                <Trash2 size={16} />
-                <span>{deleting ? t('tenants.deleting') : t('tenants.confirmDelete')}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeleteConfirmationModal
+        isOpen={Boolean(deletingTenant)}
+        onClose={() => !deleting && setDeletingTenant(null)}
+        onConfirm={handleDeleteTenant}
+        title={t('tenants.deleteModalTitle')}
+        entityName={
+          deletingTenant ? `${deletingTenant.name} (${deletingTenant.slug})` : undefined
+        }
+        message={t('tenants.deleteModalConfirm', {
+          name: deletingTenant?.name || '',
+          slug: deletingTenant?.slug || '',
+        })}
+        warning={t('tenants.deleteModalWarning')}
+        confirmText={t('tenants.confirmDelete')}
+        loading={deleting}
+      />
     </div>
   );
 };

@@ -30,6 +30,7 @@ import { useToast } from '../../core/context/ToastContext';
 import { useAuth } from '../../core/context/AuthContext';
 import { SearchableSelect } from '../common/SearchableSelect';
 import { Tooltip } from '../common/Tooltip';
+import { DeleteConfirmationModal } from '../common/DeleteConfirmationModal';
 import api from '../../services/api';
 import {
   workOrderService,
@@ -678,9 +679,6 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
       setNotesList((prev) => prev.filter((n) => n.id !== noteToDelete.id));
       setNoteToDelete(null);
       toast.success(t('workOrders.editModal.deleteNoteSuccess', 'Note deleted successfully.'));
-    } catch (err: any) {
-      console.error('Failed to delete note', err);
-      toast.error(err?.response?.data?.message || t('workOrders.editModal.deleteNoteFailed', 'Failed to delete note.'));
     } finally {
       setDeletingNote(false);
     }
@@ -3229,67 +3227,20 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
       )}
 
       {/* ─── DELETE NOTE CONFIRMATION MODAL ─── */}
-      {noteToDelete && (
-        <div className="modal-overlay" style={{ zIndex: 1080 }}>
-          <div
-            className="modal-content"
-            style={{
-              maxWidth: '400px',
-              padding: '24px',
-              textAlign: 'center',
-              backgroundColor: 'var(--bg-card)',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-            }}
-          >
-            <div
-              style={{
-                width: '48px',
-                height: '48px',
-                borderRadius: '12px',
-                backgroundColor: 'rgba(239, 68, 68, 0.12)',
-                color: 'var(--rose-500)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginBottom: '14px',
-              }}
-            >
-              <Trash2 size={22} />
-            </div>
-            <h3 style={{ fontSize: '16px', fontWeight: 800, color: 'var(--text-heading)', margin: '0 0 6px' }}>
-              {t('workOrders.editModal.deleteNoteConfirmTitle', 'Delete Note')}
-            </h3>
-            <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '0 0 20px', lineHeight: 1.5 }}>
-              {t(
-                'workOrders.editModal.deleteNoteConfirmMsg',
-                'Are you sure you want to delete this note? This action cannot be undone.'
-              )}
-            </p>
-            <div style={{ display: 'flex', justifyContent: 'center', gap: '10px' }}>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setNoteToDelete(null)}
-                disabled={deletingNote}
-                style={{ fontWeight: 600 }}
-              >
-                {t('common.cancel', 'Cancel')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={handleConfirmDeleteNote}
-                disabled={deletingNote}
-                style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-              >
-                {deletingNote ? <Loader2 size={14} className="spinner" /> : <Trash2 size={14} />}
-                <span>{t('common.delete', 'Delete')}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeleteConfirmationModal
+        isOpen={Boolean(noteToDelete)}
+        onClose={() => !deletingNote && setNoteToDelete(null)}
+        onConfirm={handleConfirmDeleteNote}
+        title={t('workOrders.editModal.deleteNoteConfirmTitle', 'Delete Note')}
+        entityName={noteToDelete?.note}
+        message={t(
+          'workOrders.editModal.deleteNoteConfirmMsg',
+          'Are you sure you want to delete this note? This action cannot be undone.',
+        )}
+        confirmText={t('common.delete', 'Delete')}
+        loading={deletingNote}
+        zIndex={1250}
+      />
     </div>
   );
 };

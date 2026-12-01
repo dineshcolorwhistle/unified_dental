@@ -157,6 +157,14 @@ export class ProcessesService {
         defaultTechnician: {
           select: { id: true, name: true, email: true },
         },
+        prosthesisTypeAssignments: {
+          take: 5,
+          include: {
+            prosthesisType: {
+              select: { id: true, name: true },
+            },
+          },
+        },
         _count: {
           select: { prosthesisTypeAssignments: true },
         },

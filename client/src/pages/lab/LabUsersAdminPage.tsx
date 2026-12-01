@@ -252,26 +252,6 @@ export const LabUsersAdminPage: React.FC = () => {
     }
   };
 
-  // Delete Admin
-  const handleDeleteAdmin = async (admin: LabAdminRecord) => {
-    const confirmMsg = t('labAdmin.alerts.deleteConfirm', { name: admin.name });
-    if (!window.confirm(confirmMsg)) {
-      return;
-    }
-
-    try {
-      await api.delete(`/lab/users/admin/${admin.id}`);
-      toast.success(t('labAdmin.alerts.deleteSuccess'));
-      loadData();
-    } catch (err: any) {
-      const msg =
-        err.response?.data?.error?.message ||
-        err.response?.data?.message ||
-        t('labAdmin.alerts.deleteFailed');
-      toast.error(msg);
-    }
-  };
-
   // Stats Calculations
   const stats = useMemo(() => {
     const total = admins.length;
@@ -837,18 +817,24 @@ export const LabUsersAdminPage: React.FC = () => {
                           )}
 
                           {isTenantAdmin && (
-                            <Tooltip content={t('labAdmin.table.deleteTooltip')}>
+                            <Tooltip
+                              content={t('labAdmin.table.deleteDisabledTooltip')}
+                              style={{ cursor: 'not-allowed' }}
+                            >
                               <button
                                 type="button"
                                 className="btn-icon"
-                                onClick={() => handleDeleteAdmin(admin)}
+                                disabled
+                                aria-disabled="true"
+                                aria-label={t('labAdmin.table.deleteDisabledTooltip')}
                                 style={{
                                   padding: '6px',
                                   borderRadius: '8px',
-                                  color: 'var(--rose-500)',
-                                  backgroundColor: 'transparent',
+                                  color: 'var(--text-subtle)',
+                                  backgroundColor: 'var(--bg-surface-hover)',
                                   border: 'none',
-                                  cursor: 'pointer',
+                                  opacity: 0.45,
+                                  pointerEvents: 'none',
                                 }}
                               >
                                 <Trash2 size={15} />

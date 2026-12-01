@@ -20,6 +20,7 @@ import {
 } from '../../services/clinicAdvancePaymentService';
 import { SearchableSelect, SearchableSelectOption } from '../../components/common/SearchableSelect';
 import { Pagination } from '../../components/common/Pagination';
+import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
 import { Tooltip } from '../../components/common/Tooltip';
 import {
   ArrowLeft,
@@ -527,33 +528,23 @@ export const AppointmentIncomePage: React.FC = () => {
   // Delete Service Line
   const handleDeleteServiceConfirm = async () => {
     if (!record || !deletingServiceLine || !canManageServicesAndProducts) return;
-    try {
-      await incomeService.removeServiceLine(record.id, deletingServiceLine.id);
-      success(isSpanish ? 'Servicio eliminado exitosamente' : 'Service deleted successfully');
-      setDeletingServiceLine(null);
-      await loadIncomeDetails();
-    } catch (err: any) {
-      console.error('Failed to delete service line', err);
-      toastError(err?.response?.data?.message || (isSpanish ? 'Error al eliminar servicio' : 'Failed to delete service'));
-    }
+    await incomeService.removeServiceLine(record.id, deletingServiceLine.id);
+    success(isSpanish ? 'Servicio eliminado exitosamente' : 'Service deleted successfully');
+    setDeletingServiceLine(null);
+    await loadIncomeDetails();
   };
 
   // Delete Product Line
   const handleDeleteProductConfirm = async () => {
     if (!record || !deletingProductLine || !canManageServicesAndProducts) return;
-    try {
-      await incomeService.removeProductLine(record.id, deletingProductLine.id);
-      success(
-        isSpanish
-          ? 'Producto eliminado y stock restaurado en inventario'
-          : 'Product removed and stock restored in inventory'
-      );
-      setDeletingProductLine(null);
-      await loadIncomeDetails();
-    } catch (err: any) {
-      console.error('Failed to delete product line', err);
-      toastError(err?.response?.data?.message || (isSpanish ? 'Error al eliminar producto' : 'Failed to remove product'));
-    }
+    await incomeService.removeProductLine(record.id, deletingProductLine.id);
+    success(
+      isSpanish
+        ? 'Producto eliminado y stock restaurado en inventario'
+        : 'Product removed and stock restored in inventory'
+    );
+    setDeletingProductLine(null);
+    await loadIncomeDetails();
   };
 
   // Submit Payment
@@ -3207,125 +3198,37 @@ export const AppointmentIncomePage: React.FC = () => {
       )}
 
       {/* CONFIRM MODAL: DELETE SERVICE */}
-      {deletingServiceLine && (
-        <div className="modal-backdrop">
-          <div className="modal-content" style={{ maxWidth: '420px', width: '95%' }}>
-            <div className="modal-header">
-              <h3
-                style={{
-                  margin: 0,
-                  fontSize: '16px',
-                  fontWeight: 700,
-                  color: 'var(--rose-500)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                }}
-              >
-                <ShieldAlert size={18} />
-                <span>{isSpanish ? 'Eliminar Servicio' : 'Delete Service'}</span>
-              </h3>
-            </div>
-            <div className="modal-body" style={{ padding: '16px 20px' }}>
-              <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '0 0 10px' }}>
-                {t('income.deleteServiceConfirm', 'Are you sure you want to delete this service line?')}
-              </p>
-              <div
-                style={{
-                  padding: '8px 12px',
-                  borderRadius: '6px',
-                  backgroundColor: 'var(--bg-secondary)',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                }}
-              >
-                {deletingServiceLine.serviceName} (${Number(deletingServiceLine.lineTotal).toFixed(2)})
-              </div>
-            </div>
-            <div
-              className="modal-footer"
-              style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', padding: '12px 20px' }}
-            >
-              <button
-                type="button"
-                onClick={() => setDeletingServiceLine(null)}
-                className="btn btn-secondary btn-sm"
-              >
-                {isSpanish ? 'Cancelar' : 'Cancel'}
-              </button>
-              <button
-                type="button"
-                onClick={handleDeleteServiceConfirm}
-                className="btn btn-danger btn-sm"
-              >
-                {isSpanish ? 'Eliminar' : 'Delete'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeleteConfirmationModal
+        isOpen={Boolean(deletingServiceLine)}
+        onClose={() => setDeletingServiceLine(null)}
+        onConfirm={handleDeleteServiceConfirm}
+        title={isSpanish ? 'Eliminar Servicio' : 'Delete Service'}
+        entityName={
+          deletingServiceLine
+            ? `${deletingServiceLine.serviceName} ($${Number(deletingServiceLine.lineTotal).toFixed(2)})`
+            : undefined
+        }
+        message={t('income.deleteServiceConfirm', 'Are you sure you want to delete this service line?')}
+        confirmText={isSpanish ? 'Eliminar' : 'Delete'}
+      />
 
       {/* CONFIRM MODAL: DELETE PRODUCT */}
-      {deletingProductLine && (
-        <div className="modal-backdrop">
-          <div className="modal-content" style={{ maxWidth: '420px', width: '95%' }}>
-            <div className="modal-header">
-              <h3
-                style={{
-                  margin: 0,
-                  fontSize: '16px',
-                  fontWeight: 700,
-                  color: 'var(--amber-600)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                }}
-              >
-                <Package size={18} />
-                <span>{isSpanish ? 'Eliminar Producto' : 'Remove Product'}</span>
-              </h3>
-            </div>
-            <div className="modal-body" style={{ padding: '16px 20px' }}>
-              <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '0 0 10px' }}>
-                {t(
-                  'income.deleteProductConfirm',
-                  'Are you sure you want to delete this product? The deducted quantity will be restored to inventory stock.'
-                )}
-              </p>
-              <div
-                style={{
-                  padding: '8px 12px',
-                  borderRadius: '6px',
-                  backgroundColor: 'var(--bg-secondary)',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                }}
-              >
-                {deletingProductLine.productName} ({deletingProductLine.quantity}x)
-              </div>
-            </div>
-            <div
-              className="modal-footer"
-              style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', padding: '12px 20px' }}
-            >
-              <button
-                type="button"
-                onClick={() => setDeletingProductLine(null)}
-                className="btn btn-secondary btn-sm"
-              >
-                {isSpanish ? 'Cancelar' : 'Cancel'}
-              </button>
-              <button
-                type="button"
-                onClick={handleDeleteProductConfirm}
-                className="btn btn-danger btn-sm"
-              >
-                {isSpanish ? 'Eliminar y Restaurar' : 'Delete & Restore'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeleteConfirmationModal
+        isOpen={Boolean(deletingProductLine)}
+        onClose={() => setDeletingProductLine(null)}
+        onConfirm={handleDeleteProductConfirm}
+        title={isSpanish ? 'Eliminar Producto' : 'Remove Product'}
+        entityName={
+          deletingProductLine
+            ? `${deletingProductLine.productName} (${deletingProductLine.quantity}x)`
+            : undefined
+        }
+        message={t(
+          'income.deleteProductConfirm',
+          'Are you sure you want to delete this product? The deducted quantity will be restored to inventory stock.',
+        )}
+        confirmText={isSpanish ? 'Eliminar y Restaurar' : 'Delete & Restore'}
+      />
 
       {/* CONFIRM MODAL: END APPOINTMENT */}
       {showEndModal && (

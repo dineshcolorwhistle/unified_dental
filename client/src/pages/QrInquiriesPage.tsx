@@ -6,6 +6,7 @@ import { useToast } from '../core/context/ToastContext';
 import { formatDate, formatDateTime } from '../core/utils/dateUtils';
 import { SearchableSelect } from '../components/common/SearchableSelect';
 import { Tooltip } from '../components/common/Tooltip';
+import { DeleteConfirmationModal } from '../components/common/DeleteConfirmationModal';
 import {
   Building2,
   CheckCircle2,
@@ -161,9 +162,6 @@ export const QrInquiriesPage: React.FC = () => {
       toast.success(t('qrInquiries.deleteSuccess', 'Inquiry deleted successfully'));
       setInquiryToDelete(null);
       fetchInquiries();
-    } catch (err: any) {
-      console.error('Failed to delete inquiry:', err);
-      toast.error(err?.response?.data?.message || t('qrInquiries.deleteFailed', 'Failed to delete inquiry'));
     } finally {
       setDeleting(false);
     }
@@ -923,85 +921,19 @@ export const QrInquiriesPage: React.FC = () => {
       )}
 
       {/* ─── MODAL: DELETE CONFIRMATION ─────────────────────── */}
-      {inquiryToDelete && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.55)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1050,
-            padding: '16px',
-          }}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setInquiryToDelete(null);
-          }}
-        >
-          <div
-            className="card"
-            style={{
-              width: '100%',
-              maxWidth: '420px',
-              padding: '24px',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-              backgroundColor: 'var(--bg-modal, var(--bg-card))',
-              boxShadow: '0 20px 40px rgba(0, 0, 0, 0.25)',
-              textAlign: 'center',
-            }}
-          >
-            <div
-              style={{
-                width: '48px',
-                height: '48px',
-                borderRadius: '50%',
-                backgroundColor: 'rgba(239, 68, 68, 0.1)',
-                color: 'var(--rose-500, #ef4444)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                margin: '0 auto 16px',
-              }}
-            >
-              <Trash2 size={24} />
-            </div>
-
-            <h3 style={{ margin: '0 0 8px 0', fontSize: '17px', fontWeight: 700, color: 'var(--text-heading)' }}>
-              {t('qrInquiries.deleteConfirmTitle', 'Delete Lead Inquiry?')}
-            </h3>
-
-            <p style={{ margin: '0 0 24px 0', fontSize: '13px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-              {t('qrInquiries.deleteConfirmMsg', {
-                name: inquiryToDelete.name,
-                defaultValue: `Are you sure you want to delete the inquiry from ${inquiryToDelete.name}? This action cannot be undone.`,
-              })}
-            </p>
-
-            <div style={{ display: 'flex', justifyContent: 'center', gap: '12px' }}>
-              <button
-                type="button"
-                onClick={() => setInquiryToDelete(null)}
-                className="btn btn-secondary"
-                style={{ padding: '8px 18px', fontSize: '13px' }}
-                disabled={deleting}
-              >
-                {t('common.cancel', 'Cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleDeleteInquiry}
-                className="btn btn-danger"
-                style={{ padding: '8px 18px', fontSize: '13px' }}
-                disabled={deleting}
-              >
-                {deleting ? t('common.loading', 'Deleting...') : t('common.delete', 'Delete')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeleteConfirmationModal
+        isOpen={Boolean(inquiryToDelete)}
+        onClose={() => !deleting && setInquiryToDelete(null)}
+        onConfirm={handleDeleteInquiry}
+        title={t('qrInquiries.deleteConfirmTitle', 'Delete Lead Inquiry?')}
+        entityName={inquiryToDelete?.name}
+        message={t('qrInquiries.deleteConfirmMsg', {
+          name: inquiryToDelete?.name || '',
+          defaultValue: `Are you sure you want to delete the inquiry from ${inquiryToDelete?.name || ''}? This action cannot be undone.`,
+        })}
+        confirmText={t('common.delete', 'Delete')}
+        loading={deleting}
+      />
     </div>
   );
 };

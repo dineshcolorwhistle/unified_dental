@@ -331,7 +331,11 @@ export const ClinicTypesTab: React.FC = () => {
       setDeletingType(null);
       await fetchClinicTypes();
     } catch (err: any) {
-      const msg = err.response?.data?.message || err.message || 'Failed to delete clinic type';
+      const msg =
+        err.response?.data?.error?.message ||
+        err.response?.data?.message ||
+        err.message ||
+        t('clinicTypes.deleteFailed', 'Failed to delete clinic type');
       toast.error(msg);
     } finally {
       setDeleting(false);
