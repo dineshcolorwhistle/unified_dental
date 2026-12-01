@@ -2,12 +2,25 @@ import api from './api';
 
 // ──────────────── Types ────────────────
 
+export type TrendRange = '3M' | '6M' | '1Y';
+
 export interface FinanceOverviewKpis {
   totalRevenue: number;
   totalCollected: number;
   outstanding: number;
+  completedWoOutstanding: number;
+  completedPendingCount: number;
+  outstandingPercentage: number;
+  completedOutstandingPercentage: number;
   collectionPercentage: number;
+  paidCount: number;
   pendingPayments: number;
+  totalOrders: number;
+  avgMonthlyRevenue: number;
+  doctorsWithPending: number;
+  totalDoctorLists: number;
+  branchCode: string | null;
+  branchName: string | null;
 }
 
 export interface MonthlyTrendPoint {
@@ -27,9 +40,11 @@ export interface PaymentDistribution {
 export interface BranchPerformanceItem {
   branchId: string;
   branchName: string;
+  branchCode?: string | null;
   quoted: number;
   collected: number;
   outstanding: number;
+  completedWoOutstanding: number;
   collectionPercentage: number;
   paidCount: number;
   pendingCount: number;
@@ -49,20 +64,63 @@ export interface FinanceOverviewResponse {
   isAllBranches: boolean;
 }
 
+export interface PendingWorkOrderItem {
+  id: string;
+  folioNumber: string;
+  patient: string;
+  doctorId: string;
+  doctorName: string;
+  clinicName: string | null;
+  branchId: string;
+  branchName: string;
+  branchCode: string | null;
+  quoted: number;
+  collected: number;
+  outstanding: number;
+  deliveryDate: string | null;
+  status: string;
+  createdAt: string;
+}
+
+export interface PendingOrdersSummary {
+  totalPendingCount: number;
+  totalPendingAmount: number;
+  completedPendingCount: number;
+  completedPendingAmount: number;
+}
+
+export interface PendingOrdersResponse {
+  summary: PendingOrdersSummary;
+  items: PendingWorkOrderItem[];
+  pagination: {
+    page: number;
+    pageSize: number;
+    totalItems: number;
+    totalPages: number;
+  };
+}
+
 export interface DoctorBalanceItem {
   id: string;
   name: string;
   clinicName: string | null;
+  phone: string | null;
+  colorCode: string | null;
   totalOrders: number;
   quoted: number;
   collected: number;
   outstanding: number;
+  completedWoOutstanding: number;
   pendingCount: number;
+  completedPendingCount: number;
   status: 'PENDING' | 'SETTLED';
 }
 
 export interface DoctorBalancesKpis {
   totalOutstandingBalance: number;
+  completedWoOutstanding: number;
+  collectionPercentage: number;
+  completedOutstandingPercentage: number;
   doctorsWithPending: number;
   totalDoctors: number;
   quotedRevenue: number;
@@ -74,6 +132,7 @@ export interface DoctorBalancesSubtotal {
   quoted: number;
   collected: number;
   outstanding: number;
+  completedWoOutstanding: number;
 }
 
 export interface DoctorBalancesResponse {
@@ -96,6 +155,9 @@ export interface DoctorOrderItem {
   quoted: number;
   collected: number;
   outstanding: number;
+  completedWoOutstanding: number;
+  workOrderStatus: string;
+  deliveryDate: string | null;
   status: 'PENDING' | 'SETTLED';
   createdAt: string;
 }
@@ -105,14 +167,17 @@ export interface DoctorOrdersResponse {
     id: string;
     name: string;
     clinicName: string | null;
+    phone?: string | null;
   };
   summary: {
     quoted: number;
     collected: number;
     outstanding: number;
+    completedWoOutstanding: number;
   };
   counts: {
     pending: number;
+    completedPending: number;
     all: number;
   };
   orders: DoctorOrderItem[];
@@ -127,12 +192,17 @@ export interface DoctorListFinanceItem {
   quoted: number;
   collected: number;
   outstanding: number;
+  completedWoOutstanding: number;
   pendingCount: number;
+  completedPendingCount: number;
   status: 'PENDING' | 'SETTLED';
 }
 
 export interface DoctorListsKpis {
   totalOutstandingBalance: number;
+  completedWoOutstanding: number;
+  collectionPercentage: number;
+  completedOutstandingPercentage: number;
   listsWithPending: number;
   totalLists: number;
   quotedRevenue: number;
@@ -145,6 +215,7 @@ export interface DoctorListsSubtotal {
   quoted: number;
   collected: number;
   outstanding: number;
+  completedWoOutstanding: number;
 }
 
 export interface DoctorListsResponse {
@@ -163,10 +234,12 @@ export interface DoctorListBreakdownMember {
   id: string;
   name: string;
   clinicName: string | null;
+  phone: string | null;
   totalOrders: number;
   quoted: number;
   collected: number;
   outstanding: number;
+  completedWoOutstanding: number;
 }
 
 export interface DoctorListBreakdownResponse {
@@ -179,6 +252,7 @@ export interface DoctorListBreakdownResponse {
     quoted: number;
     collected: number;
     outstanding: number;
+    completedWoOutstanding: number;
   };
   members: DoctorListBreakdownMember[];
 }
@@ -199,8 +273,23 @@ export const financeService = {
     moduleKey?: string;
     startDate?: string;
     endDate?: string;
+    trendRange?: TrendRange;
   }): Promise<FinanceOverviewResponse> => {
     const { data } = await api.get('/finance/overview', { params });
+    return data;
+  },
+
+  getPendingOrders: async (params: {
+    branchId?: string;
+    moduleKey?: string;
+    startDate?: string;
+    endDate?: string;
+    status?: string;
+    search?: string;
+    page?: number;
+    pageSize?: number;
+  }): Promise<PendingOrdersResponse> => {
+    const { data } = await api.get('/finance/pending-orders', { params });
     return data;
   },
 
@@ -221,7 +310,7 @@ export const financeService = {
   getDoctorOrders: async (
     doctorId: string,
     params: {
-      filter?: 'pending' | 'all';
+      filter?: 'pending' | 'completedPending' | 'all';
       branchId?: string;
       moduleKey?: string;
       startDate?: string;

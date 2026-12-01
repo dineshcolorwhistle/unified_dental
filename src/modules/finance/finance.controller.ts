@@ -13,6 +13,7 @@ import {
   QueryDoctorBalancesDto,
   QueryDoctorListsDto,
   QueryDoctorOrdersDto,
+  QueryPendingOrdersDto,
 } from './dto';
 import { CurrentUser, AuthenticatedUser } from '../../shared/common/decorators/current-user.decorator';
 
@@ -29,6 +30,15 @@ export class FinanceController {
     @Query() query: QueryFinanceOverviewDto,
   ) {
     return this.financeService.getOverview(query, user.activeTenantId, user);
+  }
+
+  @Get('pending-orders')
+  @ApiOperation({ summary: 'Get pending payment work orders tracker with status filter and pagination' })
+  getPendingOrders(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: QueryPendingOrdersDto,
+  ) {
+    return this.financeService.getPendingOrders(query, user.activeTenantId, user);
   }
 
   @Get('doctor-balances')

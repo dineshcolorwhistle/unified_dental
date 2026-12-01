@@ -5,22 +5,33 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { WorkOrderStatus } from '@prisma/client';
 import { PrismaService } from '../../shared/prisma/prisma.service';
 import { AuthenticatedUser } from '../../shared/common/decorators/current-user.decorator';
+import { NotificationsGateway } from '../../core/notifications/notifications.gateway';
+import {
+  computeWorkOrderFinancials,
+  roundCurrency2,
+  syncWorkOrderFinancials,
+} from '../lab/work-orders/utils/work-order-financials.util';
 import {
   QueryFinanceOverviewDto,
   QueryDoctorBalancesDto,
   QueryDoctorListsDto,
   QueryDoctorOrdersDto,
+  QueryPendingOrdersDto,
 } from './dto';
 
 @Injectable()
 export class FinanceService {
   private readonly logger = new Logger(FinanceService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notificationsGateway: NotificationsGateway,
+  ) {}
 
-  // ──────────────── Role Helpers ────────────────
+  // ──────────────── Role & Access Helpers ────────────────
 
   async isTenantAdmin(actor: AuthenticatedUser, tenantId: string): Promise<boolean> {
     if (actor.isSuperAdmin) return true;
@@ -59,7 +70,7 @@ export class FinanceService {
   async isLabAdmin(actor: AuthenticatedUser, tenantId: string): Promise<boolean> {
     const hasLabAdminRole = actor.roles?.some((r: string) => {
       const lower = r.toLowerCase();
-      return lower === 'lab-admin' || lower.includes('lab administrator');
+      return lower === 'lab-admin' || lower === 'lab admin' || lower.includes('lab administrator');
     });
     if (hasLabAdminRole) return true;
 
@@ -135,56 +146,192 @@ export class FinanceService {
     );
   }
 
-  // ──────────────── Date Helpers ────────────────
+  private async resolveLabScope(
+    actor: AuthenticatedUser,
+    tenantId: string,
+    requestedBranchId?: string,
+    allowClinicAdmin = false,
+  ): Promise<{
+    isTenantAdminUser: boolean;
+    isAllBranches: boolean;
+    branchFilter: { branchId?: string };
+    scopedBranchId: string | null;
+  }> {
+    const isTenantAdminUser = await this.isTenantAdmin(actor, tenantId);
+    const isLabAdminUser = await this.isLabAdmin(actor, tenantId);
+    const isClinicAdminUser = allowClinicAdmin
+      ? await this.isClinicAdmin(actor, tenantId)
+      : false;
+
+    if (!isTenantAdminUser && !isLabAdminUser && !isClinicAdminUser) {
+      throw new ForbiddenException('You do not have permission to access finance reports.');
+    }
+
+    if (isTenantAdminUser) {
+      if (!requestedBranchId || requestedBranchId === 'all') {
+        return {
+          isTenantAdminUser: true,
+          isAllBranches: true,
+          branchFilter: {},
+          scopedBranchId: null,
+        };
+      }
+      return {
+        isTenantAdminUser: true,
+        isAllBranches: false,
+        branchFilter: { branchId: requestedBranchId },
+        scopedBranchId: requestedBranchId,
+      };
+    }
+
+    const assignedBranchId = await this.resolveBranch(actor, tenantId, 'LAB');
+    return {
+      isTenantAdminUser: false,
+      isAllBranches: false,
+      branchFilter: { branchId: assignedBranchId },
+      scopedBranchId: assignedBranchId,
+    };
+  }
+
+  // ──────────────── Date & Math Helpers ────────────────
+
+  private round1(value: number): number {
+    return Math.round((Number(value) || 0) * 10) / 10;
+  }
 
   private buildDateFilter(startDate?: string, endDate?: string): any {
     const filter: any = {};
     if (startDate) {
       const sMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(startDate);
       if (sMatch) {
-        filter.gte = new Date(Date.UTC(
-          parseInt(sMatch[1], 10), parseInt(sMatch[2], 10) - 1, parseInt(sMatch[3], 10),
-          0, 0, 0, 0,
-        ));
+        filter.gte = new Date(
+          Date.UTC(
+            parseInt(sMatch[1], 10),
+            parseInt(sMatch[2], 10) - 1,
+            parseInt(sMatch[3], 10),
+            0,
+            0,
+            0,
+            0,
+          ),
+        );
       }
     }
     if (endDate) {
       const eMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(endDate);
       if (eMatch) {
-        filter.lte = new Date(Date.UTC(
-          parseInt(eMatch[1], 10), parseInt(eMatch[2], 10) - 1, parseInt(eMatch[3], 10),
-          23, 59, 59, 999,
-        ));
+        filter.lte = new Date(
+          Date.UTC(
+            parseInt(eMatch[1], 10),
+            parseInt(eMatch[2], 10) - 1,
+            parseInt(eMatch[3], 10),
+            23,
+            59,
+            59,
+            999,
+          ),
+        );
       }
     }
     return Object.keys(filter).length ? filter : undefined;
   }
 
-  // ──────────────── OVERVIEW ────────────────
+  private formatMonthKey(year: number, monthIndexZeroBased: number): string {
+    const date = new Date(Date.UTC(year, monthIndexZeroBased, 1));
+    return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+  }
+
+  private buildContiguousMonthlyTrend(
+    workOrders: Array<{
+      createdAt: Date;
+      quoted: number;
+      collected: number;
+    }>,
+    trendRange: '3M' | '6M' | '1Y' = '6M',
+    endDate?: string,
+  ) {
+    const monthlyMap = new Map<string, { quoted: number; collected: number }>();
+    let latestOrderYear = 0;
+    let latestOrderMonth = -1;
+
+    for (const wo of workOrders) {
+      const d = new Date(wo.createdAt);
+      const y = d.getUTCFullYear();
+      const m = d.getUTCMonth();
+      if (y > latestOrderYear || (y === latestOrderYear && m > latestOrderMonth)) {
+        latestOrderYear = y;
+        latestOrderMonth = m;
+      }
+      const key = `${y}-${String(m + 1).padStart(2, '0')}`;
+      const existing = monthlyMap.get(key) || { quoted: 0, collected: 0 };
+      existing.quoted += wo.quoted;
+      existing.collected += wo.collected;
+      monthlyMap.set(key, existing);
+    }
+
+    const windowMonths = trendRange === '3M' ? 3 : trendRange === '1Y' ? 12 : 6;
+
+    const now = new Date();
+    let anchorYear = now.getUTCFullYear();
+    let anchorMonth = now.getUTCMonth();
+
+    if (endDate) {
+      const eMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(endDate);
+      if (eMatch) {
+        anchorYear = parseInt(eMatch[1], 10);
+        anchorMonth = parseInt(eMatch[2], 10) - 1;
+      }
+    } else if (
+      latestOrderYear > anchorYear ||
+      (latestOrderYear === anchorYear && latestOrderMonth > anchorMonth)
+    ) {
+      anchorYear = latestOrderYear;
+      anchorMonth = latestOrderMonth;
+    }
+
+    const trend: Array<{ month: string; quoted: number; collected: number }> = [];
+    for (let offset = windowMonths - 1; offset >= 0; offset--) {
+      const key = this.formatMonthKey(anchorYear, anchorMonth - offset);
+      const bucket = monthlyMap.get(key) || { quoted: 0, collected: 0 };
+      trend.push({
+        month: key,
+        quoted: roundCurrency2(bucket.quoted),
+        collected: roundCurrency2(bucket.collected),
+      });
+    }
+
+    return trend;
+  }
+
+  // ──────────────── OVERVIEW (LAB ONLY) ────────────────
 
   async getOverview(
     query: QueryFinanceOverviewDto,
     tenantId: string,
     actor: AuthenticatedUser,
   ) {
-    const isTenantAdminUser = await this.isTenantAdmin(actor, tenantId);
-    const isLabAdminUser = await this.isLabAdmin(actor, tenantId);
-    const isClinicAdminUser = await this.isClinicAdmin(actor, tenantId);
-
-    if (!isTenantAdminUser && !isLabAdminUser && !isClinicAdminUser) {
-      throw new ForbiddenException('You do not have permission to access finance reports.');
-    }
-
     const moduleKey = query.moduleKey || 'LAB';
 
+    // Clinic Finance remains untouched and strictly isolated
     if (moduleKey === 'CLINIC') {
       return {
         kpis: {
           totalRevenue: 0,
           totalCollected: 0,
           outstanding: 0,
+          completedWoOutstanding: 0,
+          completedPendingCount: 0,
+          outstandingPercentage: 0,
+          completedOutstandingPercentage: 0,
           collectionPercentage: 0,
+          paidCount: 0,
           pendingPayments: 0,
+          totalOrders: 0,
+          avgMonthlyRevenue: 0,
+          doctorsWithPending: 0,
+          totalDoctorLists: 0,
+          branchCode: null,
+          branchName: null,
         },
         monthlyTrend: [],
         paymentDistribution: {
@@ -200,111 +347,139 @@ export class FinanceService {
       };
     }
 
-    // Resolve branch scoping
-    let branchFilter: any = {};
-    let isAllBranches = false;
-    if (isTenantAdminUser) {
-      if (!query.branchId || query.branchId === 'all') {
-        isAllBranches = true;
-        // No branch filter for cross-branch view
-      } else {
-        branchFilter = { branchId: query.branchId };
-      }
-    } else {
-      // Lab Admin: forced to assigned branch
-      const assignedBranchId = await this.resolveBranch(actor, tenantId, moduleKey);
-      branchFilter = { branchId: assignedBranchId };
-    }
+    const { isTenantAdminUser, isAllBranches, branchFilter, scopedBranchId } =
+      await this.resolveLabScope(actor, tenantId, query.branchId, true);
 
     const dateFilter = this.buildDateFilter(query.startDate, query.endDate);
     const where: any = {
       tenantId,
-      moduleKey,
+      moduleKey: 'LAB',
+      status: { not: WorkOrderStatus.CANCELLED },
       ...branchFilter,
     };
     if (dateFilter) {
       where.createdAt = dateFilter;
     }
 
-    // Get all work orders in scope
-    const workOrders = await this.prisma.workOrder.findMany({
-      where,
-      select: {
-        id: true,
-        branchId: true,
-        totalQuote: true,
-        createdAt: true,
-        payments: {
-          select: { amount: true, status: true },
+    const [workOrders, activeDoctors, totalDoctorLists, scopedBranch] = await Promise.all([
+      this.prisma.workOrder.findMany({
+        where,
+        select: {
+          id: true,
+          branchId: true,
+          doctorId: true,
+          status: true,
+          totalQuote: true,
+          initialPayment: true,
+          createdAt: true,
+          payments: {
+            select: { amount: true, status: true },
+          },
+          branch: { select: { id: true, name: true, code: true } },
         },
-        branch: { select: { id: true, name: true } },
-      },
-    });
+      }),
+      this.prisma.doctor.findMany({
+        where: {
+          tenantId,
+          moduleKey: 'LAB',
+          ...branchFilter,
+          isActive: true,
+        },
+        select: { id: true },
+      }),
+      this.prisma.doctorList.count({
+        where: {
+          tenantId,
+          moduleKey: 'LAB',
+          ...branchFilter,
+        },
+      }),
+      scopedBranchId
+        ? this.prisma.branch.findUnique({
+            where: { id: scopedBranchId },
+            select: { id: true, name: true, code: true },
+          })
+        : Promise.resolve(null),
+    ]);
 
-    // Compute KPIs
     let totalRevenue = 0;
     let totalCollected = 0;
+    let completedWoOutstanding = 0;
+    let completedPendingCount = 0;
     let pendingPaymentsCount = 0;
     let paidCount = 0;
 
+    const doctorOutstandingMap = new Map<string, number>();
+    const activeDoctorIds = new Set(activeDoctors.map((d) => d.id));
+    const trendInputs: Array<{ createdAt: Date; quoted: number; collected: number }> = [];
+
     for (const wo of workOrders) {
-      const quoted = Number(wo.totalQuote || 0);
-      totalRevenue += quoted;
+      const f = computeWorkOrderFinancials(wo);
+      totalRevenue += f.quoted;
+      totalCollected += f.collected;
+      completedWoOutstanding += f.completedWoOutstanding;
+      if (f.completedWoOutstanding > 0) {
+        completedPendingCount++;
+      }
 
-      const collected = wo.payments
-        .filter((p) => p.status === 'SETTLED')
-        .reduce((sum, p) => sum + Number(p.amount || 0), 0);
-      totalCollected += collected;
-
-      if (collected >= quoted && quoted > 0) {
+      if (f.isPaid) {
         paidCount++;
-      } else if (quoted > 0) {
-        pendingPaymentsCount++;
       } else {
-        // Zero-quoted orders: if no outstanding, treat as settled
         pendingPaymentsCount++;
+      }
+
+      doctorOutstandingMap.set(
+        wo.doctorId,
+        (doctorOutstandingMap.get(wo.doctorId) || 0) + f.outstanding,
+      );
+
+      trendInputs.push({
+        createdAt: wo.createdAt,
+        quoted: f.quoted,
+        collected: f.collected,
+      });
+    }
+
+    totalRevenue = roundCurrency2(totalRevenue);
+    totalCollected = roundCurrency2(totalCollected);
+    completedWoOutstanding = roundCurrency2(completedWoOutstanding);
+
+    const outstanding = Math.max(0, roundCurrency2(totalRevenue - totalCollected));
+    const collectionPercentage =
+      totalRevenue > 0 ? this.round1((totalCollected / totalRevenue) * 100) : 0;
+    const outstandingPercentage =
+      totalRevenue > 0 ? this.round1((outstanding / totalRevenue) * 100) : 0;
+    const completedOutstandingPercentage =
+      outstanding > 0 ? this.round1((completedWoOutstanding / outstanding) * 100) : 0;
+
+    let doctorsWithPending = 0;
+    for (const [docId, docOutstanding] of doctorOutstandingMap.entries()) {
+      if (roundCurrency2(docOutstanding) > 0 && (activeDoctorIds.has(docId) || docOutstanding > 0)) {
+        doctorsWithPending++;
       }
     }
 
-    const outstanding = Math.max(0, totalRevenue - totalCollected);
-    const collectionPercentage =
-      totalRevenue > 0 ? Math.round((totalCollected / totalRevenue) * 1000) / 10 : 0;
+    const monthlyTrend = this.buildContiguousMonthlyTrend(
+      trendInputs,
+      query.trendRange || '6M',
+      query.endDate,
+    );
 
-    // Monthly trend (last 12 months if no date range, or within date range)
-    const monthlyMap = new Map<string, { quoted: number; collected: number }>();
-    for (const wo of workOrders) {
-      const d = new Date(wo.createdAt);
-      const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
-      const existing = monthlyMap.get(key) || { quoted: 0, collected: 0 };
-      existing.quoted += Number(wo.totalQuote || 0);
-      existing.collected += wo.payments
-        .filter((p) => p.status === 'SETTLED')
-        .reduce((sum, p) => sum + Number(p.amount || 0), 0);
-      monthlyMap.set(key, existing);
-    }
+    const avgMonthlyRevenue = roundCurrency2(
+      totalRevenue / Math.max(monthlyTrend.length, 1),
+    );
 
-    const monthlyTrend = Array.from(monthlyMap.entries())
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([month, data]) => ({
-        month,
-        quoted: Math.round(data.quoted * 100) / 100,
-        collected: Math.round(data.collected * 100) / 100,
-      }));
-
-    // Payment distribution
     const totalOrders = workOrders.length;
     const paymentDistribution = {
       totalOrders,
       paidCount,
       pendingCount: pendingPaymentsCount,
-      paidPercentage: totalOrders > 0 ? Math.round((paidCount / totalOrders) * 1000) / 10 : 0,
+      paidPercentage: totalOrders > 0 ? this.round1((paidCount / totalOrders) * 100) : 0,
       pendingPercentage:
-        totalOrders > 0
-          ? Math.round((pendingPaymentsCount / totalOrders) * 1000) / 10
-          : 0,
+        totalOrders > 0 ? this.round1((pendingPaymentsCount / totalOrders) * 100) : 0,
     };
 
-    // Branch performance (only for tenant admin "all branches" mode)
+    // Branch performance (only for Tenant Admin "All Branches" mode)
     let branchPerformance: any[] = [];
     let branchCharts: any = null;
 
@@ -314,34 +489,36 @@ export class FinanceService {
         {
           branchId: string;
           branchName: string;
+          branchCode: string | null;
           quoted: number;
           collected: number;
+          completedWoOutstanding: number;
           paidCount: number;
           pendingCount: number;
         }
       >();
 
       for (const wo of workOrders) {
+        const f = computeWorkOrderFinancials(wo);
         const bId = wo.branchId;
         const bName = wo.branch?.name || 'Unknown';
+        const bCode = wo.branch?.code || null;
+
         const existing = branchMap.get(bId) || {
           branchId: bId,
           branchName: bName,
+          branchCode: bCode,
           quoted: 0,
           collected: 0,
+          completedWoOutstanding: 0,
           paidCount: 0,
           pendingCount: 0,
         };
 
-        const quoted = Number(wo.totalQuote || 0);
-        existing.quoted += quoted;
-
-        const collected = wo.payments
-          .filter((p) => p.status === 'SETTLED')
-          .reduce((sum, p) => sum + Number(p.amount || 0), 0);
-        existing.collected += collected;
-
-        if (collected >= quoted && quoted > 0) {
+        existing.quoted += f.quoted;
+        existing.collected += f.collected;
+        existing.completedWoOutstanding += f.completedWoOutstanding;
+        if (f.isPaid) {
           existing.paidCount++;
         } else {
           existing.pendingCount++;
@@ -350,10 +527,9 @@ export class FinanceService {
         branchMap.set(bId, existing);
       }
 
-      // Include branches with zero orders too
       const activeBranches = await this.prisma.branch.findMany({
-        where: { tenantId, moduleKey, status: 'ACTIVE' },
-        select: { id: true, name: true },
+        where: { tenantId, moduleKey: 'LAB', status: 'ACTIVE' },
+        select: { id: true, name: true, code: true },
       });
 
       for (const branch of activeBranches) {
@@ -361,25 +537,34 @@ export class FinanceService {
           branchMap.set(branch.id, {
             branchId: branch.id,
             branchName: branch.name,
+            branchCode: branch.code || null,
             quoted: 0,
             collected: 0,
+            completedWoOutstanding: 0,
             paidCount: 0,
             pendingCount: 0,
           });
         }
       }
 
-      branchPerformance = Array.from(branchMap.values()).map((bp) => ({
-        branchId: bp.branchId,
-        branchName: bp.branchName,
-        quoted: Math.round(bp.quoted * 100) / 100,
-        collected: Math.round(bp.collected * 100) / 100,
-        outstanding: Math.round(Math.max(0, bp.quoted - bp.collected) * 100) / 100,
-        collectionPercentage:
-          bp.quoted > 0 ? Math.round((bp.collected / bp.quoted) * 1000) / 10 : 0,
-        paidCount: bp.paidCount,
-        pendingCount: bp.pendingCount,
-      }));
+      branchPerformance = Array.from(branchMap.values()).map((bp) => {
+        const quoted = roundCurrency2(bp.quoted);
+        const collected = roundCurrency2(bp.collected);
+        const branchOutstanding = Math.max(0, roundCurrency2(quoted - collected));
+        return {
+          branchId: bp.branchId,
+          branchName: bp.branchName,
+          branchCode: bp.branchCode,
+          quoted,
+          collected,
+          outstanding: branchOutstanding,
+          completedWoOutstanding: roundCurrency2(bp.completedWoOutstanding),
+          collectionPercentage:
+            quoted > 0 ? this.round1((collected / quoted) * 100) : 0,
+          paidCount: bp.paidCount,
+          pendingCount: bp.pendingCount,
+        };
+      });
 
       branchCharts = {
         revenueByBranch: branchPerformance.map((bp) => ({
@@ -396,11 +581,22 @@ export class FinanceService {
 
     return {
       kpis: {
-        totalRevenue: Math.round(totalRevenue * 100) / 100,
-        totalCollected: Math.round(totalCollected * 100) / 100,
-        outstanding: Math.round(outstanding * 100) / 100,
+        totalRevenue,
+        totalCollected,
+        outstanding,
+        completedWoOutstanding,
+        completedPendingCount,
+        outstandingPercentage,
+        completedOutstandingPercentage,
         collectionPercentage,
+        paidCount,
         pendingPayments: pendingPaymentsCount,
+        totalOrders,
+        avgMonthlyRevenue,
+        doctorsWithPending,
+        totalDoctorLists,
+        branchCode: scopedBranch?.code || null,
+        branchName: scopedBranch?.name || null,
       },
       monthlyTrend,
       paymentDistribution,
@@ -410,27 +606,163 @@ export class FinanceService {
     };
   }
 
-  // ──────────────── DOCTOR BALANCES ────────────────
+  // ──────────────── PENDING PAYMENT WORK ORDERS TRACKER (LAB ONLY) ────────────────
+
+  async getPendingOrders(
+    query: QueryPendingOrdersDto,
+    tenantId: string,
+    actor: AuthenticatedUser,
+  ) {
+    const moduleKey = query.moduleKey || 'LAB';
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(100, Math.max(1, Number(query.pageSize) || 10));
+
+    if (moduleKey === 'CLINIC') {
+      return {
+        summary: {
+          totalPendingCount: 0,
+          totalPendingAmount: 0,
+          completedPendingCount: 0,
+          completedPendingAmount: 0,
+        },
+        items: [],
+        pagination: {
+          page,
+          pageSize,
+          totalItems: 0,
+          totalPages: 0,
+        },
+      };
+    }
+
+    const { branchFilter } = await this.resolveLabScope(
+      actor,
+      tenantId,
+      query.branchId,
+      true,
+    );
+
+    const dateFilter = this.buildDateFilter(query.startDate, query.endDate);
+    const baseWhere: any = {
+      tenantId,
+      moduleKey: 'LAB',
+      status: { not: WorkOrderStatus.CANCELLED },
+      ...branchFilter,
+    };
+    if (dateFilter) {
+      baseWhere.createdAt = dateFilter;
+    }
+
+    if (query.search && query.search.trim()) {
+      const q = query.search.trim();
+      baseWhere.OR = [
+        { folioNumber: { contains: q, mode: 'insensitive' } },
+        { patient: { contains: q, mode: 'insensitive' } },
+        { doctor: { name: { contains: q, mode: 'insensitive' } } },
+        { doctor: { clinicName: { contains: q, mode: 'insensitive' } } },
+      ];
+    }
+
+    const orders = await this.prisma.workOrder.findMany({
+      where: baseWhere,
+      select: {
+        id: true,
+        folioNumber: true,
+        patient: true,
+        deliveryDate: true,
+        totalQuote: true,
+        initialPayment: true,
+        status: true,
+        createdAt: true,
+        branchId: true,
+        branch: { select: { id: true, name: true, code: true } },
+        doctor: { select: { id: true, name: true, clinicName: true } },
+        payments: { select: { amount: true, status: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const unpaidOrders = orders
+      .map((wo) => {
+        const f = computeWorkOrderFinancials(wo);
+        return { wo, f };
+      })
+      .filter(({ f }) => f.outstanding > 0);
+
+    let totalPendingAmount = 0;
+    let completedPendingCount = 0;
+    let completedPendingAmount = 0;
+
+    for (const { wo, f } of unpaidOrders) {
+      totalPendingAmount += f.outstanding;
+      if (wo.status === WorkOrderStatus.COMPLETED) {
+        completedPendingCount++;
+        completedPendingAmount += f.outstanding;
+      }
+    }
+
+    const filteredOrders =
+      query.status && query.status !== 'ALL'
+        ? unpaidOrders.filter(({ wo }) => wo.status === query.status)
+        : unpaidOrders;
+
+    const totalItems = filteredOrders.length;
+    const totalPages = Math.ceil(totalItems / pageSize) || 1;
+    const paginated = filteredOrders
+      .slice((page - 1) * pageSize, page * pageSize)
+      .map(({ wo, f }) => ({
+        id: wo.id,
+        folioNumber: wo.folioNumber,
+        patient: wo.patient || '—',
+        doctorId: wo.doctor.id,
+        doctorName: wo.doctor.name,
+        clinicName: wo.doctor.clinicName || null,
+        branchId: wo.branchId,
+        branchName: wo.branch?.name || '—',
+        branchCode: wo.branch?.code || null,
+        quoted: f.quoted,
+        collected: f.collected,
+        outstanding: f.outstanding,
+        deliveryDate: wo.deliveryDate,
+        status: wo.status,
+        createdAt: wo.createdAt,
+      }));
+
+    return {
+      summary: {
+        totalPendingCount: unpaidOrders.length,
+        totalPendingAmount: roundCurrency2(totalPendingAmount),
+        completedPendingCount,
+        completedPendingAmount: roundCurrency2(completedPendingAmount),
+      },
+      items: paginated,
+      pagination: {
+        page,
+        pageSize,
+        totalItems,
+        totalPages,
+      },
+    };
+  }
+
+  // ──────────────── DOCTOR BALANCES (LAB ONLY) ────────────────
 
   async getDoctorBalances(
     query: QueryDoctorBalancesDto,
     tenantId: string,
     actor: AuthenticatedUser,
   ) {
-    const isTenantAdminUser = await this.isTenantAdmin(actor, tenantId);
-    const isLabAdminUser = await this.isLabAdmin(actor, tenantId);
-    const isClinicAdminUser = await this.isClinicAdmin(actor, tenantId);
-
-    if (!isTenantAdminUser && !isLabAdminUser && !isClinicAdminUser) {
-      throw new ForbiddenException('You do not have permission to access finance reports.');
-    }
-
     const moduleKey = query.moduleKey || 'LAB';
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(100, Math.max(1, Number(query.pageSize) || 10));
 
     if (moduleKey === 'CLINIC') {
       return {
         kpis: {
           totalOutstandingBalance: 0,
+          completedWoOutstanding: 0,
+          collectionPercentage: 0,
+          completedOutstandingPercentage: 0,
           doctorsWithPending: 0,
           totalDoctors: 0,
           quotedRevenue: 0,
@@ -438,162 +770,249 @@ export class FinanceService {
         },
         items: [],
         subtotal: {
+          totalOrders: 0,
           quoted: 0,
           collected: 0,
           outstanding: 0,
+          completedWoOutstanding: 0,
         },
         pagination: {
-          page: Number(query.page || 1),
-          pageSize: Number(query.pageSize || 20),
+          page,
+          pageSize,
           totalItems: 0,
           totalPages: 0,
         },
       };
     }
 
-    // Branch scoping
-    let branchFilter: any = {};
-    if (!isTenantAdminUser) {
-      const assignedBranchId = await this.resolveBranch(actor, tenantId, moduleKey);
-      branchFilter = { branchId: assignedBranchId };
-    } else if (query.branchId && query.branchId !== 'all') {
-      branchFilter = { branchId: query.branchId };
-    }
+    const { branchFilter } = await this.resolveLabScope(
+      actor,
+      tenantId,
+      query.branchId,
+      true,
+    );
 
     const dateFilter = this.buildDateFilter(query.startDate, query.endDate);
 
-    // Fetch all doctors in scope
-    const doctorWhere: any = {
-      tenantId,
-      moduleKey,
-      ...branchFilter,
-      isActive: true,
-    };
-
-    if (query.search && query.search.trim()) {
-      const search = query.search.trim();
-      doctorWhere.OR = [
-        { name: { contains: search, mode: 'insensitive' } },
-        { clinicName: { contains: search, mode: 'insensitive' } },
-      ];
-    }
-
-    const allDoctors = await this.prisma.doctor.findMany({
-      where: doctorWhere,
-      select: {
-        id: true,
-        name: true,
-        clinicName: true,
-      },
-    });
-
-    // Get work orders for these doctors
+    // Fetch all non-cancelled Lab work orders in branch/date scope
     const woWhere: any = {
       tenantId,
-      moduleKey,
+      moduleKey: 'LAB',
+      status: { not: WorkOrderStatus.CANCELLED },
       ...branchFilter,
-      doctorId: { in: allDoctors.map((d) => d.id) },
     };
     if (dateFilter) {
       woWhere.createdAt = dateFilter;
     }
 
-    const workOrders = await this.prisma.workOrder.findMany({
-      where: woWhere,
-      select: {
-        id: true,
-        doctorId: true,
-        totalQuote: true,
-        payments: {
-          select: { amount: true, status: true },
+    const [activeDoctors, workOrders] = await Promise.all([
+      this.prisma.doctor.findMany({
+        where: {
+          tenantId,
+          moduleKey: 'LAB',
+          ...branchFilter,
+          isActive: true,
         },
-      },
-    });
+        select: {
+          id: true,
+          name: true,
+          clinicName: true,
+          phone: true,
+          colorCode: true,
+        },
+      }),
+      this.prisma.workOrder.findMany({
+        where: woWhere,
+        select: {
+          id: true,
+          doctorId: true,
+          status: true,
+          totalQuote: true,
+          initialPayment: true,
+          doctor: {
+            select: {
+              id: true,
+              name: true,
+              clinicName: true,
+              phone: true,
+              colorCode: true,
+            },
+          },
+          payments: {
+            select: { amount: true, status: true },
+          },
+        },
+      }),
+    ]);
 
-    // Aggregate per doctor
+    // Merge active doctors and any doctor who has orders in the filtered range
+    const doctorMap = new Map<
+      string,
+      {
+        id: string;
+        name: string;
+        clinicName: string | null;
+        phone: string | null;
+        colorCode: string | null;
+      }
+    >();
+
+    for (const doc of activeDoctors) {
+      doctorMap.set(doc.id, {
+        id: doc.id,
+        name: doc.name,
+        clinicName: doc.clinicName || null,
+        phone: doc.phone || null,
+        colorCode: doc.colorCode || null,
+      });
+    }
+
+    for (const wo of workOrders) {
+      if (wo.doctor && !doctorMap.has(wo.doctor.id)) {
+        doctorMap.set(wo.doctor.id, {
+          id: wo.doctor.id,
+          name: wo.doctor.name,
+          clinicName: wo.doctor.clinicName || null,
+          phone: wo.doctor.phone || null,
+          colorCode: wo.doctor.colorCode || null,
+        });
+      }
+    }
+
     const doctorAggMap = new Map<
       string,
-      { totalOrders: number; quoted: number; collected: number }
+      {
+        totalOrders: number;
+        quoted: number;
+        collected: number;
+        outstanding: number;
+        completedWoOutstanding: number;
+        pendingCount: number;
+        completedPendingCount: number;
+      }
     >();
 
     for (const wo of workOrders) {
+      const f = computeWorkOrderFinancials(wo);
       const existing = doctorAggMap.get(wo.doctorId) || {
         totalOrders: 0,
         quoted: 0,
         collected: 0,
+        outstanding: 0,
+        completedWoOutstanding: 0,
+        pendingCount: 0,
+        completedPendingCount: 0,
       };
       existing.totalOrders++;
-      existing.quoted += Number(wo.totalQuote || 0);
-      existing.collected += wo.payments
-        .filter((p) => p.status === 'SETTLED')
-        .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+      existing.quoted += f.quoted;
+      existing.collected += f.collected;
+      existing.outstanding += f.outstanding;
+      existing.completedWoOutstanding += f.completedWoOutstanding;
+      if (!f.isPaid) {
+        existing.pendingCount++;
+      }
+      if (f.completedWoOutstanding > 0) {
+        existing.completedPendingCount++;
+      }
       doctorAggMap.set(wo.doctorId, existing);
     }
 
-    // Build result items
-    let items = allDoctors.map((doc) => {
-      const agg = doctorAggMap.get(doc.id) || { totalOrders: 0, quoted: 0, collected: 0 };
-      const outstanding = Math.max(0, agg.quoted - agg.collected);
-      const pendingCount = workOrders.filter((wo) => {
-        if (wo.doctorId !== doc.id) return false;
-        const q = Number(wo.totalQuote || 0);
-        const c = wo.payments
-          .filter((p) => p.status === 'SETTLED')
-          .reduce((sum, p) => sum + Number(p.amount || 0), 0);
-        return c < q;
-      }).length;
+    const allItems = Array.from(doctorMap.values()).map((doc) => {
+      const agg = doctorAggMap.get(doc.id) || {
+        totalOrders: 0,
+        quoted: 0,
+        collected: 0,
+        outstanding: 0,
+        completedWoOutstanding: 0,
+        pendingCount: 0,
+        completedPendingCount: 0,
+      };
+      const quoted = roundCurrency2(agg.quoted);
+      const collected = roundCurrency2(agg.collected);
+      const outstanding = Math.max(0, roundCurrency2(quoted - collected));
+      const completedWoOutstanding = roundCurrency2(agg.completedWoOutstanding);
 
       return {
         id: doc.id,
         name: doc.name,
-        clinicName: doc.clinicName || null,
+        clinicName: doc.clinicName,
+        phone: doc.phone,
+        colorCode: doc.colorCode,
         totalOrders: agg.totalOrders,
-        quoted: Math.round(agg.quoted * 100) / 100,
-        collected: Math.round(agg.collected * 100) / 100,
-        outstanding: Math.round(outstanding * 100) / 100,
-        pendingCount,
-        status: outstanding > 0 ? 'PENDING' : 'SETTLED',
+        quoted,
+        collected,
+        outstanding,
+        completedWoOutstanding,
+        pendingCount: agg.pendingCount,
+        completedPendingCount: agg.completedPendingCount,
+        status: (outstanding > 0 ? 'PENDING' : 'SETTLED') as 'PENDING' | 'SETTLED',
       };
     });
 
-    // Filter only pending if requested
-    if (query.onlyPending) {
-      items = items.filter((i) => i.outstanding > 0);
-    }
-
-    // Sort by outstanding descending
-    items.sort((a, b) => b.outstanding - a.outstanding);
-
-    // Compute subtotal
-    const subtotal = {
-      totalOrders: items.reduce((s, i) => s + i.totalOrders, 0),
-      quoted: Math.round(items.reduce((s, i) => s + i.quoted, 0) * 100) / 100,
-      collected: Math.round(items.reduce((s, i) => s + i.collected, 0) * 100) / 100,
-      outstanding: Math.round(items.reduce((s, i) => s + i.outstanding, 0) * 100) / 100,
-    };
-
-    // KPIs
-    const totalDoctors = allDoctors.length;
-    const doctorsWithPending = allDoctors.filter((d) => {
-      const agg = doctorAggMap.get(d.id);
-      if (!agg) return false;
-      return agg.quoted - agg.collected > 0;
-    }).length;
+    // Full-scope KPIs (consistent with Overview across branch/date filters)
+    const fullQuotedRevenue = roundCurrency2(
+      allItems.reduce((s, i) => s + i.quoted, 0),
+    );
+    const fullTotalCollected = roundCurrency2(
+      allItems.reduce((s, i) => s + i.collected, 0),
+    );
+    const fullOutstandingBalance = Math.max(
+      0,
+      roundCurrency2(fullQuotedRevenue - fullTotalCollected),
+    );
+    const fullCompletedWoOutstanding = roundCurrency2(
+      allItems.reduce((s, i) => s + i.completedWoOutstanding, 0),
+    );
+    const doctorsWithPending = allItems.filter((i) => i.outstanding > 0).length;
 
     const kpis = {
-      totalOutstandingBalance: subtotal.outstanding,
+      quotedRevenue: fullQuotedRevenue,
+      totalCollected: fullTotalCollected,
+      totalOutstandingBalance: fullOutstandingBalance,
+      completedWoOutstanding: fullCompletedWoOutstanding,
+      collectionPercentage:
+        fullQuotedRevenue > 0
+          ? this.round1((fullTotalCollected / fullQuotedRevenue) * 100)
+          : 0,
+      completedOutstandingPercentage:
+        fullOutstandingBalance > 0
+          ? this.round1((fullCompletedWoOutstanding / fullOutstandingBalance) * 100)
+          : 0,
       doctorsWithPending,
-      totalDoctors,
-      quotedRevenue: subtotal.quoted,
-      totalCollected: subtotal.collected,
+      totalDoctors: allItems.length,
     };
 
-    // Pagination
-    const page = Math.max(1, Number(query.page) || 1);
-    const pageSize = Math.max(1, Number(query.pageSize) || 20);
-    const totalItems = items.length;
+    // Apply search and onlyPending filters for table rows + subtotal
+    let filteredItems = allItems;
+    if (query.search && query.search.trim()) {
+      const s = query.search.trim().toLowerCase();
+      filteredItems = filteredItems.filter(
+        (i) =>
+          i.name.toLowerCase().includes(s) ||
+          (i.clinicName && i.clinicName.toLowerCase().includes(s)) ||
+          (i.phone && i.phone.toLowerCase().includes(s)),
+      );
+    }
+
+    if (query.onlyPending) {
+      filteredItems = filteredItems.filter((i) => i.outstanding > 0);
+    }
+
+    filteredItems.sort((a, b) => b.outstanding - a.outstanding || a.name.localeCompare(b.name));
+
+    const subtotal = {
+      totalOrders: filteredItems.reduce((s, i) => s + i.totalOrders, 0),
+      quoted: roundCurrency2(filteredItems.reduce((s, i) => s + i.quoted, 0)),
+      collected: roundCurrency2(filteredItems.reduce((s, i) => s + i.collected, 0)),
+      outstanding: roundCurrency2(filteredItems.reduce((s, i) => s + i.outstanding, 0)),
+      completedWoOutstanding: roundCurrency2(
+        filteredItems.reduce((s, i) => s + i.completedWoOutstanding, 0),
+      ),
+    };
+
+    const totalItems = filteredItems.length;
     const totalPages = Math.ceil(totalItems / pageSize) || 1;
-    const paginatedItems = items.slice((page - 1) * pageSize, page * pageSize);
+    const paginatedItems = filteredItems.slice((page - 1) * pageSize, page * pageSize);
 
     return {
       kpis,
@@ -608,7 +1027,7 @@ export class FinanceService {
     };
   }
 
-  // ──────────────── DOCTOR ORDERS ────────────────
+  // ──────────────── DOCTOR ORDERS (LAB ONLY) ────────────────
 
   async getDoctorOrders(
     doctorId: string,
@@ -616,39 +1035,28 @@ export class FinanceService {
     tenantId: string,
     actor: AuthenticatedUser,
   ) {
-    const isTenantAdminUser = await this.isTenantAdmin(actor, tenantId);
-    const isLabAdminUser = await this.isLabAdmin(actor, tenantId);
+    const { branchFilter } = await this.resolveLabScope(
+      actor,
+      tenantId,
+      query.branchId,
+      false,
+    );
 
-    if (!isTenantAdminUser && !isLabAdminUser) {
-      throw new ForbiddenException('You do not have permission to access finance reports.');
-    }
-
-    const moduleKey = query.moduleKey || 'LAB';
-
-    // Verify doctor exists
     const doctor = await this.prisma.doctor.findFirst({
       where: { id: doctorId, tenantId },
-      select: { id: true, name: true, clinicName: true },
+      select: { id: true, name: true, clinicName: true, phone: true },
     });
 
     if (!doctor) {
       throw new NotFoundException(`Doctor with ID "${doctorId}" not found.`);
     }
 
-    // Branch scoping
-    let branchFilter: any = {};
-    if (!isTenantAdminUser) {
-      const assignedBranchId = await this.resolveBranch(actor, tenantId, moduleKey);
-      branchFilter = { branchId: assignedBranchId };
-    } else if (query.branchId && query.branchId !== 'all') {
-      branchFilter = { branchId: query.branchId };
-    }
-
     const dateFilter = this.buildDateFilter(query.startDate, query.endDate);
 
     const woWhere: any = {
       tenantId,
-      moduleKey,
+      moduleKey: 'LAB',
+      status: { not: WorkOrderStatus.CANCELLED },
       doctorId,
       ...branchFilter,
     };
@@ -662,7 +1070,10 @@ export class FinanceService {
         id: true,
         folioNumber: true,
         patient: true,
+        status: true,
+        deliveryDate: true,
         totalQuote: true,
+        initialPayment: true,
         createdAt: true,
         payments: {
           select: { id: true, amount: true, status: true, createdAt: true },
@@ -672,55 +1083,66 @@ export class FinanceService {
       orderBy: { createdAt: 'desc' },
     });
 
-    // Compute per-order metrics
     const orders = workOrders.map((wo) => {
-      const quoted = Number(wo.totalQuote || 0);
-      const collected = wo.payments
-        .filter((p) => p.status === 'SETTLED')
-        .reduce((sum, p) => sum + Number(p.amount || 0), 0);
-      const orderOutstanding = Math.max(0, quoted - collected);
+      const f = computeWorkOrderFinancials(wo);
       return {
         id: wo.id,
         folioNumber: wo.folioNumber,
         patient: wo.patient || '—',
         prosthesisType: wo.prosthesisType?.name || '—',
-        quoted: Math.round(quoted * 100) / 100,
-        collected: Math.round(collected * 100) / 100,
-        outstanding: Math.round(orderOutstanding * 100) / 100,
-        status: orderOutstanding > 0 ? 'PENDING' : 'SETTLED',
+        quoted: f.quoted,
+        collected: f.collected,
+        outstanding: f.outstanding,
+        completedWoOutstanding: f.completedWoOutstanding,
+        workOrderStatus: wo.status,
+        deliveryDate: wo.deliveryDate,
+        status: (f.outstanding > 0 ? 'PENDING' : 'SETTLED') as 'PENDING' | 'SETTLED',
         createdAt: wo.createdAt,
       };
     });
 
-    // Filter
     const pendingOrders = orders.filter((o) => o.status === 'PENDING');
-    const filteredOrders = query.filter === 'pending' ? pendingOrders : orders;
+    const completedPendingOrders = orders.filter(
+      (o) => o.status === 'PENDING' && o.workOrderStatus === WorkOrderStatus.COMPLETED,
+    );
 
-    // Summary
-    const totalQuoted = orders.reduce((s, o) => s + o.quoted, 0);
-    const totalCollected = orders.reduce((s, o) => s + o.collected, 0);
-    const totalOutstanding = Math.max(0, totalQuoted - totalCollected);
+    const filteredOrders =
+      query.filter === 'pending'
+        ? pendingOrders
+        : query.filter === 'completedPending'
+          ? completedPendingOrders
+          : orders;
+
+    const totalQuoted = roundCurrency2(orders.reduce((s, o) => s + o.quoted, 0));
+    const totalCollected = roundCurrency2(orders.reduce((s, o) => s + o.collected, 0));
+    const totalOutstanding = Math.max(0, roundCurrency2(totalQuoted - totalCollected));
+    const completedWoOutstanding = roundCurrency2(
+      orders.reduce((s, o) => s + o.completedWoOutstanding, 0),
+    );
 
     return {
       doctor: {
         id: doctor.id,
         name: doctor.name,
         clinicName: doctor.clinicName || null,
+        phone: doctor.phone || null,
       },
       summary: {
-        quoted: Math.round(totalQuoted * 100) / 100,
-        collected: Math.round(totalCollected * 100) / 100,
-        outstanding: Math.round(totalOutstanding * 100) / 100,
+        quoted: totalQuoted,
+        collected: totalCollected,
+        outstanding: totalOutstanding,
+        completedWoOutstanding,
       },
       counts: {
         pending: pendingOrders.length,
+        completedPending: completedPendingOrders.length,
         all: orders.length,
       },
       orders: filteredOrders,
     };
   }
 
-  // ──────────────── MARK AS PAID ────────────────
+  // ──────────────── MARK AS PAID (LAB ONLY) ────────────────
 
   async markOrderAsPaid(
     orderId: string,
@@ -735,14 +1157,19 @@ export class FinanceService {
     }
 
     const workOrder = await this.prisma.workOrder.findFirst({
-      where: { id: orderId, tenantId },
+      where: { id: orderId, tenantId, moduleKey: 'LAB' },
       select: {
         id: true,
         totalQuote: true,
+        initialPayment: true,
+        status: true,
         branchId: true,
         folioNumber: true,
+        paymentReferenceNumbers: true,
+        createdById: true,
+        createdAt: true,
         payments: {
-          select: { amount: true, status: true },
+          select: { id: true, amount: true, status: true },
         },
       },
     });
@@ -751,7 +1178,10 @@ export class FinanceService {
       throw new NotFoundException(`Work Order with ID "${orderId}" not found.`);
     }
 
-    // Lab admin branch check
+    if (workOrder.status === WorkOrderStatus.CANCELLED) {
+      throw new BadRequestException('Cannot settle payment on a cancelled work order.');
+    }
+
     if (!isTenantAdminUser) {
       const assignedBranchId = await this.resolveBranch(actor, tenantId, 'LAB');
       if (workOrder.branchId !== assignedBranchId) {
@@ -759,210 +1189,286 @@ export class FinanceService {
       }
     }
 
-    const quoted = Number(workOrder.totalQuote || 0);
-    const alreadyCollected = workOrder.payments
-      .filter((p) => p.status === 'SETTLED')
-      .reduce((sum, p) => sum + Number(p.amount || 0), 0);
-    const remainingBalance = Math.max(0, quoted - alreadyCollected);
+    const f = computeWorkOrderFinancials(workOrder);
+    const remainingBalance = f.outstanding;
 
     if (remainingBalance <= 0) {
       throw new BadRequestException('This work order is already fully paid.');
     }
 
-    // Create payment record for the remaining balance
-    await this.prisma.workOrderPayment.create({
-      data: {
-        workOrderId: orderId,
-        amount: remainingBalance,
-        notes: 'Marked as paid via Finance Module',
-        reference: null,
-        status: 'SETTLED',
-        recordedById: actor.id,
-      },
+    const newTotalPaid = roundCurrency2(f.collected + remainingBalance);
+
+    await this.prisma.$transaction(async (tx) => {
+      // Preserve legacy initialPayment in WorkOrderPayment history if no rows existed
+      if (workOrder.payments.length === 0 && Number(workOrder.initialPayment || 0) > 0) {
+        await tx.workOrderPayment.create({
+          data: {
+            workOrderId: orderId,
+            amount: Number(workOrder.initialPayment),
+            notes: 'Initial payment registered at order creation',
+            reference: workOrder.paymentReferenceNumbers?.[0] || null,
+            status: 'SETTLED',
+            recordedById: workOrder.createdById,
+            createdAt: workOrder.createdAt,
+          },
+        });
+      }
+
+      await tx.workOrderPayment.create({
+        data: {
+          workOrderId: orderId,
+          amount: remainingBalance,
+          notes: 'Marked as paid via Finance Module',
+          reference: null,
+          status: 'SETTLED',
+          recordedById: actor.id,
+        },
+      });
+
+      await tx.workOrder.update({
+        where: { id: orderId },
+        data: { initialPayment: newTotalPaid },
+      });
+
+      await syncWorkOrderFinancials(tx, orderId);
     });
 
-    // Update total paid on workOrder
-    const newTotalPaid = alreadyCollected + remainingBalance;
-    await this.prisma.workOrder.update({
-      where: { id: orderId },
-      data: { initialPayment: newTotalPaid },
-    });
+    try {
+      this.notificationsGateway.sendToTenant(tenantId, 'work_order:updated', {
+        workOrderId: orderId,
+        folioNumber: workOrder.folioNumber,
+        status: workOrder.status,
+      });
+    } catch (err) {
+      this.logger.warn(`Failed to emit live finance sync update: ${(err as any).message}`);
+    }
 
     return {
       success: true,
       orderId,
       folioNumber: workOrder.folioNumber,
-      amountPaid: Math.round(remainingBalance * 100) / 100,
-      newTotalPaid: Math.round(newTotalPaid * 100) / 100,
+      amountPaid: remainingBalance,
+      newTotalPaid,
     };
   }
 
-  // ──────────────── DOCTOR LISTS ────────────────
+  // ──────────────── DOCTOR LISTS (LAB ONLY) ────────────────
 
   async getDoctorLists(
     query: QueryDoctorListsDto,
     tenantId: string,
     actor: AuthenticatedUser,
   ) {
-    const isTenantAdminUser = await this.isTenantAdmin(actor, tenantId);
-    const isLabAdminUser = await this.isLabAdmin(actor, tenantId);
-    const isClinicAdminUser = await this.isClinicAdmin(actor, tenantId);
-
-    if (!isTenantAdminUser && !isLabAdminUser && !isClinicAdminUser) {
-      throw new ForbiddenException('You do not have permission to access finance reports.');
-    }
-
     const moduleKey = query.moduleKey || 'LAB';
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(100, Math.max(1, Number(query.pageSize) || 10));
 
     if (moduleKey === 'CLINIC') {
       return {
+        kpis: {
+          quotedRevenue: 0,
+          totalCollected: 0,
+          totalOutstandingBalance: 0,
+          completedWoOutstanding: 0,
+          collectionPercentage: 0,
+          completedOutstandingPercentage: 0,
+          listsWithPending: 0,
+          totalLists: 0,
+        },
         items: [],
+        subtotal: {
+          totalMembers: 0,
+          totalOrders: 0,
+          quoted: 0,
+          collected: 0,
+          outstanding: 0,
+          completedWoOutstanding: 0,
+        },
         pagination: {
-          page: Number(query.page || 1),
-          pageSize: Number(query.pageSize || 20),
+          page,
+          pageSize,
           totalItems: 0,
           totalPages: 0,
         },
       };
     }
 
-    // Branch scoping
-    let branchFilter: any = {};
-    if (!isTenantAdminUser) {
-      const assignedBranchId = await this.resolveBranch(actor, tenantId, moduleKey);
-      branchFilter = { branchId: assignedBranchId };
-    } else if (query.branchId && query.branchId !== 'all') {
-      branchFilter = { branchId: query.branchId };
-    }
+    const { branchFilter } = await this.resolveLabScope(
+      actor,
+      tenantId,
+      query.branchId,
+      true,
+    );
 
     const dateFilter = this.buildDateFilter(query.startDate, query.endDate);
 
-    // Fetch all doctor lists in scope
-    const listWhere: any = {
-      tenantId,
-      moduleKey,
-      ...branchFilter,
-    };
-
-    if (query.search && query.search.trim()) {
-      listWhere.name = { contains: query.search.trim(), mode: 'insensitive' };
-    }
-
     const lists = await this.prisma.doctorList.findMany({
-      where: listWhere,
+      where: {
+        tenantId,
+        moduleKey: 'LAB',
+        ...branchFilter,
+      },
       select: {
         id: true,
         name: true,
         description: true,
         members: {
           select: {
-            doctor: {
-              select: { id: true, name: true, clinicName: true },
-            },
+            doctorId: true,
           },
         },
       },
       orderBy: { name: 'asc' },
     });
 
-    // For each list, aggregate financials from member doctors' work orders
-    const items = await Promise.all(
-      lists.map(async (list) => {
-        const memberDoctorIds = list.members.map((m) => m.doctor.id);
-        const memberCount = list.members.length;
-
-        if (memberDoctorIds.length === 0) {
-          return {
-            id: list.id,
-            name: list.name,
-            description: list.description,
-            memberCount,
-            totalOrders: 0,
-            quoted: 0,
-            collected: 0,
-            outstanding: 0,
-            pendingCount: 0,
-            status: 'SETTLED' as const,
-          };
-        }
-
-        const woWhere: any = {
-          tenantId,
-          moduleKey,
-          ...branchFilter,
-          doctorId: { in: memberDoctorIds },
-        };
-        if (dateFilter) {
-          woWhere.createdAt = dateFilter;
-        }
-
-        const workOrders = await this.prisma.workOrder.findMany({
-          where: woWhere,
-          select: {
-            id: true,
-            totalQuote: true,
-            payments: { select: { amount: true, status: true } },
-          },
-        });
-
-        let totalQuoted = 0;
-        let totalCollected = 0;
-        let pendingCount = 0;
-
-        for (const wo of workOrders) {
-          const q = Number(wo.totalQuote || 0);
-          totalQuoted += q;
-          const c = wo.payments
-            .filter((p) => p.status === 'SETTLED')
-            .reduce((sum, p) => sum + Number(p.amount || 0), 0);
-          totalCollected += c;
-          if (c < q) pendingCount++;
-        }
-
-        const outstanding = Math.max(0, totalQuoted - totalCollected);
-
-        return {
-          id: list.id,
-          name: list.name,
-          description: list.description,
-          memberCount,
-          totalOrders: workOrders.length,
-          quoted: Math.round(totalQuoted * 100) / 100,
-          collected: Math.round(totalCollected * 100) / 100,
-          outstanding: Math.round(outstanding * 100) / 100,
-          pendingCount,
-          status: (outstanding > 0 ? 'PENDING' : 'SETTLED') as 'PENDING' | 'SETTLED',
-        };
-      }),
+    const allMemberDoctorIds = Array.from(
+      new Set(lists.flatMap((l) => l.members.map((m) => m.doctorId))),
     );
 
-    // Subtotal
-    const subtotal = {
-      totalMembers: items.reduce((s, i) => s + i.memberCount, 0),
-      totalOrders: items.reduce((s, i) => s + i.totalOrders, 0),
-      quoted: Math.round(items.reduce((s, i) => s + i.quoted, 0) * 100) / 100,
-      collected: Math.round(items.reduce((s, i) => s + i.collected, 0) * 100) / 100,
-      outstanding: Math.round(items.reduce((s, i) => s + i.outstanding, 0) * 100) / 100,
-    };
+    // Single batched WorkOrder query for all member doctors (eliminates N+1)
+    const woByDoctor = new Map<
+      string,
+      Array<{
+        quoted: number;
+        collected: number;
+        outstanding: number;
+        completedWoOutstanding: number;
+        isPaid: boolean;
+      }>
+    >();
 
-    // KPIs
-    const totalLists = items.length;
-    const listsWithPending = items.filter((i) => i.outstanding > 0).length;
+    if (allMemberDoctorIds.length > 0) {
+      const woWhere: any = {
+        tenantId,
+        moduleKey: 'LAB',
+        status: { not: WorkOrderStatus.CANCELLED },
+        ...branchFilter,
+        doctorId: { in: allMemberDoctorIds },
+      };
+      if (dateFilter) {
+        woWhere.createdAt = dateFilter;
+      }
+
+      const workOrders = await this.prisma.workOrder.findMany({
+        where: woWhere,
+        select: {
+          doctorId: true,
+          status: true,
+          totalQuote: true,
+          initialPayment: true,
+          payments: { select: { amount: true, status: true } },
+        },
+      });
+
+      for (const wo of workOrders) {
+        const f = computeWorkOrderFinancials(wo);
+        const arr = woByDoctor.get(wo.doctorId) || [];
+        arr.push(f);
+        woByDoctor.set(wo.doctorId, arr);
+      }
+    }
+
+    const allListItems = lists.map((list) => {
+      const memberDoctorIds = list.members.map((m) => m.doctorId);
+      const memberCount = memberDoctorIds.length;
+
+      let totalOrders = 0;
+      let totalQuoted = 0;
+      let totalCollected = 0;
+      let completedWoOutstanding = 0;
+      let pendingCount = 0;
+      let completedPendingCount = 0;
+
+      for (const docId of memberDoctorIds) {
+        const docOrders = woByDoctor.get(docId) || [];
+        for (const f of docOrders) {
+          totalOrders++;
+          totalQuoted += f.quoted;
+          totalCollected += f.collected;
+          completedWoOutstanding += f.completedWoOutstanding;
+          if (!f.isPaid) pendingCount++;
+          if (f.completedWoOutstanding > 0) completedPendingCount++;
+        }
+      }
+
+      totalQuoted = roundCurrency2(totalQuoted);
+      totalCollected = roundCurrency2(totalCollected);
+      const outstanding = Math.max(0, roundCurrency2(totalQuoted - totalCollected));
+      completedWoOutstanding = roundCurrency2(completedWoOutstanding);
+
+      return {
+        id: list.id,
+        name: list.name,
+        description: list.description || null,
+        memberCount,
+        totalOrders,
+        quoted: totalQuoted,
+        collected: totalCollected,
+        outstanding,
+        completedWoOutstanding,
+        pendingCount,
+        completedPendingCount,
+        status: (outstanding > 0 ? 'PENDING' : 'SETTLED') as 'PENDING' | 'SETTLED',
+      };
+    });
+
+    // Full-scope KPIs across all lists in branch/date scope
+    const fullQuotedRevenue = roundCurrency2(
+      allListItems.reduce((s, i) => s + i.quoted, 0),
+    );
+    const fullTotalCollected = roundCurrency2(
+      allListItems.reduce((s, i) => s + i.collected, 0),
+    );
+    const fullOutstandingBalance = Math.max(
+      0,
+      roundCurrency2(fullQuotedRevenue - fullTotalCollected),
+    );
+    const fullCompletedWoOutstanding = roundCurrency2(
+      allListItems.reduce((s, i) => s + i.completedWoOutstanding, 0),
+    );
 
     const kpis = {
-      totalOutstandingBalance: subtotal.outstanding,
-      listsWithPending,
-      totalLists,
-      quotedRevenue: subtotal.quoted,
-      totalCollected: subtotal.collected,
+      quotedRevenue: fullQuotedRevenue,
+      totalCollected: fullTotalCollected,
+      totalOutstandingBalance: fullOutstandingBalance,
+      completedWoOutstanding: fullCompletedWoOutstanding,
+      collectionPercentage:
+        fullQuotedRevenue > 0
+          ? this.round1((fullTotalCollected / fullQuotedRevenue) * 100)
+          : 0,
+      completedOutstandingPercentage:
+        fullOutstandingBalance > 0
+          ? this.round1((fullCompletedWoOutstanding / fullOutstandingBalance) * 100)
+          : 0,
+      listsWithPending: allListItems.filter((i) => i.outstanding > 0).length,
+      totalLists: allListItems.length,
     };
 
-    // Pagination
-    const page = Math.max(1, Number(query.page) || 1);
-    const pageSize = Math.max(1, Number(query.pageSize) || 20);
-    const totalItems = items.length;
+    // Apply search filter
+    let filteredItems = allListItems;
+    if (query.search && query.search.trim()) {
+      const s = query.search.trim().toLowerCase();
+      filteredItems = filteredItems.filter(
+        (i) =>
+          i.name.toLowerCase().includes(s) ||
+          (i.description && i.description.toLowerCase().includes(s)),
+      );
+    }
+
+    const subtotal = {
+      totalMembers: filteredItems.reduce((s, i) => s + i.memberCount, 0),
+      totalOrders: filteredItems.reduce((s, i) => s + i.totalOrders, 0),
+      quoted: roundCurrency2(filteredItems.reduce((s, i) => s + i.quoted, 0)),
+      collected: roundCurrency2(filteredItems.reduce((s, i) => s + i.collected, 0)),
+      outstanding: roundCurrency2(filteredItems.reduce((s, i) => s + i.outstanding, 0)),
+      completedWoOutstanding: roundCurrency2(
+        filteredItems.reduce((s, i) => s + i.completedWoOutstanding, 0),
+      ),
+    };
+
+    const totalItems = filteredItems.length;
     const totalPages = Math.ceil(totalItems / pageSize) || 1;
-    const paginatedItems = items.slice((page - 1) * pageSize, page * pageSize);
+    const paginatedItems = filteredItems.slice((page - 1) * pageSize, page * pageSize);
 
     return {
       kpis,
@@ -977,28 +1483,26 @@ export class FinanceService {
     };
   }
 
-  // ──────────────── DOCTOR LIST BREAKDOWN ────────────────
+  // ──────────────── DOCTOR LIST BREAKDOWN (LAB ONLY) ────────────────
 
   async getDoctorListBreakdown(
     listId: string,
     tenantId: string,
     actor: AuthenticatedUser,
-    moduleKey?: string,
+    _moduleKey?: string,
     branchId?: string,
     startDate?: string,
     endDate?: string,
   ) {
-    const isTenantAdminUser = await this.isTenantAdmin(actor, tenantId);
-    const isLabAdminUser = await this.isLabAdmin(actor, tenantId);
-
-    if (!isTenantAdminUser && !isLabAdminUser) {
-      throw new ForbiddenException('You do not have permission to access finance reports.');
-    }
-
-    const modKey = moduleKey || 'LAB';
+    const { branchFilter } = await this.resolveLabScope(
+      actor,
+      tenantId,
+      branchId,
+      false,
+    );
 
     const list = await this.prisma.doctorList.findFirst({
-      where: { id: listId, tenantId },
+      where: { id: listId, tenantId, moduleKey: 'LAB' },
       select: {
         id: true,
         name: true,
@@ -1006,7 +1510,12 @@ export class FinanceService {
         members: {
           select: {
             doctor: {
-              select: { id: true, name: true, clinicName: true },
+              select: {
+                id: true,
+                name: true,
+                clinicName: true,
+                phone: true,
+              },
             },
           },
         },
@@ -1017,65 +1526,85 @@ export class FinanceService {
       throw new NotFoundException(`Doctor List with ID "${listId}" not found.`);
     }
 
-    // Branch scoping
-    let branchFilter: any = {};
-    if (!isTenantAdminUser) {
-      const assignedBranchId = await this.resolveBranch(actor, tenantId, modKey);
-      branchFilter = { branchId: assignedBranchId };
-    } else if (branchId && branchId !== 'all') {
-      branchFilter = { branchId };
+    const dateFilter = this.buildDateFilter(startDate, endDate);
+    const memberDoctorIds = list.members.map((m) => m.doctor.id);
+
+    const woByDoctor = new Map<
+      string,
+      Array<{
+        quoted: number;
+        collected: number;
+        outstanding: number;
+        completedWoOutstanding: number;
+      }>
+    >();
+
+    if (memberDoctorIds.length > 0) {
+      const woWhere: any = {
+        tenantId,
+        moduleKey: 'LAB',
+        status: { not: WorkOrderStatus.CANCELLED },
+        ...branchFilter,
+        doctorId: { in: memberDoctorIds },
+      };
+      if (dateFilter) {
+        woWhere.createdAt = dateFilter;
+      }
+
+      const workOrders = await this.prisma.workOrder.findMany({
+        where: woWhere,
+        select: {
+          doctorId: true,
+          status: true,
+          totalQuote: true,
+          initialPayment: true,
+          payments: { select: { amount: true, status: true } },
+        },
+      });
+
+      for (const wo of workOrders) {
+        const f = computeWorkOrderFinancials(wo);
+        const arr = woByDoctor.get(wo.doctorId) || [];
+        arr.push(f);
+        woByDoctor.set(wo.doctorId, arr);
+      }
     }
 
-    const dateFilter = this.buildDateFilter(startDate, endDate);
+    const members = list.members.map((m) => {
+      const orders = woByDoctor.get(m.doctor.id) || [];
+      let quoted = 0;
+      let collected = 0;
+      let completedWoOutstanding = 0;
 
-    // Aggregate per member doctor
-    const members = await Promise.all(
-      list.members.map(async (m) => {
-        const woWhere: any = {
-          tenantId,
-          moduleKey: modKey,
-          ...branchFilter,
-          doctorId: m.doctor.id,
-        };
-        if (dateFilter) {
-          woWhere.createdAt = dateFilter;
-        }
+      for (const f of orders) {
+        quoted += f.quoted;
+        collected += f.collected;
+        completedWoOutstanding += f.completedWoOutstanding;
+      }
 
-        const workOrders = await this.prisma.workOrder.findMany({
-          where: woWhere,
-          select: {
-            totalQuote: true,
-            payments: { select: { amount: true, status: true } },
-          },
-        });
+      quoted = roundCurrency2(quoted);
+      collected = roundCurrency2(collected);
+      const outstanding = Math.max(0, roundCurrency2(quoted - collected));
 
-        let quoted = 0;
-        let collected = 0;
-        for (const wo of workOrders) {
-          quoted += Number(wo.totalQuote || 0);
-          collected += wo.payments
-            .filter((p) => p.status === 'SETTLED')
-            .reduce((sum, p) => sum + Number(p.amount || 0), 0);
-        }
+      return {
+        id: m.doctor.id,
+        name: m.doctor.name,
+        clinicName: m.doctor.clinicName || null,
+        phone: m.doctor.phone || null,
+        totalOrders: orders.length,
+        quoted,
+        collected,
+        outstanding,
+        completedWoOutstanding: roundCurrency2(completedWoOutstanding),
+      };
+    });
 
-        const outstanding = Math.max(0, quoted - collected);
-
-        return {
-          id: m.doctor.id,
-          name: m.doctor.name,
-          clinicName: m.doctor.clinicName || null,
-          totalOrders: workOrders.length,
-          quoted: Math.round(quoted * 100) / 100,
-          collected: Math.round(collected * 100) / 100,
-          outstanding: Math.round(outstanding * 100) / 100,
-        };
-      }),
+    const totalQuoted = roundCurrency2(members.reduce((s, m) => s + m.quoted, 0));
+    const totalCollected = roundCurrency2(members.reduce((s, m) => s + m.collected, 0));
+    const totalOutstanding = Math.max(0, roundCurrency2(totalQuoted - totalCollected));
+    const completedWoOutstanding = roundCurrency2(
+      members.reduce((s, m) => s + m.completedWoOutstanding, 0),
     );
-
-    // Summary
-    const totalQuoted = members.reduce((s, m) => s + m.quoted, 0);
-    const totalCollected = members.reduce((s, m) => s + m.collected, 0);
-    const totalOutstanding = Math.max(0, totalQuoted - totalCollected);
 
     return {
       list: {
@@ -1084,9 +1613,10 @@ export class FinanceService {
         description: list.description,
       },
       summary: {
-        quoted: Math.round(totalQuoted * 100) / 100,
-        collected: Math.round(totalCollected * 100) / 100,
-        outstanding: Math.round(totalOutstanding * 100) / 100,
+        quoted: totalQuoted,
+        collected: totalCollected,
+        outstanding: totalOutstanding,
+        completedWoOutstanding,
       },
       members,
     };

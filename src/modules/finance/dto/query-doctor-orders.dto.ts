@@ -2,7 +2,10 @@ import { IsOptional, IsString } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
 export class QueryDoctorOrdersDto {
-  @ApiPropertyOptional({ description: 'Filter: "pending" or "all"', default: 'all' })
+  @ApiPropertyOptional({
+    description: 'Filter: "pending", "completedPending", or "all"',
+    default: 'all',
+  })
   @IsOptional()
   @IsString()
   filter?: string;

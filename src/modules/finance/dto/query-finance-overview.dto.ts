@@ -1,4 +1,4 @@
-import { IsOptional, IsString } from 'class-validator';
+import { IsIn, IsOptional, IsString } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
 export class QueryFinanceOverviewDto {
@@ -21,4 +21,12 @@ export class QueryFinanceOverviewDto {
   @IsOptional()
   @IsString()
   endDate?: string;
+
+  @ApiPropertyOptional({
+    description: 'Monthly trend window range ("3M" | "6M" | "1Y")',
+    default: '6M',
+  })
+  @IsOptional()
+  @IsIn(['3M', '6M', '1Y'])
+  trendRange?: '3M' | '6M' | '1Y';
 }

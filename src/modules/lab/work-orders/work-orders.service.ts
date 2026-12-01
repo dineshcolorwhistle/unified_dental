@@ -13,6 +13,7 @@ import { FilesService } from '../../../core/files/files.service';
 import { AuthenticatedUser } from '../../../shared/common/decorators/current-user.decorator';
 import { CreateWorkOrderDto, InitiateRepetitionDto, InitiateReworkDto, QueryWorkOrdersDto, RecordWorkOrderPaymentDto, SendWorkOrderChatMessageDto, UpdateWorkOrderDto, VerificationEvaluateDto } from './dto';
 import { generateFolioNumber } from './utils/folio.util';
+import { syncWorkOrderFinancials } from './utils/work-order-financials.util';
 import { parseCalendarDate, startOfDayInTz, endOfDayInTz, DEFAULT_TIMEZONE } from '../../../shared/common/utils/timezone.util';
 import { DoctorType, ProcessStatus, ProcessType, UserStatus, WorkOrderStatus } from '@prisma/client';
 import * as fs from 'fs';
@@ -694,6 +695,8 @@ export class WorkOrdersService {
         }
       }
 
+      await syncWorkOrderFinancials(tx, wo.id);
+
       return wo;
     });
 
@@ -969,6 +972,9 @@ export class WorkOrdersService {
     if (isTech) {
       workOrder.totalQuote = 0 as any;
       workOrder.initialPayment = 0 as any;
+      (workOrder as any).paidAmount = 0;
+      (workOrder as any).outstandingBalance = 0;
+      (workOrder as any).completedWoOutstanding = 0;
       workOrder.paymentReferenceNumbers = [];
       (workOrder as any).payments = [];
       if (workOrder.prosthesisType) {
@@ -2197,6 +2203,10 @@ export class WorkOrdersService {
         where: { id },
         data: updateData,
       });
+
+      await syncWorkOrderFinancials(tx, id, {
+        completedAt: updateData.status === WorkOrderStatus.COMPLETED ? new Date() : undefined,
+      });
     });
 
     // If 'saveAndAssign', dispatch assignment notification to step 1 technician
@@ -3120,6 +3130,7 @@ export class WorkOrdersService {
           where: { id: workOrderId },
           data: { status: WorkOrderStatus.COMPLETED, repetitionActive: false },
         });
+        await syncWorkOrderFinancials(tx, workOrderId, { completedAt: now });
         await this.syncActiveRepetitionProgress(tx, workOrderId, 'ALL_STEPS_COMPLETED', now);
       } else {
         await this.syncActiveRepetitionProgress(tx, workOrderId, 'STEP_ACTIVE', now);
@@ -4487,6 +4498,7 @@ export class WorkOrdersService {
           repetitionActive: true,
         },
       });
+      await syncWorkOrderFinancials(tx, workOrder.id);
     });
 
     // Dispatch notifications to the restart step technician & all other affected technicians
@@ -4795,6 +4807,7 @@ export class WorkOrdersService {
               where: { id: workOrderId },
               data: { status: WorkOrderStatus.COMPLETED },
             });
+            await syncWorkOrderFinancials(tx, workOrderId, { completedAt: now });
           }
         } else {
           const isNextVerification =
@@ -5122,6 +5135,7 @@ export class WorkOrdersService {
         where: { id: workOrderId },
         data: { status: WorkOrderStatus.IN_PROGRESS },
       });
+      await syncWorkOrderFinancials(tx, workOrderId);
     });
 
     await this.auditService.log({
@@ -5179,7 +5193,17 @@ export class WorkOrdersService {
 
     const workOrder = await this.prisma.workOrder.findFirst({
       where: { id: workOrderId, tenantId },
-      select: { id: true, folioNumber: true, initialPayment: true, paymentReferenceNumbers: true, branchId: true },
+      select: {
+        id: true,
+        folioNumber: true,
+        initialPayment: true,
+        paymentReferenceNumbers: true,
+        branchId: true,
+        status: true,
+        createdById: true,
+        createdAt: true,
+        payments: { select: { id: true, amount: true, status: true } },
+      },
     });
 
     if (!workOrder) {
@@ -5191,29 +5215,56 @@ export class WorkOrdersService {
       throw new BadRequestException('Payment amount must be a positive number.');
     }
 
-    await this.prisma.workOrderPayment.create({
-      data: {
-        workOrderId,
-        amount: paymentAmount,
-        notes: dto.notes?.trim() || null,
-        reference: dto.reference?.trim() || null,
-        paymentMethod: dto.paymentMethod?.trim() || null,
-        status: 'SETTLED',
-        recordedById: actor.id,
-        createdAt: dto.paymentDate ? new Date(dto.paymentDate) : new Date(),
-      },
-    });
+    const { newTotalPaid } = await this.prisma.$transaction(async (tx) => {
+      // Backfill legacy initialPayment into WorkOrderPayment history if no rows exist yet
+      if (workOrder.payments.length === 0 && Number(workOrder.initialPayment || 0) > 0) {
+        await tx.workOrderPayment.create({
+          data: {
+            workOrderId,
+            amount: Number(workOrder.initialPayment),
+            notes: 'Initial payment registered at order creation',
+            reference: workOrder.paymentReferenceNumbers?.[0] || null,
+            status: 'SETTLED',
+            recordedById: workOrder.createdById,
+            createdAt: workOrder.createdAt,
+          },
+        });
+      }
 
-    // Update total received on workOrder
-    const newTotalPaid = Number(workOrder.initialPayment || 0) + paymentAmount;
-    const updateData: any = { initialPayment: newTotalPaid };
-    if (dto.reference?.trim() && !workOrder.paymentReferenceNumbers.includes(dto.reference.trim())) {
-      updateData.paymentReferenceNumbers = [...workOrder.paymentReferenceNumbers, dto.reference.trim()];
-    }
+      await tx.workOrderPayment.create({
+        data: {
+          workOrderId,
+          amount: paymentAmount,
+          notes: dto.notes?.trim() || null,
+          reference: dto.reference?.trim() || null,
+          paymentMethod: dto.paymentMethod?.trim() || null,
+          status: 'SETTLED',
+          recordedById: actor.id,
+          createdAt: dto.paymentDate ? new Date(dto.paymentDate) : new Date(),
+        },
+      });
 
-    await this.prisma.workOrder.update({
-      where: { id: workOrderId },
-      data: updateData,
+      const basePaid =
+        workOrder.payments.length > 0
+          ? workOrder.payments
+              .filter((p) => p.status === 'SETTLED')
+              .reduce((sum, p) => sum + Number(p.amount || 0), 0)
+          : Number(workOrder.initialPayment || 0);
+
+      const calculatedTotalPaid = basePaid + paymentAmount;
+      const updateData: any = { initialPayment: calculatedTotalPaid };
+      if (dto.reference?.trim() && !workOrder.paymentReferenceNumbers.includes(dto.reference.trim())) {
+        updateData.paymentReferenceNumbers = [...workOrder.paymentReferenceNumbers, dto.reference.trim()];
+      }
+
+      await tx.workOrder.update({
+        where: { id: workOrderId },
+        data: updateData,
+      });
+
+      await syncWorkOrderFinancials(tx, workOrderId);
+
+      return { newTotalPaid: calculatedTotalPaid };
     });
 
     await this.auditService.log({
@@ -5231,6 +5282,16 @@ export class WorkOrdersService {
         totalPaid: newTotalPaid,
       },
     });
+
+    try {
+      this.notificationsGateway.sendToTenant(tenantId, 'work_order:updated', {
+        workOrderId,
+        folioNumber: workOrder.folioNumber,
+        status: workOrder.status,
+      });
+    } catch (err) {
+      this.logger.warn(`Failed to broadcast payment sync update: ${(err as any).message}`);
+    }
 
     return this.findOne(tenantId, actor, workOrderId);
   }
