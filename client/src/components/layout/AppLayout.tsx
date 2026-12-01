@@ -17,6 +17,16 @@ export const AppLayout: React.FC = () => {
     setMobileSidebarOpen(false);
   }, []);
 
+  React.useEffect(() => {
+    const handleResize = () => {
+      if (window.innerWidth > 1024) {
+        setMobileSidebarOpen(false);
+      }
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
   const handleToggleSidebar = React.useCallback(() => {
     if (typeof window !== 'undefined' && window.innerWidth <= 1024) {
       setMobileSidebarOpen((prev) => !prev);

@@ -294,7 +294,7 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
           </div>
 
           {/* Details Grid */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '18px' }}>
+          <div className="rg-2" style={{ gap: '16px', marginBottom: '18px' }}>
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
               <Calendar size={18} style={{ color: 'var(--primary-600)', marginTop: '2px', flexShrink: 0 }} />
               <div>

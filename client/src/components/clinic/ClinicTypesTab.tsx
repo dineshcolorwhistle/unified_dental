@@ -716,7 +716,7 @@ export const ClinicTypesTab: React.FC = () => {
               </button>
             </div>
           ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: '18px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: '18px' }}>
               {filteredTypes.map((ct) => {
                 const hasTenants = (ct.tenantCount || 0) > 0;
                 const canDelete = !ct.isDefault && !hasTenants;
@@ -1050,7 +1050,7 @@ export const ClinicTypesTab: React.FC = () => {
             >
               <ShieldCheck size={20} />
             </div>
-            <div style={{ flex: 1, minWidth: '240px' }}>
+            <div style={{ flex: '1 1 240px', minWidth: 0 }}>
               <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-heading)', marginBottom: '2px' }}>
                 {t('clinicTypes.baseMenusNoticeTitle', 'Standard Base Menus (Included for every tenant owner)')}
               </div>
@@ -1606,9 +1606,8 @@ export const ClinicTypesTab: React.FC = () => {
             </p>
 
             <div
+              className="rg-2"
               style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(2, 1fr)',
                 gap: '12px',
                 padding: '12px 16px',
                 backgroundColor: 'var(--bg-surface-hover)',

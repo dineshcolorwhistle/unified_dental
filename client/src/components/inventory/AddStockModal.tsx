@@ -241,10 +241,8 @@ export const AddStockModal: React.FC<AddStockModalProps> = ({
 
             {/* Current vs New Quantity Preview */}
             <div
+              className="rg-stock-adjust"
               style={{
-                display: 'grid',
-                gridTemplateColumns: '1fr auto 1fr',
-                alignItems: 'center',
                 gap: '8px',
                 padding: '14px',
                 borderRadius: '12px',

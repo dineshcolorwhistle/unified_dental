@@ -1756,7 +1756,7 @@ export const PatientTreatmentPlanPage: React.FC = () => {
 
   if (!patient) {
     return (
-      <div style={{ maxWidth: '900px', margin: '32px auto', padding: '0 20px' }}>
+      <div style={{ width: '100%', padding: '16px 0' }}>
         <button
           type="button"
           onClick={() => navigate('/clinic/patients')}
@@ -2499,7 +2499,7 @@ export const PatientTreatmentPlanPage: React.FC = () => {
                   <div
                     style={{
                       display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))',
                       gap: '16px',
                     }}
                   >
@@ -2990,7 +2990,7 @@ export const PatientTreatmentPlanPage: React.FC = () => {
                   <div
                     style={{
                       display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))',
                       gap: '16px',
                     }}
                   >
@@ -4558,10 +4558,8 @@ export const PatientTreatmentPlanPage: React.FC = () => {
                               </div>
 
                               <div
+                                className="rg-tp-card"
                                 style={{
-                                  display: 'grid',
-                                  gridTemplateColumns: '80px 1fr 1fr',
-                                  gap: '8px',
                                   alignItems: 'end',
                                 }}
                               >

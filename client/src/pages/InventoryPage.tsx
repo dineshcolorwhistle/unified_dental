@@ -751,7 +751,7 @@ export const InventoryPage: React.FC = () => {
             }}
           >
             {/* Search */}
-            <div style={{ position: 'relative', flex: '1 1 240px', minWidth: '220px' }}>
+            <div className="filter-search-fluid">
               <Search
                 size={16}
                 style={{
@@ -776,7 +776,7 @@ export const InventoryPage: React.FC = () => {
             </div>
 
             {/* Category Filter */}
-            <div style={{ width: '200px' }}>
+            <div className="filter-select-fluid">
               <SearchableSelect
                 options={categoryFilterOptions}
                 value={selectedCategory}
@@ -789,7 +789,7 @@ export const InventoryPage: React.FC = () => {
             </div>
 
             {/* Status Filter */}
-            <div style={{ width: '180px' }}>
+            <div className="filter-select-fluid">
               <SearchableSelect
                 options={statusFilterOptions}
                 value={selectedStatus}
@@ -803,7 +803,7 @@ export const InventoryPage: React.FC = () => {
 
             {/* Branch Filter (if applicable) */}
             {(isTenantAdmin || availableBranches.length > 1) && (
-              <div style={{ width: '180px' }}>
+              <div className="filter-select-fluid">
                 <SearchableSelect
                   options={branchFilterOptions}
                   value={selectedBranch}
@@ -1700,7 +1700,7 @@ export const InventoryPage: React.FC = () => {
                 }}
               >
                 {/* Row 1: Item Name & SKU */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                <div className="rg-2" style={{ gap: '16px' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
                       {t('inventory.fields.itemName')} <span style={{ color: 'var(--rose-500, #ef4444)' }}>*</span>
@@ -1757,7 +1757,7 @@ export const InventoryPage: React.FC = () => {
                 </div>
 
                 {/* Row 2: Category & Status */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                <div className="rg-2" style={{ gap: '16px' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
                       {t('inventory.fields.category')} <span style={{ color: 'var(--rose-500, #ef4444)' }}>*</span>
@@ -1795,7 +1795,7 @@ export const InventoryPage: React.FC = () => {
                 </div>
 
                 {/* Row 3: Current Quantity, Minimum Quantity, Unit Price */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' }}>
+                <div className="rg-3" style={{ gap: '12px' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
                       {t('inventory.fields.currentQuantity')} <span style={{ color: 'var(--rose-500, #ef4444)' }}>*</span>
@@ -1873,7 +1873,7 @@ export const InventoryPage: React.FC = () => {
                 </div>
 
                 {/* Row 4: Brand, Supplier, Expiry Date */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' }}>
+                <div className="rg-3" style={{ gap: '12px' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
                       {t('inventory.fields.brand')}
@@ -2096,7 +2096,7 @@ export const InventoryPage: React.FC = () => {
                 </div>
 
                 {/* Product Type & Status */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                <div className="rg-2" style={{ gap: '16px' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
                       {t('inventory.fields.productType')} <span style={{ color: 'var(--rose-500, #ef4444)' }}>*</span>

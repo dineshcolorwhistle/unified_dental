@@ -329,9 +329,9 @@ export const LabPaymentMethodsPage: React.FC = () => {
           border: '1px solid var(--border-color)',
         }}
       >
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center', flex: 1, minWidth: '260px' }}>
+        <div className="filter-bar-fluid">
           {isTenantAdmin && (
-            <div style={{ width: '220px' }}>
+            <div className="filter-select-fluid">
               <SearchableSelect
                 options={branchOptions}
                 value={selectedBranchFilter}
@@ -344,7 +344,7 @@ export const LabPaymentMethodsPage: React.FC = () => {
             </div>
           )}
 
-          <form onSubmit={handleSearchSubmit} style={{ display: 'flex', gap: '8px', flex: 1, maxWidth: '380px' }}>
+          <form onSubmit={handleSearchSubmit} className="filter-search-fluid" style={{ display: 'flex', gap: '8px' }}>
             <div style={{ position: 'relative', width: '100%' }}>
               <input
                 type="text"

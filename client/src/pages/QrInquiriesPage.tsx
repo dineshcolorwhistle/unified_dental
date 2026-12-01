@@ -336,7 +336,7 @@ export const QrInquiriesPage: React.FC = () => {
         }}
       >
         {/* Search */}
-        <div style={{ flex: 1, minWidth: '220px', position: 'relative' }}>
+        <div className="filter-search-fluid">
           <Search
             size={16}
             style={{
@@ -359,7 +359,7 @@ export const QrInquiriesPage: React.FC = () => {
 
         {/* Tenant Filter (Platform Super Admin only) */}
         {isSuperAdmin && (
-          <div style={{ width: '220px' }}>
+          <div className="filter-select-fluid">
             <SearchableSelect
               options={tenantsList}
               value={selectedTenant}
@@ -373,7 +373,7 @@ export const QrInquiriesPage: React.FC = () => {
         )}
 
         {/* Status Filter */}
-        <div style={{ width: '180px' }}>
+        <div className="filter-select-fluid">
           <SearchableSelect
             options={[
               { value: 'ALL', label: t('common.allStatuses', 'All Statuses') },
@@ -728,9 +728,8 @@ export const QrInquiriesPage: React.FC = () => {
             <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
               {/* Context Summary Cards */}
               <div
+                className="rg-2"
                 style={{
-                  display: 'grid',
-                  gridTemplateColumns: '1fr 1fr',
                   gap: '12px',
                   backgroundColor: 'var(--bg-surface)',
                   padding: '14px',
@@ -776,7 +775,7 @@ export const QrInquiriesPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div className="rg-2" style={{ gap: '12px' }}>
                   <div>
                     <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>
                       {t('qrInquiries.email', 'Email Address')}

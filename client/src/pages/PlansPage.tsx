@@ -435,7 +435,7 @@ export const PlansPage: React.FC = () => {
                 </div>
 
                 {/* Plan Limits Grid */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '16px' }}>
+                <div className="rg-2" style={{ gap: '10px', marginBottom: '16px' }}>
                   <div
                     style={{
                       padding: '10px',
@@ -697,7 +697,7 @@ export const PlansPage: React.FC = () => {
                 <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
                   {t('plans.tierLimits', 'Capacity & Operational Limits')}
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <div className="rg-2" style={{ gap: '10px' }}>
                   <div
                     style={{
                       padding: '12px',
@@ -852,9 +852,8 @@ export const PlansPage: React.FC = () => {
 
               {/* Timestamps & Audit Grid */}
               <div
+                className="rg-2"
                 style={{
-                  display: 'grid',
-                  gridTemplateColumns: '1fr 1fr',
                   gap: '12px',
                   padding: '12px 16px',
                   borderRadius: '10px',
@@ -940,7 +939,7 @@ export const PlansPage: React.FC = () => {
 
             <form onSubmit={handleSavePlan}>
               <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div className="rg-2" style={{ gap: '12px' }}>
                   <div>
                     <label className="label">
                       {t('plans.name')} <span style={{ color: '#ef4444' }}>*</span>
@@ -1051,7 +1050,7 @@ export const PlansPage: React.FC = () => {
                     {t('plans.limitsTitle')}
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  <div className="rg-2" style={{ gap: '12px' }}>
                     {/* Module Count */}
                     <div>
                       <label className="label" style={{ fontSize: '12px', marginBottom: '4px' }}>

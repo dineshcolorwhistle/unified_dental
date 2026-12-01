@@ -281,7 +281,7 @@ export const LabUsersAdminPage: React.FC = () => {
   }, [admins]);
 
   return (
-    <div style={{ maxWidth: '1400px', margin: '0 auto', paddingBottom: '40px' }}>
+    <div style={{ width: '100%', paddingBottom: '40px' }}>
       {/* ───── Page Header ───── */}
       <div
         style={{
@@ -565,7 +565,7 @@ export const LabUsersAdminPage: React.FC = () => {
           flexWrap: 'wrap',
         }}
       >
-        <div style={{ flex: '1 1 300px', position: 'relative' }}>
+        <div className="filter-search-fluid">
           <Search
             size={16}
             style={{
@@ -587,7 +587,7 @@ export const LabUsersAdminPage: React.FC = () => {
           />
         </div>
 
-        <div style={{ width: '260px' }}>
+        <div className="filter-select-fluid">
           <SearchableSelect
             options={branchFilterOptions}
             value={selectedBranchFilter}
@@ -960,7 +960,7 @@ export const LabUsersAdminPage: React.FC = () => {
             {/* Form */}
             <form onSubmit={handleCreateAdmin}>
               {/* Row 1: First Name * & Last Name (Optional) */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '14px' }}>
+              <div className="rg-2" style={{ marginBottom: '14px' }}>
                 <div>
                   <label
                     style={{

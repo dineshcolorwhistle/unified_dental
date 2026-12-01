@@ -369,10 +369,10 @@ export const ClinicPaymentMethodsPage: React.FC = () => {
           gap: '12px',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', flex: 1 }}>
+        <div className="filter-bar-fluid" style={{ flex: 1 }}>
           {/* Branch Selector for Tenant Admin */}
           {isTenantAdmin && branches.length > 0 && (
-            <div style={{ width: '240px', minWidth: '180px' }}>
+            <div className="filter-select-fluid">
               <SearchableSelect
                 options={branches.map((b) => ({ value: b.id, label: b.name }))}
                 value={selectedBranchFilter}
@@ -389,7 +389,8 @@ export const ClinicPaymentMethodsPage: React.FC = () => {
           {/* Search Input */}
           <form
             onSubmit={handleSearchSubmit}
-            style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: '220px', flex: 1, maxWidth: '400px' }}
+            className="filter-search-fluid"
+            style={{ display: 'flex', alignItems: 'center', gap: '8px', maxWidth: '400px' }}
           >
             <div style={{ position: 'relative', width: '100%' }}>
               <Search
@@ -432,7 +433,7 @@ export const ClinicPaymentMethodsPage: React.FC = () => {
           </form>
 
           {/* Type Filter */}
-          <div style={{ width: '190px', minWidth: '150px' }}>
+          <div className="filter-select-fluid">
             <SearchableSelect
               options={[
                 { value: 'ALL', label: t('clinicPaymentMethods.filters.allTypes', 'All Types') },
@@ -794,7 +795,7 @@ export const ClinicPaymentMethodsPage: React.FC = () => {
 
             {/* Modal Body */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px' }}>
+              <div className="rg-2" style={{ gap: '12px' }}>
                 <div>
                   <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
                     {t('clinicPaymentMethods.fields.type', 'Usage Type')}
@@ -907,7 +908,7 @@ export const ClinicPaymentMethodsPage: React.FC = () => {
               </div>
 
               {/* Audit Timestamps */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px', paddingTop: '8px', borderTop: '1px solid var(--border-color)', fontSize: '11.5px', color: 'var(--text-muted)' }}>
+              <div className="rg-2" style={{ gap: '12px', paddingTop: '8px', borderTop: '1px solid var(--border-color)', fontSize: '11.5px', color: 'var(--text-muted)' }}>
                 <div>
                   <span style={{ display: 'block', fontWeight: 600 }}>{t('common.created', 'Created')}</span>
                   <span>{formatDate(viewingMethod.createdAt, { format: 'medium' })}</span>

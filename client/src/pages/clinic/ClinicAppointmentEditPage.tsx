@@ -974,7 +974,7 @@ export const ClinicAppointmentEditPage: React.FC = () => {
                 </div>
 
                 {/* Start & End Time */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div className="rg-2" style={{ gap: '12px' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, marginBottom: '6px', color: 'var(--text-heading)' }}>
                       {t('appointments.startTime', 'Start Time')} *

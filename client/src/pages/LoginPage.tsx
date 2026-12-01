@@ -80,8 +80,8 @@ export const LoginPage: React.FC = () => {
           position: 'absolute',
           top: '-10%',
           left: '-10%',
-          width: '500px',
-          height: '500px',
+          width: 'min(500px, 85vw)',
+          height: 'min(500px, 85vw)',
           borderRadius: '50%',
           background: isPlatform
             ? 'radial-gradient(circle, rgba(245, 158, 11, 0.15) 0%, transparent 70%)'
@@ -95,8 +95,8 @@ export const LoginPage: React.FC = () => {
           position: 'absolute',
           bottom: '-10%',
           right: '-10%',
-          width: '500px',
-          height: '500px',
+          width: 'min(500px, 85vw)',
+          height: 'min(500px, 85vw)',
           borderRadius: '50%',
           background: isPlatform
             ? 'radial-gradient(circle, rgba(234, 88, 12, 0.15) 0%, transparent 70%)'
@@ -110,8 +110,8 @@ export const LoginPage: React.FC = () => {
       <div
         style={{
           position: 'absolute',
-          top: '24px',
-          right: '24px',
+          top: '16px',
+          right: '16px',
           zIndex: 10,
           display: 'flex',
           alignItems: 'center',
@@ -128,7 +128,9 @@ export const LoginPage: React.FC = () => {
           maxWidth: '440px',
           background: 'var(--bg-card)',
           borderRadius: '20px',
-          padding: '36px',
+          padding: 'clamp(22px, 5vw, 36px)',
+          marginTop: '48px',
+          marginBottom: '16px',
           boxShadow: 'var(--shadow-xl)',
           border: '1px solid var(--border-color)',
           position: 'relative',

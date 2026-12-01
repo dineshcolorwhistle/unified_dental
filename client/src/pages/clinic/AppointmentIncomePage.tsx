@@ -1982,7 +1982,7 @@ export const AppointmentIncomePage: React.FC = () => {
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))',
               gap: '20px',
             }}
           >
@@ -2260,7 +2260,7 @@ export const AppointmentIncomePage: React.FC = () => {
                   />
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div className="rg-2" style={{ gap: '12px' }}>
                   <div>
                     <label
                       style={{
@@ -2391,7 +2391,7 @@ export const AppointmentIncomePage: React.FC = () => {
                 className="modal-body"
                 style={{ display: 'flex', flexDirection: 'column', gap: '14px', padding: '16px 20px' }}
               >
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div className="rg-2" style={{ gap: '12px' }}>
                   <div>
                     <label
                       style={{
@@ -2595,7 +2595,7 @@ export const AppointmentIncomePage: React.FC = () => {
                   )}
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div className="rg-2" style={{ gap: '12px' }}>
                   <div>
                     <label
                       style={{
@@ -2936,7 +2936,7 @@ export const AppointmentIncomePage: React.FC = () => {
                 className="modal-body"
                 style={{ display: 'flex', flexDirection: 'column', gap: '14px', padding: '16px 20px' }}
               >
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div className="rg-2" style={{ gap: '12px' }}>
                   <div>
                     <label
                       style={{
@@ -3026,7 +3026,7 @@ export const AppointmentIncomePage: React.FC = () => {
                     </label>
 
                     {paymentForm.useAdvance && (
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', paddingTop: '6px' }}>
+                      <div className="rg-2" style={{ gap: '10px', paddingTop: '6px' }}>
                         <div>
                           <span
                             style={{
@@ -3106,7 +3106,7 @@ export const AppointmentIncomePage: React.FC = () => {
                   >
                     {t('income.paymentAllocation', 'Payment Allocation')}
                   </label>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
+                  <div className="rg-3" style={{ gap: '8px' }}>
                     {[
                       { id: 'BOTH', label: t('income.allocBoth', 'Both') },
                       { id: 'SERVICES', label: t('income.allocServices', 'Services Only') },

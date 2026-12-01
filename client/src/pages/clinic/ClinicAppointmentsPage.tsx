@@ -1166,9 +1166,9 @@ export const ClinicAppointmentsPage: React.FC = () => {
         }}
       >
         {/* Left side: Search & Dropdowns */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px', flex: 1 }}>
+        <div className="filter-bar-fluid" style={{ flex: 1 }}>
           {viewMode === 'list' && (
-            <div style={{ position: 'relative', minWidth: '240px', flex: '1 1 240px' }}>
+            <div className="filter-search-fluid">
               <span
                 style={{
                   position: 'absolute',
@@ -1202,7 +1202,7 @@ export const ClinicAppointmentsPage: React.FC = () => {
           )}
 
           {/* Doctor Filter (SearchableSelect) */}
-          <div style={{ minWidth: '200px' }}>
+          <div className="filter-select-fluid" style={{ flex: '0 1 200px' }}>
             <SearchableSelect
               options={doctorFilterOptions}
               value={doctorFilter}
@@ -1218,7 +1218,7 @@ export const ClinicAppointmentsPage: React.FC = () => {
 
           {/* Status Filter (SearchableSelect) */}
           {viewMode === 'list' && (
-            <div style={{ minWidth: '180px' }}>
+            <div className="filter-select-fluid">
               <SearchableSelect
                 options={statusFilterOptions}
                 value={statusFilter}
@@ -2139,7 +2139,7 @@ export const ClinicAppointmentsPage: React.FC = () => {
 
           {/* Day View */}
           {calendarSubMode === 'day' && (
-            <div style={{ maxWidth: '700px', margin: '0 auto' }}>
+            <div style={{ maxWidth: '900px', margin: '0 auto', width: '100%' }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {timelineHours.map((hour) => {
                   const hourPrefix = hour.substring(0, 2);
@@ -2409,12 +2409,12 @@ export const ClinicAppointmentsPage: React.FC = () => {
           onClick={() => setIsFormModalOpen(false)}
         >
           <div
-            className="modal-content"
+            className="modal-content modal-wide"
             onClick={(e) => e.stopPropagation()}
             style={{
               maxWidth: '1040px',
               width: isMobileScreen ? '100%' : '95%',
-              height: isMobileScreen ? 'calc(100vh - 28px)' : '84vh',
+              height: isMobileScreen ? 'calc(100dvh - 28px)' : '84dvh',
               maxHeight: isMobileScreen ? 'none' : '760px',
               backgroundColor: 'var(--card-bg, #ffffff)',
               borderRadius: '16px',
@@ -2921,7 +2921,7 @@ export const ClinicAppointmentsPage: React.FC = () => {
                 </div>
 
                 {/* Selected Time Row (Populated from Right Pane slots) */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div className="rg-2" style={{ gap: '12px' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, marginBottom: '6px' }}>
                       {isSpanish ? 'Hora de Inicio *' : 'Start Time *'}
@@ -3325,7 +3325,7 @@ export const ClinicAppointmentsPage: React.FC = () => {
                     </div>
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginTop: '4px' }}>
+                  <div className="rg-2" style={{ gap: '10px', marginTop: '4px' }}>
                     <div>
                       <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '4px' }}>
                         {isSpanish ? 'Hora Inicio' : 'Manual Start'}
@@ -4121,7 +4121,7 @@ export const ClinicAppointmentsPage: React.FC = () => {
                   />
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div className="rg-2" style={{ gap: '12px' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, marginBottom: '6px' }}>
                       {isSpanish ? 'Apellido Paterno' : 'Father Last Name'}
@@ -4173,7 +4173,7 @@ export const ClinicAppointmentsPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div className="rg-2" style={{ gap: '12px' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, marginBottom: '6px' }}>
                       {isSpanish ? 'Correo Electrónico' : 'Email Address'}

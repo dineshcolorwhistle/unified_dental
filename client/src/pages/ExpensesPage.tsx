@@ -757,7 +757,7 @@ export const ExpensesPage: React.FC = () => {
           }}
         >
           {/* Search Input */}
-          <div style={{ position: 'relative', flex: '1 1 240px', minWidth: '220px' }}>
+          <div className="filter-search-fluid">
             <Search
               size={16}
               style={{
@@ -782,7 +782,7 @@ export const ExpensesPage: React.FC = () => {
           </div>
 
           {/* Category Filter */}
-          <div style={{ width: '190px' }}>
+          <div className="filter-select-fluid">
             <SearchableSelect
               options={categoryFilterOptions}
               value={selectedCategory}
@@ -796,7 +796,7 @@ export const ExpensesPage: React.FC = () => {
           </div>
 
           {/* Subcategory Filter */}
-          <div style={{ width: '190px' }}>
+          <div className="filter-select-fluid">
             <SearchableSelect
               options={subcategoryFilterOptions}
               value={selectedSubcategory}
@@ -821,7 +821,7 @@ export const ExpensesPage: React.FC = () => {
 
           {/* Branch Filter (Tenant Admin Only) */}
           {isTenantAdmin && (
-            <div style={{ width: '180px' }}>
+            <div className="filter-select-fluid">
               <SearchableSelect
                 options={branchFilterOptions}
                 value={selectedBranch}
@@ -1802,7 +1802,7 @@ export const ExpensesPage: React.FC = () => {
                 </div>
 
                 {/* Row 2: Amount & Payment Method */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                <div className="rg-2" style={{ gap: '16px' }}>
                   {/* Amount */}
                   <div>
                     <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)', marginBottom: '6px' }}>

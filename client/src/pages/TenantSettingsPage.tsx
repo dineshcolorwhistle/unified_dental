@@ -286,7 +286,7 @@ export const TenantSettingsPage: React.FC = () => {
   const displayLogo = previewUrl || currentLogoUrl;
 
   return (
-    <div style={{ padding: '24px', maxWidth: '1000px', margin: '0 auto' }}>
+    <div style={{ width: '100%', paddingBottom: '24px' }}>
       {/* Page Header */}
       <div style={{ marginBottom: '28px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>

@@ -244,7 +244,7 @@ export const LabBulkUploadPage: React.FC = () => {
   };
 
   return (
-    <div style={{ paddingBottom: '40px', maxWidth: '1100px', margin: '0 auto' }}>
+    <div style={{ width: '100%', paddingBottom: '40px' }}>
       {/* Page Header */}
       <div style={{ marginBottom: '28px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' }}>

@@ -669,7 +669,7 @@ export const ClinicPatientsPage: React.FC = () => {
           justifyContent: 'space-between',
         }}
       >
-        <div style={{ display: 'flex', flex: 1, minWidth: '260px', position: 'relative' }}>
+        <div className="filter-search-fluid">
           <span
             style={{
               position: 'absolute',
@@ -696,15 +696,15 @@ export const ClinicPatientsPage: React.FC = () => {
           />
         </div>
 
-        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', flex: '0 1 auto' }}>
           <select
-            className="input"
+            className="input filter-select-fluid"
             value={statusFilter}
             onChange={(e) => {
               setStatusFilter(e.target.value);
               setPage(1);
             }}
-            style={{ width: '150px', height: '40px', fontSize: '13px' }}
+            style={{ height: '40px', fontSize: '13px' }}
           >
             <option value="ALL">{t('clinicPatients.allStatus', 'All Statuses')}</option>
             <option value="ACTIVE">{t('clinicPatients.activeOnly', 'Active')}</option>
@@ -713,13 +713,13 @@ export const ClinicPatientsPage: React.FC = () => {
 
           {isTenantAdmin && availableBranches.length > 0 && (
             <select
-              className="input"
+              className="input filter-select-fluid"
               value={branchFilter}
               onChange={(e) => {
                 setBranchFilter(e.target.value);
                 setPage(1);
               }}
-              style={{ width: '170px', height: '40px', fontSize: '13px' }}
+              style={{ height: '40px', fontSize: '13px' }}
             >
               <option value="ALL">{t('clinicPatients.allBranches', 'All Branches')}</option>
               {availableBranches.map((b) => (
@@ -772,7 +772,7 @@ export const ClinicPatientsPage: React.FC = () => {
         ) : (
           <>
             <div className="table-responsive">
-              <table className="table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', margin: 0 }}>
+              <table className="table" style={{ width: '100%', minWidth: '900px', borderCollapse: 'collapse', fontSize: '13px', margin: 0 }}>
                 <thead>
                   <tr style={{ borderBottom: '1px solid var(--border-color)', background: 'var(--bg-secondary)' }}>
                     <th style={{ padding: '12px 18px', textAlign: 'left', width: '22%', fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
@@ -2032,7 +2032,7 @@ export const ClinicPatientsPage: React.FC = () => {
             <div style={{ padding: '20px 22px' }}>
               {viewActiveTab === 'personal' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '14px', fontSize: '13px' }}>
+                  <div className="rg-2" style={{ fontSize: '13px' }}>
                     <div>
                       <span style={{ color: 'var(--text-muted)', fontSize: '11px', display: 'block', marginBottom: '2px' }}>
                         {t('clinicPatients.modal.gender')}:

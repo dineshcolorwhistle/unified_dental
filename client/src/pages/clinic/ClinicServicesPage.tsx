@@ -367,7 +367,7 @@ export const ClinicServicesPage: React.FC = () => {
       >
         {/* Branch filter */}
         {branches.length > 1 && (
-          <div style={{ width: '220px', minWidth: '180px' }}>
+          <div className="filter-select-fluid">
             <SearchableSelect
               options={branchFilterOptions}
               value={selectedBranchFilter}
@@ -382,7 +382,7 @@ export const ClinicServicesPage: React.FC = () => {
         )}
 
         {/* Status filter */}
-        <div style={{ width: '170px', minWidth: '140px' }}>
+        <div className="filter-select-fluid">
           <SearchableSelect
             options={statusFilterOptions}
             value={statusFilter}
@@ -395,7 +395,7 @@ export const ClinicServicesPage: React.FC = () => {
         </div>
 
         {/* Live Search Input */}
-        <div style={{ position: 'relative', width: '320px', maxWidth: '100%' }}>
+        <div className="filter-search-fluid" style={{ maxWidth: '400px' }}>
           <Search
             size={16}
             style={{
@@ -788,7 +788,7 @@ export const ClinicServicesPage: React.FC = () => {
 
             {/* Modal Body */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
+              <div className="rg-3" style={{ gap: '12px' }}>
                 <div>
                   <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
                     {t('clinicServices.fields.price', 'Price')}
@@ -900,7 +900,7 @@ export const ClinicServicesPage: React.FC = () => {
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', paddingTop: '4px' }}>
+              <div className="rg-2" style={{ gap: '12px', paddingTop: '4px' }}>
                 <div>
                   <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', display: 'block', marginBottom: '2px' }}>
                     {t('common.created', 'Created')}

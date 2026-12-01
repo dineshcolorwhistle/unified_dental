@@ -935,7 +935,7 @@ export const TenantsPage: React.FC = () => {
                       <Layers size={14} style={{ color: 'var(--primary-600)' }} />
                       <span>{t('tenants.planLimitsSummary')} ({selectedPlan.name})</span>
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px', fontSize: '12px' }}>
+                    <div className="rg-2" style={{ gap: '8px', fontSize: '12px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-muted)' }}>
                         <CreditCard size={13} style={{ color: 'var(--primary-600)' }} />
                         <span><strong>{t('plans.price')}:</strong> {formatCurrency(selectedPlan.price, undefined, i18n.language)}</span>
@@ -1001,7 +1001,7 @@ export const TenantsPage: React.FC = () => {
                 </div>
 
                 {/* Subscription Dates: Start Date & End Date */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div className="rg-2" style={{ gap: '12px' }}>
                   <div>
                     <label className="label">
                       {t('tenants.startDate')} <span style={{ color: '#ef4444' }}>*</span>
@@ -1067,7 +1067,7 @@ export const TenantsPage: React.FC = () => {
                   </label>
 
                   {formData.overrideLimits && (
-                    <div style={{ marginTop: '14px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                    <div className="rg-2" style={{ marginTop: '14px', gap: '10px' }}>
                       <div>
                         <label className="label" style={{ fontSize: '11px', marginBottom: '3px' }}>
                           {t('tenants.overrideModuleCount')}
@@ -1329,7 +1329,7 @@ export const TenantsPage: React.FC = () => {
                   <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-main)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <User size={15} style={{ color: 'var(--primary-600)' }} /> {t('tenants.initialAdminTitle')} <span style={{ color: '#ef4444' }}>*</span>
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  <div className="rg-2" style={{ gap: '12px' }}>
                     <div>
                       <label className="label" style={{ fontSize: '12px', marginBottom: '4px' }}>
                         {t('tenants.adminName')} <span style={{ color: '#ef4444' }}>*</span>
@@ -1490,7 +1490,7 @@ export const TenantsPage: React.FC = () => {
                       <Layers size={14} style={{ color: 'var(--primary-600)' }} />
                       <span>{t('tenants.planLimitsSummary')} ({selectedEditPlan.name})</span>
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px', fontSize: '12px' }}>
+                    <div className="rg-2" style={{ gap: '8px', fontSize: '12px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-muted)' }}>
                         <CreditCard size={13} style={{ color: 'var(--primary-600)' }} />
                         <span><strong>{t('plans.price')}:</strong> {formatCurrency(selectedEditPlan.price, undefined, i18n.language)}</span>
@@ -1551,7 +1551,7 @@ export const TenantsPage: React.FC = () => {
                 </div>
 
                 {/* Edit Subscription Dates */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div className="rg-2" style={{ gap: '12px' }}>
                   <div>
                     <label className="label">
                       {t('tenants.startDate')}
@@ -1615,7 +1615,7 @@ export const TenantsPage: React.FC = () => {
                   </label>
 
                   {editOverrideLimits && (
-                    <div style={{ marginTop: '14px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                    <div className="rg-2" style={{ marginTop: '14px', gap: '10px' }}>
                       <div>
                         <label className="label" style={{ fontSize: '11px', marginBottom: '3px' }}>
                           {t('tenants.overrideModuleCount')}

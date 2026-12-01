@@ -344,7 +344,7 @@ export const LabAdminDashboard: React.FC = () => {
   };
 
   return (
-    <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
+    <div style={{ width: '100%' }}>
       {/* ─── 4 KPI Cards (Rendered First as in Screenshot) ─── */}
       <div className="grid-kpi-4">
         {kpiCards.map((kpi, idx) => (

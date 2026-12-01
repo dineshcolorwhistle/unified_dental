@@ -145,7 +145,7 @@ export const AuditLogsPage: React.FC = () => {
               <button onClick={() => setSelectedLog(null)} className="btn-secondary btn-sm">✕</button>
             </div>
             <div className="modal-body">
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '16px', fontSize: '13px', color: 'var(--text-main)' }}>
+              <div className="rg-2" style={{ gap: '12px', marginBottom: '16px', fontSize: '13px', color: 'var(--text-main)' }}>
                 <div><strong>User:</strong> {selectedLog.user?.name || 'System'}</div>
                 <div><strong>Branch:</strong> {selectedLog.branch?.name || 'Tenant Scope'}</div>
                 <div><strong>IP Address:</strong> {selectedLog.ipAddress || 'Internal'}</div>

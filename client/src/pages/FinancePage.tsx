@@ -714,7 +714,7 @@ export const FinancePage: React.FC = () => {
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
           {/* Branch Filter (Tenant Admin: Dropdown; Lab Admin: Clean Branch Badge) */}
           {isTenantAdmin ? (
-            <div style={{ width: '220px' }}>
+            <div className="filter-select-fluid">
               <SearchableSelect
                 options={branchOptions}
                 value={selectedBranchId}
@@ -821,7 +821,7 @@ export const FinancePage: React.FC = () => {
                 placeholder={t('finance.doctorBalances.searchPlaceholder')}
                 value={doctorSearch}
                 onChange={(e) => { setDoctorSearch(e.target.value); setDoctorPage(1); }}
-                style={{ paddingLeft: '32px', fontSize: '12px', width: '220px' }}
+                style={{ paddingLeft: '32px', fontSize: '12px', width: '100%', maxWidth: '240px' }}
               />
             </div>
             <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--text-main)', cursor: 'pointer', userSelect: 'none' }}>
@@ -844,7 +844,7 @@ export const FinancePage: React.FC = () => {
               placeholder={t('finance.doctorLists.searchPlaceholder')}
               value={listsSearch}
               onChange={(e) => { setListsSearch(e.target.value); setListsPage(1); }}
-              style={{ paddingLeft: '32px', fontSize: '12px', width: '240px' }}
+              style={{ paddingLeft: '32px', fontSize: '12px', width: '100%', maxWidth: '260px' }}
             />
           </div>
         )}

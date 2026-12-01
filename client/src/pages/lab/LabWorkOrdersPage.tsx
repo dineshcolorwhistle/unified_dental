@@ -460,7 +460,7 @@ export const LabWorkOrdersPage: React.FC = () => {
           flexWrap: 'wrap',
         }}
       >
-        <div style={{ flex: 1, minWidth: '220px', position: 'relative' }}>
+        <div className="filter-search-fluid">
           <Search
             size={16}
             style={{
@@ -484,7 +484,7 @@ export const LabWorkOrdersPage: React.FC = () => {
           />
         </div>
 
-        <div style={{ width: '180px' }}>
+        <div className="filter-select-fluid">
           <SearchableSelect
             options={statusOptions}
             value={selectedStatus}
@@ -497,7 +497,7 @@ export const LabWorkOrdersPage: React.FC = () => {
         </div>
 
         {(isTenantAdmin || user?.isSuperAdmin) && branches.length > 0 && (
-          <div style={{ width: '180px' }}>
+          <div className="filter-select-fluid">
             <SearchableSelect
               options={branchOptions}
               value={selectedBranch}
@@ -656,7 +656,7 @@ export const LabWorkOrdersPage: React.FC = () => {
           </div>
         ) : (
           <div className="table-responsive" style={{ overflowX: 'auto' }}>
-            <table className="table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <table className="table" style={{ width: '100%', minWidth: '920px', borderCollapse: 'collapse' }}>
               <thead>
                 <tr style={{ borderBottom: '1px solid var(--border-color)', textAlign: 'left' }}>
                   <th style={{ padding: '12px 18px', fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
@@ -1100,8 +1100,8 @@ export const LabWorkOrdersPage: React.FC = () => {
           }}
           searchPlaceholder={t('calendar.searchWorkOrders', 'Search work orders...')}
           filterControls={
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <div style={{ width: '170px' }}>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <div className="filter-select-fluid">
                 <SearchableSelect
                   options={statusOptions}
                   value={selectedStatus}

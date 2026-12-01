@@ -852,7 +852,7 @@ export const ClinicOdontogramSettingsPage: React.FC = () => {
                   gap: '12px',
                 }}
               >
-                <div style={{ position: 'relative', width: '340px', maxWidth: '100%' }}>
+                <div className="filter-search-fluid" style={{ maxWidth: '380px' }}>
                   <Search
                     size={16}
                     style={{
@@ -1150,7 +1150,7 @@ export const ClinicOdontogramSettingsPage: React.FC = () => {
                   gap: '12px',
                 }}
               >
-                <div style={{ position: 'relative', width: '340px', maxWidth: '100%' }}>
+                <div className="filter-search-fluid" style={{ maxWidth: '380px' }}>
                   <Search
                     size={16}
                     style={{
@@ -1504,7 +1504,7 @@ export const ClinicOdontogramSettingsPage: React.FC = () => {
 
             {/* Modal Body */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px' }}>
+              <div className="rg-2" style={{ gap: '12px' }}>
                 {/* Color Swatch */}
                 <div>
                   <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
@@ -1584,7 +1584,7 @@ export const ClinicOdontogramSettingsPage: React.FC = () => {
               </div>
 
               {/* Audit Timestamps */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px', paddingTop: '8px', borderTop: '1px solid var(--border-color)', fontSize: '11.5px', color: 'var(--text-muted)' }}>
+              <div className="rg-2" style={{ gap: '12px', paddingTop: '8px', borderTop: '1px solid var(--border-color)', fontSize: '11.5px', color: 'var(--text-muted)' }}>
                 <div>
                   <span style={{ display: 'block', fontWeight: 600 }}>{t('common.created', 'Created')}</span>
                   <span>{formatDate(viewingTreatment.createdAt, { format: 'medium' })}</span>
@@ -1698,7 +1698,7 @@ export const ClinicOdontogramSettingsPage: React.FC = () => {
 
             {/* Modal Body */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px' }}>
+              <div className="rg-2" style={{ gap: '12px' }}>
                 {/* Color Swatch */}
                 <div>
                   <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
@@ -1778,7 +1778,7 @@ export const ClinicOdontogramSettingsPage: React.FC = () => {
               </div>
 
               {/* Audit Timestamps */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px', paddingTop: '8px', borderTop: '1px solid var(--border-color)', fontSize: '11.5px', color: 'var(--text-muted)' }}>
+              <div className="rg-2" style={{ gap: '12px', paddingTop: '8px', borderTop: '1px solid var(--border-color)', fontSize: '11.5px', color: 'var(--text-muted)' }}>
                 <div>
                   <span style={{ display: 'block', fontWeight: 600 }}>{t('common.created', 'Created')}</span>
                   <span>{formatDate(viewingDiagnostic.createdAt, { format: 'medium' })}</span>

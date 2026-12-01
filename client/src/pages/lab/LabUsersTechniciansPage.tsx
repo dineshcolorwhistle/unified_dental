@@ -698,7 +698,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
         </div>
 
         {/* Status Filter */}
-        <div className="tech-filter-select" style={{ width: '185px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+        <div className="tech-filter-select filter-select-fluid" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           <Filter size={15} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
           <div style={{ flex: 1 }}>
             <SearchableSelect
@@ -712,7 +712,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
 
         {/* Tenant Admin gets Branch Filter dropdown */}
         {isTenantAdmin && branches.length > 0 && (
-          <div className="tech-filter-select" style={{ width: '220px' }}>
+          <div className="tech-filter-select filter-select-fluid">
             <SearchableSelect
               options={branchFilterOptions}
               value={selectedBranchFilter}

@@ -785,8 +785,8 @@ export const RemindersPage: React.FC = () => {
           }}
           searchPlaceholder={t('calendar.searchReminders', 'Search reminders...')}
           filterControls={
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <div style={{ width: '150px' }}>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <div className="filter-select-fluid">
                 <SearchableSelect
                   options={priorityOptions}
                   value={priorityFilter}

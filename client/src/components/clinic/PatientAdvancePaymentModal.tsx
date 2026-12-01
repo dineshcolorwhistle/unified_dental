@@ -357,10 +357,11 @@ export const PatientAdvancePaymentModal: React.FC<PatientAdvancePaymentModalProp
       onClick={onClose}
     >
       <div
+        className="modal-wide"
         style={{
           width: '100%',
           maxWidth: '1020px',
-          maxHeight: '92vh',
+          maxHeight: '92dvh',
           backgroundColor: 'var(--bg-card, #ffffff)',
           borderRadius: '14px',
           boxShadow: 'var(--shadow-2xl, 0 25px 50px -12px rgba(0, 0, 0, 0.25))',
@@ -646,13 +647,7 @@ export const PatientAdvancePaymentModal: React.FC<PatientAdvancePaymentModalProp
                 </div>
 
                 {/* 2. Amount Input & Payment Date in 2 columns */}
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: '1fr 1fr',
-                    gap: '12px',
-                  }}
-                >
+                <div className="rg-2" style={{ gap: '12px' }}>
                   <div className="form-group" style={{ margin: 0 }}>
                     <label
                       style={{
@@ -1071,13 +1066,7 @@ export const PatientAdvancePaymentModal: React.FC<PatientAdvancePaymentModalProp
                 </div>
 
                 {/* KPI Summary Cards */}
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: '1fr 1fr',
-                    gap: '10px',
-                  }}
-                >
+                <div className="rg-2" style={{ gap: '10px' }}>
                   <div
                     style={{
                       padding: '10px 14px',

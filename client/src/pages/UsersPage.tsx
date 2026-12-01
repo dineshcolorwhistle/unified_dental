@@ -324,7 +324,7 @@ export const UsersPage: React.FC = () => {
                   />
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div className="rg-2" style={{ gap: '12px' }}>
                   <div className="form-group">
                     <label className="form-label">{t('users.phone')}</label>
                     <input
@@ -347,7 +347,7 @@ export const UsersPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div className="rg-2" style={{ gap: '12px' }}>
                   <div className="form-group">
                     <label className="form-label">Assign Role</label>
                     <select

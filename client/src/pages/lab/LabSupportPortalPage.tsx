@@ -334,6 +334,7 @@ export const LabSupportPortalPage: React.FC = () => {
 
         {/* Search Box */}
         <div
+          className="filter-search-fluid"
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -342,7 +343,7 @@ export const LabSupportPortalPage: React.FC = () => {
             border: '1px solid var(--border-color)',
             borderRadius: '9px',
             padding: '6px 12px',
-            width: '260px',
+            maxWidth: '320px',
           }}
         >
           <Search size={15} style={{ color: 'var(--text-muted)' }} />

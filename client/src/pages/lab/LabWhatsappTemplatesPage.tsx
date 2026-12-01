@@ -1062,13 +1062,13 @@ export const LabWhatsappTemplatesPage: React.FC = () => {
           </form>
 
           {/* Filters on Right */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', flex: '1 1 auto', justifyContent: 'flex-end' }}>
             {/* Status Filter */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
               <span style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>
                 {t('labWhatsappTemplates.status', 'Status')}:
               </span>
-              <div style={{ width: '160px', minWidth: '140px' }}>
+              <div className="filter-select-fluid">
                 <SearchableSelect
                   options={statusFilterOptions}
                   value={statusFilter}
@@ -1080,7 +1080,7 @@ export const LabWhatsappTemplatesPage: React.FC = () => {
 
             {/* Branch Filter (Tenant Admin only) */}
             {isTenantAdmin && (
-              <div style={{ width: '200px' }}>
+              <div className="filter-select-fluid">
                 <SearchableSelect
                   options={branchOptions}
                   value={selectedBranchFilter}
@@ -1103,10 +1103,12 @@ export const LabWhatsappTemplatesPage: React.FC = () => {
           boxShadow: '0 2px 8px rgba(0, 0, 0, 0.04)',
         }}
       >
-        <div style={{ overflowX: 'auto' }}>
+        <div className="table-responsive" style={{ overflowX: 'auto' }}>
           <table
+            className="table"
             style={{
               width: '100%',
+              minWidth: '820px',
               borderCollapse: 'collapse',
               textAlign: 'left',
               fontSize: '13.5px',

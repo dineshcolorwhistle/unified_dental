@@ -1740,13 +1740,7 @@ export const PatientOdontogramPage: React.FC = () => {
                 {t('patientOdontogram.zonaPosterior', 'ZONA POSTERIOR')}
               </div>
 
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                  gap: '10px',
-                }}
-              >
+              <div className="rg-2" style={{ gap: '10px' }}>
                 {renderQuadrantBox('POSTERIOR', 'Q1', false)}
                 {renderQuadrantBox('POSTERIOR', 'Q2', true)}
                 {renderQuadrantBox('POSTERIOR', 'Q3', false)}
@@ -1778,13 +1772,7 @@ export const PatientOdontogramPage: React.FC = () => {
                 {t('patientOdontogram.zonaAnterior', 'ZONA ANTERIOR')}
               </div>
 
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                  gap: '10px',
-                }}
-              >
+              <div className="rg-2" style={{ gap: '10px' }}>
                 {renderQuadrantBox('ANTERIOR', 'Q1', false)}
                 {renderQuadrantBox('ANTERIOR', 'Q2', true)}
                 {renderQuadrantBox('ANTERIOR', 'Q3', false)}

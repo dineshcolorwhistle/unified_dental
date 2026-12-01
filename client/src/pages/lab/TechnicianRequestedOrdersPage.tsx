@@ -278,7 +278,7 @@ export const TechnicianRequestedOrdersPage: React.FC = () => {
         }}
       >
         {/* Search Bar */}
-        <div className="technician-search-bar" style={{ position: 'relative', flex: '1 1 300px', maxWidth: '460px' }}>
+        <div className="technician-search-bar filter-search-fluid" style={{ maxWidth: '460px' }}>
           <Search
             size={16}
             style={{
@@ -317,7 +317,7 @@ export const TechnicianRequestedOrdersPage: React.FC = () => {
         {/* Filters Group */}
         <div className="technician-filters-group" style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
           {/* Status Filter */}
-          <div className="technician-status-select-wrap" style={{ width: '190px' }}>
+          <div className="technician-status-select-wrap filter-select-fluid">
             <SearchableSelect
               options={statusOptions}
               value={selectedStatus}

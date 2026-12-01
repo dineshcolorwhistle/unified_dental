@@ -658,7 +658,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         }}
       >
         {/* Left: Icon + Title */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: '1 1 220px' }}>
           <div
             style={{
               width: '36px',
@@ -669,12 +669,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               alignItems: 'center',
               justifyContent: 'center',
               color: 'var(--primary-600)',
+              flexShrink: 0,
             }}
           >
             {icon || <CalendarIcon size={20} />}
           </div>
-          <div>
-            <h1 style={{ fontSize: '20px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
+          <div style={{ minWidth: 0 }}>
+            <h1 style={{ fontSize: 'clamp(17px, 2vw, 20px)', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
               {title}
             </h1>
             <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '2px 0 0' }}>
@@ -758,7 +759,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               fontSize: '15px',
               fontWeight: 700,
               color: 'var(--text-heading)',
-              minWidth: '160px',
+              minWidth: '120px',
               textAlign: 'center',
               textTransform: 'capitalize',
             }}
@@ -784,7 +785,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   setExpandedDay(null);
                 }}
                 style={{
-                  padding: '6px 14px',
+                  padding: '8px 14px',
+                  minHeight: '36px',
                   fontSize: '12px',
                   fontWeight: 600,
                   border: 'none',
@@ -803,17 +805,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       </div>
 
       {/* ─── FILTER BAR ────────────────────────────────────── */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '12px',
-          flexWrap: 'wrap',
-        }}
-      >
+      <div className="filter-bar-fluid">
         {/* Search */}
         {onSearchChange && (
-          <div style={{ flex: 1, minWidth: '200px', position: 'relative' }}>
+          <div className="filter-search-fluid">
             <Search
               size={16}
               style={{
@@ -842,7 +837,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
         {/* Filter icon label */}
         {filterControls && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <Filter size={15} style={{ color: 'var(--text-muted)' }} />
             {filterControls}
           </div>

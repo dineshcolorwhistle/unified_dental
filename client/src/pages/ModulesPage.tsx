@@ -874,9 +874,8 @@ export const ModulesPage: React.FC = () => {
 
               {/* Timestamps & Audit Grid */}
               <div
+                className="rg-2"
                 style={{
-                  display: 'grid',
-                  gridTemplateColumns: '1fr 1fr',
                   gap: '12px',
                   padding: '12px 16px',
                   borderRadius: '10px',

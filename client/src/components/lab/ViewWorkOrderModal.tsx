@@ -2364,7 +2364,7 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                                     {t(`rework.statusLabels.${cycle.status}`, cycle.status)}
                                   </span>
                                 </div>
-                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', fontSize: '12px' }}>
+                                <div className="rg-2" style={{ gap: '8px', fontSize: '12px' }}>
                                   <div>
                                     <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
                                       {t('rework.columns.initiatedBy', 'Initiated By')}
@@ -2645,7 +2645,7 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                                     {t(`rework.statusLabels.${rep.status}`, rep.status)}
                                   </span>
                                 </div>
-                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', fontSize: '12px' }}>
+                                <div className="rg-2" style={{ gap: '8px', fontSize: '12px' }}>
                                   <div>
                                     <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
                                       {t('repetition.columns.initiatedBy', 'Initiated By')}
@@ -2713,13 +2713,7 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
               {activeTab === 'payments' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
                   {/* Top 4 Financial Metric Cards */}
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(4, 1fr)',
-                      gap: '14px',
-                    }}
-                  >
+                  <div className="rg-4">
                     {/* Card 1: TOTAL PRICE */}
                     <div
                       style={{

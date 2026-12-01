@@ -143,14 +143,13 @@ export const DoctorOrdersModal: React.FC<Props> = ({
         {/* Summary Banner */}
         {data && (
           <div
+            className="rg-3"
             style={{
               margin: '16px 24px 0',
               padding: '16px 20px',
               borderRadius: '12px',
               backgroundColor: 'var(--bg-surface, var(--bg-app))',
               border: '1px solid var(--border-subtle, var(--border-color))',
-              display: 'grid',
-              gridTemplateColumns: 'repeat(3, 1fr)',
               gap: '12px',
             }}
           >

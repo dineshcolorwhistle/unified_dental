@@ -416,10 +416,10 @@ export const ClinicWhatsappTemplatesPage: React.FC = () => {
           gap: '12px',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', flex: 1 }}>
+        <div className="filter-bar-fluid" style={{ flex: 1 }}>
           {/* Branch filter */}
           {branches.length > 1 && (
-            <div style={{ width: '220px', minWidth: '180px' }}>
+            <div className="filter-select-fluid">
               <SearchableSelect
                 options={branchFilterOptions}
                 value={selectedBranchFilter}
@@ -434,7 +434,7 @@ export const ClinicWhatsappTemplatesPage: React.FC = () => {
           )}
 
           {/* Status filter */}
-          <div style={{ width: '170px', minWidth: '140px' }}>
+          <div className="filter-select-fluid">
             <SearchableSelect
               options={statusFilterOptions}
               value={statusFilter}
@@ -447,7 +447,7 @@ export const ClinicWhatsappTemplatesPage: React.FC = () => {
           </div>
 
         {/* Live Search Input */}
-        <div style={{ position: 'relative', width: '320px', maxWidth: '100%' }}>
+        <div className="filter-search-fluid" style={{ maxWidth: '400px' }}>
           <Search
             size={16}
             style={{

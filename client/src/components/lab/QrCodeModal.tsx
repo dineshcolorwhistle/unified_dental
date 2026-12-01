@@ -561,10 +561,9 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({ order, onClose }) => {
 
             {/* 4. Box # and Doctor Name Row */}
             <div
+              className="rg-2"
               style={{
                 width: '100%',
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
                 gap: '8px',
                 padding: '8px 10px',
                 backgroundColor: '#f8fafc',

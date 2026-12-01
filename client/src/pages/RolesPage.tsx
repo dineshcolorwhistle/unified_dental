@@ -88,7 +88,7 @@ export const RolesPage: React.FC = () => {
         <Key size={20} style={{ color: 'var(--sky-500)' }} /> {t('roles.permissionGroups')}
       </h2>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '20px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: '20px' }}>
         {Object.entries(permissionsGrouped).map(([group, perms]) => (
           <div key={group} className="card">
             <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-main)', marginBottom: '12px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '8px' }}>

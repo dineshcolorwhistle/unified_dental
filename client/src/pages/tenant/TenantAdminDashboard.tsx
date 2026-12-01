@@ -71,7 +71,7 @@ export const TenantAdminDashboard: React.FC = () => {
   const isClinicMode = activeModuleMode === 'CLINIC';
 
   return (
-    <div style={{ maxWidth: '1400px', margin: '0 auto', paddingBottom: '32px' }}>
+    <div style={{ width: '100%', paddingBottom: '32px' }}>
       {/* Page Header */}
       <div
         style={{

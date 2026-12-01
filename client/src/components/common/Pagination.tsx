@@ -88,7 +88,7 @@ export const Pagination: React.FC<PaginationProps> = ({
       <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
         {/* Rows per page selector */}
         {onPageSizeChange && (
-          <div className="pagination-pages-desktop" style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)' }}>
+          <div className="pagination-rows-per-page" style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)' }}>
             <span>{t('common.rowsPerPage', 'Rows per page')}:</span>
             <select
               value={pageSize}
@@ -118,6 +118,7 @@ export const Pagination: React.FC<PaginationProps> = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
           {/* First Page */}
           <button
+            className="pagination-nav-btn"
             onClick={() => onPageChange(1)}
             disabled={currentPage <= 1}
             title={t('common.firstPage', 'First Page')}
@@ -141,6 +142,7 @@ export const Pagination: React.FC<PaginationProps> = ({
 
           {/* Previous Page */}
           <button
+            className="pagination-nav-btn"
             onClick={() => onPageChange(currentPage - 1)}
             disabled={currentPage <= 1}
             title={t('common.prevPage', 'Previous Page')}
@@ -225,6 +227,7 @@ export const Pagination: React.FC<PaginationProps> = ({
 
           {/* Next Page */}
           <button
+            className="pagination-nav-btn"
             onClick={() => onPageChange(currentPage + 1)}
             disabled={currentPage >= totalPages}
             title={t('common.nextPage', 'Next Page')}
@@ -232,8 +235,8 @@ export const Pagination: React.FC<PaginationProps> = ({
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              width: '30px',
-              height: '30px',
+              width: '32px',
+              height: '32px',
               borderRadius: '6px',
               border: '1px solid var(--border-color)',
               backgroundColor: 'var(--bg-surface)',
@@ -248,6 +251,7 @@ export const Pagination: React.FC<PaginationProps> = ({
 
           {/* Last Page */}
           <button
+            className="pagination-nav-btn"
             onClick={() => onPageChange(totalPages)}
             disabled={currentPage >= totalPages}
             title={t('common.lastPage', 'Last Page')}
@@ -255,8 +259,8 @@ export const Pagination: React.FC<PaginationProps> = ({
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              width: '30px',
-              height: '30px',
+              width: '32px',
+              height: '32px',
               borderRadius: '6px',
               border: '1px solid var(--border-color)',
               backgroundColor: 'var(--bg-surface)',

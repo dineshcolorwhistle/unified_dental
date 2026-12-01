@@ -292,7 +292,7 @@ export const CreateTicketModal: React.FC<CreateTicketModalProps> = ({
 
               {/* Attached Images Previews */}
               {images.length > 0 && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div className="rg-2" style={{ gap: '12px' }}>
                   {images.map((img, idx) => (
                     <div
                       key={idx}

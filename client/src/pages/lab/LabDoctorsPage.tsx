@@ -915,16 +915,9 @@ export const LabDoctorsPage: React.FC = () => {
               justifyContent: 'space-between',
             }}
           >
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center', flex: 1 }}>
+            <div className="filter-bar-fluid">
               {/* Live Search */}
-              <div
-                style={{
-                  position: 'relative',
-                  minWidth: '240px',
-                  maxWidth: '360px',
-                  flex: 1,
-                }}
-              >
+              <div className="filter-search-fluid">
                 <Search
                   size={16}
                   style={{
@@ -965,7 +958,7 @@ export const LabDoctorsPage: React.FC = () => {
 
               {/* Branch Filter (Tenant Admin Only) */}
               {isTenantAdmin && (
-                <div style={{ width: '200px' }}>
+                <div className="filter-select-fluid">
                   <SearchableSelect
                     options={branchOptions}
                     value={selectedBranchFilter}
@@ -977,7 +970,7 @@ export const LabDoctorsPage: React.FC = () => {
               )}
 
               {/* Status Filter */}
-              <div style={{ width: '150px' }}>
+              <div className="filter-select-fluid">
                 <SearchableSelect
                   options={statusOptions}
                   value={selectedStatusFilter}
@@ -987,7 +980,7 @@ export const LabDoctorsPage: React.FC = () => {
               </div>
 
               {/* Doctor Type Filter */}
-              <div style={{ width: '160px' }}>
+              <div className="filter-select-fluid">
                 <SearchableSelect
                   options={typeOptions}
                   value={selectedTypeFilter}
@@ -1001,8 +994,8 @@ export const LabDoctorsPage: React.FC = () => {
 
           {/* Doctors Table */}
           <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+            <div className="table-responsive" style={{ overflowX: 'auto' }}>
+              <table className="table" style={{ width: '100%', minWidth: '820px', borderCollapse: 'collapse', textAlign: 'left' }}>
                 <thead>
                   <tr
                     style={{
@@ -1405,7 +1398,7 @@ export const LabDoctorsPage: React.FC = () => {
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))',
               gap: '16px',
             }}
           >

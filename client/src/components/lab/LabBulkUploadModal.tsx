@@ -273,11 +273,11 @@ export const LabBulkUploadModal: React.FC<LabBulkUploadModalProps> = ({
       }}
     >
       <div
-        className="card"
+        className="card modal-content modal-lg-fluid"
         style={{
           width: '100%',
           maxWidth: '860px',
-          maxHeight: '90vh',
+          maxHeight: '90dvh',
           display: 'flex',
           flexDirection: 'column',
           padding: 0,
@@ -683,13 +683,7 @@ export const LabBulkUploadModal: React.FC<LabBulkUploadModalProps> = ({
                   </div>
 
                   {/* Ready to Import Breakdown */}
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(4, 1fr)',
-                      gap: '10px',
-                    }}
-                  >
+                  <div className="rg-4" style={{ gap: '10px' }}>
                     <div
                       style={{
                         padding: '10px',

@@ -323,7 +323,7 @@ const DoctorServicesPricingSection: React.FC<{
             </span>
           </div>
 
-          <div style={{ position: 'relative', width: '180px' }}>
+          <div style={{ position: 'relative', flex: '1 1 160px', minWidth: 0, maxWidth: '220px' }}>
             <Search
               size={12}
               style={{
@@ -1050,7 +1050,7 @@ export const ClinicUsersDoctorsPage: React.FC = () => {
   };
 
   return (
-    <div style={{ maxWidth: '1440px', margin: '0 auto', paddingBottom: '40px' }}>
+    <div style={{ width: '100%', paddingBottom: '40px' }}>
       {/* Page Header */}
       <div
         style={{
@@ -1218,7 +1218,7 @@ export const ClinicUsersDoctorsPage: React.FC = () => {
 
         {/* Branch Filter or Clinic Admin's Branch */}
         {isTenantAdmin ? (
-          <div style={{ width: '250px' }}>
+          <div className="filter-select-fluid">
             <SearchableSelect
               options={branchFilterOptions}
               value={selectedBranchFilter}
@@ -1551,12 +1551,12 @@ export const ClinicUsersDoctorsPage: React.FC = () => {
           onClick={() => setShowCreateModal(false)}
         >
           <div
-            className="modal-content"
+            className="modal-content modal-wide"
             onClick={(e) => e.stopPropagation()}
             style={{
               width: isMobileScreen ? '100%' : '95%',
               maxWidth: '1040px',
-              height: isMobileScreen ? 'calc(100vh - 28px)' : '84vh',
+              height: isMobileScreen ? 'calc(100dvh - 28px)' : '84dvh',
               maxHeight: isMobileScreen ? 'none' : '640px',
               display: 'flex',
               flexDirection: 'column',
@@ -1936,12 +1936,12 @@ export const ClinicUsersDoctorsPage: React.FC = () => {
           onClick={() => setEditingDoctor(null)}
         >
           <div
-            className="modal-content"
+            className="modal-content modal-wide"
             onClick={(e) => e.stopPropagation()}
             style={{
               width: isMobileScreen ? '100%' : '95%',
               maxWidth: '1040px',
-              height: isMobileScreen ? 'calc(100vh - 28px)' : '84vh',
+              height: isMobileScreen ? 'calc(100dvh - 28px)' : '84dvh',
               maxHeight: isMobileScreen ? 'none' : '640px',
               display: 'flex',
               flexDirection: 'column',

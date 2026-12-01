@@ -351,7 +351,7 @@ export const LabProcessAreasPage: React.FC = () => {
 
       {/* Filter and Search Bar */}
       <div className="card" style={{ padding: '16px 20px', marginBottom: '20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap' }}>
-        <form onSubmit={handleSearchSubmit} style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: '260px' }}>
+        <form onSubmit={handleSearchSubmit} className="filter-search-fluid" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <div style={{ position: 'relative', width: '100%' }}>
             <Search size={17} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
             <input
@@ -366,11 +366,11 @@ export const LabProcessAreasPage: React.FC = () => {
         </form>
 
         {isTenantAdmin && branches.length > 0 && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: '220px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
             <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
               {t('labProcessAreas.filterBranch')}:
             </span>
-            <div style={{ width: '180px' }}>
+            <div className="filter-select-fluid">
               <SearchableSelect
                 options={branchOptions}
                 value={selectedBranchFilter}
@@ -387,7 +387,7 @@ export const LabProcessAreasPage: React.FC = () => {
       {/* Data Table Card */}
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
         <div className="table-responsive">
-          <table className="table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', tableLayout: 'auto' }}>
+          <table className="table" style={{ width: '100%', minWidth: '720px', borderCollapse: 'collapse', textAlign: 'left', tableLayout: 'auto' }}>
             <thead>
               <tr style={{ backgroundColor: 'var(--table-th-bg)', borderBottom: '1px solid var(--border-color)' }}>
                 <th style={{ padding: '10px 12px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>

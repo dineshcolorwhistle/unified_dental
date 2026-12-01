@@ -1117,6 +1117,7 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
                         return (
                           <div
                             key={step.tempId}
+                            className="process-edit-item-row"
                             style={{
                               display: 'flex',
                               alignItems: 'center',
@@ -1184,7 +1185,7 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
                             </div>
 
                             {/* Assignee selector */}
-                            <div style={{ width: '210px', flexShrink: 0 }}>
+                            <div className="process-edit-assignee-col" style={{ width: '210px', flexShrink: 0 }}>
                               {step.processType === 'EXTERNAL_VERIFICATION' ? (
                                 <div style={{ display: 'flex', alignItems: 'center', height: '38px', padding: '0 10px', borderRadius: '8px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-color)' }}>
                                   <UserRoleBadge
@@ -1314,11 +1315,8 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
                   {/* Inline Add Process Card (Matches Screenshot 4) */}
                   {showAddProcess && (
                     <div
+                      className="rg-process-row"
                       style={{
-                        display: 'grid',
-                        gridTemplateColumns: '1.2fr 1.2fr auto auto',
-                        gap: '10px',
-                        alignItems: 'center',
                         padding: '12px 14px',
                         backgroundColor: 'var(--bg-surface)',
                         borderRadius: '10px',

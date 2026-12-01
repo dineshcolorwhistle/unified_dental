@@ -867,7 +867,8 @@ export const ClinicWorkingHoursPage: React.FC = () => {
                         gap: '10px',
                         paddingLeft: '16px',
                         borderLeft: '1px solid var(--border-color)',
-                        minWidth: '280px',
+                        flex: '1 1 240px',
+                        minWidth: 0,
                       }}
                     >
                       <label
@@ -952,7 +953,7 @@ export const ClinicWorkingHoursPage: React.FC = () => {
             }}
           >
             {/* Searchable Doctor Select */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', minWidth: '280px', flex: '1 1 360px', maxWidth: '520px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0, flex: '1 1 280px', maxWidth: '520px' }}>
               <label
                 style={{
                   fontSize: '12px',
@@ -1297,7 +1298,8 @@ export const ClinicWorkingHoursPage: React.FC = () => {
                           gap: '10px',
                           paddingLeft: '16px',
                           borderLeft: '1px solid var(--border-color)',
-                          minWidth: '280px',
+                          flex: '1 1 240px',
+                          minWidth: 0,
                         }}
                       >
                         <label

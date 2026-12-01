@@ -385,7 +385,7 @@ export const ClinicUsersAdminPage: React.FC = () => {
   };
 
   return (
-    <div style={{ maxWidth: '1440px', margin: '0 auto', paddingBottom: '40px' }}>
+    <div style={{ width: '100%', paddingBottom: '40px' }}>
       {/* Page Header */}
       <div
         style={{
@@ -502,7 +502,7 @@ export const ClinicUsersAdminPage: React.FC = () => {
         </div>
 
         {/* Branch Filter */}
-        <div style={{ width: '250px' }}>
+        <div className="filter-select-fluid">
           <SearchableSelect
             options={branchFilterOptions}
             value={selectedBranchFilter}
@@ -845,7 +845,7 @@ export const ClinicUsersAdminPage: React.FC = () => {
             <form onSubmit={handleCreateAdmin}>
               <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
                 {/* First & Last Name */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+                <div className="rg-2">
                   <div>
                     <label className="form-label" style={{ fontSize: '13px', fontWeight: 600, marginBottom: '6px', display: 'block' }}>
                       {t('clinicAdmin.modal.firstName', 'First Name')} <span style={{ color: '#ef4444' }}>*</span>
@@ -1076,7 +1076,7 @@ export const ClinicUsersAdminPage: React.FC = () => {
 
             <form onSubmit={handleUpdateAdmin}>
               <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+                <div className="rg-2">
                   <div>
                     <label className="form-label" style={{ fontSize: '13px', fontWeight: 600, marginBottom: '6px', display: 'block' }}>
                       {t('clinicAdmin.modal.firstName', 'First Name')}

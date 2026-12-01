@@ -349,7 +349,7 @@ export const TechnicianWorkOrderDetailModal: React.FC<TechnicianWorkOrderDetailM
           borderRadius: '16px',
           width: '100%',
           maxWidth: '900px',
-          maxHeight: '92vh',
+          maxHeight: '92dvh',
           boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
           border: '1px solid var(--border-color)',
           overflow: 'hidden',
