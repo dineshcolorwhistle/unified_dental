@@ -7,6 +7,7 @@ import {
   ClipboardList,
   Eye,
   RotateCcw,
+  Repeat,
 } from 'lucide-react';
 import { useToast } from '../../core/context/ToastContext';
 import { useNotifications } from '../../core/context/NotificationContext';
@@ -384,6 +385,54 @@ export const TechnicianWorkOrdersPage: React.FC = () => {
                     {order.patient && (
                       <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-heading)' }}>
                         {order.patient}
+                      </span>
+                    )}
+                    {order.repetitionActive && (
+                      <span
+                        style={{
+                          fontSize: '10px',
+                          fontWeight: 800,
+                          padding: '2px 7px',
+                          borderRadius: '6px',
+                          backgroundColor: 'rgba(139, 92, 246, 0.14)',
+                          color: '#7c3aed',
+                          border: '1px solid rgba(139, 92, 246, 0.3)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                        }}
+                      >
+                        <Repeat size={10} />
+                        <span>
+                          {t('repetition.activeAlertTitle', {
+                            count: order.repetitionCount || 1,
+                            defaultValue: `Repetition Active (Cycle #${order.repetitionCount || 1})`,
+                          })}
+                        </span>
+                      </span>
+                    )}
+                    {!order.repetitionActive && (order.repetitionCount || 0) > 0 && (
+                      <span
+                        style={{
+                          fontSize: '10px',
+                          fontWeight: 700,
+                          padding: '2px 7px',
+                          borderRadius: '6px',
+                          backgroundColor: 'rgba(139, 92, 246, 0.08)',
+                          color: '#7c3aed',
+                          border: '1px solid rgba(139, 92, 246, 0.25)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                        }}
+                      >
+                        <Repeat size={10} />
+                        <span>
+                          {t('repetition.repeatedBadge', {
+                            count: order.repetitionCount,
+                            defaultValue: `Repeated (${order.repetitionCount}x)`,
+                          })}
+                        </span>
                       </span>
                     )}
                   </div>

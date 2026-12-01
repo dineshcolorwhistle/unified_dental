@@ -24,6 +24,7 @@ import {
   History,
   Check,
   RotateCcw,
+  Repeat,
   Play,
   Pause,
   Lock,
@@ -38,7 +39,7 @@ import {
 } from '../../services/workOrderService';
 import { paymentMethodService, PaymentMethodItem } from '../../services/paymentMethodService';
 import { formatDate, formatDateTime, formatTime, formatCurrency } from '../../core/utils/dateUtils';
-import { formatAuditLog, extractReworkCycles } from '../../core/utils/auditUtils';
+import { formatAuditLog, extractReworkCycles, extractRepetitionCycles } from '../../core/utils/auditUtils';
 import { useToast } from '../../core/context/ToastContext';
 import { useAuth } from '../../core/context/AuthContext';
 import { useNotifications } from '../../core/context/NotificationContext';
@@ -55,7 +56,7 @@ export interface ViewWorkOrderModalProps {
   isOpen: boolean;
   onClose: () => void;
   onOrderUpdated?: () => void;
-  initialTab?: 'general' | 'processes' | 'reworks' | 'payments' | 'chat';
+  initialTab?: 'general' | 'processes' | 'reworks' | 'repetitions' | 'payments' | 'chat';
   onNavigateToEdit?: (workOrder: WorkOrderListItem) => void;
 }
 
@@ -103,35 +104,51 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
   const reworkCycles = useMemo(() => {
     return extractReworkCycles(currentWO);
   }, [currentWO]);
-  const hasReworks =
-    reworkCycles.length > 0 ||
-    Boolean(
-      currentWO?.processes &&
-        currentWO.processes.some(
-          (p: any) => (p.reworkCount && p.reworkCount > 0) || p.reworkActive,
-        ),
-    );
+  const repetitionCycles = useMemo(() => {
+    return extractRepetitionCycles(currentWO);
+  }, [currentWO]);
 
-  const [activeTab, setActiveTab] = useState<TabKey>(() => {
-    if (initialTab === 'reworks' && !hasReworks) return 'general';
-    return initialTab || 'general';
-  });
+  const hasActiveRework = Boolean(
+    currentWO?.processes && currentWO.processes.some((p: any) => Boolean(p.reworkActive)),
+  );
+  const totalReworkStepsCount = useMemo(() => {
+    if (reworkCycles.length > 0) return reworkCycles.length;
+    if (!currentWO?.processes) return 0;
+    return currentWO.processes.reduce((sum: number, p: any) => sum + (p.reworkCount || 0), 0);
+  }, [reworkCycles.length, currentWO?.processes]);
+  const hasReworks = reworkCycles.length > 0 || totalReworkStepsCount > 0 || hasActiveRework;
+
+  const hasActiveRepetition = Boolean(currentWO?.repetitionActive);
+  const totalRepetitionCount = Math.max(
+    repetitionCycles.length,
+    currentWO?.repetitionCount || 0,
+  );
+  const hasRepetitions = totalRepetitionCount > 0 || hasActiveRepetition;
+  const hasReworkOrRepetition = hasReworks || hasRepetitions;
+
+  const normalizeTab = useCallback(
+    (tab?: ViewWorkOrderModalProps['initialTab']): TabKey => {
+      if (tab === 'reworks' || tab === 'repetitions') {
+        return hasReworkOrRepetition ? 'reworks' : 'general';
+      }
+      return tab || 'general';
+    },
+    [hasReworkOrRepetition],
+  );
+
+  const [activeTab, setActiveTab] = useState<TabKey>(() => normalizeTab(initialTab));
 
   useEffect(() => {
     if (isOpen) {
-      if (initialTab === 'reworks' && !hasReworks) {
-        setActiveTab('general');
-      } else {
-        setActiveTab(initialTab || 'general');
-      }
+      setActiveTab(normalizeTab(initialTab));
     }
-  }, [isOpen, initialTab, hasReworks]);
+  }, [isOpen, initialTab, normalizeTab]);
 
   useEffect(() => {
-    if (activeTab === 'reworks' && !hasReworks) {
+    if (activeTab === 'reworks' && !hasReworkOrRepetition) {
       setActiveTab('general');
     }
-  }, [activeTab, hasReworks]);
+  }, [activeTab, hasReworkOrRepetition]);
 
   // General tab: Notes state
   const [isNotesOpen, setIsNotesOpen] = useState(true);
@@ -256,7 +273,7 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
   useEffect(() => {
     if (isOpen && targetId) {
       fetchFullOrder(false);
-      setActiveTab(initialTab === 'reworks' && !hasReworks ? 'general' : initialTab || 'general');
+      setActiveTab(normalizeTab(initialTab));
       setShowAddNoteInput(false);
       setNewNote('');
       setEditingNoteId(null);
@@ -266,7 +283,7 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
     } else if (!isOpen) {
       setCurrentWO(null);
     }
-  }, [isOpen, targetId, fetchFullOrder, initialTab]);
+  }, [isOpen, targetId, fetchFullOrder, initialTab, normalizeTab]);
 
   // Real-time socket listener for instant Work Order updates
   useEffect(() => {
@@ -599,6 +616,35 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
     }
   };
 
+  const getCycleStatusStyle = (status: string) => {
+    if (status === 'Completed' || status === 'Approved') {
+      return {
+        bg: 'rgba(14, 165, 233, 0.12)',
+        color: '#0284c7',
+        border: '1px solid rgba(14, 165, 233, 0.25)',
+      };
+    }
+    if (status === 'In Progress') {
+      return {
+        bg: 'rgba(245, 158, 11, 0.12)',
+        color: '#d97706',
+        border: '1px solid rgba(245, 158, 11, 0.25)',
+      };
+    }
+    if (status === 'Superseded') {
+      return {
+        bg: 'rgba(139, 92, 246, 0.12)',
+        color: '#7c3aed',
+        border: '1px solid rgba(139, 92, 246, 0.25)',
+      };
+    }
+    return {
+      bg: 'rgba(100, 116, 139, 0.12)',
+      color: '#64748b',
+      border: '1px solid rgba(100, 116, 139, 0.25)',
+    };
+  };
+
   return (
     <div
       className="modal-overlay view-wo-overlay"
@@ -645,19 +691,88 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
             backgroundColor: 'var(--bg-card)',
           }}
         >
-          <div className="view-wo-header-info">
-            <h2
-              className="view-wo-title"
-              style={{
-                fontSize: '19px',
-                fontWeight: 800,
-                color: 'var(--text-heading)',
-                margin: 0,
-                letterSpacing: '-0.02em',
-              }}
-            >
-              WO#: {currentWO?.folioNumber || '—'}
-            </h2>
+          <div className="view-wo-header-info" style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <div className="view-wo-title-row" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <h2
+                className="view-wo-title"
+                style={{
+                  fontSize: '19px',
+                  fontWeight: 800,
+                  color: 'var(--text-heading)',
+                  margin: 0,
+                  letterSpacing: '-0.02em',
+                }}
+              >
+                WO#: {currentWO?.folioNumber || '—'}
+              </h2>
+            </div>
+            {hasReworkOrRepetition && (
+              <div className="view-wo-badges-row" style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                {hasReworks && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('reworks')}
+                    className="view-wo-badge"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      padding: '3px 9px',
+                      borderRadius: '999px',
+                      cursor: 'pointer',
+                      backgroundColor: hasActiveRework ? 'rgba(239, 68, 68, 0.12)' : 'rgba(245, 158, 11, 0.12)',
+                      color: hasActiveRework ? '#ef4444' : '#d97706',
+                      border: hasActiveRework ? '1px solid rgba(239, 68, 68, 0.35)' : '1px solid rgba(245, 158, 11, 0.3)',
+                    }}
+                  >
+                    <RotateCcw size={11} />
+                    <span>
+                      {hasActiveRework
+                        ? t('rework.activeBadge', 'Rework Active')
+                        : t('rework.repeatedBadge', {
+                            count: totalReworkStepsCount,
+                            defaultValue: `Reworked (${totalReworkStepsCount}x)`,
+                          })}
+                    </span>
+                  </button>
+                )}
+                {hasRepetitions && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('reworks')}
+                    className="view-wo-badge"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      padding: '3px 9px',
+                      borderRadius: '999px',
+                      cursor: 'pointer',
+                      backgroundColor: hasActiveRepetition ? 'rgba(139, 92, 246, 0.14)' : 'rgba(139, 92, 246, 0.08)',
+                      color: '#7c3aed',
+                      border: hasActiveRepetition ? '1px solid rgba(139, 92, 246, 0.4)' : '1px solid rgba(139, 92, 246, 0.25)',
+                    }}
+                  >
+                    <Repeat size={11} />
+                    <span>
+                      {hasActiveRepetition
+                        ? t('repetition.activeAlertTitle', {
+                            count: totalRepetitionCount || 1,
+                            defaultValue: `Repetition Active (Cycle #${totalRepetitionCount || 1})`,
+                          })
+                        : t('repetition.repeatedBadge', {
+                            count: totalRepetitionCount,
+                            defaultValue: `Repeated (${totalRepetitionCount}x)`,
+                          })}
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="view-wo-actions" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -786,7 +901,7 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
             {t('workOrders.viewModal.tabs.processes', 'Processes')}
           </button>
 
-          {hasReworks && (
+          {hasReworkOrRepetition && (
             <button
               type="button"
               onClick={() => setActiveTab('reworks')}
@@ -800,9 +915,24 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                 backgroundColor: 'transparent',
                 cursor: 'pointer',
                 transition: 'all 0.15s ease',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
               }}
             >
-              {t('rework.tabTitle', 'Reworks')}
+              <span>{t('workOrders.viewModal.tabs.reworksAndRepetitions', 'Reworks & Repetitions')}</span>
+              <span
+                style={{
+                  fontSize: '10px',
+                  fontWeight: 800,
+                  padding: '1px 6px',
+                  borderRadius: '999px',
+                  backgroundColor: activeTab === 'reworks' ? 'rgba(37, 99, 235, 0.14)' : 'rgba(239, 68, 68, 0.12)',
+                  color: activeTab === 'reworks' ? 'var(--primary-600)' : '#ef4444',
+                }}
+              >
+                {reworkCycles.length + repetitionCycles.length}
+              </span>
             </button>
           )}
 
@@ -1454,6 +1584,77 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
               {/* ═════════════════════════════════════════════════════════════ */}
               {activeTab === 'processes' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                  {/* Order-level Repetition Alert / History Banner */}
+                  {hasRepetitions && (
+                    <div
+                      style={{
+                        borderRadius: '12px',
+                        padding: '12px 16px',
+                        backgroundColor: hasActiveRepetition ? 'rgba(139, 92, 246, 0.1)' : 'rgba(139, 92, 246, 0.06)',
+                        border: hasActiveRepetition ? '1px solid rgba(139, 92, 246, 0.35)' : '1px solid rgba(139, 92, 246, 0.22)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '12px',
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
+                        <div
+                          style={{
+                            width: '32px',
+                            height: '32px',
+                            borderRadius: '8px',
+                            backgroundColor: 'rgba(139, 92, 246, 0.15)',
+                            color: '#7c3aed',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0,
+                          }}
+                        >
+                          <Repeat size={16} />
+                        </div>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: '13px', fontWeight: 800, color: '#6d28d9' }}>
+                            {hasActiveRepetition
+                              ? t('repetition.activeAlertTitle', {
+                                  count: totalRepetitionCount || 1,
+                                  defaultValue: `Repetition Active (Cycle #${totalRepetitionCount || 1})`,
+                                })
+                              : t('repetition.repeatedBadge', {
+                                  count: totalRepetitionCount,
+                                  defaultValue: `Repeated (${totalRepetitionCount}x)`,
+                                })}
+                          </div>
+                          <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                            {hasActiveRepetition
+                              ? t('repetition.activeAlertDesc', 'This work order was flagged for full repetition and restarted from Step 1.')
+                              : t('repetition.historySummary', {
+                                  count: totalRepetitionCount,
+                                  defaultValue: `This work order has undergone ${totalRepetitionCount} full repetition(s).`,
+                                })}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('reworks')}
+                        className="btn btn-secondary btn-sm"
+                        style={{
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          padding: '6px 12px',
+                          minHeight: '36px',
+                          color: '#6d28d9',
+                          borderColor: 'rgba(139, 92, 246, 0.3)',
+                        }}
+                      >
+                        {t('workOrders.viewModal.tabs.reworksAndRepetitions', 'Reworks & Repetitions')}
+                      </button>
+                    </div>
+                  )}
+
                   {/* Card 1: TIMELINE Stepper */}
                   <div
                     style={{
@@ -2152,10 +2353,59 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
               )}
 
               {/* ═════════════════════════════════════════════════════════════ */}
-              {/* TAB: REWORKS AUDIT TRAIL                                      */}
+              {/* TAB: REWORKS & REPETITIONS AUDIT TRAIL                        */}
               {/* ═════════════════════════════════════════════════════════════ */}
-              {activeTab === 'reworks' && hasReworks && (
+              {activeTab === 'reworks' && hasReworkOrRepetition && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                  {/* Summary Pills Row */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        color: '#ef4444',
+                        backgroundColor: 'rgba(239, 68, 68, 0.08)',
+                        border: '1px solid rgba(239, 68, 68, 0.3)',
+                        padding: '5px 12px',
+                        borderRadius: '8px',
+                      }}
+                    >
+                      <RotateCcw size={13} />
+                      <span>
+                        {t('rework.totalCycles', {
+                          count: reworkCycles.length,
+                          defaultValue: `Total Rework Cycles: ${reworkCycles.length}`,
+                        })}
+                      </span>
+                    </span>
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        color: '#7c3aed',
+                        backgroundColor: 'rgba(139, 92, 246, 0.08)',
+                        border: '1px solid rgba(139, 92, 246, 0.3)',
+                        padding: '5px 12px',
+                        borderRadius: '8px',
+                      }}
+                    >
+                      <Repeat size={13} />
+                      <span>
+                        {t('repetition.totalCycles', {
+                          count: repetitionCycles.length,
+                          defaultValue: `Total Repetition Cycles: ${repetitionCycles.length}`,
+                        })}
+                      </span>
+                    </span>
+                  </div>
+
+                  {/* ─── CARD 1: REWORK CYCLE AUDIT TRAIL ─── */}
                   <div
                     style={{
                       borderRadius: '12px',
@@ -2167,11 +2417,13 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                     {/* Header Row: Title & Total Rework Cycles Badge */}
                     <div
                       style={{
-                        padding: '16px 20px',
+                        padding: '14px 18px',
                         borderBottom: '1px solid var(--border-color)',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
+                        gap: '10px',
+                        flexWrap: 'wrap',
                       }}
                     >
                       <div
@@ -2181,9 +2433,13 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                           color: 'var(--text-muted)',
                           textTransform: 'uppercase',
                           letterSpacing: '0.04em',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
                         }}
                       >
-                        {t('rework.auditTrailTitle', 'REWORK CYCLE AUDIT TRAIL')}
+                        <RotateCcw size={14} style={{ color: '#ef4444' }} />
+                        <span>{t('rework.auditTrailTitle', 'REWORK CYCLE AUDIT TRAIL')}</span>
                       </div>
 
                       <span
@@ -2204,142 +2460,510 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                       </span>
                     </div>
 
-                    {/* Table */}
-                    <div style={{ overflowX: 'auto' }}>
-                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-                        <thead>
-                          <tr
-                            style={{
-                              backgroundColor: 'var(--bg-surface)',
-                              borderBottom: '1px solid var(--border-color)',
-                              textAlign: 'left',
-                            }}
-                          >
-                            <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)' }}>
-                              {t('rework.columns.processName', 'Process Name')}
-                            </th>
-                            <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)' }}>
-                              {t('rework.columns.reworkCount', 'Rework Count')}
-                            </th>
-                            <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)' }}>
-                              {t('rework.columns.initiatedBy', 'Initiated By')}
-                            </th>
-                            <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-                              {t('rework.columns.initiationDateTime', 'Initiation Date/Time')}
-                            </th>
-                            <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)' }}>
-                              {t('rework.columns.triggeringStage', 'Triggering Stage')}
-                            </th>
-                            <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)' }}>
-                              {t('rework.columns.assignedTechnician', 'Assigned Technician')}
-                            </th>
-                            <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-                              {t('rework.columns.completionDateTime', 'Completion Date/Time')}
-                            </th>
-                            <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-                              {t('rework.columns.approvalDateTime', 'Approval Date/Time')}
-                            </th>
-                            <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)', textAlign: 'center' }}>
-                              {t('rework.columns.status', 'Status')}
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {reworkCycles.length === 0 ? (
-                            <tr>
-                              <td
-                                colSpan={9}
-                                style={{
-                                  padding: '32px 16px',
-                                  textAlign: 'center',
-                                  color: 'var(--text-muted)',
-                                  fontSize: '13px',
-                                }}
-                              >
-                                {t('rework.noCycles', 'No rework cycles recorded for this work order.')}
-                              </td>
-                            </tr>
-                          ) : (
-                            reworkCycles.map((cycle, cIdx) => {
-                            const isCompleted = cycle.status === 'Completed' || cycle.status === 'Approved';
-                            const isInProgress = cycle.status === 'In Progress';
-
-                            const statusBg = isCompleted
-                              ? 'rgba(14, 165, 233, 0.12)'
-                              : isInProgress
-                              ? 'rgba(245, 158, 11, 0.12)'
-                              : 'rgba(100, 116, 139, 0.12)';
-
-                            const statusColor = isCompleted
-                              ? '#0284c7'
-                              : isInProgress
-                              ? '#d97706'
-                              : '#64748b';
-
-                            const statusBorder = isCompleted
-                              ? '1px solid rgba(14, 165, 233, 0.25)'
-                              : isInProgress
-                              ? '1px solid rgba(245, 158, 11, 0.25)'
-                              : '1px solid rgba(100, 116, 139, 0.25)';
-
-                            return (
+                    {reworkCycles.length === 0 ? (
+                      <div
+                        style={{
+                          padding: '28px 16px',
+                          textAlign: 'center',
+                          color: 'var(--text-muted)',
+                          fontSize: '13px',
+                        }}
+                      >
+                        {t('rework.noCycles', 'No rework cycles recorded for this work order.')}
+                      </div>
+                    ) : (
+                      <>
+                        {/* Desktop & Tablet Table */}
+                        <div className="view-wo-desktop-table view-wo-table-responsive" style={{ overflowX: 'auto' }}>
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                            <thead>
                               <tr
-                                key={cycle.processId + '-' + cIdx}
                                 style={{
+                                  backgroundColor: 'var(--bg-surface)',
                                   borderBottom: '1px solid var(--border-color)',
-                                  transition: 'background-color 0.15s ease',
+                                  textAlign: 'left',
                                 }}
                               >
-                                <td style={{ padding: '14px 16px', fontWeight: 800, color: 'var(--text-heading)' }}>
-                                  {cycle.processName}
-                                </td>
-                                <td style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--text-main)' }}>
-                                  {cycle.reworkCount}
-                                </td>
-                                <td style={{ padding: '14px 16px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                                  {cycle.initiatedBy ? (
-                                    <UserRoleBadge role="admin" name={cycle.initiatedBy} />
-                                  ) : '—'}
-                                </td>
-                                <td style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--text-main)', whiteSpace: 'nowrap' }}>
-                                  {cycle.initiationDateTime ? formatDateTime(cycle.initiationDateTime) : '—'}
-                                </td>
-                                <td style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--text-main)' }}>
-                                  {cycle.triggeringStage}
-                                </td>
-                                <td style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--text-main)' }}>
-                                  {cycle.assignedTechnician ? (
-                                    <UserRoleBadge role="technician" name={cycle.assignedTechnician} />
-                                  ) : '—'}
-                                </td>
-                                <td style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--text-main)', whiteSpace: 'nowrap' }}>
-                                  {cycle.completionDateTime ? formatDateTime(cycle.completionDateTime) : '—'}
-                                </td>
-                                <td style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--text-main)', whiteSpace: 'nowrap' }}>
-                                  {cycle.approvalDateTime ? formatDateTime(cycle.approvalDateTime) : '—'}
-                                </td>
-                                <td style={{ padding: '14px 16px', textAlign: 'center' }}>
+                                <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)' }}>
+                                  {t('rework.columns.processName', 'Process Name')}
+                                </th>
+                                <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)' }}>
+                                  {t('rework.columns.reworkCount', 'Rework Count')}
+                                </th>
+                                <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)' }}>
+                                  {t('rework.columns.initiatedBy', 'Initiated By')}
+                                </th>
+                                <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                                  {t('rework.columns.initiationDateTime', 'Initiation Date/Time')}
+                                </th>
+                                <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)' }}>
+                                  {t('rework.columns.triggeringStage', 'Triggering Stage')}
+                                </th>
+                                <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)' }}>
+                                  {t('rework.columns.assignedTechnician', 'Assigned Technician')}
+                                </th>
+                                <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                                  {t('rework.columns.completionDateTime', 'Completion Date/Time')}
+                                </th>
+                                <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                                  {t('rework.columns.approvalDateTime', 'Approval Date/Time')}
+                                </th>
+                                <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)', textAlign: 'center' }}>
+                                  {t('rework.columns.status', 'Status')}
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {reworkCycles.map((cycle, cIdx) => {
+                                const st = getCycleStatusStyle(cycle.status);
+                                return (
+                                  <tr
+                                    key={cycle.processId + '-' + cIdx}
+                                    style={{
+                                      borderBottom: '1px solid var(--border-color)',
+                                      transition: 'background-color 0.15s ease',
+                                    }}
+                                  >
+                                    <td style={{ padding: '14px 16px', fontWeight: 800, color: 'var(--text-heading)' }}>
+                                      {cycle.processName}
+                                    </td>
+                                    <td style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--text-main)' }}>
+                                      {cycle.reworkCount}
+                                    </td>
+                                    <td style={{ padding: '14px 16px', fontWeight: 700, color: 'var(--text-heading)' }}>
+                                      {cycle.initiatedBy ? (
+                                        <UserRoleBadge role="admin" name={cycle.initiatedBy} />
+                                      ) : '—'}
+                                    </td>
+                                    <td style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--text-main)', whiteSpace: 'nowrap' }}>
+                                      {cycle.initiationDateTime ? formatDateTime(cycle.initiationDateTime) : '—'}
+                                    </td>
+                                    <td style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--text-main)' }}>
+                                      {cycle.triggeringStage}
+                                    </td>
+                                    <td style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--text-main)' }}>
+                                      {cycle.assignedTechnician ? (
+                                        <UserRoleBadge role="technician" name={cycle.assignedTechnician} />
+                                      ) : '—'}
+                                    </td>
+                                    <td style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--text-main)', whiteSpace: 'nowrap' }}>
+                                      {cycle.completionDateTime ? formatDateTime(cycle.completionDateTime) : '—'}
+                                    </td>
+                                    <td style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--text-main)', whiteSpace: 'nowrap' }}>
+                                      {cycle.approvalDateTime ? formatDateTime(cycle.approvalDateTime) : '—'}
+                                    </td>
+                                    <td style={{ padding: '14px 16px', textAlign: 'center' }}>
+                                      <span
+                                        style={{
+                                          display: 'inline-block',
+                                          padding: '4px 12px',
+                                          borderRadius: '999px',
+                                          fontSize: '11px',
+                                          fontWeight: 700,
+                                          backgroundColor: st.bg,
+                                          color: st.color,
+                                          border: st.border,
+                                          whiteSpace: 'nowrap',
+                                        }}
+                                      >
+                                        {t(`rework.statusLabels.${cycle.status}`, cycle.status)}
+                                      </span>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        {/* Mobile Card List (< 768px) */}
+                        <div className="view-wo-mobile-cards" style={{ padding: '12px' }}>
+                          {reworkCycles.map((cycle, cIdx) => {
+                            const st = getCycleStatusStyle(cycle.status);
+                            return (
+                              <div
+                                key={'mobile-rework-' + cycle.processId + '-' + cIdx}
+                                style={{
+                                  padding: '12px 14px',
+                                  borderRadius: '10px',
+                                  backgroundColor: 'var(--bg-surface)',
+                                  border: '1px solid var(--border-color)',
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  gap: '10px',
+                                }}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                    <span style={{ fontSize: '13px', fontWeight: 800, color: 'var(--text-heading)' }}>
+                                      {cycle.processName}
+                                    </span>
+                                    <span
+                                      style={{
+                                        fontSize: '10px',
+                                        fontWeight: 800,
+                                        padding: '2px 7px',
+                                        borderRadius: '999px',
+                                        backgroundColor: 'rgba(239, 68, 68, 0.1)',
+                                        color: '#ef4444',
+                                      }}
+                                    >
+                                      #{cycle.reworkCount}
+                                    </span>
+                                  </div>
                                   <span
                                     style={{
-                                      display: 'inline-block',
-                                      padding: '4px 12px',
+                                      padding: '3px 10px',
                                       borderRadius: '999px',
                                       fontSize: '11px',
                                       fontWeight: 700,
-                                      backgroundColor: statusBg,
-                                      color: statusColor,
-                                      border: statusBorder,
+                                      backgroundColor: st.bg,
+                                      color: st.color,
+                                      border: st.border,
                                     }}
                                   >
-                                    {cycle.status}
+                                    {t(`rework.statusLabels.${cycle.status}`, cycle.status)}
                                   </span>
-                                </td>
-                              </tr>
+                                </div>
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', fontSize: '12px' }}>
+                                  <div>
+                                    <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                                      {t('rework.columns.initiatedBy', 'Initiated By')}
+                                    </div>
+                                    <div style={{ marginTop: '2px' }}>
+                                      {cycle.initiatedBy ? <UserRoleBadge role="admin" name={cycle.initiatedBy} /> : '—'}
+                                    </div>
+                                  </div>
+                                  <div>
+                                    <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                                      {t('rework.columns.assignedTechnician', 'Assigned Technician')}
+                                    </div>
+                                    <div style={{ marginTop: '2px' }}>
+                                      {cycle.assignedTechnician ? <UserRoleBadge role="technician" name={cycle.assignedTechnician} /> : '—'}
+                                    </div>
+                                  </div>
+                                  <div>
+                                    <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                                      {t('rework.columns.triggeringStage', 'Triggering Stage')}
+                                    </div>
+                                    <div style={{ fontWeight: 600, color: 'var(--text-main)', marginTop: '2px' }}>
+                                      {cycle.triggeringStage}
+                                    </div>
+                                  </div>
+                                  <div>
+                                    <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                                      {t('rework.columns.initiationDateTime', 'Initiation Date/Time')}
+                                    </div>
+                                    <div style={{ fontWeight: 600, color: 'var(--text-main)', marginTop: '2px' }}>
+                                      {cycle.initiationDateTime ? formatDateTime(cycle.initiationDateTime) : '—'}
+                                    </div>
+                                  </div>
+                                  <div>
+                                    <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                                      {t('rework.columns.completionDateTime', 'Completion Date/Time')}
+                                    </div>
+                                    <div style={{ fontWeight: 600, color: 'var(--text-main)', marginTop: '2px' }}>
+                                      {cycle.completionDateTime ? formatDateTime(cycle.completionDateTime) : '—'}
+                                    </div>
+                                  </div>
+                                  <div>
+                                    <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                                      {t('rework.columns.approvalDateTime', 'Approval Date/Time')}
+                                    </div>
+                                    <div style={{ fontWeight: 600, color: 'var(--text-main)', marginTop: '2px' }}>
+                                      {cycle.approvalDateTime ? formatDateTime(cycle.approvalDateTime) : '—'}
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
                             );
-                          }))}
-                        </tbody>
-                      </table>
+                          })}
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  {/* ─── CARD 2: REPETITION CYCLE AUDIT TRAIL ─── */}
+                  <div
+                    style={{
+                      borderRadius: '12px',
+                      backgroundColor: 'var(--bg-card)',
+                      border: '1px solid var(--border-color)',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    {/* Header Row: Title & Total Repetition Cycles Badge */}
+                    <div
+                      style={{
+                        padding: '14px 18px',
+                        borderBottom: '1px solid var(--border-color)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '10px',
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <div
+                        style={{
+                          fontSize: '12px',
+                          fontWeight: 800,
+                          color: 'var(--text-muted)',
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.04em',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                        }}
+                      >
+                        <Repeat size={14} style={{ color: '#7c3aed' }} />
+                        <span>{t('repetition.auditTrailTitle', 'REPETITION CYCLE AUDIT TRAIL')}</span>
+                      </div>
+
+                      <span
+                        style={{
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          color: '#7c3aed',
+                          backgroundColor: 'rgba(139, 92, 246, 0.08)',
+                          border: '1px solid rgba(139, 92, 246, 0.3)',
+                          padding: '4px 12px',
+                          borderRadius: '6px',
+                        }}
+                      >
+                        {t('repetition.totalCycles', {
+                          count: repetitionCycles.length,
+                          defaultValue: `Total Repetition Cycles: ${repetitionCycles.length}`,
+                        })}
+                      </span>
                     </div>
+
+                    {repetitionCycles.length === 0 ? (
+                      <div
+                        style={{
+                          padding: '28px 16px',
+                          textAlign: 'center',
+                          color: 'var(--text-muted)',
+                          fontSize: '13px',
+                        }}
+                      >
+                        {t('repetition.noCycles', 'No repetition cycles recorded for this work order.')}
+                      </div>
+                    ) : (
+                      <>
+                        {/* Desktop & Tablet Table */}
+                        <div className="view-wo-desktop-table view-wo-table-responsive" style={{ overflowX: 'auto' }}>
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                            <thead>
+                              <tr
+                                style={{
+                                  backgroundColor: 'var(--bg-surface)',
+                                  borderBottom: '1px solid var(--border-color)',
+                                  textAlign: 'left',
+                                }}
+                              >
+                                <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                                  {t('repetition.columns.cycleNumber', 'Cycle #')}
+                                </th>
+                                <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)' }}>
+                                  {t('repetition.columns.initiatedBy', 'Initiated By')}
+                                </th>
+                                <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                                  {t('repetition.columns.initiationDateTime', 'Initiation Date/Time')}
+                                </th>
+                                <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)' }}>
+                                  {t('repetition.columns.triggeringStage', 'Triggering Stage')}
+                                </th>
+                                <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)' }}>
+                                  {t('repetition.columns.restartedFrom', 'Restarted From (Step 1)')}
+                                </th>
+                                <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)' }}>
+                                  {t('repetition.columns.notes', 'Notes / Reason')}
+                                </th>
+                                <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                                  {t('repetition.columns.completionDateTime', 'Completion Date/Time')}
+                                </th>
+                                <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                                  {t('repetition.columns.approvalDateTime', 'Approval Date/Time')}
+                                </th>
+                                <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)', textAlign: 'center' }}>
+                                  {t('repetition.columns.status', 'Status')}
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {repetitionCycles.map((rep, rIdx) => {
+                                const st = getCycleStatusStyle(rep.status);
+                                return (
+                                  <tr
+                                    key={(rep.id || 'rep') + '-' + rIdx}
+                                    style={{
+                                      borderBottom: '1px solid var(--border-color)',
+                                      transition: 'background-color 0.15s ease',
+                                    }}
+                                  >
+                                    <td style={{ padding: '14px 16px', fontWeight: 800, color: '#7c3aed', whiteSpace: 'nowrap' }}>
+                                      #{rep.cycleNumber}
+                                    </td>
+                                    <td style={{ padding: '14px 16px', fontWeight: 700, color: 'var(--text-heading)' }}>
+                                      {rep.initiatedBy ? <UserRoleBadge role="admin" name={rep.initiatedBy} /> : '—'}
+                                    </td>
+                                    <td style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--text-main)', whiteSpace: 'nowrap' }}>
+                                      {rep.initiationDateTime ? formatDateTime(rep.initiationDateTime) : '—'}
+                                    </td>
+                                    <td style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--text-main)' }}>
+                                      {rep.triggeringStage || '—'}
+                                    </td>
+                                    <td style={{ padding: '14px 16px' }}>
+                                      <div style={{ fontWeight: 700, color: 'var(--text-heading)', fontSize: '12px' }}>
+                                        {rep.step1ProcessName || '—'}
+                                      </div>
+                                      {rep.step1Technician && rep.step1Technician !== '—' && (
+                                        <div style={{ marginTop: '3px' }}>
+                                          <UserRoleBadge role="technician" name={rep.step1Technician} />
+                                        </div>
+                                      )}
+                                    </td>
+                                    <td style={{ padding: '14px 16px', color: 'var(--text-muted)', fontSize: '12px', maxWidth: '220px' }}>
+                                      {rep.notes || '—'}
+                                    </td>
+                                    <td style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--text-main)', whiteSpace: 'nowrap' }}>
+                                      {rep.completionDateTime ? formatDateTime(rep.completionDateTime) : '—'}
+                                    </td>
+                                    <td style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--text-main)', whiteSpace: 'nowrap' }}>
+                                      {rep.approvalDateTime ? formatDateTime(rep.approvalDateTime) : '—'}
+                                    </td>
+                                    <td style={{ padding: '14px 16px', textAlign: 'center' }}>
+                                      <span
+                                        style={{
+                                          display: 'inline-block',
+                                          padding: '4px 12px',
+                                          borderRadius: '999px',
+                                          fontSize: '11px',
+                                          fontWeight: 700,
+                                          backgroundColor: st.bg,
+                                          color: st.color,
+                                          border: st.border,
+                                          whiteSpace: 'nowrap',
+                                        }}
+                                      >
+                                        {t(`rework.statusLabels.${rep.status}`, rep.status)}
+                                      </span>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        {/* Mobile Card List (< 768px) */}
+                        <div className="view-wo-mobile-cards" style={{ padding: '12px' }}>
+                          {repetitionCycles.map((rep, rIdx) => {
+                            const st = getCycleStatusStyle(rep.status);
+                            return (
+                              <div
+                                key={'mobile-rep-' + (rep.id || rIdx)}
+                                style={{
+                                  padding: '12px 14px',
+                                  borderRadius: '10px',
+                                  backgroundColor: 'var(--bg-surface)',
+                                  border: '1px solid var(--border-color)',
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  gap: '10px',
+                                }}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                    <span
+                                      style={{
+                                        fontSize: '11px',
+                                        fontWeight: 800,
+                                        padding: '2px 8px',
+                                        borderRadius: '999px',
+                                        backgroundColor: 'rgba(139, 92, 246, 0.12)',
+                                        color: '#7c3aed',
+                                      }}
+                                    >
+                                      {t('repetition.columns.cycleNumber', 'Cycle #')} {rep.cycleNumber}
+                                    </span>
+                                    <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-heading)' }}>
+                                      {rep.triggeringStage}
+                                    </span>
+                                  </div>
+                                  <span
+                                    style={{
+                                      padding: '3px 10px',
+                                      borderRadius: '999px',
+                                      fontSize: '11px',
+                                      fontWeight: 700,
+                                      backgroundColor: st.bg,
+                                      color: st.color,
+                                      border: st.border,
+                                    }}
+                                  >
+                                    {t(`rework.statusLabels.${rep.status}`, rep.status)}
+                                  </span>
+                                </div>
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', fontSize: '12px' }}>
+                                  <div>
+                                    <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                                      {t('repetition.columns.initiatedBy', 'Initiated By')}
+                                    </div>
+                                    <div style={{ marginTop: '2px' }}>
+                                      {rep.initiatedBy ? <UserRoleBadge role="admin" name={rep.initiatedBy} /> : '—'}
+                                    </div>
+                                  </div>
+                                  <div>
+                                    <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                                      {t('repetition.columns.initiationDateTime', 'Initiation Date/Time')}
+                                    </div>
+                                    <div style={{ fontWeight: 600, color: 'var(--text-main)', marginTop: '2px' }}>
+                                      {rep.initiationDateTime ? formatDateTime(rep.initiationDateTime) : '—'}
+                                    </div>
+                                  </div>
+                                  <div>
+                                    <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                                      {t('repetition.columns.restartedFrom', 'Restarted From (Step 1)')}
+                                    </div>
+                                    <div style={{ fontWeight: 600, color: 'var(--text-heading)', marginTop: '2px' }}>
+                                      {rep.step1ProcessName || '—'}
+                                    </div>
+                                    {rep.step1Technician && rep.step1Technician !== '—' && (
+                                      <div style={{ marginTop: '3px' }}>
+                                        <UserRoleBadge role="technician" name={rep.step1Technician} />
+                                      </div>
+                                    )}
+                                  </div>
+                                  <div>
+                                    <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                                      {t('repetition.columns.completionDateTime', 'Completion Date/Time')}
+                                    </div>
+                                    <div style={{ fontWeight: 600, color: 'var(--text-main)', marginTop: '2px' }}>
+                                      {rep.completionDateTime ? formatDateTime(rep.completionDateTime) : '—'}
+                                    </div>
+                                  </div>
+                                  <div>
+                                    <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                                      {t('repetition.columns.approvalDateTime', 'Approval Date/Time')}
+                                    </div>
+                                    <div style={{ fontWeight: 600, color: 'var(--text-main)', marginTop: '2px' }}>
+                                      {rep.approvalDateTime ? formatDateTime(rep.approvalDateTime) : '—'}
+                                    </div>
+                                  </div>
+                                </div>
+                                {rep.notes && (
+                                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', borderTop: '1px solid var(--border-color)', paddingTop: '6px' }}>
+                                    <strong style={{ color: 'var(--text-main)' }}>{t('repetition.columns.notes', 'Notes / Reason')}:</strong> {rep.notes}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </>
+                    )}
                   </div>
                 </div>
               )}

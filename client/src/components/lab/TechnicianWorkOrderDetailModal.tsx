@@ -18,6 +18,7 @@ import {
   FileText,
   AlertTriangle,
   RotateCcw,
+  Repeat,
 } from 'lucide-react';
 import { useAuth } from '../../core/context/AuthContext';
 import { useToast } from '../../core/context/ToastContext';
@@ -397,6 +398,54 @@ export const TechnicianWorkOrderDetailModal: React.FC<TechnicianWorkOrderDetailM
                 <Printer size={13} />
                 <span>{t('technician.printQr', { defaultValue: 'Print QR' })}</span>
               </button>
+              {workOrder.repetitionActive && (
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    backgroundColor: 'rgba(139, 92, 246, 0.14)',
+                    color: '#7c3aed',
+                    fontSize: '11px',
+                    fontWeight: 800,
+                    padding: '2px 8px',
+                    borderRadius: '6px',
+                    border: '1px solid rgba(139, 92, 246, 0.35)',
+                  }}
+                >
+                  <Repeat size={11} />
+                  <span>
+                    {t('repetition.activeAlertTitle', {
+                      count: workOrder.repetitionCount || 1,
+                      defaultValue: `Repetition Active (Cycle #${workOrder.repetitionCount || 1})`,
+                    })}
+                  </span>
+                </span>
+              )}
+              {!workOrder.repetitionActive && (workOrder.repetitionCount || 0) > 0 && (
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    backgroundColor: 'rgba(139, 92, 246, 0.08)',
+                    color: '#7c3aed',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    padding: '2px 8px',
+                    borderRadius: '6px',
+                    border: '1px solid rgba(139, 92, 246, 0.25)',
+                  }}
+                >
+                  <Repeat size={11} />
+                  <span>
+                    {t('repetition.repeatedBadge', {
+                      count: workOrder.repetitionCount,
+                      defaultValue: `Repeated (${workOrder.repetitionCount}x)`,
+                    })}
+                  </span>
+                </span>
+              )}
             </div>
             <p style={{ margin: '6px 0 0', fontSize: '13px', color: 'var(--text-muted)' }}>
               {t('technician.modalSubtitle', { defaultValue: 'Update active step status, request help, or audit logs' })}
@@ -774,6 +823,51 @@ export const TechnicianWorkOrderDetailModal: React.FC<TechnicianWorkOrderDetailM
                   <Clock size={13} />
                   <span>{t('technician.timingPanel.title', { defaultValue: 'PROCESS TIMING CONTROL PANEL' })}</span>
                 </div>
+
+                {/* Repetition Active Banner */}
+                {workOrder?.repetitionActive && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '12px',
+                      padding: '14px 18px',
+                      borderRadius: '10px',
+                      backgroundColor: 'rgba(139, 92, 246, 0.1)',
+                      border: '1px solid rgba(139, 92, 246, 0.3)',
+                      marginBottom: '16px',
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: '36px',
+                        height: '36px',
+                        borderRadius: '8px',
+                        backgroundColor: 'rgba(139, 92, 246, 0.15)',
+                        color: '#7c3aed',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Repeat size={20} />
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '14px', fontWeight: 800, color: '#6d28d9' }}>
+                        {t('repetition.activeAlertTitle', {
+                          count: workOrder.repetitionCount || 1,
+                          defaultValue: `Repetition Active (Cycle #${workOrder.repetitionCount || 1})`,
+                        })}
+                      </div>
+                      <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                        {t('repetition.activeAlertDesc', {
+                          defaultValue: 'This work order was flagged for full repetition and restarted from Step 1.',
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* Rework Active Banner */}
                 {myProcess?.reworkActive && (

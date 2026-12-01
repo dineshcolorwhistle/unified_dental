@@ -12,6 +12,7 @@ import {
   Sparkles,
   AlertTriangle,
   RotateCcw,
+  Repeat,
 } from 'lucide-react';
 import { useAuth } from '../../core/context/AuthContext';
 import { useToast } from '../../core/context/ToastContext';
@@ -479,6 +480,30 @@ export const TechnicianDashboardPage: React.FC = () => {
                       {item.patient && (
                         <span style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-heading)' }}>
                           {item.patient}
+                        </span>
+                      )}
+                      {item.repetitionActive && (
+                        <span
+                          style={{
+                            fontSize: '11px',
+                            fontWeight: 800,
+                            padding: '2px 8px',
+                            borderRadius: '6px',
+                            backgroundColor: 'rgba(139, 92, 246, 0.14)',
+                            color: '#7c3aed',
+                            border: '1px solid rgba(139, 92, 246, 0.3)',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                          }}
+                        >
+                          <Repeat size={10} />
+                          <span>
+                            {t('repetition.activeAlertTitle', {
+                              count: item.repetitionCount || 1,
+                              defaultValue: `Repetition Active (Cycle #${item.repetitionCount || 1})`,
+                            })}
+                          </span>
                         </span>
                       )}
                     </div>

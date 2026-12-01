@@ -292,6 +292,8 @@ model User {
   defaultTechnicianProcesses Process[] @relation("ProcessDefaultTechnician")
   createdWorkOrders          WorkOrder[] @relation("WorkOrderCreatedBy")
   assignedWorkOrderProcesses WorkOrderProcess[] @relation("WorkOrderProcessTechnician")
+  workOrderRepetitionsInitiated WorkOrderRepetition[] @relation("WorkOrderRepetitionInitiatedBy")
+  workOrderRepetitionsStep1     WorkOrderRepetition[] @relation("WorkOrderRepetitionStep1Technician")
   workOrderNotes             WorkOrderNote[]
   processActivityLogs        ProcessActivityLog[]
   workOrderPayments          WorkOrderPayment[]
@@ -785,16 +787,19 @@ model WorkOrder {
   paymentReferenceNumbers String[]        @default([]) @map("payment_reference_numbers")
   status                  WorkOrderStatus @default(CREATED)
   qrToken                 String          @unique @default(uuid()) @map("qr_token")
+  repetitionCount         Int             @default(0) @map("repetition_count")
+  repetitionActive        Boolean         @default(false) @map("repetition_active")
   createdById             String          @map("created_by_id")
   createdAt               DateTime        @default(now()) @map("created_at")
   updatedAt               DateTime        @updatedAt @map("updated_at")
 
-  tenant         Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  branch         Branch             @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  doctor         Doctor             @relation(fields: [doctorId], references: [id], onDelete: Restrict)
-  prosthesisType ProsthesisType     @relation(fields: [prosthesisTypeId], references: [id], onDelete: Restrict)
-  createdBy      User               @relation("WorkOrderCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  tenant         Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch         Branch                @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  doctor         Doctor                @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  prosthesisType ProsthesisType        @relation(fields: [prosthesisTypeId], references: [id], onDelete: Restrict)
+  createdBy      User                  @relation("WorkOrderCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   processes      WorkOrderProcess[]
+  repetitions    WorkOrderRepetition[]
   notesHistory   WorkOrderNote[]
   payments       WorkOrderPayment[]
   chatMessages   WorkOrderChatMessage[]
@@ -842,6 +847,31 @@ model WorkOrderProcess {
   @@index([technicianId])
   @@index([doctorId])
   @@map("work_order_processes")
+}
+
+model WorkOrderRepetition {
+  id                  String    @id @default(uuid())
+  workOrderId         String    @map("work_order_id")
+  cycleNumber         Int       @map("cycle_number")
+  triggeringProcessId String?   @map("triggering_process_id")
+  triggeringStage     String    @map("triggering_stage")
+  initiatedById       String?   @map("initiated_by_id")
+  step1ProcessName    String?   @map("step1_process_name")
+  step1TechnicianId   String?   @map("step1_technician_id")
+  notes               String?
+  status              String    @default("Not Started")
+  initiatedAt         DateTime  @default(now()) @map("initiated_at")
+  completedAt         DateTime? @map("completed_at")
+  approvedAt          DateTime? @map("approved_at")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  workOrder       WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  initiatedBy     User?     @relation("WorkOrderRepetitionInitiatedBy", fields: [initiatedById], references: [id], onDelete: SetNull)
+  step1Technician User?     @relation("WorkOrderRepetitionStep1Technician", fields: [step1TechnicianId], references: [id], onDelete: SetNull)
+
+  @@index([workOrderId])
+  @@map("work_order_repetitions")
 }
 
 model WorkOrderNote {

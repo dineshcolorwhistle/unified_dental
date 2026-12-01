@@ -42,6 +42,7 @@ export const VerifyWorkOrderModal: React.FC<VerifyWorkOrderModalProps> = ({
   const { t } = useTranslation();
   const { toast } = useToast();
   const [submitting, setSubmitting] = useState(false);
+  const [evaluationNotes, setEvaluationNotes] = useState('');
   const [showReworkModal, setShowReworkModal] = useState(false);
   const [reworkWOData, setReworkWOData] = useState<WorkOrderListItem | null>(null);
 
@@ -52,9 +53,10 @@ export const VerifyWorkOrderModal: React.FC<VerifyWorkOrderModalProps> = ({
     try {
       await workOrderService.evaluateVerification(workOrderId, processId, {
         outcome: 'SUCCESS',
-        notes: 'Verification approved.',
+        notes: evaluationNotes.trim() || 'Verification approved.',
       });
       toast.success(t('verifyWorkOrder.approveSuccess'));
+      setEvaluationNotes('');
       onComplete();
       onClose();
     } catch (err: any) {
@@ -69,9 +71,10 @@ export const VerifyWorkOrderModal: React.FC<VerifyWorkOrderModalProps> = ({
     try {
       await workOrderService.evaluateVerification(workOrderId, processId, {
         outcome: 'REPETITION',
-        notes: 'Full repetition required.',
+        notes: evaluationNotes.trim() || undefined,
       });
       toast.success(t('verifyWorkOrder.repetitionSuccess'));
+      setEvaluationNotes('');
       onComplete();
       onClose();
     } catch (err: any) {
@@ -111,6 +114,7 @@ export const VerifyWorkOrderModal: React.FC<VerifyWorkOrderModalProps> = ({
         }}
         reworkMode={true}
         reworkVerificationProcessId={processId}
+        initialReworkNotes={evaluationNotes}
       />
     );
   }
@@ -133,13 +137,13 @@ export const VerifyWorkOrderModal: React.FC<VerifyWorkOrderModalProps> = ({
         position: 'fixed', top: '50%', left: '50%',
         transform: 'translate(-50%, -50%)',
         zIndex: 9999,
-        width: '100%', maxWidth: '420px',
+        width: 'calc(100% - 24px)', maxWidth: '440px',
+        maxHeight: '90vh', overflowY: 'auto',
         borderRadius: '16px',
         backgroundColor: 'var(--bg-card)',
         border: '1px solid var(--border-color)',
         boxShadow: '0 20px 60px rgba(0,0,0,0.2)',
         animation: 'scaleIn 0.2s ease',
-        overflow: 'hidden',
       }}>
         {/* Header */}
         <div style={{
@@ -207,6 +211,35 @@ export const VerifyWorkOrderModal: React.FC<VerifyWorkOrderModalProps> = ({
                 )}
               </div>
             )}
+          </div>
+
+          {/* Optional Evaluation Notes */}
+          <div style={{ marginBottom: '16px' }}>
+            <label
+              htmlFor="verify-eval-notes"
+              style={{
+                display: 'block',
+                fontSize: '12px',
+                fontWeight: 700,
+                color: 'var(--text-main)',
+                marginBottom: '6px',
+              }}
+            >
+              {t('verifyWorkOrder.notesLabel', 'Evaluation Notes (Optional)')}
+            </label>
+            <textarea
+              id="verify-eval-notes"
+              rows={2}
+              className="form-input"
+              value={evaluationNotes}
+              onChange={(e) => setEvaluationNotes(e.target.value)}
+              disabled={submitting}
+              placeholder={t(
+                'verifyWorkOrder.notesPlaceholder',
+                'Add verification notes, rework instructions, or repetition reason...',
+              )}
+              style={{ fontSize: '13px', resize: 'vertical', width: '100%', minHeight: '56px' }}
+            />
           </div>
 
           {/* Outcome Label */}

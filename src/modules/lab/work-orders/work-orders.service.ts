@@ -937,6 +937,13 @@ export class WorkOrdersService {
             },
           },
         },
+        repetitions: {
+          orderBy: { cycleNumber: 'asc' },
+          include: {
+            initiatedBy: { select: { id: true, name: true, email: true } },
+            step1Technician: { select: { id: true, name: true, email: true } },
+          },
+        },
         notesHistory: {
           orderBy: { createdAt: 'desc' },
           include: {
@@ -986,8 +993,102 @@ export class WorkOrdersService {
     }
 
     (workOrder as any).reworkCycles = this.computeReworkCycles(workOrder);
+    (workOrder as any).repetitionCycles = this.computeRepetitionCycles(workOrder);
 
     return workOrder;
+  }
+
+  /**
+   * Synchronize the open WorkOrderRepetition record as processes progress or complete.
+   */
+  private async syncActiveRepetitionProgress(
+    tx: any,
+    workOrderId: string,
+    event: 'STEP_ACTIVE' | 'ALL_STEPS_COMPLETED' | 'VERIFICATION_APPROVED',
+    now: Date,
+    options?: {
+      verificationProcessId?: string;
+      verificationSequence?: number;
+      sortedProcesses?: Array<{ id: string; sequence: number; status: ProcessStatus; endedAt: Date | null }>;
+      allCompleted?: boolean;
+    },
+  ) {
+    const openRep = await tx.workOrderRepetition.findFirst({
+      where: {
+        workOrderId,
+        status: { in: ['Not Started', 'In Progress'] },
+      },
+      orderBy: { cycleNumber: 'desc' },
+    });
+
+    if (!openRep) {
+      if (event === 'ALL_STEPS_COMPLETED') {
+        await tx.workOrder.updateMany({
+          where: { id: workOrderId, repetitionActive: true },
+          data: { repetitionActive: false },
+        });
+      }
+      return;
+    }
+
+    if (event === 'STEP_ACTIVE') {
+      if (openRep.status === 'Not Started') {
+        await tx.workOrderRepetition.update({
+          where: { id: openRep.id },
+          data: { status: 'In Progress' },
+        });
+      }
+      return;
+    }
+
+    if (event === 'ALL_STEPS_COMPLETED') {
+      await tx.workOrderRepetition.update({
+        where: { id: openRep.id },
+        data: {
+          status: 'Completed',
+          completedAt: openRep.completedAt || now,
+        },
+      });
+      await tx.workOrder.updateMany({
+        where: { id: workOrderId, repetitionActive: true },
+        data: { repetitionActive: false },
+      });
+      return;
+    }
+
+    if (event === 'VERIFICATION_APPROVED') {
+      const sortedProcs = options?.sortedProcesses || [];
+      const triggerProc = openRep.triggeringProcessId
+        ? sortedProcs.find((p) => p.id === openRep.triggeringProcessId)
+        : undefined;
+      const triggerSeq = triggerProc ? triggerProc.sequence : null;
+      const verSeq = options?.verificationSequence ?? 0;
+
+      const reachedTriggerStage =
+        Boolean(options?.allCompleted) ||
+        Boolean(openRep.triggeringProcessId && options?.verificationProcessId === openRep.triggeringProcessId) ||
+        (triggerSeq !== null && verSeq >= triggerSeq);
+
+      if (reachedTriggerStage) {
+        const lastCompletedBeforeVerif = [...sortedProcs]
+          .filter((p) => p.sequence < verSeq && p.status === ProcessStatus.COMPLETED && p.endedAt)
+          .sort((a, b) => new Date(b.endedAt!).getTime() - new Date(a.endedAt!).getTime())[0];
+
+        await tx.workOrderRepetition.update({
+          where: { id: openRep.id },
+          data: {
+            status: 'Completed',
+            completedAt: openRep.completedAt || lastCompletedBeforeVerif?.endedAt || now,
+            approvedAt: openRep.approvedAt || now,
+          },
+        });
+
+        await tx.workOrder.updateMany({
+          where: { id: workOrderId, repetitionActive: true },
+          data: { repetitionActive: false },
+        });
+      }
+    }
   }
 
   /**
@@ -1027,20 +1128,36 @@ export class WorkOrdersService {
         const stageMatch = (log.notes || '').match(/in stage:\s*([^\.]+)/i);
         const triggeringStage = stageMatch ? stageMatch[1].trim() : 'External Verification';
 
-        // Find the next COMPLETE log on this process after this rework log
+        // Find any interrupting boundary (subsequent rework or full repetition) after this rework log
         const logTime = new Date(log.timestamp).getTime();
+        const nextBoundaryLog = logs.slice(i + 1).find((l) => {
+          const lTime = new Date(l.timestamp).getTime();
+          return (
+            lTime >= logTime &&
+            (l.action === 'REWORK_ASSIGNED' ||
+              l.action === 'REPETITION_RESET' ||
+              /rework cycle/i.test(l.notes || '') ||
+              /rework initiated/i.test(l.notes || '') ||
+              /repetition (?:cycle #\d+ )?initiated/i.test(l.notes || ''))
+          );
+        });
+        const boundaryTime = nextBoundaryLog ? new Date(nextBoundaryLog.timestamp).getTime() : null;
+
+        // Find the next COMPLETE log on this process after this rework log (before any boundary)
         const nextCompleteLog = logs.slice(i + 1).find((l) => {
           const lTime = new Date(l.timestamp).getTime();
-          return lTime >= logTime && l.action === 'COMPLETE';
+          return lTime >= logTime && l.action === 'COMPLETE' && (!boundaryTime || lTime <= boundaryTime);
         });
+
+        const isSupersededWithoutComplete = !nextCompleteLog && Boolean(nextBoundaryLog);
 
         const completionDateTime = nextCompleteLog
           ? nextCompleteLog.timestamp
-          : proc.status === ProcessStatus.COMPLETED && !proc.reworkActive && proc.endedAt
+          : !isSupersededWithoutComplete && proc.status === ProcessStatus.COMPLETED && !proc.reworkActive && proc.endedAt
           ? proc.endedAt
           : null;
 
-        // Check for subsequent approval in verification steps
+        // Check for subsequent approval in verification steps (before any interrupting boundary)
         let approvalDateTime: any = null;
         if (completionDateTime) {
           const compTime = new Date(completionDateTime).getTime();
@@ -1052,11 +1169,14 @@ export class WorkOrdersService {
               vProc.sequence > proc.sequence
             ) {
               const vLogs = Array.isArray(vProc.activityLogs) ? vProc.activityLogs : [];
-              const approvedLog = vLogs.find(
-                (vl: any) =>
+              const approvedLog = vLogs.find((vl: any) => {
+                const vTime = new Date(vl.timestamp).getTime();
+                return (
                   vl.action === 'VERIFICATION_APPROVED' &&
-                  new Date(vl.timestamp).getTime() >= compTime,
-              );
+                  vTime >= compTime &&
+                  (!boundaryTime || vTime <= boundaryTime)
+                );
+              });
               if (approvedLog) {
                 approvalDateTime = approvedLog.timestamp;
                 break;
@@ -1067,9 +1187,9 @@ export class WorkOrdersService {
 
         // Determine status
         let status = 'Not Started';
-        if (approvalDateTime) {
-          status = 'Completed';
-        } else if (completionDateTime) {
+        if (isSupersededWithoutComplete) {
+          status = 'Superseded';
+        } else if (approvalDateTime || completionDateTime) {
           status = 'Completed';
         } else if (proc.status === ProcessStatus.IN_PROGRESS || proc.status === ProcessStatus.PAUSED) {
           status = 'In Progress';
@@ -1127,6 +1247,206 @@ export class WorkOrdersService {
     );
 
     return cycles;
+  }
+
+  /**
+   * Compute structured repetition cycle audit trail entries for a work order
+   * (reads persisted WorkOrderRepetition rows with legacy fallback reconstruction from ProcessActivityLog)
+   */
+  computeRepetitionCycles(workOrder: any) {
+    if (!workOrder) return [];
+
+    const sortedProcs = Array.isArray(workOrder.processes)
+      ? [...workOrder.processes].sort((a, b) => a.sequence - b.sequence)
+      : [];
+    const step1 = sortedProcs[0];
+    const anyStepActiveOrDone = sortedProcs.some(
+      (p) =>
+        p.status === ProcessStatus.IN_PROGRESS ||
+        p.status === ProcessStatus.PAUSED ||
+        p.status === ProcessStatus.COMPLETED,
+    );
+
+    if (Array.isArray(workOrder.repetitions) && workOrder.repetitions.length > 0) {
+      return [...workOrder.repetitions]
+        .sort((a, b) => (a.cycleNumber || 0) - (b.cycleNumber || 0))
+        .map((rep) => {
+          let effectiveStatus = rep.status || 'Not Started';
+          if (effectiveStatus === 'Not Started' && anyStepActiveOrDone) {
+            effectiveStatus = 'In Progress';
+          }
+          return {
+            id: rep.id,
+            cycleNumber: rep.cycleNumber,
+            initiatedBy: rep.initiatedBy?.name || 'Admin',
+            initiatedById: rep.initiatedById || rep.initiatedBy?.id || null,
+            initiationDateTime: rep.initiatedAt
+              ? new Date(rep.initiatedAt).toISOString()
+              : new Date().toISOString(),
+            triggeringStage: rep.triggeringStage || 'Verification',
+            triggeringProcessId: rep.triggeringProcessId || null,
+            step1ProcessName: rep.step1ProcessName || step1?.processName || null,
+            step1Technician: rep.step1Technician?.name || step1?.technician?.name || '—',
+            step1TechnicianId: rep.step1TechnicianId || step1?.technicianId || null,
+            notes: rep.notes || null,
+            completionDateTime: rep.completedAt ? new Date(rep.completedAt).toISOString() : null,
+            approvalDateTime: rep.approvedAt ? new Date(rep.approvedAt).toISOString() : null,
+            status: effectiveStatus,
+          };
+        });
+    }
+
+    // Legacy fallback: Reconstruct from REPETITION_RESET activity logs (deduplicated per repetition event)
+    const eventMap = new Map<string, any>();
+    for (const proc of sortedProcs) {
+      const logs = Array.isArray(proc.activityLogs) ? proc.activityLogs : [];
+      for (const log of logs) {
+        const rawNotes = (log.notes || '').trim();
+        const isRepAction =
+          log.action === 'REPETITION_RESET' ||
+          /repetition(?:\s+cycle\s+#\d+)?\s+initiated/i.test(rawNotes);
+        if (!isRepAction) continue;
+
+        const match = rawNotes.match(
+          /^Repetition(?:\s+cycle\s+#(\d+))?\s+initiated by (.*?) from verification stage:\s*([^\.]+)\.?(?:\s*Note:\s*(.*))?$/i,
+        );
+        const parsedCycle = match && match[1] ? parseInt(match[1], 10) : null;
+        const initiatedBy = log.user?.name || (match ? match[2].trim() : 'Admin');
+        const triggeringStage = match ? match[3].trim() : 'Verification';
+        const noteExtra = match && match[4] ? match[4].trim() : null;
+
+        const tsBucket = Math.floor(new Date(log.timestamp).getTime() / 1000);
+        const dedupeKey = `${tsBucket}|${triggeringStage}`;
+
+        if (!eventMap.has(dedupeKey)) {
+          eventMap.set(dedupeKey, {
+            parsedCycle,
+            initiatedBy,
+            initiatedById: log.userId || log.user?.id || null,
+            initiationDateTime: new Date(log.timestamp).toISOString(),
+            triggeringStage,
+            notes: noteExtra,
+            timestampMs: new Date(log.timestamp).getTime(),
+          });
+        }
+      }
+    }
+
+    const events = Array.from(eventMap.values()).sort((a, b) => a.timestampMs - b.timestampMs);
+
+    if (events.length === 0) {
+      if ((workOrder.repetitionCount && workOrder.repetitionCount > 0) || workOrder.repetitionActive) {
+        return [
+          {
+            cycleNumber: workOrder.repetitionCount || 1,
+            initiatedBy: 'Admin',
+            initiatedById: null,
+            initiationDateTime: workOrder.updatedAt
+              ? new Date(workOrder.updatedAt).toISOString()
+              : new Date().toISOString(),
+            triggeringStage: 'Verification',
+            triggeringProcessId: null,
+            step1ProcessName: step1?.processName || null,
+            step1Technician: step1?.technician?.name || '—',
+            step1TechnicianId: step1?.technicianId || null,
+            notes: null,
+            completionDateTime:
+              workOrder.status === WorkOrderStatus.COMPLETED && workOrder.updatedAt
+                ? new Date(workOrder.updatedAt).toISOString()
+                : null,
+            approvalDateTime: null,
+            status:
+              workOrder.status === WorkOrderStatus.COMPLETED
+                ? 'Completed'
+                : anyStepActiveOrDone
+                ? 'In Progress'
+                : 'Not Started',
+          },
+        ];
+      }
+      return [];
+    }
+
+    return events.map((ev, idx) => {
+      const nextEvTime = events[idx + 1] ? events[idx + 1].timestampMs : null;
+
+      // Find triggering verification step and subsequent VERIFICATION_APPROVED within window
+      let approvalDateTime: string | null = null;
+      const matchingVerifProcs = sortedProcs.filter(
+        (p) =>
+          (p.isVerification ||
+            p.processType === ProcessType.INTERNAL_VERIFICATION ||
+            p.processType === ProcessType.EXTERNAL_VERIFICATION) &&
+          p.processName === ev.triggeringStage,
+      );
+
+      for (const vProc of matchingVerifProcs) {
+        const vLogs = Array.isArray(vProc.activityLogs)
+          ? [...vProc.activityLogs].sort(
+              (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
+            )
+          : [];
+        const approved = vLogs.find((vl) => {
+          const t = new Date(vl.timestamp).getTime();
+          return vl.action === 'VERIFICATION_APPROVED' && t >= ev.timestampMs && (!nextEvTime || t <= nextEvTime);
+        });
+        if (approved) {
+          approvalDateTime = new Date(approved.timestamp).toISOString();
+          break;
+        }
+      }
+
+      // Find latest COMPLETE log in window (up to approval or next repetition)
+      const upperBound = approvalDateTime
+        ? new Date(approvalDateTime).getTime()
+        : nextEvTime;
+      let latestCompleteMs: number | null = null;
+      for (const proc of sortedProcs) {
+        if (
+          proc.isVerification ||
+          proc.processType === ProcessType.INTERNAL_VERIFICATION ||
+          proc.processType === ProcessType.EXTERNAL_VERIFICATION
+        ) {
+          continue;
+        }
+        const logs = Array.isArray(proc.activityLogs) ? proc.activityLogs : [];
+        for (const l of logs) {
+          const t = new Date(l.timestamp).getTime();
+          if (l.action === 'COMPLETE' && t >= ev.timestampMs && (!upperBound || t <= upperBound)) {
+            if (!latestCompleteMs || t > latestCompleteMs) {
+              latestCompleteMs = t;
+            }
+          }
+        }
+      }
+
+      let status: 'Completed' | 'In Progress' | 'Not Started' | 'Superseded' = 'Not Started';
+      if (approvalDateTime) {
+        status = 'Completed';
+      } else if (nextEvTime) {
+        status = 'Superseded';
+      } else if (workOrder.status === WorkOrderStatus.COMPLETED) {
+        status = 'Completed';
+      } else if (anyStepActiveOrDone) {
+        status = 'In Progress';
+      }
+
+      return {
+        cycleNumber: ev.parsedCycle || idx + 1,
+        initiatedBy: ev.initiatedBy,
+        initiatedById: ev.initiatedById,
+        initiationDateTime: ev.initiationDateTime,
+        triggeringStage: ev.triggeringStage,
+        triggeringProcessId: matchingVerifProcs[0]?.id || null,
+        step1ProcessName: step1?.processName || null,
+        step1Technician: step1?.technician?.name || '—',
+        step1TechnicianId: step1?.technicianId || null,
+        notes: ev.notes,
+        completionDateTime: latestCompleteMs ? new Date(latestCompleteMs).toISOString() : null,
+        approvalDateTime,
+        status,
+      };
+    });
   }
 
   /**
@@ -1706,6 +2026,13 @@ export class WorkOrdersService {
         } else if (anyInProgress && (workOrder.status === WorkOrderStatus.ASSIGNED || workOrder.status === WorkOrderStatus.CREATED)) {
           updateData.status = WorkOrderStatus.IN_PROGRESS;
         }
+
+        if (allCompleted) {
+          updateData.repetitionActive = false;
+          await this.syncActiveRepetitionProgress(tx, id, 'ALL_STEPS_COMPLETED', now);
+        } else if (anyInProgress) {
+          await this.syncActiveRepetitionProgress(tx, id, 'STEP_ACTIVE', now);
+        }
       }
 
       // Update work order fields
@@ -1864,6 +2191,8 @@ export class WorkOrdersService {
             notes: true,
             status: true,
             deliveryDate: true,
+            repetitionCount: true,
+            repetitionActive: true,
             createdAt: true,
             prosthesisType: { select: { id: true, name: true } },
             doctor: { select: { id: true, name: true, clinicName: true } },
@@ -1937,6 +2266,8 @@ export class WorkOrdersService {
           isReadyToStart,
           reworkActive: Boolean(ap.reworkActive),
           reworkCount: ap.reworkCount || 0,
+          repetitionActive: Boolean(wo.repetitionActive),
+          repetitionCount: wo.repetitionCount || 0,
           doctorName: wo.doctor?.name,
           clinicName: wo.doctor?.clinicName,
           createdAt: wo.createdAt,
@@ -2016,6 +2347,8 @@ export class WorkOrdersService {
           deliveryDate: true,
           status: true,
           qrToken: true,
+          repetitionCount: true,
+          repetitionActive: true,
           createdAt: true,
           updatedAt: true,
           doctor: { select: { id: true, name: true, clinicName: true, email: true, phone: true } },
@@ -2172,6 +2505,8 @@ export class WorkOrdersService {
           timestamp: now,
         },
       });
+
+      await this.syncActiveRepetitionProgress(tx, workOrderId, 'STEP_ACTIVE', now);
     });
 
     await this.auditService.log({
@@ -2394,6 +2729,8 @@ export class WorkOrdersService {
           timestamp: now,
         },
       });
+
+      await this.syncActiveRepetitionProgress(tx, workOrderId, 'STEP_ACTIVE', now);
     });
 
     await this.auditService.log({
@@ -2532,9 +2869,11 @@ export class WorkOrdersService {
       if (remainingIncomplete.length === 0) {
         await tx.workOrder.update({
           where: { id: workOrderId },
-          data: { status: WorkOrderStatus.COMPLETED },
+          data: { status: WorkOrderStatus.COMPLETED, repetitionActive: false },
         });
+        await this.syncActiveRepetitionProgress(tx, workOrderId, 'ALL_STEPS_COMPLETED', now);
       } else {
+        await this.syncActiveRepetitionProgress(tx, workOrderId, 'STEP_ACTIVE', now);
         // Find the next incomplete step in sequence
         const sortedProcs = [...workOrder.processes].sort((a, b) => a.sequence - b.sequence);
         const nextIncomplete = sortedProcs.find(
@@ -2915,6 +3254,8 @@ export class WorkOrdersService {
             isReadyToStart,
             reworkActive: Boolean(p.reworkActive),
             reworkCount: p.reworkCount || 0,
+            repetitionActive: Boolean(wo.repetitionActive),
+            repetitionCount: wo.repetitionCount || 0,
             startedAt: p.startedAt,
             totalActiveDuration: p.totalActiveDuration,
             deliveryDate: wo.deliveryDate,
@@ -3002,6 +3343,8 @@ export class WorkOrdersService {
             doctorName: wo.doctor?.name || null,
             doctorType: docType,
             prosthesisName: wo.prosthesisType?.name || null,
+            repetitionActive: Boolean(wo.repetitionActive),
+            repetitionCount: wo.repetitionCount || 0,
             startedAt: currentStep.startedAt,
             totalActiveDuration: currentStep.totalActiveDuration,
           });
@@ -3033,6 +3376,8 @@ export class WorkOrdersService {
             technicianName: readyStep.technician?.name || null,
             technicianId: readyStep.technicianId || null,
             isAssignedToMe: readyStep.technicianId === actor.id,
+            repetitionActive: Boolean(wo.repetitionActive),
+            repetitionCount: wo.repetitionCount || 0,
           });
         }
       }
@@ -3198,6 +3543,16 @@ export class WorkOrdersService {
             },
           });
         }
+
+        const stillIncompleteAfterSuccess = workOrder.processes.filter(
+          (p) => p.id !== processId && p.status !== ProcessStatus.COMPLETED,
+        );
+        await this.syncActiveRepetitionProgress(tx, workOrderId, 'VERIFICATION_APPROVED', now, {
+          verificationProcessId: processId,
+          verificationSequence: verificationProcess.sequence,
+          sortedProcesses: sortedProcs,
+          allCompleted: stillIncompleteAfterSuccess.length === 0,
+        });
       });
 
       // Notify next technician
@@ -3229,8 +3584,19 @@ export class WorkOrdersService {
       // Reset ALL processes to NOT_STARTED, restart from Step 1 (replacing inactive assignees with active branch default)
       const defaultAdmin = await this.findBranchDefaultAdmin(tenantId, workOrder.branchId);
       const resetAssigneeByProcessId = new Map<string, string | null>();
+      const newRepetitionCount = (workOrder.repetitionCount || 0) + 1;
+      const step1 = sortedProcs[0];
+      const repNote = dto.notes?.trim() || '';
 
       await this.prisma.$transaction(async (tx) => {
+        await tx.workOrderRepetition.updateMany({
+          where: {
+            workOrderId,
+            status: { in: ['Not Started', 'In Progress'] },
+          },
+          data: { status: 'Superseded' },
+        });
+
         for (const proc of sortedProcs) {
           const activeTechId = await this.resolveActiveFallbackAssignee(
             tx,
@@ -3262,20 +3628,42 @@ export class WorkOrdersService {
               workOrderProcessId: proc.id,
               userId: actor.id,
               action: 'REPETITION_RESET',
-              notes: `Repetition initiated by ${actor.name || 'Admin'} from verification stage: ${verificationProcess.processName}.`,
+              notes: `Repetition cycle #${newRepetitionCount} initiated by ${actor.name || 'Admin'} from verification stage: ${verificationProcess.processName}.${repNote ? ' Note: ' + repNote : ''}`,
               timestamp: now,
             },
           });
         }
 
+        const step1TechId = step1
+          ? (resetAssigneeByProcessId.get(step1.id) ?? step1.technicianId ?? null)
+          : null;
+
+        await tx.workOrderRepetition.create({
+          data: {
+            workOrderId,
+            cycleNumber: newRepetitionCount,
+            triggeringProcessId: verificationProcess.id,
+            triggeringStage: verificationProcess.processName,
+            initiatedById: actor.id,
+            step1ProcessName: step1?.processName || null,
+            step1TechnicianId: step1TechId,
+            notes: repNote || null,
+            status: 'Not Started',
+            initiatedAt: now,
+          },
+        });
+
         await tx.workOrder.update({
           where: { id: workOrderId },
-          data: { status: WorkOrderStatus.IN_PROGRESS },
+          data: {
+            status: WorkOrderStatus.IN_PROGRESS,
+            repetitionCount: newRepetitionCount,
+            repetitionActive: true,
+          },
         });
       });
 
       // Notify Step 1 active technician
-      const step1 = sortedProcs[0];
       const step1AssigneeId = step1 ? (resetAssigneeByProcessId.get(step1.id) ?? step1.technicianId) : null;
       if (step1 && step1AssigneeId) {
         try {
@@ -3293,6 +3681,7 @@ export class WorkOrdersService {
               processId: step1.id,
               step1: step1.processName,
               actorName: actor.name || 'Admin',
+              cycleNumber: newRepetitionCount,
             },
           });
         } catch (err) {
@@ -3314,6 +3703,7 @@ export class WorkOrdersService {
         workOrderId,
         outcome: dto.outcome,
         notes: dto.notes,
+        ...(dto.outcome === 'REPETITION' ? { cycleNumber: (workOrder.repetitionCount || 0) + 1 } : {}),
       },
     });
 

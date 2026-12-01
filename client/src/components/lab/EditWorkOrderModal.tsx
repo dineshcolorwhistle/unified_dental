@@ -67,6 +67,7 @@ interface EditWorkOrderModalProps {
   reworkMode?: boolean;
   reworkVerificationProcessId?: string | null;
   reworkProcessStageName?: string;
+  initialReworkNotes?: string;
 }
 
 export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
@@ -78,6 +79,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
   reworkMode = false,
   reworkVerificationProcessId,
   reworkProcessStageName,
+  initialReworkNotes = '',
 }) => {
   const { t } = useTranslation();
   const { toast } = useToast();
@@ -87,6 +89,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
   // Active Tab: 1 (Order Details), 2 (Process Steps), 3 (Payments)
   const [activeTab, setActiveTab] = useState<1 | 2 | 3>(reworkMode ? 2 : (initialTab || 1));
   const [reworkSelectedProcessIds, setReworkSelectedProcessIds] = useState<string[]>([]);
+  const [reworkNotes, setReworkNotes] = useState<string>(initialReworkNotes);
 
   // Fresh data & Reference data
   const [loadingFresh, setLoadingFresh] = useState(false);
@@ -174,6 +177,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
     if (isOpen && workOrder) {
       setActiveTab(reworkMode ? 2 : (initialTab || 1));
       setReworkSelectedProcessIds([]);
+      setReworkNotes(initialReworkNotes || '');
       setErrors({});
       setShowAddProcess(false);
       setNewProcessId('');
@@ -693,6 +697,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
       await workOrderService.initiateRework(workOrder.id, {
         processIds: reworkSelectedProcessIds,
         verificationProcessId: reworkVerificationProcessId || undefined,
+        notes: reworkNotes.trim() || undefined,
       });
       toast.success(t('rework.initiateSuccess', 'Rework initiated successfully.'));
       onSuccess();
@@ -997,7 +1002,55 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
             </p>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+            {workOrder.repetitionActive && (
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  padding: '4px 10px',
+                  borderRadius: '999px',
+                  fontSize: '11px',
+                  fontWeight: 800,
+                  backgroundColor: 'rgba(139, 92, 246, 0.12)',
+                  color: '#7c3aed',
+                  border: '1px solid rgba(139, 92, 246, 0.3)',
+                }}
+              >
+                <RotateCcw size={11} />
+                <span>
+                  {t('repetition.activeAlertTitle', {
+                    count: workOrder.repetitionCount || 1,
+                    defaultValue: `Repetition Active (Cycle #${workOrder.repetitionCount || 1})`,
+                  })}
+                </span>
+              </span>
+            )}
+            {!workOrder.repetitionActive && (workOrder.repetitionCount || 0) > 0 && (
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  padding: '4px 10px',
+                  borderRadius: '999px',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  backgroundColor: 'rgba(139, 92, 246, 0.1)',
+                  color: '#7c3aed',
+                  border: '1px solid rgba(139, 92, 246, 0.25)',
+                }}
+              >
+                <RotateCcw size={11} />
+                <span>
+                  {t('repetition.repeatedBadge', {
+                    count: workOrder.repetitionCount,
+                    defaultValue: `Repeated (${workOrder.repetitionCount}x)`,
+                  })}
+                </span>
+              </span>
+            )}
             {/* WO Status in Top-Right Corner */}
             {(() => {
               const statusCfg = getWorkOrderStatusBadge(workOrder.status);
@@ -1683,7 +1736,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                     <div
                       style={{
                         display: 'flex',
-                        alignItems: 'center',
+                        flexDirection: 'column',
                         gap: '10px',
                         padding: '12px 16px',
                         borderRadius: '10px',
@@ -1692,9 +1745,34 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                         color: 'var(--rose-600)',
                       }}
                     >
-                      <AlertCircle size={18} style={{ flexShrink: 0 }} />
-                      <div style={{ fontSize: '13px', fontWeight: 600 }}>
-                        {t('rework.selectStepsInstruction', 'Select the completed production steps that require rework. Technicians will be notified to redo the selected steps.')}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <AlertCircle size={18} style={{ flexShrink: 0 }} />
+                        <div style={{ fontSize: '13px', fontWeight: 600 }}>
+                          {t('rework.selectStepsInstruction', 'Select the completed production steps that require rework. Technicians will be notified to redo the selected steps.')}
+                        </div>
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="edit-wo-rework-notes"
+                          style={{
+                            display: 'block',
+                            fontSize: '11px',
+                            fontWeight: 700,
+                            color: 'var(--rose-600)',
+                            marginBottom: '4px',
+                          }}
+                        >
+                          {t('rework.notesLabel', 'Rework Notes (Optional)')}
+                        </label>
+                        <input
+                          id="edit-wo-rework-notes"
+                          type="text"
+                          className="form-input"
+                          value={reworkNotes}
+                          onChange={(e) => setReworkNotes(e.target.value)}
+                          placeholder={t('rework.notesPlaceholder', 'Specify what needs to be corrected...')}
+                          style={{ fontSize: '13px', backgroundColor: 'var(--bg-card)' }}
+                        />
                       </div>
                     </div>
                   )}

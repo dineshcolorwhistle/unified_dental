@@ -38,7 +38,7 @@ export function formatAuditLog(
 
   const isRepetitionAction =
     action === 'REPETITION_RESET' ||
-    /repetition initiated/i.test(rawNotes);
+    /repetition(?:\s+cycle\s+#\d+)?\s+initiated/i.test(rawNotes);
 
   const isRework = isReworkAction || isRepetitionAction;
 
@@ -178,22 +178,41 @@ export function formatAuditLog(
         });
       }
       // K. "Repetition initiated by Admin from verification stage: Internal."
+      //    or "Repetition cycle #1 initiated by Admin from verification stage: Internal. Note: ..."
       else {
         const repMatch = rawNotes.match(
-          /^Repetition initiated by (.*?) from verification stage:\s*([^\.]+)\.?$/i,
+          /^Repetition(?:\s+cycle\s+#(\d+))?\s+initiated by (.*?) from verification stage:\s*([^\.]+)\.?(?:\s*Note:\s*(.*))?$/i,
         );
         if (repMatch) {
-          const initiator = repMatch[1].trim();
-          let stage = repMatch[2].trim();
+          const cycle = repMatch[1];
+          const initiator = repMatch[2].trim();
+          let stage = repMatch[3].trim();
+          const noteExtra = repMatch[4] ? repMatch[4].trim() : '';
           if (isSpanish) {
             if (/^internal$/i.test(stage)) stage = 'Interna';
             if (/^external$/i.test(stage)) stage = 'Externa';
           }
-          notesText = t('technician.auditLog.notes.repetitionCycleInitiated', {
-            initiator,
-            stage,
-            defaultValue: `Repetition initiated by ${initiator} from verification stage: ${stage}.`,
-          });
+          const noteFragment = noteExtra
+            ? isSpanish
+              ? ` Nota: ${noteExtra}`
+              : ` Note: ${noteExtra}`
+            : '';
+
+          if (cycle) {
+            notesText = t('technician.auditLog.notes.repetitionCycleNumbered', {
+              cycle,
+              initiator,
+              stage,
+              note: noteFragment,
+              defaultValue: `Repetition cycle #${cycle} initiated by ${initiator} from verification stage: ${stage}.${noteFragment}`,
+            });
+          } else {
+            notesText = t('technician.auditLog.notes.repetitionCycleInitiated', {
+              initiator,
+              stage,
+              defaultValue: `Repetition initiated by ${initiator} from verification stage: ${stage}.`,
+            });
+          }
         }
         // L. "Verification approved by Admin."
         else {
@@ -297,20 +316,36 @@ export function extractReworkCycles(workOrder: any) {
       const stageMatch = (log.notes || '').match(/in stage:\s*([^\.]+)/i);
       const triggeringStage = stageMatch ? stageMatch[1].trim() : 'External Verification';
 
-      // Find the next COMPLETE log on this process after this rework log
+      // Find any interrupting boundary (subsequent rework or full repetition) after this rework log
       const logTime = new Date(log.timestamp).getTime();
+      const nextBoundaryLog = logs.slice(i + 1).find((l: any) => {
+        const lTime = new Date(l.timestamp).getTime();
+        return (
+          lTime >= logTime &&
+          (l.action === 'REWORK_ASSIGNED' ||
+            l.action === 'REPETITION_RESET' ||
+            /rework cycle/i.test(l.notes || '') ||
+            /rework initiated/i.test(l.notes || '') ||
+            /repetition(?:\s+cycle\s+#\d+)?\s+initiated/i.test(l.notes || ''))
+        );
+      });
+      const boundaryTime = nextBoundaryLog ? new Date(nextBoundaryLog.timestamp).getTime() : null;
+
+      // Find the next COMPLETE log on this process after this rework log (before any boundary)
       const nextCompleteLog = logs.slice(i + 1).find((l: any) => {
         const lTime = new Date(l.timestamp).getTime();
-        return lTime >= logTime && l.action === 'COMPLETE';
+        return lTime >= logTime && l.action === 'COMPLETE' && (!boundaryTime || lTime <= boundaryTime);
       });
+
+      const isSupersededWithoutComplete = !nextCompleteLog && Boolean(nextBoundaryLog);
 
       const completionDateTime = nextCompleteLog
         ? nextCompleteLog.timestamp
-        : proc.status === 'COMPLETED' && !proc.reworkActive && proc.endedAt
+        : !isSupersededWithoutComplete && proc.status === 'COMPLETED' && !proc.reworkActive && proc.endedAt
         ? proc.endedAt
         : null;
 
-      // Check for subsequent approval in verification steps
+      // Check for subsequent approval in verification steps (before any boundary)
       let approvalDateTime: any = null;
       if (completionDateTime) {
         const compTime = new Date(completionDateTime).getTime();
@@ -322,11 +357,14 @@ export function extractReworkCycles(workOrder: any) {
             (vProc.sequence || 0) > (proc.sequence || 0)
           ) {
             const vLogs = Array.isArray(vProc.activityLogs) ? vProc.activityLogs : [];
-            const approvedLog = vLogs.find(
-              (vl: any) =>
+            const approvedLog = vLogs.find((vl: any) => {
+              const vTime = new Date(vl.timestamp).getTime();
+              return (
                 vl.action === 'VERIFICATION_APPROVED' &&
-                new Date(vl.timestamp).getTime() >= compTime,
-            );
+                vTime >= compTime &&
+                (!boundaryTime || vTime <= boundaryTime)
+              );
+            });
             if (approvedLog) {
               approvalDateTime = approvedLog.timestamp;
               break;
@@ -336,10 +374,10 @@ export function extractReworkCycles(workOrder: any) {
       }
 
       // Determine status
-      let status: 'Completed' | 'In Progress' | 'Not Started' | 'Approved' = 'Not Started';
-      if (approvalDateTime) {
-        status = 'Completed';
-      } else if (completionDateTime) {
+      let status: 'Completed' | 'In Progress' | 'Not Started' | 'Approved' | 'Superseded' = 'Not Started';
+      if (isSupersededWithoutComplete) {
+        status = 'Superseded';
+      } else if (approvalDateTime || completionDateTime) {
         status = 'Completed';
       } else if (proc.status === 'IN_PROGRESS' || proc.status === 'PAUSED') {
         status = 'In Progress';
@@ -397,4 +435,166 @@ export function extractReworkCycles(workOrder: any) {
   );
 
   return cycles;
+}
+
+/**
+ * Extract or compute structured repetition cycle audit trail entries for a work order on the client.
+ */
+export function extractRepetitionCycles(workOrder: any) {
+  if (!workOrder) return [];
+  if (Array.isArray(workOrder.repetitionCycles) && workOrder.repetitionCycles.length > 0) {
+    return workOrder.repetitionCycles;
+  }
+  if (!Array.isArray(workOrder.processes)) return [];
+
+  const sortedProcs = [...workOrder.processes].sort(
+    (a: any, b: any) => (a.sequence || 0) - (b.sequence || 0),
+  );
+  const step1 = sortedProcs[0];
+  const anyStepActiveOrDone = sortedProcs.some(
+    (p: any) => p.status === 'IN_PROGRESS' || p.status === 'PAUSED' || p.status === 'COMPLETED',
+  );
+
+  const eventMap = new Map<string, any>();
+  for (const proc of sortedProcs) {
+    const logs = Array.isArray(proc.activityLogs) ? proc.activityLogs : [];
+    for (const log of logs) {
+      const rawNotes = (log.notes || '').trim();
+      const isRepAction =
+        log.action === 'REPETITION_RESET' ||
+        /repetition(?:\s+cycle\s+#\d+)?\s+initiated/i.test(rawNotes);
+      if (!isRepAction) continue;
+
+      const match = rawNotes.match(
+        /^Repetition(?:\s+cycle\s+#(\d+))?\s+initiated by (.*?) from verification stage:\s*([^\.]+)\.?(?:\s*Note:\s*(.*))?$/i,
+      );
+      const parsedCycle = match && match[1] ? parseInt(match[1], 10) : null;
+      const initiatedBy = log.user?.name || (match ? match[2].trim() : 'Admin');
+      const triggeringStage = match ? match[3].trim() : 'Verification';
+      const noteExtra = match && match[4] ? match[4].trim() : null;
+
+      const tsBucket = Math.floor(new Date(log.timestamp).getTime() / 1000);
+      const dedupeKey = `${tsBucket}|${triggeringStage}`;
+
+      if (!eventMap.has(dedupeKey)) {
+        eventMap.set(dedupeKey, {
+          parsedCycle,
+          initiatedBy,
+          initiatedById: log.userId || log.user?.id || null,
+          initiationDateTime: new Date(log.timestamp).toISOString(),
+          triggeringStage,
+          notes: noteExtra,
+          timestampMs: new Date(log.timestamp).getTime(),
+        });
+      }
+    }
+  }
+
+  const events = Array.from(eventMap.values()).sort((a, b) => a.timestampMs - b.timestampMs);
+
+  if (events.length === 0) {
+    if ((workOrder.repetitionCount && workOrder.repetitionCount > 0) || workOrder.repetitionActive) {
+      return [
+        {
+          cycleNumber: workOrder.repetitionCount || 1,
+          initiatedBy: 'Admin',
+          initiatedById: null,
+          initiationDateTime: workOrder.updatedAt || new Date().toISOString(),
+          triggeringStage: 'Verification',
+          triggeringProcessId: null,
+          step1ProcessName: step1?.processName || null,
+          step1Technician: step1?.technician?.name || '—',
+          step1TechnicianId: step1?.technicianId || null,
+          notes: null,
+          completionDateTime:
+            workOrder.status === 'COMPLETED' && workOrder.updatedAt ? workOrder.updatedAt : null,
+          approvalDateTime: null,
+          status:
+            workOrder.status === 'COMPLETED'
+              ? 'Completed'
+              : anyStepActiveOrDone
+              ? 'In Progress'
+              : 'Not Started',
+        },
+      ];
+    }
+    return [];
+  }
+
+  return events.map((ev, idx) => {
+    const nextEvTime = events[idx + 1] ? events[idx + 1].timestampMs : null;
+
+    let approvalDateTime: string | null = null;
+    const matchingVerifProcs = sortedProcs.filter(
+      (p: any) =>
+        (p.isVerification ||
+          p.processType === 'INTERNAL_VERIFICATION' ||
+          p.processType === 'EXTERNAL_VERIFICATION') &&
+        p.processName === ev.triggeringStage,
+    );
+
+    for (const vProc of matchingVerifProcs) {
+      const vLogs = Array.isArray(vProc.activityLogs)
+        ? [...vProc.activityLogs].sort(
+            (a: any, b: any) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
+          )
+        : [];
+      const approved = vLogs.find((vl: any) => {
+        const t = new Date(vl.timestamp).getTime();
+        return vl.action === 'VERIFICATION_APPROVED' && t >= ev.timestampMs && (!nextEvTime || t <= nextEvTime);
+      });
+      if (approved) {
+        approvalDateTime = new Date(approved.timestamp).toISOString();
+        break;
+      }
+    }
+
+    const upperBound = approvalDateTime ? new Date(approvalDateTime).getTime() : nextEvTime;
+    let latestCompleteMs: number | null = null;
+    for (const proc of sortedProcs) {
+      if (
+        proc.isVerification ||
+        proc.processType === 'INTERNAL_VERIFICATION' ||
+        proc.processType === 'EXTERNAL_VERIFICATION'
+      ) {
+        continue;
+      }
+      const logs = Array.isArray(proc.activityLogs) ? proc.activityLogs : [];
+      for (const l of logs) {
+        const t = new Date(l.timestamp).getTime();
+        if (l.action === 'COMPLETE' && t >= ev.timestampMs && (!upperBound || t <= upperBound)) {
+          if (!latestCompleteMs || t > latestCompleteMs) {
+            latestCompleteMs = t;
+          }
+        }
+      }
+    }
+
+    let status: 'Completed' | 'In Progress' | 'Not Started' | 'Superseded' = 'Not Started';
+    if (approvalDateTime) {
+      status = 'Completed';
+    } else if (nextEvTime) {
+      status = 'Superseded';
+    } else if (workOrder.status === 'COMPLETED') {
+      status = 'Completed';
+    } else if (anyStepActiveOrDone) {
+      status = 'In Progress';
+    }
+
+    return {
+      cycleNumber: ev.parsedCycle || idx + 1,
+      initiatedBy: ev.initiatedBy,
+      initiatedById: ev.initiatedById,
+      initiationDateTime: ev.initiationDateTime,
+      triggeringStage: ev.triggeringStage,
+      triggeringProcessId: matchingVerifProcs[0]?.id || null,
+      step1ProcessName: step1?.processName || null,
+      step1Technician: step1?.technician?.name || '—',
+      step1TechnicianId: step1?.technicianId || null,
+      notes: ev.notes,
+      completionDateTime: latestCompleteMs ? new Date(latestCompleteMs).toISOString() : null,
+      approvalDateTime,
+      status,
+    };
+  });
 }

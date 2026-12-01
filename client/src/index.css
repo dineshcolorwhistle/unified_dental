@@ -3370,6 +3370,14 @@ button {
   overflow-y: auto;
 }
 
+.view-wo-desktop-table {
+  display: block;
+}
+
+.view-wo-mobile-cards {
+  display: none;
+}
+
 @media (max-width: 1024px) {
   .tech-stats-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3377,6 +3385,21 @@ button {
 }
 
 @media (max-width: 767px) {
+  .view-wo-desktop-table {
+    display: none;
+  }
+
+  .view-wo-mobile-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .view-wo-tab-bar button,
+  .modal-tab-bar button {
+    min-height: 42px;
+  }
+
   .tech-desktop-table {
     display: none;
   }

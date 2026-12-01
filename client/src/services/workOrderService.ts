@@ -49,7 +49,24 @@ export interface ReworkCycleItem {
   assignedTechnicianId?: string;
   completionDateTime: string | null;
   approvalDateTime: string | null;
-  status: 'Completed' | 'In Progress' | 'Not Started' | 'Approved';
+  status: 'Completed' | 'In Progress' | 'Not Started' | 'Approved' | 'Superseded';
+}
+
+export interface RepetitionCycleItem {
+  id?: string;
+  cycleNumber: number;
+  initiatedBy: string;
+  initiatedById?: string | null;
+  initiationDateTime: string;
+  triggeringStage: string;
+  triggeringProcessId?: string | null;
+  step1ProcessName?: string | null;
+  step1Technician?: string | null;
+  step1TechnicianId?: string | null;
+  notes?: string | null;
+  completionDateTime: string | null;
+  approvalDateTime: string | null;
+  status: 'Completed' | 'In Progress' | 'Not Started' | 'Superseded';
 }
 
 export interface TechnicianQueueItem {
@@ -70,6 +87,8 @@ export interface TechnicianQueueItem {
   isReadyToStart: boolean;
   reworkActive?: boolean;
   reworkCount?: number;
+  repetitionActive?: boolean;
+  repetitionCount?: number;
   doctorName?: string | null;
   clinicName?: string | null;
   createdAt: string;
@@ -138,6 +157,9 @@ export interface WorkOrderListItem {
   reworkCount?: number;
   reworkActive?: boolean;
   reworkCycles?: ReworkCycleItem[];
+  repetitionCount?: number;
+  repetitionActive?: boolean;
+  repetitionCycles?: RepetitionCycleItem[];
   myProcess?: WorkOrderProcessItem | null;
   createdById: string;
   createdAt: string;
@@ -526,6 +548,8 @@ export interface LabAdminProductionTaskItem {
   isReadyToStart: boolean;
   reworkActive?: boolean;
   reworkCount?: number;
+  repetitionActive?: boolean;
+  repetitionCount?: number;
   startedAt?: string | null;
   totalActiveDuration?: number;
   deliveryDate?: string | null;
@@ -546,6 +570,8 @@ export interface LabAdminInProgressItem {
   technicianName?: string | null;
   technicianId?: string | null;
   isAssignedToMe?: boolean;
+  repetitionActive?: boolean;
+  repetitionCount?: number;
 }
 
 export interface LabAdminVerificationItem {
@@ -562,6 +588,8 @@ export interface LabAdminVerificationItem {
   doctorName?: string | null;
   doctorType?: string | null;
   prosthesisName?: string | null;
+  repetitionActive?: boolean;
+  repetitionCount?: number;
   startedAt?: string | null;
   totalActiveDuration?: number;
 }
