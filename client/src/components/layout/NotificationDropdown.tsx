@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNotifications, NotificationItem } from '../../core/context/NotificationContext';
 import { useAuth } from '../../core/context/AuthContext';
+import { useModule } from '../../core/context/ModuleContext';
 import { Bell, CheckCheck, Clock, Eye, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -8,20 +9,17 @@ import { formatTime } from '../../core/utils/dateUtils';
 import { Tooltip } from '../common/Tooltip';
 import { ViewWorkOrderModal } from '../lab/ViewWorkOrderModal';
 import { TechnicianWorkOrderDetailModal } from '../lab/TechnicianWorkOrderDetailModal';
-import { ViewReminderModal } from '../reminders/ViewReminderModal';
-import { ReminderItem, reminderService } from '../../services/reminderService';
 import api from '../../services/api';
 
 export const NotificationDropdown: React.FC = () => {
-  const { notifications, unreadCount, markAsRead, markAllAsRead, removeNotification, removeAllRead, triggerReminderSync } = useNotifications();
+  const { notifications, unreadCount, markAsRead, markAllAsRead, removeNotification, removeAllRead } = useNotifications();
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { user, isTenantAdmin, isLabAdmin } = useAuth();
+  const { activeModuleMode, setActiveModuleMode, canSwitchModules } = useModule();
   const tenantTz = user?.activeTenant?.settings?.timezone;
   const [open, setOpen] = useState(false);
   const [selectedWorkOrderId, setSelectedWorkOrderId] = useState<string | null>(null);
-  const [selectedReminder, setSelectedReminder] = useState<ReminderItem | null>(null);
-  const [selectedOccurrenceKey, setSelectedOccurrenceKey] = useState<string | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   const isTechnician = Boolean(
@@ -113,11 +111,20 @@ export const NotificationDropdown: React.FC = () => {
     );
   };
 
-  const handleViewReminder = async (notification: NotificationItem) => {
+  const handleViewReminder = (notification: NotificationItem) => {
     if (!notification.readAt) {
       markAsRead(notification.id);
     }
     setOpen(false);
+
+    const targetMod = notification.data?.moduleKey?.toUpperCase?.();
+    if (
+      canSwitchModules &&
+      (targetMod === 'LAB' || targetMod === 'CLINIC') &&
+      targetMod !== activeModuleMode
+    ) {
+      setActiveModuleMode(targetMod);
+    }
 
     const reminderId = notification.data?.reminderId;
     if (!reminderId) {
@@ -125,13 +132,12 @@ export const NotificationDropdown: React.FC = () => {
       return;
     }
 
-    try {
-      const rem = await reminderService.getById(reminderId);
-      setSelectedOccurrenceKey(notification.data?.occurrenceKey || rem.activeOccurrenceKey || null);
-      setSelectedReminder(rem);
-    } catch {
-      navigate(`/reminders?view=${encodeURIComponent(reminderId)}`);
+    const params = new URLSearchParams();
+    params.set('view', reminderId);
+    if (notification.data?.occurrenceKey) {
+      params.set('occurrence', notification.data.occurrenceKey);
     }
+    navigate(`/reminders?${params.toString()}`);
   };
 
   const handleRemove = (e: React.MouseEvent, id: string) => {
@@ -589,10 +595,11 @@ export const NotificationDropdown: React.FC = () => {
                   <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: '4px' }} onClick={(e) => e.stopPropagation()}>
                     {/* View Reminder Icon Button */}
                     {isReminderNotification(n) && (
-                      <Tooltip content={t('reminders.actions.viewAndComplete', 'View & Complete')}>
+                      <Tooltip content={t('reminders.actions.viewReminder', 'View Reminder')}>
                         <button
                           type="button"
                           onClick={() => handleViewReminder(n)}
+                          aria-label={t('reminders.actions.viewReminder', 'View Reminder')}
                           style={{
                             background: 'transparent',
                             border: 'none',
@@ -682,23 +689,6 @@ export const NotificationDropdown: React.FC = () => {
             )}
           </div>
         </div>
-      )}
-
-      {/* Reminder Details & Completion Modal */}
-      {selectedReminder && (
-        <ViewReminderModal
-          isOpen={Boolean(selectedReminder)}
-          onClose={() => {
-            setSelectedReminder(null);
-            setSelectedOccurrenceKey(null);
-          }}
-          reminder={selectedReminder}
-          focusOccurrenceKey={selectedOccurrenceKey}
-          onStatusUpdated={(updated) => {
-            setSelectedReminder(updated);
-            triggerReminderSync();
-          }}
-        />
       )}
 
       {/* Respective Work Order Modal based on User Role */}

@@ -260,6 +260,79 @@ export function generateSchedulePoints(
   return { points, reachedSeriesEnd: reachedDateEnd };
 }
 
+export interface OccurrenceLike {
+  occurrenceKey: string;
+  scheduledAt: Date | string;
+  status: ReminderExecutionStatus | string;
+  completedAt?: Date | string | null;
+  startedAt?: Date | string | null;
+  completions?: Array<{
+    assigneeId: string;
+    completedById?: string | null;
+    completedAt?: Date | string | null;
+  }>;
+}
+
+export interface AssigneeLike {
+  id: string;
+  userId?: string | null;
+  doctorId?: string | null;
+}
+
+/**
+ * Resolves the authoritative execution status of a single occurrence given:
+ * - Current assignees (N assignees)
+ * - Per-assignee completion rows for this occurrence
+ * - Whether scheduled time has been reached (now >= scheduledAtUtc)
+ *
+ * Rules:
+ * - If cancelled -> CANCELLED
+ * - If all assignees completed (or legacy COMPLETED row with 0 per-assignee completion rows) -> COMPLETED
+ * - If >= 1 assignee completed (but < all) OR now >= scheduledAtUtc OR persisted IN_PROGRESS -> IN_PROGRESS
+ * - Otherwise -> PENDING
+ */
+export function resolveOccurrenceEffectiveStatus(
+  occ: OccurrenceLike | undefined,
+  scheduledAtUtc: Date,
+  assignees: AssigneeLike[] | undefined,
+  now: Date = new Date(),
+  isSeriesCancelled = false,
+): 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED' {
+  if (isSeriesCancelled || occ?.status === ReminderExecutionStatus.CANCELLED || occ?.status === 'CANCELLED') {
+    return 'CANCELLED';
+  }
+
+  const currentAssigneeIds = new Set((assignees || []).map((a) => a.id));
+  const totalAssignees = currentAssigneeIds.size;
+  const occCompletions = occ?.completions || [];
+  const completedAssigneeIds = new Set(
+    occCompletions
+      .filter((c) => currentAssigneeIds.has(c.assigneeId))
+      .map((c) => c.assigneeId),
+  );
+
+  // Completed when ALL assigned users complete, or legacy single-user COMPLETED row with no per-assignee records
+  if (
+    (totalAssignees > 0 && completedAssigneeIds.size >= totalAssignees) ||
+    ((occ?.status === ReminderExecutionStatus.COMPLETED || occ?.status === 'COMPLETED') &&
+      occCompletions.length === 0)
+  ) {
+    return 'COMPLETED';
+  }
+
+  // Partial completion OR scheduled time reached -> IN_PROGRESS
+  if (
+    completedAssigneeIds.size > 0 ||
+    now.getTime() >= scheduledAtUtc.getTime() ||
+    occ?.status === ReminderExecutionStatus.IN_PROGRESS ||
+    occ?.status === 'IN_PROGRESS'
+  ) {
+    return 'IN_PROGRESS';
+  }
+
+  return 'PENDING';
+}
+
 export interface ComputedReminderStatusResult {
   computedStatus: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
   isOverdue: boolean;
@@ -274,11 +347,21 @@ export interface ComputedReminderStatusResult {
   isStarted: boolean;
   scheduledAtUtc?: Date;
   targetOccurrences?: number | null;
+  // Actor-specific summary fields when actorId is supplied
+  myAssigneeId?: string | null;
+  myActiveOccurrenceKey?: string | null;
+  myNextScheduledAtUtc?: Date | null;
+  myPendingActionable?: boolean;
+  myCompletedCount?: number;
+  myOverdueCount?: number;
+  myOverdueMinutes?: number;
+  myDueTodayCount?: number;
+  myActiveStatus?: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'WAITING_OTHERS' | 'CANCELLED';
 }
 
 /**
- * Evaluates execution status, overdue state, and next actionable occurrence without
- * ever auto-completing uncompleted reminders when scheduled time passes.
+ * Evaluates execution status, multi-assignee per-occurrence completion, overdue state,
+ * automatic transition to IN_PROGRESS at scheduled time, and actor-specific actionability.
  */
 export function computeReminderStatus(
   reminder: {
@@ -294,29 +377,31 @@ export function computeReminderStatus(
     completedAt?: Date | string | null;
     _count?: { notificationLogs: number };
     notificationLogs?: Array<any>;
-    occurrences?: Array<{
-      occurrenceKey: string;
-      scheduledAt: Date | string;
-      status: ReminderExecutionStatus | string;
-      completedAt?: Date | string | null;
-      startedAt?: Date | string | null;
-    }>;
+    assignees?: AssigneeLike[];
+    occurrences?: OccurrenceLike[];
   },
   tz: string = DEFAULT_TIMEZONE,
   now: Date = new Date(),
+  actorId?: string,
 ): ComputedReminderStatusResult {
   const sentCount =
     reminder.notificationLogs !== undefined
       ? reminder.notificationLogs.length
       : reminder._count?.notificationLogs ?? 0;
 
-  const occMap = new Map<string, { status: string; scheduledAt: Date }>();
+  const occMap = new Map<string, OccurrenceLike>();
   for (const occ of reminder.occurrences || []) {
-    occMap.set(occ.occurrenceKey, {
-      status: String(occ.status),
-      scheduledAt: new Date(occ.scheduledAt),
-    });
+    occMap.set(occ.occurrenceKey, occ);
   }
+
+  const assignees = reminder.assignees || [];
+  const actorAssignee = actorId ? assignees.find((a) => a.userId === actorId) : undefined;
+
+  const didActorCompleteOcc = (occ: OccurrenceLike | undefined, effectiveState: string): boolean => {
+    if (effectiveState === 'COMPLETED') return true;
+    if (!actorAssignee || !occ) return false;
+    return (occ.completions || []).some((c) => c.assigneeId === actorAssignee.id);
+  };
 
   // 1. Manually cancelled / deactivated
   if (!reminder.isActive || reminder.status === ReminderExecutionStatus.CANCELLED || reminder.status === 'CANCELLED') {
@@ -325,23 +410,47 @@ export function computeReminderStatus(
       isOverdue: false,
       overdueMinutes: 0,
       overdueCount: 0,
-      completedCount: Array.from(occMap.values()).filter((o) => o.status === 'COMPLETED').length,
+      completedCount: Array.from(occMap.values()).filter(
+        (o) => resolveOccurrenceEffectiveStatus(o, new Date(o.scheduledAt), assignees, now, false) === 'COMPLETED',
+      ).length,
       sentCount,
       canCancel: false,
       isStarted: sentCount > 0,
       targetOccurrences: reminder.endOccurrences || null,
+      myAssigneeId: actorAssignee?.id || null,
+      myActiveOccurrenceKey: null,
+      myNextScheduledAtUtc: null,
+      myPendingActionable: false,
+      myCompletedCount: 0,
+      myOverdueCount: 0,
+      myOverdueMinutes: 0,
+      myDueTodayCount: 0,
+      myActiveStatus: 'CANCELLED',
     };
   }
 
   const startDateKey = getDateKeyInTz(reminder.startDate, tz);
   const normTime = normalizeReminderTime(reminder.reminderTime);
+  const todayKey = getDateKeyInTz(now, tz);
 
-  // 2. ONE_TIME Reminder — remains PENDING / IN_PROGRESS until explicitly COMPLETED
+  // 2. ONE_TIME Reminder
   if (reminder.recurrence === ReminderRecurrence.ONE_TIME || reminder.recurrence === 'ONE_TIME') {
     const occKey = buildOccurrenceKey(startDateKey, normTime);
     const scheduledAtUtc = computeScheduledUtcForDateKey(startDateKey, normTime, tz);
     const persistedOcc = occMap.get(occKey);
-    const effectiveState = persistedOcc?.status || String(reminder.status || 'PENDING');
+    let effectiveState = resolveOccurrenceEffectiveStatus(
+      persistedOcc,
+      scheduledAtUtc,
+      assignees,
+      now,
+      false,
+    );
+
+    if (!persistedOcc && (reminder.status === ReminderExecutionStatus.COMPLETED || reminder.status === 'COMPLETED')) {
+      effectiveState = 'COMPLETED';
+    }
+
+    const actorDone = didActorCompleteOcc(persistedOcc, effectiveState);
 
     if (effectiveState === 'COMPLETED') {
       return {
@@ -358,17 +467,29 @@ export function computeReminderStatus(
         isStarted: true,
         scheduledAtUtc,
         targetOccurrences: 1,
+        myAssigneeId: actorAssignee?.id || null,
+        myActiveOccurrenceKey: null,
+        myNextScheduledAtUtc: scheduledAtUtc,
+        myPendingActionable: false,
+        myCompletedCount: actorAssignee ? 1 : 0,
+        myOverdueCount: 0,
+        myOverdueMinutes: 0,
+        myDueTodayCount: 0,
+        myActiveStatus: 'COMPLETED',
       };
     }
 
-    const isInProgress = effectiveState === 'IN_PROGRESS';
     const isOverdue = now.getTime() > scheduledAtUtc.getTime();
     const overdueMinutes = isOverdue
       ? Math.max(1, Math.floor((now.getTime() - scheduledAtUtc.getTime()) / 60000))
       : 0;
 
+    const myPendingActionable = Boolean(actorAssignee && !actorDone);
+    const myOverdue = myPendingActionable && isOverdue;
+    const myDueToday = myPendingActionable && startDateKey === todayKey;
+
     return {
-      computedStatus: isInProgress ? 'IN_PROGRESS' : 'PENDING',
+      computedStatus: effectiveState === 'IN_PROGRESS' ? 'IN_PROGRESS' : 'PENDING',
       isOverdue,
       overdueMinutes,
       overdueCount: isOverdue ? 1 : 0,
@@ -378,14 +499,26 @@ export function computeReminderStatus(
       nextScheduledAtUtc: scheduledAtUtc,
       sentCount,
       canCancel: true,
-      isStarted: isInProgress || sentCount > 0 || isOverdue,
+      isStarted: effectiveState === 'IN_PROGRESS' || sentCount > 0 || isOverdue,
       scheduledAtUtc,
       targetOccurrences: 1,
+      myAssigneeId: actorAssignee?.id || null,
+      myActiveOccurrenceKey: myPendingActionable ? occKey : null,
+      myNextScheduledAtUtc: scheduledAtUtc,
+      myPendingActionable,
+      myCompletedCount: actorDone ? 1 : 0,
+      myOverdueCount: myOverdue ? 1 : 0,
+      myOverdueMinutes: myOverdue ? overdueMinutes : 0,
+      myDueTodayCount: myDueToday ? 1 : 0,
+      myActiveStatus: actorDone
+        ? 'WAITING_OTHERS'
+        : effectiveState === 'IN_PROGRESS'
+        ? 'IN_PROGRESS'
+        : 'PENDING',
     };
   }
 
-  // 3. RECURRING Reminder — evaluate occurrences up to +180 days ahead for next/overdue precision
-  const todayKey = getDateKeyInTz(now, tz);
+  // 3. RECURRING Reminder — evaluate occurrences up to +366 days ahead
   const futureHorizonKey = addDaysToDateKey(todayKey, 366);
   const { points, reachedSeriesEnd } = generateSchedulePoints(reminder, tz, futureHorizonKey, 365);
 
@@ -397,9 +530,23 @@ export function computeReminderStatus(
   let activeInProgressKey: string | null = null;
   let nextUpcomingPoint: GeneratedOccurrencePoint | null = null;
 
+  // Actor-specific trackers
+  let myCompletedCount = 0;
+  let myOverdueCount = 0;
+  let myDueTodayCount = 0;
+  let myEarliestOverdueDate: Date | null = null;
+  let myEarliestInProgressPoint: GeneratedOccurrencePoint | null = null;
+  let myFirstUncompletedPoint: GeneratedOccurrencePoint | null = null;
+  let myFirstUncompletedState: 'PENDING' | 'IN_PROGRESS' = 'PENDING';
+
   for (const pt of points) {
     const persisted = occMap.get(pt.occurrenceKey);
-    const state = persisted?.status || 'PENDING';
+    const state = resolveOccurrenceEffectiveStatus(persisted, pt.scheduledAtUtc, assignees, now, false);
+
+    const actorDone = didActorCompleteOcc(persisted, state);
+    if (actorAssignee && actorDone) {
+      myCompletedCount++;
+    }
 
     if (state === 'COMPLETED') {
       completedCount++;
@@ -425,24 +572,43 @@ export function computeReminderStatus(
     } else if (!nextUpcomingPoint) {
       nextUpcomingPoint = pt;
     }
+
+    if (actorAssignee && !actorDone) {
+      if (!myFirstUncompletedPoint) {
+        myFirstUncompletedPoint = pt;
+        myFirstUncompletedState = state === 'IN_PROGRESS' ? 'IN_PROGRESS' : 'PENDING';
+      }
+      if (state === 'IN_PROGRESS' && !myEarliestInProgressPoint) {
+        myEarliestInProgressPoint = pt;
+      }
+      if (pt.scheduledAtUtc.getTime() < now.getTime()) {
+        myOverdueCount++;
+        if (!myEarliestOverdueDate) {
+          myEarliestOverdueDate = pt.scheduledAtUtc;
+        }
+      } else if (pt.dateKey === todayKey) {
+        myDueTodayCount++;
+      }
+    }
   }
 
-  // Also include any persisted completed occurrences outside scan horizon
   if (completedCount === 0) {
-    completedCount = Array.from(occMap.values()).filter((o) => o.status === 'COMPLETED').length;
+    completedCount = Array.from(occMap.values()).filter(
+      (o) => resolveOccurrenceEffectiveStatus(o, new Date(o.scheduledAt), assignees, now, false) === 'COMPLETED',
+    ).length;
   }
 
   const allPlannedCompleted =
     reachedSeriesEnd &&
     points.length > 0 &&
     points.every((pt) => {
-      const s = occMap.get(pt.occurrenceKey)?.status;
+      const s = resolveOccurrenceEffectiveStatus(occMap.get(pt.occurrenceKey), pt.scheduledAtUtc, assignees, now, false);
       return s === 'COMPLETED' || s === 'CANCELLED';
     }) &&
     overdueCount === 0 &&
     !nextUpcomingPoint;
 
-  if (allPlannedCompleted || reminder.status === ReminderExecutionStatus.COMPLETED || reminder.status === 'COMPLETED') {
+  if (allPlannedCompleted) {
     return {
       computedStatus: 'COMPLETED',
       isOverdue: false,
@@ -456,6 +622,15 @@ export function computeReminderStatus(
       canCancel: false,
       isStarted: true,
       targetOccurrences: reminder.endOccurrences || null,
+      myAssigneeId: actorAssignee?.id || null,
+      myActiveOccurrenceKey: null,
+      myNextScheduledAtUtc: null,
+      myPendingActionable: false,
+      myCompletedCount: actorAssignee ? myCompletedCount : 0,
+      myOverdueCount: 0,
+      myOverdueMinutes: 0,
+      myDueTodayCount: 0,
+      myActiveStatus: 'COMPLETED',
     };
   }
 
@@ -464,14 +639,44 @@ export function computeReminderStatus(
     ? Math.max(1, Math.floor((now.getTime() - earliestOverdueDate.getTime()) / 60000))
     : 0;
 
+  const myOverdueMinutes = myEarliestOverdueDate
+    ? Math.max(1, Math.floor((now.getTime() - myEarliestOverdueDate.getTime()) / 60000))
+    : 0;
+
+  const myTargetPoint = myEarliestInProgressPoint || myFirstUncompletedPoint;
+  const myPendingActionable = Boolean(actorAssignee && myTargetPoint);
+
+  // Check if the overall active occurrence (activeInProgressKey || earliestOverdueKey) was completed by this user while waiting for others
+  const overallCurrentKey = activeInProgressKey || earliestOverdueKey || nextUpcomingPoint?.occurrenceKey || null;
+  const overallCurrentOcc = overallCurrentKey ? occMap.get(overallCurrentKey) : undefined;
+  const overallCurrentPoint = overallCurrentKey ? points.find((p) => p.occurrenceKey === overallCurrentKey) : undefined;
+  const overallCurrentState = overallCurrentPoint
+    ? resolveOccurrenceEffectiveStatus(overallCurrentOcc, overallCurrentPoint.scheduledAtUtc, assignees, now, false)
+    : 'PENDING';
+  const completedCurrentWaitingOthers = Boolean(
+    actorAssignee &&
+      overallCurrentOcc &&
+      overallCurrentState === 'IN_PROGRESS' &&
+      didActorCompleteOcc(overallCurrentOcc, overallCurrentState),
+  );
+
+  const myActiveStatus: ComputedReminderStatusResult['myActiveStatus'] = completedCurrentWaitingOthers
+    ? 'WAITING_OTHERS'
+    : myPendingActionable
+    ? myFirstUncompletedState
+    : actorAssignee
+    ? 'COMPLETED'
+    : inProgressCount > 0
+    ? 'IN_PROGRESS'
+    : 'PENDING';
+
   return {
     computedStatus: inProgressCount > 0 ? 'IN_PROGRESS' : 'PENDING',
     isOverdue,
     overdueMinutes,
     overdueCount,
     completedCount,
-    activeOccurrenceKey:
-      activeInProgressKey || earliestOverdueKey || nextUpcomingPoint?.occurrenceKey || null,
+    activeOccurrenceKey: overallCurrentKey,
     nextOccurrenceKey: nextUpcomingPoint?.occurrenceKey || earliestOverdueKey || null,
     nextScheduledAtUtc: nextUpcomingPoint?.scheduledAtUtc || earliestOverdueDate || null,
     scheduledAtUtc: nextUpcomingPoint?.scheduledAtUtc || earliestOverdueDate || undefined,
@@ -479,5 +684,14 @@ export function computeReminderStatus(
     canCancel: true,
     isStarted: inProgressCount > 0 || sentCount > 0 || completedCount > 0 || isOverdue,
     targetOccurrences: reminder.endOccurrences || null,
+    myAssigneeId: actorAssignee?.id || null,
+    myActiveOccurrenceKey: myTargetPoint?.occurrenceKey || null,
+    myNextScheduledAtUtc: myTargetPoint?.scheduledAtUtc || null,
+    myPendingActionable,
+    myCompletedCount: actorAssignee ? myCompletedCount : 0,
+    myOverdueCount,
+    myOverdueMinutes,
+    myDueTodayCount,
+    myActiveStatus,
   };
 }

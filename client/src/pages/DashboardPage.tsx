@@ -6,7 +6,6 @@ import api from '../services/api';
 import { TechnicianDashboardPage } from './lab/TechnicianDashboardPage';
 import { LabAdminDashboard } from './lab/LabAdminDashboard';
 import { TenantAdminDashboard } from './tenant/TenantAdminDashboard';
-import { MyRemindersWidget } from '../components/reminders/MyRemindersWidget';
 import {
   LayoutDashboard,
   Building2,
@@ -344,11 +343,6 @@ export const DashboardPage: React.FC = () => {
                 </div>
               </div>
             </div>
-          </div>
-
-          {/* Clinic Operational Reminders Widget */}
-          <div style={{ marginBottom: '20px' }}>
-            <MyRemindersWidget moduleKey="CLINIC" />
           </div>
 
           {/* Coming Soon Notice */}

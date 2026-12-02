@@ -32,6 +32,8 @@ import {
   computeScheduledUtcForDateKey,
   normalizeReminderTime,
   isOccurrenceOnDate,
+  generateSchedulePoints,
+  resolveOccurrenceEffectiveStatus,
 } from './utils/reminder-status.util';
 
 export interface CandidateAssignee {
@@ -347,7 +349,8 @@ export class RemindersService {
       return 'Technician';
     }
     if (
-      roleSlugs.some((s) => ['clinic-staff', 'clinic_staff', 'staff', 'receptionist', 'nurse'].includes(s))
+      roleSlugs.some((s) => ['clinic-staff', 'clinic_staff', 'staff', 'receptionist', 'nurse'].includes(s)) ||
+      roleNames.some((n) => n.includes('clinic staff'))
     ) {
       return 'Clinic Staff';
     }
@@ -379,6 +382,15 @@ export class RemindersService {
           startedBy: { select: { id: true, name: true } },
           completedBy: { select: { id: true, name: true } },
           proxyForAssignee: { select: { id: true, name: true, profession: true } },
+          completions: {
+            orderBy: { completedAt: 'asc' as const },
+            include: {
+              assignee: {
+                select: { id: true, userId: true, doctorId: true, name: true, profession: true },
+              },
+              completedBy: { select: { id: true, name: true, email: true } },
+            },
+          },
         },
       },
       _count: { select: { notificationLogs: true } },
@@ -393,10 +405,30 @@ export class RemindersService {
     };
   }
 
-  private enrichReminder(item: any, tz: string, now: Date) {
-    const statusData = computeReminderStatus(item, tz, now);
+  private enrichReminder(
+    item: any,
+    tz: string,
+    now: Date,
+    actorId?: string,
+    auditHistory?: any[],
+  ) {
+    const statusData = computeReminderStatus(item, tz, now, actorId);
+    const isSeriesCancelled =
+      item.isActive === false || item.status === ReminderExecutionStatus.CANCELLED;
+
     return {
       ...item,
+      occurrences: (item.occurrences || []).map((occ: any) => ({
+        ...occ,
+        effectiveStatus: resolveOccurrenceEffectiveStatus(
+          occ,
+          new Date(occ.scheduledAt),
+          item.assignees,
+          now,
+          isSeriesCancelled,
+        ),
+      })),
+      ...(auditHistory !== undefined ? { auditHistory } : {}),
       computedStatus: statusData.computedStatus,
       isOverdue: statusData.isOverdue,
       overdueMinutes: statusData.overdueMinutes,
@@ -410,6 +442,15 @@ export class RemindersService {
       isStarted: statusData.isStarted,
       targetOccurrences: statusData.targetOccurrences,
       scheduledAtUtc: statusData.scheduledAtUtc,
+      myAssigneeId: statusData.myAssigneeId ?? null,
+      myActiveOccurrenceKey: statusData.myActiveOccurrenceKey ?? null,
+      myNextScheduledAtUtc: statusData.myNextScheduledAtUtc ?? null,
+      myPendingActionable: statusData.myPendingActionable ?? false,
+      myCompletedCount: statusData.myCompletedCount ?? 0,
+      myOverdueCount: statusData.myOverdueCount ?? 0,
+      myOverdueMinutes: statusData.myOverdueMinutes ?? 0,
+      myDueTodayCount: statusData.myDueTodayCount ?? 0,
+      myActiveStatus: statusData.myActiveStatus ?? statusData.computedStatus,
     };
   }
 
@@ -585,16 +626,22 @@ export class RemindersService {
       include: this.buildReminderInclude(false),
     });
 
-    const assignedEnriched = assignedRaw.map((item) => this.enrichReminder(item, tz, now));
+    const assignedEnriched = assignedRaw.map((item) => this.enrichReminder(item, tz, now, actor.id));
     const actionable = assignedEnriched.filter(
-      (r) => r.computedStatus === 'PENDING' || r.computedStatus === 'IN_PROGRESS',
+      (r) =>
+        r.myPendingActionable &&
+        (r.computedStatus === 'PENDING' || r.computedStatus === 'IN_PROGRESS'),
     );
 
     const sortActionable = (list: any[]) =>
       list.sort((a, b) => {
-        if (a.isOverdue !== b.isOverdue) return a.isOverdue ? -1 : 1;
-        const aTime = a.nextScheduledAtUtc ? new Date(a.nextScheduledAtUtc).getTime() : Number.MAX_SAFE_INTEGER;
-        const bTime = b.nextScheduledAtUtc ? new Date(b.nextScheduledAtUtc).getTime() : Number.MAX_SAFE_INTEGER;
+        const aOverdue = (a.myOverdueCount || 0) > 0 || a.isOverdue;
+        const bOverdue = (b.myOverdueCount || 0) > 0 || b.isOverdue;
+        if (aOverdue !== bOverdue) return aOverdue ? -1 : 1;
+        const aTimeRaw = a.myNextScheduledAtUtc || a.nextScheduledAtUtc;
+        const bTimeRaw = b.myNextScheduledAtUtc || b.nextScheduledAtUtc;
+        const aTime = aTimeRaw ? new Date(aTimeRaw).getTime() : Number.MAX_SAFE_INTEGER;
+        const bTime = bTimeRaw ? new Date(bTimeRaw).getTime() : Number.MAX_SAFE_INTEGER;
         return aTime - bTime;
       });
 
@@ -606,15 +653,18 @@ export class RemindersService {
     let dueTodayCount = 0;
 
     for (const r of actionable) {
-      if (r.computedStatus === 'IN_PROGRESS') {
+      if (r.myActiveStatus === 'IN_PROGRESS') {
         inProgressCount++;
       } else {
         pendingCount++;
       }
-      if (r.isOverdue) {
+      if ((r.myOverdueCount || 0) > 0) {
         overdueCount++;
       }
-      if (r.nextScheduledAtUtc && getDateKeyInTz(r.nextScheduledAtUtc, tz) === todayKey) {
+      if (
+        (r.myDueTodayCount || 0) > 0 ||
+        (r.myNextScheduledAtUtc && getDateKeyInTz(r.myNextScheduledAtUtc, tz) === todayKey)
+      ) {
         dueTodayCount++;
       }
     }
@@ -647,7 +697,7 @@ export class RemindersService {
       });
 
       const proxyEnriched = proxyRaw
-        .map((item) => this.enrichReminder(item, tz, now))
+        .map((item) => this.enrichReminder(item, tz, now, actor.id))
         .filter((r) => r.computedStatus === 'PENDING' || r.computedStatus === 'IN_PROGRESS');
 
       sortActionable(proxyEnriched);
@@ -769,20 +819,32 @@ export class RemindersService {
         include: this.buildReminderInclude(false),
       });
 
-      let enriched = candidates.map((item) => this.enrichReminder(item, tz, now));
+      let enriched = candidates.map((item) => this.enrichReminder(item, tz, now, actor.id));
 
       if (isOverdueFilter) {
-        enriched = enriched.filter(
-          (r) =>
-            r.isOverdue &&
-            (r.computedStatus === 'PENDING' || r.computedStatus === 'IN_PROGRESS'),
+        enriched = enriched.filter((r) =>
+          forceAssignedToMe
+            ? (r.myOverdueCount || 0) > 0 && r.myPendingActionable
+            : r.isOverdue && (r.computedStatus === 'PENDING' || r.computedStatus === 'IN_PROGRESS'),
         );
       } else if (normStatus === 'pending') {
-        enriched = enriched.filter((r) => r.computedStatus === 'PENDING');
+        enriched = enriched.filter((r) =>
+          forceAssignedToMe ? r.myActiveStatus === 'PENDING' : r.computedStatus === 'PENDING',
+        );
       } else if (normStatus === 'in_progress') {
-        enriched = enriched.filter((r) => r.computedStatus === 'IN_PROGRESS');
+        enriched = enriched.filter((r) =>
+          forceAssignedToMe
+            ? r.myActiveStatus === 'IN_PROGRESS' || r.computedStatus === 'IN_PROGRESS'
+            : r.computedStatus === 'IN_PROGRESS',
+        );
       } else if (normStatus === 'completed') {
-        enriched = enriched.filter((r) => r.computedStatus === 'COMPLETED');
+        enriched = enriched.filter((r) =>
+          forceAssignedToMe
+            ? r.computedStatus === 'COMPLETED' ||
+              r.myActiveStatus === 'COMPLETED' ||
+              r.myActiveStatus === 'WAITING_OTHERS'
+            : r.computedStatus === 'COMPLETED',
+        );
       } else if (normStatus === 'active') {
         enriched = enriched.filter(
           (r) => r.computedStatus === 'PENDING' || r.computedStatus === 'IN_PROGRESS',
@@ -791,16 +853,24 @@ export class RemindersService {
 
       if (forceAssignedToMe || isOverdueFilter) {
         enriched.sort((a, b) => {
-          const aDone = a.computedStatus === 'COMPLETED' || a.computedStatus === 'CANCELLED';
-          const bDone = b.computedStatus === 'COMPLETED' || b.computedStatus === 'CANCELLED';
+          const aDone = forceAssignedToMe
+            ? !a.myPendingActionable || a.computedStatus === 'COMPLETED' || a.computedStatus === 'CANCELLED'
+            : a.computedStatus === 'COMPLETED' || a.computedStatus === 'CANCELLED';
+          const bDone = forceAssignedToMe
+            ? !b.myPendingActionable || b.computedStatus === 'COMPLETED' || b.computedStatus === 'CANCELLED'
+            : b.computedStatus === 'COMPLETED' || b.computedStatus === 'CANCELLED';
           if (aDone !== bDone) return aDone ? 1 : -1;
-          if (a.isOverdue !== b.isOverdue) return a.isOverdue ? -1 : 1;
-          const aTime = a.nextScheduledAtUtc
-            ? new Date(a.nextScheduledAtUtc).getTime()
-            : new Date(a.startDate).getTime();
-          const bTime = b.nextScheduledAtUtc
-            ? new Date(b.nextScheduledAtUtc).getTime()
-            : new Date(b.startDate).getTime();
+          const aOverdue = forceAssignedToMe ? (a.myOverdueCount || 0) > 0 : a.isOverdue;
+          const bOverdue = forceAssignedToMe ? (b.myOverdueCount || 0) > 0 : b.isOverdue;
+          if (aOverdue !== bOverdue) return aOverdue ? -1 : 1;
+          const aTimeRaw = forceAssignedToMe
+            ? a.myNextScheduledAtUtc || a.nextScheduledAtUtc
+            : a.nextScheduledAtUtc;
+          const bTimeRaw = forceAssignedToMe
+            ? b.myNextScheduledAtUtc || b.nextScheduledAtUtc
+            : b.nextScheduledAtUtc;
+          const aTime = aTimeRaw ? new Date(aTimeRaw).getTime() : new Date(a.startDate).getTime();
+          const bTime = bTimeRaw ? new Date(bTimeRaw).getTime() : new Date(b.startDate).getTime();
           return aTime - bTime;
         });
       }
@@ -830,7 +900,7 @@ export class RemindersService {
       this.prisma.reminder.count({ where }),
     ]);
 
-    const enriched = items.map((item) => this.enrichReminder(item, tz, now));
+    const enriched = items.map((item) => this.enrichReminder(item, tz, now, actor.id));
 
     return {
       data: enriched,
@@ -872,7 +942,20 @@ export class RemindersService {
       }
     }
 
-    return this.enrichReminder(reminder, tz, new Date());
+    const auditLogs = await this.prisma.auditLog.findMany({
+      where: {
+        tenantId,
+        resourceType: 'REMINDER',
+        resourceId: reminder.id,
+      },
+      include: {
+        user: { select: { id: true, name: true, email: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+
+    return this.enrichReminder(reminder, tz, new Date(), actor.id, auditLogs);
   }
 
   /**
@@ -1074,6 +1157,7 @@ export class RemindersService {
     const resolvedBranchId =
       dto.branchId || (await this.resolveActorDefaultBranchId(actor.id, tenantId, targetModule));
 
+    const now = new Date();
     const reminder = await this.prisma.$transaction(async (tx) => {
       const created = await tx.reminder.create({
         data: {
@@ -1108,19 +1192,37 @@ export class RemindersService {
         include: this.buildReminderInclude(false),
       });
 
-      if (created.recurrence === ReminderRecurrence.ONE_TIME) {
-        const startDateKey = getDateKeyInTz(created.startDate, tz);
-        const occKey = buildOccurrenceKey(startDateKey, normTime);
-        const scheduledAtUtc = computeScheduledUtcForDateKey(startDateKey, normTime, tz);
+      const occCap =
+        created.recurrence === ReminderRecurrence.ONE_TIME
+          ? 1
+          : created.endType === ReminderEndType.NEVER
+          ? 12
+          : 365;
+      const { points } = generateSchedulePoints(created, tz, undefined, occCap);
 
-        await tx.reminderOccurrence.create({
-          data: {
-            reminderId: created.id,
-            occurrenceKey: occKey,
-            scheduledAt: scheduledAtUtc,
-            status: ReminderExecutionStatus.PENDING,
-          },
+      if (points.length > 0) {
+        await tx.reminderOccurrence.createMany({
+          data: points.map((pt) => {
+            const isDueOrPast = pt.scheduledAtUtc.getTime() <= now.getTime();
+            return {
+              reminderId: created.id,
+              occurrenceKey: pt.occurrenceKey,
+              scheduledAt: pt.scheduledAtUtc,
+              status: isDueOrPast
+                ? ReminderExecutionStatus.IN_PROGRESS
+                : ReminderExecutionStatus.PENDING,
+              startedAt: isDueOrPast ? pt.scheduledAtUtc : null,
+            };
+          }),
+          skipDuplicates: true,
         });
+
+        if (points.some((pt) => pt.scheduledAtUtc.getTime() <= now.getTime())) {
+          await tx.reminder.update({
+            where: { id: created.id },
+            data: { status: ReminderExecutionStatus.IN_PROGRESS },
+          });
+        }
       }
 
       return tx.reminder.findUnique({
@@ -1144,11 +1246,11 @@ export class RemindersService {
     }
 
     this.logger.log(`✅ Reminder created: "${dto.title}" by ${actor.email} for tenant ${tenantId}`);
-    return reminder ? this.enrichReminder(reminder, tz, new Date()) : null;
+    return reminder ? this.enrichReminder(reminder, tz, new Date(), actor.id) : null;
   }
 
   /**
-   * Update an existing Reminder
+   * Update an existing Reminder (preserves existing Edit behavior & assignee completion history)
    */
   async update(id: string, dto: UpdateReminderDto, tenantId: string, actor: AuthenticatedUser) {
     const isTenantAdminUser = await this.isTenantAdmin(actor, tenantId);
@@ -1178,7 +1280,18 @@ export class RemindersService {
         .filter((uId: any): uId is string => Boolean(uId)),
     );
 
-    let assigneesUpdate: any = undefined;
+    let assigneesDiff: {
+      removeIds: string[];
+      toUpdate: Array<{ id: string; name: string; email?: string | null; profession: string }>;
+      toCreate: Array<{
+        userId?: string;
+        doctorId?: string;
+        name: string;
+        email?: string | null;
+        profession: string;
+      }>;
+    } | null = null;
+
     if (dto.assigneeIds) {
       if (dto.assigneeIds.length === 0) {
         throw new BadRequestException('At least one assignee is required for the reminder.');
@@ -1188,16 +1301,50 @@ export class RemindersService {
         throw new BadRequestException('No valid assignees found from the selected options.');
       }
 
-      assigneesUpdate = {
-        deleteMany: {},
-        create: assigneesData.map((a) => ({
-          userId: a.userId,
-          doctorId: a.doctorId,
-          name: a.name,
-          email: a.email,
-          profession: a.profession,
-        })),
-      };
+      const keyOf = (a: { userId?: string | null; doctorId?: string | null }) =>
+        a.userId ? `u:${a.userId}` : a.doctorId ? `d:${a.doctorId}` : '';
+
+      const existingByKey = new Map<string, any>();
+      for (const ex of existing.assignees || []) {
+        const k = keyOf(ex);
+        if (k) existingByKey.set(k, ex);
+      }
+
+      const nextKeys = new Set<string>();
+      const toUpdate: Array<{ id: string; name: string; email?: string | null; profession: string }> = [];
+      const toCreate: Array<{
+        userId?: string;
+        doctorId?: string;
+        name: string;
+        email?: string | null;
+        profession: string;
+      }> = [];
+
+      for (const nextItem of assigneesData) {
+        const k = keyOf(nextItem);
+        if (!k) continue;
+        nextKeys.add(k);
+        const matched = existingByKey.get(k);
+        if (matched) {
+          toUpdate.push({
+            id: matched.id,
+            name: nextItem.name,
+            email: nextItem.email,
+            profession: nextItem.profession,
+          });
+        } else {
+          toCreate.push(nextItem);
+        }
+      }
+
+      const removeIds = (existing.assignees || [])
+        .filter((ex: any) => {
+          const k = keyOf(ex);
+          return !k || !nextKeys.has(k);
+        })
+        .map((ex: any) => ex.id);
+
+      assigneesDiff = { removeIds, toUpdate, toCreate };
     }
 
     const parsedStartDate = dto.startDate ? parseCalendarDate(dto.startDate) : undefined;
@@ -1211,8 +1358,39 @@ export class RemindersService {
       select: { settings: true },
     });
     const tz = (tenant?.settings as any)?.timezone || DEFAULT_TIMEZONE;
+    const now = new Date();
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      if (assigneesDiff) {
+        if (assigneesDiff.removeIds.length > 0) {
+          await tx.reminderAssignee.deleteMany({
+            where: { id: { in: assigneesDiff.removeIds } },
+          });
+        }
+        for (const item of assigneesDiff.toUpdate) {
+          await tx.reminderAssignee.update({
+            where: { id: item.id },
+            data: {
+              name: item.name,
+              email: item.email,
+              profession: item.profession,
+            },
+          });
+        }
+        if (assigneesDiff.toCreate.length > 0) {
+          await tx.reminderAssignee.createMany({
+            data: assigneesDiff.toCreate.map((a) => ({
+              reminderId: existing.id,
+              userId: a.userId,
+              doctorId: a.doctorId,
+              name: a.name,
+              email: a.email,
+              profession: a.profession,
+            })),
+          });
+        }
+      }
+
       const res = await tx.reminder.update({
         where: { id: existing.id },
         data: {
@@ -1235,40 +1413,98 @@ export class RemindersService {
           endDate: parsedEndDate,
           endOccurrences: dto.endOccurrences !== undefined ? dto.endOccurrences : undefined,
           branchId: dto.branchId !== undefined ? dto.branchId || null : undefined,
-          assignees: assigneesUpdate,
         },
         include: this.buildReminderInclude(true),
       });
 
-      if (res.recurrence === ReminderRecurrence.ONE_TIME && res.status !== ReminderExecutionStatus.COMPLETED) {
-        const startDateKey = getDateKeyInTz(res.startDate, tz);
-        const targetOccKey = buildOccurrenceKey(startDateKey, res.reminderTime);
-        const scheduledAtUtc = computeScheduledUtcForDateKey(startDateKey, res.reminderTime, tz);
+      if (res.isActive && res.status !== ReminderExecutionStatus.CANCELLED) {
+        const occCap =
+          res.recurrence === ReminderRecurrence.ONE_TIME
+            ? 1
+            : res.endType === ReminderEndType.NEVER
+            ? 12
+            : 365;
+        const { points } = generateSchedulePoints(res, tz, undefined, occCap);
+        const plannedKeys = points.map((p) => p.occurrenceKey);
 
-        // Keep one clean active occurrence synced to any schedule edit
+        // Preserve any occurrence that is COMPLETED or already has per-assignee completions
         await tx.reminderOccurrence.deleteMany({
           where: {
             reminderId: res.id,
             status: { not: ReminderExecutionStatus.COMPLETED },
-            occurrenceKey: { not: targetOccKey },
+            completions: { none: {} },
+            occurrenceKey: { notIn: plannedKeys.length > 0 ? plannedKeys : ['__none__'] },
           },
         });
 
-        await tx.reminderOccurrence.upsert({
-          where: {
-            reminderId_occurrenceKey: {
-              reminderId: res.id,
-              occurrenceKey: targetOccKey,
-            },
-          },
-          update: { scheduledAt: scheduledAtUtc },
-          create: {
-            reminderId: res.id,
-            occurrenceKey: targetOccKey,
-            scheduledAt: scheduledAtUtc,
-            status: res.status || ReminderExecutionStatus.PENDING,
-          },
+        for (const pt of points) {
+          const isDueOrPast = pt.scheduledAtUtc.getTime() <= now.getTime();
+          const existingPointOcc = (res.occurrences || []).find(
+            (o: any) => o.occurrenceKey === pt.occurrenceKey,
+          );
+
+          if (!existingPointOcc) {
+            await tx.reminderOccurrence.create({
+              data: {
+                reminderId: res.id,
+                occurrenceKey: pt.occurrenceKey,
+                scheduledAt: pt.scheduledAtUtc,
+                status: isDueOrPast
+                  ? ReminderExecutionStatus.IN_PROGRESS
+                  : ReminderExecutionStatus.PENDING,
+                startedAt: isDueOrPast ? pt.scheduledAtUtc : null,
+              },
+            });
+          } else {
+            const recomputedOccStatus = resolveOccurrenceEffectiveStatus(
+              existingPointOcc,
+              pt.scheduledAtUtc,
+              res.assignees,
+              now,
+              false,
+            );
+            await tx.reminderOccurrence.update({
+              where: { id: existingPointOcc.id },
+              data: {
+                scheduledAt: pt.scheduledAtUtc,
+                status:
+                  recomputedOccStatus === 'COMPLETED'
+                    ? ReminderExecutionStatus.COMPLETED
+                    : recomputedOccStatus === 'IN_PROGRESS'
+                    ? ReminderExecutionStatus.IN_PROGRESS
+                    : ReminderExecutionStatus.PENDING,
+                ...(recomputedOccStatus !== 'COMPLETED'
+                  ? { completedAt: null, completedById: null, completedLate: false }
+                  : {}),
+              },
+            });
+          }
+        }
+
+        const refreshed = await tx.reminder.findUnique({
+          where: { id: res.id },
+          include: this.buildReminderInclude(true),
         });
+        if (refreshed) {
+          const rolledUp = computeReminderStatus(refreshed, tz, now);
+          const nextStatus =
+            rolledUp.computedStatus === 'COMPLETED'
+              ? ReminderExecutionStatus.COMPLETED
+              : rolledUp.computedStatus === 'IN_PROGRESS'
+              ? ReminderExecutionStatus.IN_PROGRESS
+              : ReminderExecutionStatus.PENDING;
+          if (refreshed.status !== nextStatus) {
+            await tx.reminder.update({
+              where: { id: res.id },
+              data: {
+                status: nextStatus,
+                ...(nextStatus !== ReminderExecutionStatus.COMPLETED
+                  ? { completedAt: null, completedById: null, completionNote: null }
+                  : {}),
+              },
+            });
+          }
+        }
       }
 
       return tx.reminder.findUnique({
@@ -1289,11 +1525,11 @@ export class RemindersService {
     }
 
     this.logger.log(`✅ Reminder updated: "${updated?.title}" by ${actor.email}`);
-    return updated ? this.enrichReminder(updated, tz, new Date()) : null;
+    return updated ? this.enrichReminder(updated, tz, new Date(), actor.id) : null;
   }
 
   /**
-   * Update execution status (PENDING <-> IN_PROGRESS -> COMPLETED, or Admin Reopen / Proxy Complete)
+   * Update execution status (Per-assignee COMPLETED for occurrence date, or Admin Reopen to PENDING)
    */
   async updateStatus(
     id: string,
@@ -1303,6 +1539,11 @@ export class RemindersService {
   ) {
     if (dto.status === ReminderExecutionStatus.CANCELLED) {
       throw new BadRequestException('Use the cancel endpoint to cancel an active reminder.');
+    }
+    if (dto.status === ReminderExecutionStatus.IN_PROGRESS) {
+      throw new BadRequestException(
+        'Manual start is disabled. Occurrences transition to In Progress automatically at their scheduled time.',
+      );
     }
 
     const { isLabAdminUser, isClinicAdminUser } = await this.getActorScopeFlags(actor, tenantId);
@@ -1315,7 +1556,8 @@ export class RemindersService {
     const targetModule = (existing.moduleKey || 'LAB').toUpperCase();
     const isTargetModuleAdmin =
       actor.isSuperAdmin || (targetModule === 'LAB' ? isLabAdminUser : isClinicAdminUser);
-    const isAssignedUser = existing.assignees.some((a: any) => a.userId === actor.id);
+    const actorAssignee = existing.assignees.find((a: any) => a.userId === actor.id);
+    const isAssignedUser = Boolean(actorAssignee);
 
     if (!isAssignedUser && !isTargetModuleAdmin) {
       throw new ForbiddenException(
@@ -1326,7 +1568,7 @@ export class RemindersService {
     if (dto.proxyForAssigneeId) {
       if (!isTargetModuleAdmin) {
         throw new ForbiddenException(
-          'Only module administrators can mark completion on behalf of an external doctor.',
+          'Only module administrators can mark completion on behalf of another assignee.',
         );
       }
       const proxyTarget = existing.assignees.find((a: any) => a.id === dto.proxyForAssigneeId);
@@ -1354,6 +1596,7 @@ export class RemindersService {
     } else {
       targetOccKey =
         dto.occurrenceKey ||
+        (isAssignedUser && !dto.proxyForAssigneeId ? existing.myActiveOccurrenceKey : null) ||
         existing.activeOccurrenceKey ||
         existing.nextOccurrenceKey ||
         buildOccurrenceKey(getDateKeyInTz(now, tz), normTime);
@@ -1375,9 +1618,16 @@ export class RemindersService {
 
     const scheduledAtUtc = computeScheduledUtcForDateKey(targetDateKey, normTime, tz);
     const existingOcc = existing.occurrences?.find((o: any) => o.occurrenceKey === targetOccKey);
+    const existingEffectiveStatus = resolveOccurrenceEffectiveStatus(
+      existingOcc,
+      scheduledAtUtc,
+      existing.assignees,
+      now,
+      false,
+    );
 
     if (
-      existingOcc?.status === ReminderExecutionStatus.COMPLETED &&
+      existingEffectiveStatus === 'COMPLETED' &&
       dto.status !== ReminderExecutionStatus.COMPLETED &&
       !isTargetModuleAdmin
     ) {
@@ -1385,10 +1635,45 @@ export class RemindersService {
     }
 
     const cleanedNote = dto.completionNote?.trim() || null;
+    const existingCompletions: any[] = existingOcc?.completions || [];
+    const completedAssigneeIdSet = new Set<string>(existingCompletions.map((c: any) => c.assigneeId));
+
+    let targetAssignees: any[] = [];
+    let isProxyAction = false;
+
+    if (dto.status === ReminderExecutionStatus.COMPLETED) {
+      if (dto.proxyForAssigneeId) {
+        const proxyTarget = existing.assignees.find((a: any) => a.id === dto.proxyForAssigneeId);
+        if (proxyTarget) {
+          targetAssignees = [proxyTarget];
+          isProxyAction = true;
+        }
+      } else if (actorAssignee && !completedAssigneeIdSet.has(actorAssignee.id)) {
+        // Assigned user (including an assigned Admin) completes their own assignee slot first
+        targetAssignees = [actorAssignee];
+        isProxyAction = false;
+      } else if (actorAssignee && completedAssigneeIdSet.has(actorAssignee.id)) {
+        throw new BadRequestException('You have already marked this occurrence as completed.');
+      } else if (isTargetModuleAdmin) {
+        // Unassigned Module Admin completing from Admin Reminder page -> complete remaining uncompleted assignees
+        const remaining = (existing.assignees || []).filter(
+          (a: any) => !completedAssigneeIdSet.has(a.id),
+        );
+        if (remaining.length === 0) {
+          throw new BadRequestException('This occurrence is already completed by all assignees.');
+        }
+        targetAssignees = remaining;
+        isProxyAction = true;
+      }
+    }
+
+    let overallOccStatusAfter: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED' =
+      existingEffectiveStatus;
 
     await this.prisma.$transaction(async (tx) => {
-      if (dto.status === ReminderExecutionStatus.IN_PROGRESS) {
-        await tx.reminderOccurrence.upsert({
+      if (dto.status === ReminderExecutionStatus.COMPLETED) {
+        const isLate = now.getTime() > scheduledAtUtc.getTime();
+        const occRecord = await tx.reminderOccurrence.upsert({
           where: {
             reminderId_occurrenceKey: {
               reminderId: existing.id,
@@ -1396,60 +1681,85 @@ export class RemindersService {
             },
           },
           update: {
-            status: ReminderExecutionStatus.IN_PROGRESS,
-            startedAt: existingOcc?.startedAt ? new Date(existingOcc.startedAt) : now,
+            startedAt:
+              existingOcc?.startedAt
+                ? new Date(existingOcc.startedAt)
+                : scheduledAtUtc.getTime() <= now.getTime()
+                ? scheduledAtUtc
+                : now,
             startedById: existingOcc?.startedById || actor.id,
-            completedAt: null,
-            completedById: null,
-            completedLate: false,
-            ...(cleanedNote !== null ? { completionNote: cleanedNote } : {}),
           },
           create: {
             reminderId: existing.id,
             occurrenceKey: targetOccKey,
             scheduledAt: scheduledAtUtc,
             status: ReminderExecutionStatus.IN_PROGRESS,
-            startedAt: now,
+            startedAt: scheduledAtUtc.getTime() <= now.getTime() ? scheduledAtUtc : now,
             startedById: actor.id,
-            completionNote: cleanedNote,
           },
         });
-      } else if (dto.status === ReminderExecutionStatus.COMPLETED) {
-        const isLate = now.getTime() > scheduledAtUtc.getTime();
-        await tx.reminderOccurrence.upsert({
-          where: {
-            reminderId_occurrenceKey: {
-              reminderId: existing.id,
-              occurrenceKey: targetOccKey,
+
+        for (const assigneeTarget of targetAssignees) {
+          await tx.reminderOccurrenceCompletion.upsert({
+            where: {
+              occurrenceId_assigneeId: {
+                occurrenceId: occRecord.id,
+                assigneeId: assigneeTarget.id,
+              },
             },
-          },
-          update: {
-            status: ReminderExecutionStatus.COMPLETED,
-            startedAt: existingOcc?.startedAt ? new Date(existingOcc.startedAt) : now,
-            startedById: existingOcc?.startedById || actor.id,
-            completedAt: now,
-            completedById: actor.id,
-            proxyForAssigneeId: dto.proxyForAssigneeId || null,
-            completionNote: cleanedNote,
-            completedLate: isLate,
-          },
-          create: {
-            reminderId: existing.id,
-            occurrenceKey: targetOccKey,
-            scheduledAt: scheduledAtUtc,
-            status: ReminderExecutionStatus.COMPLETED,
-            startedAt: now,
-            startedById: actor.id,
-            completedAt: now,
-            completedById: actor.id,
-            proxyForAssigneeId: dto.proxyForAssigneeId || null,
-            completionNote: cleanedNote,
-            completedLate: isLate,
+            update: {
+              completedById: actor.id,
+              completedAt: now,
+              completionNote: cleanedNote,
+              completedLate: isLate,
+              isProxy: isProxyAction,
+            },
+            create: {
+              occurrenceId: occRecord.id,
+              assigneeId: assigneeTarget.id,
+              completedById: actor.id,
+              completedAt: now,
+              completionNote: cleanedNote,
+              completedLate: isLate,
+              isProxy: isProxyAction,
+            },
+          });
+        }
+
+        const refreshedOcc = await tx.reminderOccurrence.findUnique({
+          where: { id: occRecord.id },
+          include: { completions: true },
+        });
+
+        const updatedStatus = resolveOccurrenceEffectiveStatus(
+          refreshedOcc || undefined,
+          scheduledAtUtc,
+          existing.assignees,
+          now,
+          false,
+        );
+        overallOccStatusAfter = updatedStatus;
+
+        const allDone = updatedStatus === 'COMPLETED';
+        await tx.reminderOccurrence.update({
+          where: { id: occRecord.id },
+          data: {
+            status: allDone
+              ? ReminderExecutionStatus.COMPLETED
+              : ReminderExecutionStatus.IN_PROGRESS,
+            completedAt: allDone ? now : null,
+            completedById: allDone ? actor.id : null,
+            proxyForAssigneeId:
+              allDone && isProxyAction && targetAssignees.length === 1
+                ? targetAssignees[0].id
+                : null,
+            completionNote: allDone ? cleanedNote ?? occRecord.completionNote : occRecord.completionNote,
+            completedLate: allDone ? isLate : false,
           },
         });
       } else {
-        // Reopen to PENDING
-        await tx.reminderOccurrence.upsert({
+        // Admin Reopen to PENDING (or IN_PROGRESS if scheduled time already passed)
+        const occRecord = await tx.reminderOccurrence.upsert({
           where: {
             reminderId_occurrenceKey: {
               reminderId: existing.id,
@@ -1457,7 +1767,10 @@ export class RemindersService {
             },
           },
           update: {
-            status: ReminderExecutionStatus.PENDING,
+            status:
+              scheduledAtUtc.getTime() <= now.getTime()
+                ? ReminderExecutionStatus.IN_PROGRESS
+                : ReminderExecutionStatus.PENDING,
             completedAt: null,
             completedById: null,
             proxyForAssigneeId: null,
@@ -1467,22 +1780,28 @@ export class RemindersService {
             reminderId: existing.id,
             occurrenceKey: targetOccKey,
             scheduledAt: scheduledAtUtc,
-            status: ReminderExecutionStatus.PENDING,
+            status:
+              scheduledAtUtc.getTime() <= now.getTime()
+                ? ReminderExecutionStatus.IN_PROGRESS
+                : ReminderExecutionStatus.PENDING,
           },
         });
+
+        await tx.reminderOccurrenceCompletion.deleteMany({
+          where: { occurrenceId: occRecord.id },
+        });
+
+        overallOccStatusAfter =
+          scheduledAtUtc.getTime() <= now.getTime() ? 'IN_PROGRESS' : 'PENDING';
       }
 
-      // Reload with all occurrences to compute authoritative parent series rollup
+      // Reload with all occurrences & completions to compute authoritative parent series rollup
       const reloaded = await tx.reminder.findUnique({
         where: { id: existing.id },
-        include: {
-          occurrences: true,
-          _count: { select: { notificationLogs: true } },
-        },
+        include: this.buildReminderInclude(false),
       });
 
       if (reloaded) {
-        // Clear stale COMPLETED rollup before recomputing if reopened
         const evalCandidate = {
           ...reloaded,
           status:
@@ -1520,21 +1839,37 @@ export class RemindersService {
       userId: actor.id,
       action:
         dto.status === ReminderExecutionStatus.COMPLETED
-          ? 'REMINDER_COMPLETED'
-          : 'REMINDER_STATUS_CHANGED',
+          ? overallOccStatusAfter === 'COMPLETED'
+            ? 'REMINDER_COMPLETED'
+            : 'REMINDER_ASSIGNEE_COMPLETED'
+          : 'REMINDER_REOPENED',
       resourceType: 'REMINDER',
       resourceId: existing.id,
-      oldValues: { status: existingOcc?.status || existing.computedStatus },
+      oldValues: {
+        occurrenceKey: targetOccKey,
+        status: existingEffectiveStatus,
+      },
       newValues: {
         occurrenceKey: targetOccKey,
-        status: dto.status,
+        occurrenceDate: targetDateKey,
+        overallOccurrenceStatus: overallOccStatusAfter,
+        completedById: dto.status === ReminderExecutionStatus.COMPLETED ? actor.id : null,
+        completedByName:
+          dto.status === ReminderExecutionStatus.COMPLETED ? actor.name || actor.email : null,
+        completedAt: dto.status === ReminderExecutionStatus.COMPLETED ? now.toISOString() : null,
+        completedAssignees: targetAssignees.map((a: any) => ({
+          id: a.id,
+          name: a.name,
+          profession: a.profession,
+          isProxy: isProxyAction,
+        })),
         proxyForAssigneeId: dto.proxyForAssigneeId || null,
         completionNote: cleanedNote,
       },
     });
 
     this.logger.log(
-      `📌 Reminder "${existing.title}" (${targetOccKey}) -> ${dto.status} by ${actor.email}`,
+      `📌 Reminder "${existing.title}" (${targetOccKey}) -> ${overallOccStatusAfter} by ${actor.email}`,
     );
 
     return this.findOne(existing.id, tenantId, actor);

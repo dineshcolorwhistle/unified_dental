@@ -69,7 +69,7 @@ export class RemindersController {
   }
 
   @Patch(':id/status')
-  @ApiOperation({ summary: 'Update reminder execution status (Start, Complete, Reopen, or Admin Proxy Complete)' })
+  @ApiOperation({ summary: 'Mark reminder occurrence as Completed, Admin Proxy Complete, or Admin Reopen' })
   updateStatus(
     @Param('id') id: string,
     @Body() dto: UpdateReminderStatusDto,

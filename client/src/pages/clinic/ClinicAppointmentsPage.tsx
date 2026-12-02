@@ -4,10 +4,7 @@ import { useTranslation } from 'react-i18next';
 import api from '../../services/api';
 import { useAuth } from '../../core/context/AuthContext';
 import { useModule } from '../../core/context/ModuleContext';
-import { useNotifications } from '../../core/context/NotificationContext';
 import { useToast } from '../../core/context/ToastContext';
-import { MyRemindersWidget } from '../../components/reminders/MyRemindersWidget';
-import { reminderService } from '../../services/reminderService';
 import { Pagination } from '../../components/common/Pagination';
 import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
 import { SearchableSelect, SearchableSelectOption } from '../../components/common/SearchableSelect';
@@ -47,7 +44,6 @@ import {
   DollarSign,
   Loader2,
   Flag,
-  Bell,
 } from 'lucide-react';
 
 interface PatientOption {
@@ -215,32 +211,7 @@ export const ClinicAppointmentsPage: React.FC = () => {
   const { t, i18n } = useTranslation();
   const { isClinicAdmin, isTenantAdmin, isClinicDoctor, user } = useAuth();
   const { hasClinicFeature } = useModule();
-  const { reminderSyncTick } = useNotifications();
   const { success, error } = useToast();
-
-  const [showDoctorReminders, setShowDoctorReminders] = useState(false);
-  const [doctorReminderBadge, setDoctorReminderBadge] = useState<{ count: number; overdue: number }>({
-    count: 0,
-    overdue: 0,
-  });
-
-  useEffect(() => {
-    if (!isClinicDoctor || !hasClinicFeature('reminders')) return;
-    let cancelled = false;
-    reminderService
-      .getMySummary('CLINIC')
-      .then((res) => {
-        if (cancelled) return;
-        setDoctorReminderBadge({
-          count: res?.totalActionable || 0,
-          overdue: res?.overdueCount || 0,
-        });
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [isClinicDoctor, hasClinicFeature, reminderSyncTick]);
 
   const isSpanish = i18n.language?.startsWith('es');
 
@@ -1065,51 +1036,6 @@ export const ClinicAppointmentsPage: React.FC = () => {
 
         {/* Action Controls & Mode Switch */}
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '12px' }}>
-          {isClinicDoctor && hasClinicFeature('reminders') && (
-            <button
-              type="button"
-              onClick={() => setShowDoctorReminders((prev) => !prev)}
-              className="btn btn-secondary"
-              style={{
-                minHeight: '40px',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                borderColor:
-                  doctorReminderBadge.overdue > 0
-                    ? '#fca5a5'
-                    : showDoctorReminders
-                    ? 'var(--primary-500)'
-                    : 'var(--border-color)',
-                backgroundColor:
-                  doctorReminderBadge.overdue > 0
-                    ? 'rgba(254, 226, 226, 0.5)'
-                    : showDoctorReminders
-                    ? 'var(--badge-primary-bg)'
-                    : undefined,
-                color:
-                  doctorReminderBadge.overdue > 0 ? '#b91c1c' : undefined,
-              }}
-            >
-              <Bell size={15} />
-              <span>{t('reminders.widget.myRemindersBtn', 'My Reminders')}</span>
-              {doctorReminderBadge.count > 0 && (
-                <span
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: 800,
-                    padding: '1px 7px',
-                    borderRadius: '9999px',
-                    backgroundColor: doctorReminderBadge.overdue > 0 ? '#ef4444' : 'var(--primary-600)',
-                    color: '#ffffff',
-                  }}
-                >
-                  {doctorReminderBadge.count}
-                </span>
-              )}
-            </button>
-          )}
-
           {/* Mode Switch: List vs Calendar */}
           <div
             style={{
@@ -1170,13 +1096,6 @@ export const ClinicAppointmentsPage: React.FC = () => {
           )}
         </div>
       </div>
-
-      {/* Collapsible Clinic Doctor Assigned Reminders Panel */}
-      {isClinicDoctor && hasClinicFeature('reminders') && showDoctorReminders && (
-        <div style={{ marginBottom: '20px' }}>
-          <MyRemindersWidget moduleKey="CLINIC" compact />
-        </div>
-      )}
 
       {/* KPI Cards (Total Appointments, Scheduled, In Progress, Completed, Cancelled) */}
       <div

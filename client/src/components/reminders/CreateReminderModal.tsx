@@ -6,6 +6,7 @@ import { MultiSearchableSelect, MultiSelectOption } from '../common/MultiSearcha
 import api from '../../services/api';
 import { useToast } from '../../core/context/ToastContext';
 import { useNotifications } from '../../core/context/NotificationContext';
+import { getTodayDateString } from '../../core/utils/dateUtils';
 import type { ReminderItem } from '../../services/reminderService';
 
 export type { ReminderItem };
@@ -134,7 +135,7 @@ export const CreateReminderModal: React.FC<CreateReminderModalProps> = ({
       setCategory('');
       setAssignedValues([]);
       setRecurrence('ONE_TIME');
-      setStartDate(toDateString(today));
+      setStartDate(getTodayDateString());
       setReminderTime('09:00');
       setDescription('');
 
@@ -221,6 +222,27 @@ export const CreateReminderModal: React.FC<CreateReminderModalProps> = ({
     if (!startDate) {
       toast.error(t('reminders.notifications.validationDate', 'Please specify a valid start date.'));
       return;
+    }
+
+    if (recurrence !== 'ONE_TIME' && endType === 'ON_DATE') {
+      if (!endDate) {
+        toast.error(
+          t(
+            'reminders.notifications.validationEndDate',
+            'Please specify an end date for the recurring reminder.',
+          ),
+        );
+        return;
+      }
+      if (endDate < startDate) {
+        toast.error(
+          t(
+            'reminders.notifications.validationEndDateOrder',
+            'End date must be on or after the start date.',
+          ),
+        );
+        return;
+      }
     }
 
     setSubmitting(true);

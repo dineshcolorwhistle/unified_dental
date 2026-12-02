@@ -19,12 +19,50 @@ export interface ReminderAssigneeRecord {
   } | null;
 }
 
+export interface ReminderOccurrenceCompletionRecord {
+  id: string;
+  occurrenceId: string;
+  assigneeId: string;
+  completedById?: string | null;
+  completedAt: string;
+  completionNote?: string | null;
+  completedLate?: boolean;
+  isProxy?: boolean;
+  assignee?: {
+    id: string;
+    userId?: string | null;
+    doctorId?: string | null;
+    name: string;
+    profession: string;
+  } | null;
+  completedBy?: {
+    id: string;
+    name: string;
+    email?: string | null;
+  } | null;
+}
+
+export interface ReminderAuditLogRecord {
+  id: string;
+  action: string;
+  userId?: string | null;
+  user?: {
+    id: string;
+    name: string;
+    email?: string | null;
+  } | null;
+  oldValues?: any;
+  newValues?: any;
+  createdAt: string;
+}
+
 export interface ReminderOccurrenceRecord {
   id: string;
   reminderId: string;
   occurrenceKey: string;
   scheduledAt: string;
   status: ReminderExecutionStatus;
+  effectiveStatus?: ReminderExecutionStatus;
   startedAt?: string | null;
   startedById?: string | null;
   startedBy?: { id: string; name: string } | null;
@@ -37,6 +75,7 @@ export interface ReminderOccurrenceRecord {
   completedLate?: boolean;
   notified2hAt?: string | null;
   overdueNotifiedAt?: string | null;
+  completions?: ReminderOccurrenceCompletionRecord[];
 }
 
 export interface ReminderNotificationLogRecord {
@@ -95,7 +134,18 @@ export interface ReminderItem {
   branch?: { id: string; name: string; code?: string | null } | null;
   occurrences?: ReminderOccurrenceRecord[];
   notificationLogs?: ReminderNotificationLogRecord[];
+  auditHistory?: ReminderAuditLogRecord[];
   assignees: ReminderAssigneeRecord[];
+  // Current user actionability metadata
+  myAssigneeId?: string | null;
+  myActiveOccurrenceKey?: string | null;
+  myNextScheduledAtUtc?: string | null;
+  myPendingActionable?: boolean;
+  myCompletedCount?: number;
+  myOverdueCount?: number;
+  myOverdueMinutes?: number;
+  myDueTodayCount?: number;
+  myActiveStatus?: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'WAITING_OTHERS' | 'CANCELLED';
 }
 
 export interface ReminderSummaryResponse {
@@ -111,7 +161,7 @@ export interface ReminderSummaryResponse {
 }
 
 export interface UpdateReminderStatusPayload {
-  status: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED';
+  status: 'PENDING' | 'COMPLETED';
   occurrenceKey?: string;
   completionNote?: string;
   proxyForAssigneeId?: string;

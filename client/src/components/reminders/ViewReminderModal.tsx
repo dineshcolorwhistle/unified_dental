@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   X,
@@ -12,15 +12,19 @@ import {
   CheckCircle,
   Edit2,
   Eye,
-  Play,
   RotateCcw,
   AlertTriangle,
   Phone,
   ShieldAlert,
+  History,
 } from 'lucide-react';
 import { ReminderItem, reminderService } from '../../services/reminderService';
-import { formatDate, formatTime } from '../../core/utils/dateUtils';
-import { generateOccurrenceSchedule, formatOverdueDuration, ScheduledOccurrence } from '../../utils/reminderOccurrences';
+import { formatDate, formatTime, formatDateTime } from '../../core/utils/dateUtils';
+import {
+  generateOccurrenceSchedule,
+  formatOverdueDuration,
+  ScheduledOccurrence,
+} from '../../utils/reminderOccurrences';
 import { useAuth } from '../../core/context/AuthContext';
 import { useToast } from '../../core/context/ToastContext';
 import { useNotifications } from '../../core/context/NotificationContext';
@@ -57,6 +61,7 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
   const [completionNote, setCompletionNote] = useState('');
   const [updatingKey, setUpdatingKey] = useState<string | null>(null);
   const [localReminder, setLocalReminder] = useState<ReminderItem | null>(reminder);
+  const occRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   useEffect(() => {
     setLocalReminder(reminder);
@@ -67,9 +72,28 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
   const activeReminder = localReminder || reminder;
 
   const scheduleResult = useMemo(() => {
-    if (!activeReminder) return { occurrences: [], completedCount: 0, overdueCount: 0, totalCount: 0 };
-    return generateOccurrenceSchedule(activeReminder, i18n.language || 'en-US');
-  }, [activeReminder, i18n.language]);
+    if (!activeReminder) {
+      return { occurrences: [], completedCount: 0, overdueCount: 0, totalCount: 0 };
+    }
+    return generateOccurrenceSchedule(
+      activeReminder,
+      i18n.language || 'en-US',
+      new Date(),
+      user?.id,
+    );
+  }, [activeReminder, i18n.language, user?.id]);
+
+  // Auto-scroll to focused occurrence when opened from notification or deep link
+  useEffect(() => {
+    if (!isOpen || !focusOccurrenceKey) return;
+    const timer = setTimeout(() => {
+      const targetEl = occRefs.current[focusOccurrenceKey];
+      if (targetEl) {
+        targetEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }
+    }, 90);
+    return () => clearTimeout(timer);
+  }, [isOpen, focusOccurrenceKey, activeReminder?.id]);
 
   const lastNotifiedText = useMemo(() => {
     if (activeReminder?.notificationLogs && activeReminder.notificationLogs.length > 0) {
@@ -78,6 +102,45 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
     }
     return t('reminders.notNotifiedYet', 'Not notified yet');
   }, [activeReminder?.notificationLogs, i18n.language, t]);
+
+  const completionAuditEntries = useMemo(() => {
+    const logs = activeReminder?.auditHistory || [];
+    const relevant = logs.filter((l) =>
+      ['REMINDER_COMPLETED', 'REMINDER_ASSIGNEE_COMPLETED', 'REMINDER_REOPENED'].includes(
+        l.action,
+      ),
+    );
+    if (relevant.length > 0) {
+      return relevant;
+    }
+
+    // Fallback synthesis from persisted per-assignee completions if auditHistory wasn't loaded yet
+    const fallback: Array<{
+      id: string;
+      action: string;
+      actorName: string;
+      occurrenceKey: string;
+      timestamp: string;
+      note?: string | null;
+      assigneesSummary?: string;
+    }> = [];
+    for (const occ of activeReminder?.occurrences || []) {
+      for (const comp of occ.completions || []) {
+        fallback.push({
+          id: comp.id,
+          action: 'REMINDER_ASSIGNEE_COMPLETED',
+          actorName: comp.completedBy?.name || comp.assignee?.name || 'User',
+          occurrenceKey: occ.occurrenceKey,
+          timestamp: comp.completedAt,
+          note: comp.completionNote,
+          assigneesSummary: comp.isProxy && comp.assignee?.name ? comp.assignee.name : undefined,
+        });
+      }
+    }
+    return fallback.sort(
+      (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
+    );
+  }, [activeReminder?.auditHistory, activeReminder?.occurrences]);
 
   if (!isOpen || !activeReminder) return null;
 
@@ -88,10 +151,12 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
   const isAssignedUser = Boolean(
     user?.id && activeReminder.assignees?.some((a) => a.userId === user.id),
   );
+  const isCompletedSeries = activeReminder.computedStatus === 'COMPLETED';
+  const isCancelledSeries =
+    activeReminder.computedStatus === 'CANCELLED' || activeReminder.isActive === false;
+
   const canAct = Boolean(
-    activeReminder.computedStatus !== 'CANCELLED' &&
-      activeReminder.isActive !== false &&
-      (isAssignedUser || isTargetModuleAdmin),
+    !isCancelledSeries && (isAssignedUser || isTargetModuleAdmin),
   );
 
   const localDoctorAssignees = (activeReminder.assignees || []).filter(
@@ -99,13 +164,49 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
   );
   const primaryProxyDoctor = localDoctorAssignees.length > 0 ? localDoctorAssignees[0] : null;
 
-  const isCompletedSeries = activeReminder.computedStatus === 'COMPLETED';
-  const isCancelledSeries =
-    activeReminder.computedStatus === 'CANCELLED' || activeReminder.isActive === false;
-  const isInProgressSeries = activeReminder.computedStatus === 'IN_PROGRESS';
+  const isOccurrenceInActionableWindow = (occ: ScheduledOccurrence) =>
+    activeReminder.recurrence === 'ONE_TIME' ||
+    occ.isOverdue ||
+    occ.status === 'IN_PROGRESS' ||
+    occ.status === 'CURRENT_DUE' ||
+    occ.occurrenceKey === activeReminder.myActiveOccurrenceKey ||
+    occ.occurrenceKey === activeReminder.activeOccurrenceKey ||
+    (Boolean(focusOccurrenceKey) && occ.occurrenceKey === focusOccurrenceKey);
+
+  const canActorCompleteOcc = (occ: ScheduledOccurrence) => {
+    if (!canAct || occ.status === 'COMPLETED' || occ.status === 'CANCELLED') return false;
+    if (!isOccurrenceInActionableWindow(occ)) return false;
+    if (isAssignedUser) {
+      return !occ.myCompleted;
+    }
+    return isTargetModuleAdmin;
+  };
+
+  // Determine target occurrence for footer Mark as Complete button
+  const footerTargetOcc: ScheduledOccurrence | null = (() => {
+    if (!canAct || isCompletedSeries || isCancelledSeries) return null;
+    if (focusOccurrenceKey) {
+      const focused = scheduleResult.occurrences.find(
+        (o) => o.occurrenceKey === focusOccurrenceKey && canActorCompleteOcc(o),
+      );
+      if (focused) return focused;
+    }
+    const preferredKey = isAssignedUser
+      ? activeReminder.myActiveOccurrenceKey
+      : activeReminder.activeOccurrenceKey;
+    if (preferredKey) {
+      const preferred = scheduleResult.occurrences.find(
+        (o) => o.occurrenceKey === preferredKey && canActorCompleteOcc(o),
+      );
+      if (preferred) return preferred;
+    }
+    return scheduleResult.occurrences.find((o) => canActorCompleteOcc(o)) || null;
+  })();
+
+  const hasAnyActionableOcc = scheduleResult.occurrences.some((o) => canActorCompleteOcc(o));
 
   const handleStatusChange = async (
-    targetStatus: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED',
+    targetStatus: 'PENDING' | 'COMPLETED',
     occurrenceKey?: string,
     proxyForAssigneeId?: string,
   ) => {
@@ -114,7 +215,7 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
     try {
       const updated = await reminderService.updateStatus(activeReminder.id, {
         status: targetStatus,
-        occurrenceKey: occurrenceKey || activeReminder.activeOccurrenceKey || undefined,
+        occurrenceKey: occurrenceKey || activeReminder.myActiveOccurrenceKey || activeReminder.activeOccurrenceKey || undefined,
         completionNote: completionNote.trim() || undefined,
         proxyForAssigneeId,
       });
@@ -126,10 +227,8 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
       }
       if (targetStatus === 'COMPLETED') {
         toast.success(t('reminders.completion.completedSuccess', 'Reminder marked as completed.'));
-      } else if (targetStatus === 'PENDING') {
-        toast.success(t('reminders.completion.reopenSuccess', 'Reminder reopened to Pending.'));
       } else {
-        toast.success(t('reminders.completion.statusUpdated', 'Reminder status updated.'));
+        toast.success(t('reminders.completion.reopenSuccess', 'Reminder reopened to Pending.'));
       }
     } catch (err: any) {
       toast.error(
@@ -264,29 +363,8 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
             fontWeight: 600,
           }}
         >
-          <Play size={11} />
+          <Clock size={11} />
           <span>{t('reminders.status.inProgress', 'In Progress')}</span>
-        </span>
-      );
-    }
-    if (occ.status === 'OVERDUE' || occ.isOverdue) {
-      return (
-        <span
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '4px',
-            padding: '3px 9px',
-            borderRadius: '9999px',
-            backgroundColor: '#fee2e2',
-            color: '#b91c1c',
-            border: '1px solid #fecaca',
-            fontSize: '11px',
-            fontWeight: 700,
-          }}
-        >
-          <AlertTriangle size={12} />
-          <span>{t('reminders.status.overdue', 'Overdue')}</span>
         </span>
       );
     }
@@ -372,7 +450,7 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
         onClick={(e) => e.stopPropagation()}
         style={{
           width: '100%',
-          maxWidth: '640px',
+          maxWidth: '680px',
           padding: 0,
           overflow: 'hidden',
           borderRadius: '16px',
@@ -522,6 +600,32 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
 
         {/* Scrollable Content Body */}
         <div style={{ padding: '18px 20px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          {/* Waiting on Co-Assignees Notice if User Already Completed */}
+          {isAssignedUser && activeReminder.myActiveStatus === 'WAITING_OTHERS' && !isCompletedSeries && (
+            <div
+              style={{
+                padding: '12px 14px',
+                borderRadius: '10px',
+                backgroundColor: 'rgba(220, 252, 231, 0.5)',
+                border: '1px solid #86efac',
+                color: '#166534',
+                fontSize: '12.5px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                fontWeight: 600,
+              }}
+            >
+              <CheckCircle size={16} style={{ flexShrink: 0 }} />
+              <span>
+                {t(
+                  'reminders.completion.awaitingOthersBanner',
+                  'You have marked this occurrence as completed. Overall status remains In Progress until all assigned users complete it.',
+                )}
+              </span>
+            </div>
+          )}
+
           {/* Overdue Warning Banner */}
           {activeReminder.isOverdue && !isCompletedSeries && !isCancelledSeries && (
             <div
@@ -540,15 +644,15 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
               <AlertTriangle size={17} style={{ flexShrink: 0, marginTop: '1px' }} />
               <span>
                 {t(
-                  'reminders.completion.overdueBanner',
-                  'This reminder is overdue ({{duration}}) and remains Pending until marked completed.',
+                  'reminders.completion.overdueInProgressBanner',
+                  'This reminder is in progress past its scheduled time ({{duration}}) and awaits completion by all assigned users.',
                   { duration: formatOverdueDuration(activeReminder.overdueMinutes || 0, isSpanish) },
                 )}
               </span>
             </div>
           )}
 
-          {/* Completion Summary Banner when ONE_TIME completed */}
+          {/* Completion Summary Banner when Series Completed */}
           {isCompletedSeries && (
             <div
               style={{
@@ -825,8 +929,8 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
             </div>
           </div>
 
-          {/* Interactive Execution / Note Panel when User Can Act */}
-          {canAct && !isCompletedSeries && (
+          {/* Optional Completion Note Input when Actor Can Complete */}
+          {canAct && hasAnyActionableOcc && !isCompletedSeries && !isCancelledSeries && (
             <div
               style={{
                 padding: '12px 14px',
@@ -835,7 +939,7 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
                 border: '1px solid var(--border-color)',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '10px',
+                gap: '8px',
               }}
             >
               <label
@@ -857,7 +961,7 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
                   'reminders.completion.notePlaceholder',
                   'Add a quick note about actions taken or doctor follow-up...',
                 )}
-                style={{ width: '100%', resize: 'vertical', fontSize: '13px', minHeight: '56px' }}
+                style={{ width: '100%', resize: 'vertical', fontSize: '13px', minHeight: '54px' }}
               />
             </div>
           )}
@@ -890,7 +994,7 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
 
             <div
               style={{
-                maxHeight: '240px',
+                maxHeight: '280px',
                 overflowY: 'auto',
                 display: 'flex',
                 flexDirection: 'column',
@@ -900,38 +1004,35 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
             >
               {scheduleResult.occurrences.map((occ) => {
                 const isFocused = Boolean(focusOccurrenceKey && occ.occurrenceKey === focusOccurrenceKey);
-                const canActOnOcc =
-                  canAct &&
-                  occ.status !== 'COMPLETED' &&
-                  occ.status !== 'CANCELLED' &&
-                  (activeReminder.recurrence === 'ONE_TIME' ||
-                    occ.isOverdue ||
-                    occ.status === 'IN_PROGRESS' ||
-                    occ.status === 'CURRENT_DUE' ||
-                    occ.occurrenceKey === activeReminder.activeOccurrenceKey);
-
+                const canCompleteThis = canActorCompleteOcc(occ);
                 const isUpdatingThis = updatingKey?.includes(occ.occurrenceKey);
+                const pendingLocalDocForOcc = occ.assigneeStatuses.find(
+                  (a) => a.isLocalDoctor && !a.completed,
+                );
 
                 return (
                   <div
                     key={occ.occurrenceKey}
+                    ref={(el) => {
+                      occRefs.current[occ.occurrenceKey] = el;
+                    }}
                     style={{
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: '6px',
+                      gap: '8px',
                       padding: '10px 12px',
                       borderRadius: '10px',
                       backgroundColor: isFocused
                         ? 'rgba(14, 165, 233, 0.08)'
                         : occ.status === 'COMPLETED'
                         ? 'rgba(220, 252, 231, 0.35)'
-                        : occ.isOverdue
-                        ? 'rgba(254, 226, 226, 0.35)'
+                        : occ.status === 'IN_PROGRESS'
+                        ? 'rgba(219, 234, 254, 0.25)'
                         : 'var(--bg-card)',
                       border: isFocused
                         ? '1.5px solid var(--primary-500)'
-                        : occ.isOverdue
-                        ? '1px solid rgba(239, 68, 68, 0.4)'
+                        : occ.status === 'IN_PROGRESS' && occ.isOverdue
+                        ? '1px solid rgba(239, 68, 68, 0.35)'
                         : '1px solid var(--border-color)',
                     }}
                   >
@@ -971,6 +1072,30 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
                       </div>
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                        {occ.totalAssigneeCount > 1 && (
+                          <span
+                            style={{
+                              fontSize: '10.5px',
+                              fontWeight: 700,
+                              padding: '2px 7px',
+                              borderRadius: '9999px',
+                              backgroundColor:
+                                occ.completedAssigneeCount >= occ.totalAssigneeCount
+                                  ? '#dcfce7'
+                                  : 'var(--bg-surface)',
+                              color:
+                                occ.completedAssigneeCount >= occ.totalAssigneeCount
+                                  ? '#15803d'
+                                  : 'var(--text-muted)',
+                              border: '1px solid var(--border-color)',
+                            }}
+                          >
+                            {t('reminders.completion.assigneeProgress', '{{done}}/{{total}} users', {
+                              done: occ.completedAssigneeCount,
+                              total: occ.totalAssigneeCount,
+                            })}
+                          </span>
+                        )}
                         {renderOccurrenceBadge(occ)}
                         {occ.completedLate && occ.status === 'COMPLETED' && (
                           <span
@@ -989,38 +1114,93 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
                       </div>
                     </div>
 
-                    {/* Attribution Line */}
-                    {occ.status === 'COMPLETED' && occ.completedByName && (
-                      <div style={{ fontSize: '11.5px', color: '#15803d', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                        <span>
-                          {occ.proxyForName
-                            ? t('reminders.completion.proxyCompletedFor', 'Completed by Lab Admin on behalf of {{name}}', {
-                                name: occ.proxyForName,
-                              })
-                            : t('reminders.completion.completedBy', 'Completed by {{name}}', {
-                                name: occ.completedByName,
-                              })}
-                          {occ.completedAt ? ` (${formatDate(occ.completedAt)})` : ''}
-                        </span>
-                        {occ.completionNote && <span style={{ fontStyle: 'italic' }}>"{occ.completionNote}"</span>}
+                    {/* Per-Assignee Completion Breakdown */}
+                    {occ.assigneeStatuses.length > 0 && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '4px',
+                          paddingTop: '4px',
+                          borderTop: '1px dashed var(--border-subtle, var(--border-color))',
+                        }}
+                      >
+                        {occ.assigneeStatuses.map((asItem) => (
+                          <div
+                            key={asItem.assigneeId}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: '8px',
+                              flexWrap: 'wrap',
+                              fontSize: '11.5px',
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+                              {asItem.completed ? (
+                                <CheckCircle size={13} style={{ color: '#16a34a', flexShrink: 0 }} />
+                              ) : (
+                                <Clock size={13} style={{ color: '#94a3b8', flexShrink: 0 }} />
+                              )}
+                              <span
+                                style={{
+                                  fontWeight: 600,
+                                  color: asItem.completed ? 'var(--text-heading)' : 'var(--text-muted)',
+                                }}
+                              >
+                                {asItem.name}
+                              </span>
+                              {asItem.isProxy && asItem.completedByName && (
+                                <span style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
+                                  ({t('reminders.completion.proxyCompletedBy', 'via {{name}}', {
+                                    name: asItem.completedByName,
+                                  })})
+                                </span>
+                              )}
+                              {asItem.completionNote && (
+                                <span style={{ fontStyle: 'italic', color: 'var(--text-muted)' }}>
+                                  — "{asItem.completionNote}"
+                                </span>
+                              )}
+                            </div>
+                            <span
+                              style={{
+                                fontSize: '11px',
+                                fontWeight: 600,
+                                color: asItem.completed ? '#15803d' : 'var(--text-muted)',
+                              }}
+                            >
+                              {asItem.completed
+                                ? asItem.completedAt
+                                  ? formatDateTime(asItem.completedAt, { locale: i18n.language })
+                                  : t('reminders.status.completedBadge', 'Completed')
+                                : t('reminders.status.pending', 'Pending')}
+                            </span>
+                          </div>
+                        ))}
                       </div>
                     )}
 
-                    {/* Per-occurrence quick controls for RECURRING series */}
-                    {activeReminder.recurrence !== 'ONE_TIME' && canActOnOcc && (
-                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '2px' }}>
-                        {occ.status !== 'IN_PROGRESS' && (
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            disabled={Boolean(updatingKey)}
-                            onClick={() => handleStatusChange('IN_PROGRESS', occ.occurrenceKey)}
-                            style={{ minHeight: '36px', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11.5px' }}
-                          >
-                            <Play size={12} />
-                            <span>{t('reminders.actions.start', 'Start Task')}</span>
-                          </button>
-                        )}
+                    {/* Per-occurrence completion controls (Mark as Complete only — no Start option) */}
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                      {isAssignedUser && occ.myCompleted && occ.status !== 'COMPLETED' && (
+                        <span
+                          style={{
+                            fontSize: '11px',
+                            fontWeight: 600,
+                            color: '#15803d',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                          }}
+                        >
+                          <CheckCircle size={12} />
+                          <span>{t('reminders.completion.youCompleted', 'Completed by you')}</span>
+                        </span>
+                      )}
+
+                      {canCompleteThis && (
                         <button
                           type="button"
                           className="btn btn-primary btn-sm"
@@ -1029,42 +1209,194 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
                             handleStatusChange(
                               'COMPLETED',
                               occ.occurrenceKey,
-                              !isAssignedUser && primaryProxyDoctor ? primaryProxyDoctor.id : undefined,
+                              !isAssignedUser && primaryProxyDoctor && occ.totalAssigneeCount === 1
+                                ? primaryProxyDoctor.id
+                                : undefined,
                             )
                           }
-                          style={{ minHeight: '36px', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11.5px' }}
+                          style={{
+                            minHeight: '38px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            fontSize: '12px',
+                          }}
                         >
-                          <CheckCircle size={13} />
+                          <CheckCircle size={14} />
                           <span>
                             {isUpdatingThis
                               ? t('common.loading', 'Processing...')
-                              : t('reminders.actions.markCompleted', 'Mark as Completed')}
+                              : t('reminders.actions.markCompleted', 'Mark as Complete')}
                           </span>
                         </button>
-                      </div>
-                    )}
+                      )}
 
-                    {activeReminder.recurrence !== 'ONE_TIME' &&
-                      occ.status === 'COMPLETED' &&
-                      isTargetModuleAdmin &&
-                      !isCancelledSeries && (
-                        <div>
+                      {isTargetModuleAdmin &&
+                        !isCancelledSeries &&
+                        occ.status !== 'COMPLETED' &&
+                        occ.status !== 'CANCELLED' &&
+                        isOccurrenceInActionableWindow(occ) &&
+                        pendingLocalDocForOcc &&
+                        (occ.totalAssigneeCount > 1 || (isAssignedUser && occ.myCompleted)) && (
                           <button
                             type="button"
                             className="btn btn-secondary btn-sm"
                             disabled={Boolean(updatingKey)}
-                            onClick={() => handleStatusChange('PENDING', occ.occurrenceKey)}
-                            style={{ minHeight: '34px', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px' }}
+                            onClick={() =>
+                              handleStatusChange(
+                                'COMPLETED',
+                                occ.occurrenceKey,
+                                pendingLocalDocForOcc.assigneeId,
+                              )
+                            }
+                            style={{
+                              minHeight: '38px',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '5px',
+                              fontSize: '11.5px',
+                            }}
                           >
-                            <RotateCcw size={12} />
-                            <span>{t('reminders.actions.reopen', 'Reopen Reminder')}</span>
+                            <CheckCircle size={13} />
+                            <span>
+                              {t(
+                                'reminders.actions.markCompletedProxy',
+                                'Complete on Behalf of Dr. {{name}}',
+                                { name: pendingLocalDocForOcc.name },
+                              )}
+                            </span>
                           </button>
-                        </div>
+                        )}
+
+                      {occ.status === 'COMPLETED' && isTargetModuleAdmin && !isCancelledSeries && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={Boolean(updatingKey)}
+                          onClick={() => handleStatusChange('PENDING', occ.occurrenceKey)}
+                          style={{
+                            minHeight: '36px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            fontSize: '11px',
+                          }}
+                        >
+                          <RotateCcw size={12} />
+                          <span>{t('reminders.actions.reopen', 'Reopen Reminder')}</span>
+                        </button>
                       )}
+                    </div>
                   </div>
                 );
               })}
             </div>
+          </div>
+
+          {/* Completion & Audit History */}
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px' }}>
+              <History size={15} style={{ color: 'var(--primary-600)' }} />
+              <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-heading)' }}>
+                {t('reminders.completion.auditHistory', 'Completion Audit History')}
+              </span>
+            </div>
+
+            {completionAuditEntries.length === 0 ? (
+              <div
+                style={{
+                  padding: '10px 14px',
+                  borderRadius: '8px',
+                  backgroundColor: 'var(--bg-surface, #f8fafc)',
+                  border: '1px solid var(--border-color)',
+                  fontSize: '12px',
+                  color: 'var(--text-muted)',
+                }}
+              >
+                {t('reminders.completion.noAuditYet', 'No completion activity recorded yet.')}
+              </div>
+            ) : (
+              <div
+                style={{
+                  maxHeight: '160px',
+                  overflowY: 'auto',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '6px',
+                }}
+              >
+                {completionAuditEntries.map((entry: any) => {
+                  const isLog = 'createdAt' in entry;
+                  const actorName = isLog
+                    ? entry.user?.name || entry.newValues?.completedByName || 'User'
+                    : entry.actorName;
+                  const occKey = isLog ? entry.newValues?.occurrenceKey || '' : entry.occurrenceKey;
+                  const occDateLabel = occKey ? occKey.split('_')[0] : '';
+                  const ts = isLog ? entry.createdAt : entry.timestamp;
+                  const note = isLog ? entry.newValues?.completionNote : entry.note;
+                  const action = entry.action;
+
+                  const actionLabel =
+                    action === 'REMINDER_REOPENED'
+                      ? t('reminders.completion.auditReopened', 'Reopened')
+                      : action === 'REMINDER_COMPLETED'
+                      ? t('reminders.completion.auditFullyCompleted', 'Occurrence Completed')
+                      : t('reminders.completion.auditUserCompleted', 'Marked Complete');
+
+                  return (
+                    <div
+                      key={entry.id}
+                      style={{
+                        padding: '8px 12px',
+                        borderRadius: '8px',
+                        backgroundColor: 'var(--bg-surface, #f8fafc)',
+                        border: '1px solid var(--border-color)',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'flex-start',
+                        gap: '8px',
+                        flexWrap: 'wrap',
+                        fontSize: '12px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                          <span style={{ fontWeight: 700, color: 'var(--text-heading)' }}>
+                            {actorName}
+                          </span>
+                          <span
+                            style={{
+                              fontSize: '10.5px',
+                              fontWeight: 700,
+                              padding: '1px 6px',
+                              borderRadius: '4px',
+                              backgroundColor:
+                                action === 'REMINDER_REOPENED' ? '#fef3c7' : '#dcfce7',
+                              color: action === 'REMINDER_REOPENED' ? '#b45309' : '#15803d',
+                            }}
+                          >
+                            {actionLabel}
+                          </span>
+                          {occDateLabel && (
+                            <span style={{ color: 'var(--text-muted)', fontSize: '11.5px' }}>
+                              • {formatDate(occDateLabel)}
+                            </span>
+                          )}
+                        </div>
+                        {note && (
+                          <div style={{ fontSize: '11.5px', fontStyle: 'italic', color: 'var(--text-muted)' }}>
+                            "{note}"
+                          </div>
+                        )}
+                      </div>
+                      <span style={{ fontSize: '11px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                        {formatDateTime(ts, { locale: i18n.language })}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Info Notice */}
@@ -1086,14 +1418,14 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
               {isCompletedSeries
                 ? t('reminders.oneTimeCompletedNotice', 'Completed manually by the assigned team member.')
                 : t(
-                    'reminders.oneTimePendingNotice',
-                    'Remains Pending until the assigned user completes it (2-hour & overdue in-app alerts enabled).',
+                    'reminders.completion.workflowNotice',
+                    'Notifications are sent 2 hours ahead. Occurrences become In Progress at the scheduled time and move to Completed once all assigned users finish.',
                   )}
             </span>
           </div>
         </div>
 
-        {/* Footer Action Controls */}
+        {/* Footer Action Controls (No Start button — Mark as Complete only) */}
         <div
           style={{
             padding: '14px 20px',
@@ -1146,29 +1478,12 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            {canAct && !isCompletedSeries && !isInProgressSeries && activeReminder.recurrence === 'ONE_TIME' && (
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={Boolean(updatingKey)}
-                onClick={() => handleStatusChange('IN_PROGRESS', activeReminder.activeOccurrenceKey || undefined)}
-                style={{
-                  minHeight: '42px',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  borderColor: '#93c5fd',
-                  color: '#1d4ed8',
-                }}
-              >
-                <Play size={15} />
-                <span>{t('reminders.actions.start', 'Start Task')}</span>
-              </button>
-            )}
-
-            {canAct && !isCompletedSeries && (
+            {footerTargetOcc && (
               <>
-                {primaryProxyDoctor && isTargetModuleAdmin && !isAssignedUser ? (
+                {primaryProxyDoctor &&
+                isTargetModuleAdmin &&
+                !isAssignedUser &&
+                activeReminder.assignees.length === 1 ? (
                   <button
                     type="button"
                     className="btn btn-primary"
@@ -1176,7 +1491,7 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
                     onClick={() =>
                       handleStatusChange(
                         'COMPLETED',
-                        activeReminder.activeOccurrenceKey || undefined,
+                        footerTargetOcc.occurrenceKey,
                         primaryProxyDoctor.id,
                       )
                     }
@@ -1195,28 +1510,15 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
                     className="btn btn-primary"
                     disabled={Boolean(updatingKey)}
                     onClick={() =>
-                      handleStatusChange('COMPLETED', activeReminder.activeOccurrenceKey || undefined)
+                      handleStatusChange('COMPLETED', footerTargetOcc.occurrenceKey)
                     }
                     style={{ minHeight: '42px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
                   >
                     <CheckCircle size={16} />
-                    <span>{t('reminders.actions.markCompleted', 'Mark as Completed')}</span>
+                    <span>{t('reminders.actions.markCompleted', 'Mark as Complete')}</span>
                   </button>
                 )}
               </>
-            )}
-
-            {isCompletedSeries && isTargetModuleAdmin && !isCancelledSeries && activeReminder.recurrence === 'ONE_TIME' && (
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={Boolean(updatingKey)}
-                onClick={() => handleStatusChange('PENDING', activeReminder.activeOccurrenceKey || undefined)}
-                style={{ minHeight: '42px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-              >
-                <RotateCcw size={15} />
-                <span>{t('reminders.actions.reopen', 'Reopen Reminder')}</span>
-              </button>
             )}
 
             <button

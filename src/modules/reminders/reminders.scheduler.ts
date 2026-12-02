@@ -21,6 +21,7 @@ import {
   generateSchedulePoints,
   isOccurrenceOnDate,
   normalizeReminderTime,
+  resolveOccurrenceEffectiveStatus,
 } from './utils/reminder-status.util';
 
 @Injectable()
@@ -36,7 +37,7 @@ export class RemindersScheduler implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit() {
-    this.logger.log('⏰ Starting Reminders 2-Hour & Overdue In-App Notification Scheduler...');
+    this.logger.log('⏰ Starting Reminders 2-Hour, Auto-In-Progress & Overdue Scheduler...');
     setTimeout(() => {
       this.processPendingReminders();
     }, 10000);
@@ -56,8 +57,9 @@ export class RemindersScheduler implements OnModuleInit, OnModuleDestroy {
 
   /**
    * Main scheduler cycle:
-   * 1. Dispatches real-time in-app notifications 2 hours before scheduled occurrences (no email).
-   * 2. Sweeps past-due uncompleted occurrences and dispatches single-shot overdue escalation alerts.
+   * 1. Automatically transitions scheduled occurrences to IN_PROGRESS once scheduled time is reached.
+   * 2. Dispatches real-time in-app notifications 2 hours before scheduled occurrences (no email).
+   * 3. Sweeps past-due uncompleted occurrences and dispatches single-shot overdue escalation alerts.
    */
   async processPendingReminders() {
     if (this.isProcessing) return;
@@ -84,7 +86,11 @@ export class RemindersScheduler implements OnModuleInit, OnModuleDestroy {
             },
           },
           tenant: { select: { id: true, name: true, slug: true, settings: true } },
-          occurrences: true,
+          occurrences: {
+            include: {
+              completions: true,
+            },
+          },
           _count: { select: { notificationLogs: true } },
         },
       });
@@ -99,6 +105,7 @@ export class RemindersScheduler implements OnModuleInit, OnModuleDestroy {
             continue;
           }
 
+          await this.activateDueOccurrences(reminder, tz, now);
           await this.evaluateReminderFor2HourAlert(reminder, tz, now);
           await this.evaluateOverdueOccurrences(reminder, tz, now);
         } catch (err: any) {
@@ -109,6 +116,83 @@ export class RemindersScheduler implements OnModuleInit, OnModuleDestroy {
       this.logger.error(`Failed to process reminders: ${error.message}`);
     } finally {
       this.isProcessing = false;
+    }
+  }
+
+  /**
+   * Automatically moves occurrences from PENDING -> IN_PROGRESS once scheduled time is reached.
+   */
+  private async activateDueOccurrences(reminder: any, tz: string, now: Date) {
+    const todayKey = getDateKeyInTz(now, tz);
+    const horizonKey = addDaysToDateKey(todayKey, 1);
+    const { points } = generateSchedulePoints(reminder, tz, horizonKey, 365);
+
+    const occByKey = new Map<string, any>();
+    for (const occ of reminder.occurrences || []) {
+      occByKey.set(occ.occurrenceKey, occ);
+    }
+
+    let transitionedAny = false;
+
+    for (const pt of points) {
+      if (pt.scheduledAtUtc.getTime() > now.getTime()) continue;
+
+      const existingOcc = occByKey.get(pt.occurrenceKey);
+      const effectiveStatus = resolveOccurrenceEffectiveStatus(
+        existingOcc,
+        pt.scheduledAtUtc,
+        reminder.assignees,
+        now,
+        false,
+      );
+
+      if (effectiveStatus === 'COMPLETED' || effectiveStatus === 'CANCELLED') {
+        continue;
+      }
+
+      if (!existingOcc) {
+        const createdOcc = await this.prisma.reminderOccurrence.upsert({
+          where: {
+            reminderId_occurrenceKey: {
+              reminderId: reminder.id,
+              occurrenceKey: pt.occurrenceKey,
+            },
+          },
+          update: {
+            status: ReminderExecutionStatus.IN_PROGRESS,
+            startedAt: pt.scheduledAtUtc,
+          },
+          create: {
+            reminderId: reminder.id,
+            occurrenceKey: pt.occurrenceKey,
+            scheduledAt: pt.scheduledAtUtc,
+            status: ReminderExecutionStatus.IN_PROGRESS,
+            startedAt: pt.scheduledAtUtc,
+          },
+          include: { completions: true },
+        });
+        reminder.occurrences.push(createdOcc);
+        occByKey.set(pt.occurrenceKey, createdOcc);
+        transitionedAny = true;
+      } else if (existingOcc.status === ReminderExecutionStatus.PENDING) {
+        await this.prisma.reminderOccurrence.update({
+          where: { id: existingOcc.id },
+          data: {
+            status: ReminderExecutionStatus.IN_PROGRESS,
+            startedAt: existingOcc.startedAt || pt.scheduledAtUtc,
+          },
+        });
+        existingOcc.status = ReminderExecutionStatus.IN_PROGRESS;
+        transitionedAny = true;
+      }
+    }
+
+    if (transitionedAny && reminder.status === ReminderExecutionStatus.PENDING) {
+      await this.prisma.reminder.update({
+        where: { id: reminder.id },
+        data: { status: ReminderExecutionStatus.IN_PROGRESS },
+      });
+      reminder.status = ReminderExecutionStatus.IN_PROGRESS;
     }
   }
 
@@ -124,7 +208,6 @@ export class RemindersScheduler implements OnModuleInit, OnModuleDestroy {
     for (const dateKey of candidateDates) {
       if (!isOccurrenceOnDate(reminder, dateKey, tz)) continue;
 
-      // Respect AFTER_OCCURRENCES end condition accurately via deterministic schedule count
       if (
         (reminder.endType === ReminderEndType.AFTER_OCCURRENCES ||
           reminder.endType === 'AFTER_OCCURRENCES') &&
@@ -140,14 +223,21 @@ export class RemindersScheduler implements OnModuleInit, OnModuleDestroy {
       const scheduledDateUtc = computeScheduledUtcForDateKey(dateKey, normTime, tz);
       const diffMinutes = (scheduledDateUtc.getTime() - now.getTime()) / (1000 * 60);
 
-      // Alert around 2 hours prior (135m window catches reminders created < 2h before start as well)
-      if (diffMinutes >= 0 && diffMinutes <= 135) {
+      // Alert 2 hours prior (121m window catches exact 2h tick and reminders created < 2h before start)
+      if (diffMinutes >= 0 && diffMinutes <= 121) {
         const occurrenceKey = buildOccurrenceKey(dateKey, normTime);
 
         const existingOcc = (reminder.occurrences || []).find(
           (o: any) => o.occurrenceKey === occurrenceKey,
         );
-        if (existingOcc?.status === ReminderExecutionStatus.COMPLETED || existingOcc?.notified2hAt) {
+        const effectiveStatus = resolveOccurrenceEffectiveStatus(
+          existingOcc,
+          scheduledDateUtc,
+          reminder.assignees,
+          now,
+          false,
+        );
+        if (effectiveStatus === 'COMPLETED' || existingOcc?.notified2hAt) {
           continue;
         }
 
@@ -169,13 +259,15 @@ export class RemindersScheduler implements OnModuleInit, OnModuleDestroy {
           dateKey,
           tz,
           ReminderAlertType.PRE_2H,
+          existingOcc,
         );
       }
     }
   }
 
   /**
-   * Sweeps occurrences whose scheduledAt has already passed without completion and emits one overdue escalation alert.
+   * Sweeps occurrences whose scheduledAt has already passed without full completion
+   * and emits one overdue escalation alert.
    */
   private async evaluateOverdueOccurrences(reminder: any, tz: string, now: Date) {
     const todayKey = getDateKeyInTz(now, tz);
@@ -199,11 +291,17 @@ export class RemindersScheduler implements OnModuleInit, OnModuleDestroy {
       if (pt.scheduledAtUtc.getTime() >= now.getTime()) continue;
 
       const existingOcc = occByKey.get(pt.occurrenceKey);
+      const effectiveStatus = resolveOccurrenceEffectiveStatus(
+        existingOcc,
+        pt.scheduledAtUtc,
+        reminder.assignees,
+        now,
+        false,
+      );
       if (
-        existingOcc &&
-        (existingOcc.status === ReminderExecutionStatus.COMPLETED ||
-          existingOcc.status === ReminderExecutionStatus.CANCELLED ||
-          existingOcc.overdueNotifiedAt)
+        effectiveStatus === 'COMPLETED' ||
+        effectiveStatus === 'CANCELLED' ||
+        existingOcc?.overdueNotifiedAt
       ) {
         continue;
       }
@@ -226,6 +324,7 @@ export class RemindersScheduler implements OnModuleInit, OnModuleDestroy {
         pt.dateKey,
         tz,
         ReminderAlertType.OVERDUE,
+        existingOcc,
       );
     }
   }
@@ -241,11 +340,17 @@ export class RemindersScheduler implements OnModuleInit, OnModuleDestroy {
     dateKey: string,
     tz: string,
     alertType: ReminderAlertType,
+    existingOcc?: any,
   ) {
     const normTime = normalizeReminderTime(reminder.reminderTime);
     const scheduledFormatted = `${dateKey} ${normTime} (${tz})`;
     const isOverdueAlert = alertType === ReminderAlertType.OVERDUE;
     const now = new Date();
+    const isDueOrPast = scheduledAt.getTime() <= now.getTime();
+
+    const completedAssigneeIds = new Set<string>(
+      (existingOcc?.completions || []).map((c: any) => c.assigneeId),
+    );
 
     const notifiedUsers = new Set<string>();
     let recipientCount = 0;
@@ -263,13 +368,18 @@ export class RemindersScheduler implements OnModuleInit, OnModuleDestroy {
         reminderId: reminder.id,
         occurrenceKey,
         scheduledAt,
-        status: ReminderExecutionStatus.PENDING,
+        status: isDueOrPast
+          ? ReminderExecutionStatus.IN_PROGRESS
+          : ReminderExecutionStatus.PENDING,
+        startedAt: isDueOrPast ? scheduledAt : null,
         ...(isOverdueAlert ? { overdueNotifiedAt: now } : { notified2hAt: now }),
       },
     });
 
-    // 2. Direct in-app notification for Portal User assignees
+    // 2. Direct in-app notification for uncompleted Portal User assignees
     for (const assignee of reminder.assignees || []) {
+      if (completedAssigneeIds.has(assignee.id)) continue;
+
       if (assignee.userId && !notifiedUsers.has(assignee.userId)) {
         notifiedUsers.add(assignee.userId);
         try {
@@ -305,9 +415,9 @@ export class RemindersScheduler implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    // 3. Proxy In-App Notification for LOCAL Lab Doctors (no portal account)
+    // 3. Proxy In-App Notification for uncompleted LOCAL Lab Doctors (no portal account)
     const externalDoctors = (reminder.assignees || []).filter(
-      (a: any) => !a.userId && a.doctorId,
+      (a: any) => !a.userId && a.doctorId && !completedAssigneeIds.has(a.id),
     );
     if (externalDoctors.length > 0) {
       const proxyAdmins = await this.remindersService.resolveDoctorProxyRecipients(

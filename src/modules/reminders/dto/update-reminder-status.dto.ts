@@ -6,7 +6,7 @@ export class UpdateReminderStatusDto {
   @ApiProperty({
     enum: ReminderExecutionStatus,
     example: ReminderExecutionStatus.COMPLETED,
-    description: 'Target execution status (PENDING, IN_PROGRESS, or COMPLETED)',
+    description: 'Target execution status (COMPLETED, or Admin reopen to PENDING)',
   })
   @IsEnum(ReminderExecutionStatus)
   status: ReminderExecutionStatus;

@@ -1,4 +1,28 @@
-import { ReminderItem, ReminderOccurrenceRecord } from '../services/reminderService';
+import {
+  ReminderItem,
+  ReminderOccurrenceRecord,
+  ReminderOccurrenceCompletionRecord,
+} from '../services/reminderService';
+import {
+  DEFAULT_TIMEZONE,
+  getActiveTimezone,
+  getTodayDateString,
+} from '../core/utils/dateUtils';
+
+export interface AssigneeOccurrenceStatus {
+  assigneeId: string;
+  userId?: string | null;
+  doctorId?: string | null;
+  name: string;
+  profession: string;
+  isLocalDoctor: boolean;
+  completed: boolean;
+  completedAt?: string | null;
+  completedByName?: string | null;
+  completionNote?: string | null;
+  completedLate?: boolean;
+  isProxy?: boolean;
+}
 
 export interface ScheduledOccurrence {
   index: number;
@@ -7,7 +31,7 @@ export interface ScheduledOccurrence {
   date: Date;
   dateFormatted: string;
   time: string;
-  status: 'COMPLETED' | 'IN_PROGRESS' | 'OVERDUE' | 'CURRENT_DUE' | 'UPCOMING' | 'CANCELLED';
+  status: 'COMPLETED' | 'IN_PROGRESS' | 'CURRENT_DUE' | 'UPCOMING' | 'CANCELLED';
   isOverdue: boolean;
   completedAt?: string | null;
   completedByName?: string | null;
@@ -15,6 +39,11 @@ export interface ScheduledOccurrence {
   proxyForName?: string | null;
   completionNote?: string | null;
   completedLate?: boolean;
+  completedAssigneeCount: number;
+  totalAssigneeCount: number;
+  myCompleted: boolean;
+  myCompletedAt?: string | null;
+  assigneeStatuses: AssigneeOccurrenceStatus[];
 }
 
 export interface OccurrenceScheduleResult {
@@ -24,8 +53,61 @@ export interface OccurrenceScheduleResult {
   totalCount: number;
 }
 
+function getTimePartsInTz(date: Date, tz: string) {
+  try {
+    const formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    });
+    const parts = formatter.formatToParts(date);
+    const map: Record<string, string> = {};
+    for (const part of parts) {
+      if (part.type !== 'literal') map[part.type] = part.value;
+    }
+    return {
+      year: parseInt(map.year, 10),
+      month: parseInt(map.month, 10),
+      day: parseInt(map.day, 10),
+      hour: parseInt(map.hour === '24' ? '0' : map.hour, 10),
+      minute: parseInt(map.minute, 10),
+      second: parseInt(map.second, 10),
+    };
+  } catch {
+    return {
+      year: date.getUTCFullYear(),
+      month: date.getUTCMonth() + 1,
+      day: date.getUTCDate(),
+      hour: date.getUTCHours(),
+      minute: date.getUTCMinutes(),
+      second: date.getUTCSeconds(),
+    };
+  }
+}
+
+function createUtcDateFromTzParts(
+  year: number,
+  month1Based: number,
+  day: number,
+  hour: number,
+  minute: number,
+  tz: string = DEFAULT_TIMEZONE,
+): Date {
+  const approx = new Date(Date.UTC(year, month1Based - 1, day, hour, minute, 0));
+  const parts = getTimePartsInTz(approx, tz);
+  const diffMs =
+    Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second) -
+    Date.UTC(year, month1Based - 1, day, hour, minute, 0);
+  return new Date(approx.getTime() - diffMs);
+}
+
 /**
- * Safely parse date parts (year, month, day) from string or Date to avoid timezone shift
+ * Safely parse date parts (year, month 0-based, day) from string or Date to avoid timezone shift
  */
 export function parseDateParts(d: string | Date): { year: number; month: number; day: number } {
   if (typeof d === 'string') {
@@ -38,11 +120,13 @@ export function parseDateParts(d: string | Date): { year: number; month: number;
       };
     }
   }
+  const tz = getActiveTimezone();
   const dateObj = new Date(d);
+  const parts = getTimePartsInTz(dateObj, tz);
   return {
-    year: dateObj.getFullYear(),
-    month: dateObj.getMonth(),
-    day: dateObj.getDate(),
+    year: parts.year,
+    month: parts.month - 1,
+    day: parts.day,
   };
 }
 
@@ -59,6 +143,34 @@ function normalizeTime(timeStr?: string | null): string {
   const h = Math.min(23, Math.max(0, parseInt(hStr, 10) || 0));
   const m = Math.min(59, Math.max(0, parseInt(mStr, 10) || 0));
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+function matchesMonthlyRankDay(date: Date, rank?: string, weekdayName?: string): boolean {
+  const weekdayMap: Record<string, number> = {
+    SUNDAY: 0,
+    MONDAY: 1,
+    TUESDAY: 2,
+    WEDNESDAY: 3,
+    THURSDAY: 4,
+    FRIDAY: 5,
+    SATURDAY: 6,
+  };
+
+  const targetDayOfWeek = weekdayMap[weekdayName?.toUpperCase() || ''] ?? 1;
+  if (date.getDay() !== targetDayOfWeek) return false;
+
+  const dayOfMonth = date.getDate();
+  const rankUpper = rank?.toUpperCase() || 'FIRST';
+
+  if (rankUpper === 'FIRST') return dayOfMonth <= 7;
+  if (rankUpper === 'SECOND') return dayOfMonth > 7 && dayOfMonth <= 14;
+  if (rankUpper === 'THIRD') return dayOfMonth > 14 && dayOfMonth <= 21;
+  if (rankUpper === 'FOURTH') return dayOfMonth > 21 && dayOfMonth <= 28;
+  if (rankUpper === 'LAST') {
+    const nextWeek = new Date(date.getTime() + 7 * 24 * 60 * 60 * 1000);
+    return nextWeek.getMonth() !== date.getMonth();
+  }
+  return false;
 }
 
 /**
@@ -88,9 +200,7 @@ export function formatOverdueDuration(overdueMinutes: number, isSpanish = false)
   const hours = Math.floor((overdueMinutes % (60 * 24)) / 60);
   const mins = overdueMinutes % 60;
   if (days > 0) {
-    return hours > 0
-      ? `${days}${isSpanish ? 'd' : 'd'} ${hours}h`
-      : `${days}${isSpanish ? 'd' : 'd'}`;
+    return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
   }
   if (hours > 0) {
     return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
@@ -99,17 +209,22 @@ export function formatOverdueDuration(overdueMinutes: number, isSpanish = false)
 }
 
 /**
- * Generate full schedule breakdown merging persisted execution records.
- * Never auto-completes uncompleted past occurrences; marks them OVERDUE instead.
+ * Generate full schedule breakdown merging persisted execution records and per-assignee completions.
+ * Occurrences automatically move to IN_PROGRESS once their scheduled time in tenant timezone is reached,
+ * remain IN_PROGRESS until all assignees complete, and transition to COMPLETED once every assignee completes.
  */
 export function generateOccurrenceSchedule(
   reminder: ReminderItem,
   locale = 'en-US',
   now: Date = new Date(),
+  currentUserId?: string | null,
 ): OccurrenceScheduleResult {
   if (!reminder || !reminder.startDate) {
     return { occurrences: [], completedCount: 0, overdueCount: 0, totalCount: 0 };
   }
+
+  const tz = getActiveTimezone();
+  const todayKey = getTodayDateString(tz);
 
   const { year, month, day } = parseDateParts(reminder.startDate);
   const timeStr = normalizeTime(reminder.reminderTime);
@@ -122,7 +237,6 @@ export function generateOccurrenceSchedule(
     occMap.set(rec.occurrenceKey, rec);
   }
 
-  const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const isSeriesCancelled = reminder.isActive === false || reminder.computedStatus === 'CANCELLED';
 
   if (reminder.recurrence === 'ONE_TIME') {
@@ -135,10 +249,12 @@ export function generateOccurrenceSchedule(
       minute,
       reminder,
       occMap,
-      todayMidnight,
+      todayKey,
+      tz,
       now,
       locale,
       isSeriesCancelled,
+      currentUserId,
     );
 
     return {
@@ -184,10 +300,12 @@ export function generateOccurrenceSchedule(
           minute,
           reminder,
           occMap,
-          todayMidnight,
+          todayKey,
+          tz,
           now,
           locale,
           isSeriesCancelled,
+          currentUserId,
         ),
       );
       cur.setDate(cur.getDate() + repeatEvery);
@@ -221,10 +339,12 @@ export function generateOccurrenceSchedule(
             minute,
             reminder,
             occMap,
-            todayMidnight,
+            todayKey,
+            tz,
             now,
             locale,
             isSeriesCancelled,
+            currentUserId,
           ),
         );
       }
@@ -239,30 +359,52 @@ export function generateOccurrenceSchedule(
       if (endMidnight !== null && cur.getTime() > endMidnight) break;
     }
   } else if (reminder.recurrence === 'MONTHLY') {
+    const monthlyType = reminder.recurrenceConfig?.monthlyType || 'ON_DAY';
+    const monthlyDay = Number(reminder.recurrenceConfig?.monthlyDay) || startDateObj.getDate();
+    const monthlyRank = reminder.recurrenceConfig?.monthlyRank;
+    const monthlyWeekday = reminder.recurrenceConfig?.monthlyWeekday;
+
     const cur = new Date(startDateObj);
     let count = 0;
-    while (true) {
-      count++;
-      if (targetCount !== null && count > targetCount) break;
-      if (endMidnight !== null && cur.getTime() > endMidnight) break;
-      if (count > 120) break;
+    let safetyDays = 0;
 
-      occurrences.push(
-        buildOccurrence(
-          count,
-          new Date(cur),
-          timeStr,
-          hour,
-          minute,
-          reminder,
-          occMap,
-          todayMidnight,
-          now,
-          locale,
-          isSeriesCancelled,
-        ),
-      );
-      cur.setMonth(cur.getMonth() + repeatEvery);
+    while (safetyDays <= 1100) {
+      safetyDays++;
+      if (endMidnight !== null && cur.getTime() > endMidnight) break;
+
+      const monthDiff = (cur.getFullYear() - year) * 12 + (cur.getMonth() - month);
+      const matchesMonth = monthDiff >= 0 && monthDiff % repeatEvery === 0;
+      const matchesDay =
+        monthlyType === 'ON_THE'
+          ? matchesMonthlyRankDay(cur, monthlyRank, monthlyWeekday)
+          : cur.getDate() === monthlyDay;
+
+      if (matchesMonth && matchesDay) {
+        count++;
+        if (targetCount !== null && count > targetCount) break;
+
+        occurrences.push(
+          buildOccurrence(
+            count,
+            new Date(cur),
+            timeStr,
+            hour,
+            minute,
+            reminder,
+            occMap,
+            todayKey,
+            tz,
+            now,
+            locale,
+            isSeriesCancelled,
+            currentUserId,
+          ),
+        );
+
+        if (targetCount !== null && count >= targetCount) break;
+      }
+
+      cur.setDate(cur.getDate() + 1);
     }
   } else if (reminder.recurrence === 'YEARLY') {
     const cur = new Date(startDateObj);
@@ -282,10 +424,12 @@ export function generateOccurrenceSchedule(
           minute,
           reminder,
           occMap,
-          todayMidnight,
+          todayKey,
+          tz,
           now,
           locale,
           isSeriesCancelled,
+          currentUserId,
         ),
       );
       cur.setFullYear(cur.getFullYear() + repeatEvery);
@@ -300,10 +444,12 @@ export function generateOccurrenceSchedule(
         minute,
         reminder,
         occMap,
-        todayMidnight,
+        todayKey,
+        tz,
         now,
         locale,
         isSeriesCancelled,
+        currentUserId,
       ),
     );
   }
@@ -328,45 +474,95 @@ function buildOccurrence(
   minute: number,
   reminder: ReminderItem,
   occMap: Map<string, ReminderOccurrenceRecord>,
-  todayMidnight: number,
+  todayKey: string,
+  tz: string,
   now: Date,
   locale: string,
   isSeriesCancelled: boolean,
+  currentUserId?: string | null,
 ): ScheduledOccurrence {
   const dateKey = toDateKey(date);
   const occurrenceKey = `${dateKey}_${timeStr}`;
   const persisted = occMap.get(occurrenceKey);
 
-  const occMidnight = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-  const occDateTime = new Date(date.getFullYear(), date.getMonth(), date.getDate(), hour, minute, 0).getTime();
-  const isPastScheduled = now.getTime() > occDateTime;
+  const occUtcTime = createUtcDateFromTzParts(
+    date.getFullYear(),
+    date.getMonth() + 1,
+    date.getDate(),
+    hour,
+    minute,
+    tz,
+  ).getTime();
 
-  const fallbackCompleted =
+  const isScheduledReached = now.getTime() >= occUtcTime;
+  const isPastScheduled = now.getTime() > occUtcTime;
+
+  const completionsByAssignee = new Map<string, ReminderOccurrenceCompletionRecord>();
+  for (const comp of persisted?.completions || []) {
+    completionsByAssignee.set(comp.assigneeId, comp);
+  }
+
+  const assignees = reminder.assignees || [];
+  const assigneeStatuses: AssigneeOccurrenceStatus[] = assignees.map((a) => {
+    const comp = completionsByAssignee.get(a.id);
+    const legacyFallbackCompleted =
+      !comp &&
+      persisted?.status === 'COMPLETED' &&
+      (persisted?.completions?.length ?? 0) === 0;
+
+    return {
+      assigneeId: a.id,
+      userId: a.userId,
+      doctorId: a.doctorId,
+      name: a.name,
+      profession: a.profession,
+      isLocalDoctor: Boolean(!a.userId && a.doctorId),
+      completed: Boolean(comp || legacyFallbackCompleted),
+      completedAt: comp?.completedAt || (legacyFallbackCompleted ? persisted?.completedAt : null),
+      completedByName:
+        comp?.completedBy?.name || (legacyFallbackCompleted ? persisted?.completedBy?.name : null),
+      completionNote:
+        comp?.completionNote || (legacyFallbackCompleted ? persisted?.completionNote : null),
+      completedLate: comp?.completedLate ?? (legacyFallbackCompleted ? persisted?.completedLate : false),
+      isProxy: comp?.isProxy ?? false,
+    };
+  });
+
+  const totalAssigneeCount = assigneeStatuses.length;
+  const completedAssigneeCount = assigneeStatuses.filter((a) => a.completed).length;
+
+  const myStatusEntry = currentUserId
+    ? assigneeStatuses.find((a) => a.userId === currentUserId)
+    : undefined;
+
+  const fallbackOneTimeCompleted =
     reminder.recurrence === 'ONE_TIME' &&
+    !persisted &&
     (reminder.computedStatus === 'COMPLETED' || reminder.status === 'COMPLETED');
 
-  const persistedStatus =
-    persisted?.status ||
-    (fallbackCompleted
-      ? 'COMPLETED'
-      : reminder.recurrence === 'ONE_TIME' && (reminder.computedStatus === 'IN_PROGRESS' || reminder.status === 'IN_PROGRESS')
-      ? 'IN_PROGRESS'
-      : 'PENDING');
+  const legacyOccCompleted =
+    persisted?.status === 'COMPLETED' && (persisted?.completions?.length ?? 0) === 0;
 
   let status: ScheduledOccurrence['status'];
   let isOverdue = false;
 
-  if (persistedStatus === 'COMPLETED') {
-    status = 'COMPLETED';
-  } else if (isSeriesCancelled || persistedStatus === 'CANCELLED') {
+  if (isSeriesCancelled || persisted?.status === 'CANCELLED') {
     status = 'CANCELLED';
-  } else if (persistedStatus === 'IN_PROGRESS') {
+  } else if (
+    (totalAssigneeCount > 0 && completedAssigneeCount >= totalAssigneeCount) ||
+    legacyOccCompleted ||
+    fallbackOneTimeCompleted
+  ) {
+    status = 'COMPLETED';
+  } else if (
+    completedAssigneeCount > 0 ||
+    isScheduledReached ||
+    persisted?.status === 'IN_PROGRESS' ||
+    persisted?.effectiveStatus === 'IN_PROGRESS'
+  ) {
     status = 'IN_PROGRESS';
     isOverdue = isPastScheduled;
-  } else if (isPastScheduled) {
-    status = 'OVERDUE';
-    isOverdue = true;
-  } else if (occMidnight === todayMidnight) {
+  } else if (dateKey === todayKey) {
     status = 'CURRENT_DUE';
   } else {
     status = 'UPCOMING';
@@ -381,11 +577,21 @@ function buildOccurrence(
     time: timeStr,
     status,
     isOverdue,
-    completedAt: persisted?.completedAt || (fallbackCompleted ? reminder.completedAt : null),
-    completedByName: persisted?.completedBy?.name || (fallbackCompleted ? reminder.completedBy?.name : null),
+    completedAt: persisted?.completedAt || (fallbackOneTimeCompleted ? reminder.completedAt : null),
+    completedByName:
+      persisted?.completedBy?.name ||
+      (fallbackOneTimeCompleted ? reminder.completedBy?.name : null),
     startedByName: persisted?.startedBy?.name || null,
     proxyForName: persisted?.proxyForAssignee?.name || null,
-    completionNote: persisted?.completionNote || (fallbackCompleted ? reminder.completionNote : null),
+    completionNote:
+      persisted?.completionNote || (fallbackOneTimeCompleted ? reminder.completionNote : null),
     completedLate: persisted?.completedLate || false,
+    completedAssigneeCount,
+    totalAssigneeCount,
+    myCompleted: Boolean(
+      myStatusEntry?.completed || status === 'COMPLETED',
+    ),
+    myCompletedAt: myStatusEntry?.completedAt || null,
+    assigneeStatuses,
   };
 }
