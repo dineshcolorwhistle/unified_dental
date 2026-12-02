@@ -1,13 +1,27 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../../shared/prisma/prisma.service';
-import { MailService } from '../../core/mail/mail.service';
+import { NotificationsService } from '../../core/notifications/notifications.service';
+import { RemindersService } from './reminders.service';
 import {
   DEFAULT_TIMEZONE,
-  getTimePartsInTz,
   getDateKeyInTz,
 } from '../../shared/common/utils/timezone.util';
-import { ReminderRecurrence, ReminderEndType } from '@prisma/client';
-import { computeReminderStatus } from './utils/reminder-status.util';
+import {
+  ReminderAlertType,
+  ReminderExecutionStatus,
+  ReminderRecurrence,
+  ReminderEndType,
+  UserStatus,
+} from '@prisma/client';
+import {
+  addDaysToDateKey,
+  buildOccurrenceKey,
+  computeReminderStatus,
+  computeScheduledUtcForDateKey,
+  generateSchedulePoints,
+  isOccurrenceOnDate,
+  normalizeReminderTime,
+} from './utils/reminder-status.util';
 
 @Injectable()
 export class RemindersScheduler implements OnModuleInit, OnModuleDestroy {
@@ -17,12 +31,12 @@ export class RemindersScheduler implements OnModuleInit, OnModuleDestroy {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly mailService: MailService,
+    private readonly notificationsService: NotificationsService,
+    private readonly remindersService: RemindersService,
   ) {}
 
   onModuleInit() {
-    this.logger.log('⏰ Starting Reminders 2-Hour Pre-Notification Scheduler...');
-    // Run initial scan after 10 seconds, then every 60 seconds
+    this.logger.log('⏰ Starting Reminders 2-Hour & Overdue In-App Notification Scheduler...');
     setTimeout(() => {
       this.processPendingReminders();
     }, 10000);
@@ -41,7 +55,9 @@ export class RemindersScheduler implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Main scheduler cycle: scans all active reminders and dispatches 2-hour alerts.
+   * Main scheduler cycle:
+   * 1. Dispatches real-time in-app notifications 2 hours before scheduled occurrences (no email).
+   * 2. Sweeps past-due uncompleted occurrences and dispatches single-shot overdue escalation alerts.
    */
   async processPendingReminders() {
     if (this.isProcessing) return;
@@ -49,10 +65,26 @@ export class RemindersScheduler implements OnModuleInit, OnModuleDestroy {
 
     try {
       const activeReminders = await this.prisma.reminder.findMany({
-        where: { isActive: true },
+        where: {
+          isActive: true,
+          status: { not: ReminderExecutionStatus.CANCELLED },
+        },
         include: {
-          assignees: true,
+          assignees: {
+            include: {
+              doctor: {
+                select: {
+                  id: true,
+                  name: true,
+                  phone: true,
+                  clinicName: true,
+                  type: true,
+                },
+              },
+            },
+          },
           tenant: { select: { id: true, name: true, slug: true, settings: true } },
+          occurrences: true,
           _count: { select: { notificationLogs: true } },
         },
       });
@@ -63,15 +95,17 @@ export class RemindersScheduler implements OnModuleInit, OnModuleDestroy {
         try {
           const tz = (reminder.tenant?.settings as any)?.timezone || DEFAULT_TIMEZONE;
           const statusResult = computeReminderStatus(reminder, tz, now);
-          if (statusResult.computedStatus !== 'ACTIVE') {
+          if (statusResult.computedStatus === 'CANCELLED' || statusResult.computedStatus === 'COMPLETED') {
             continue;
           }
-          await this.evaluateReminderForAlert(reminder, now);
-        } catch (err) {
+
+          await this.evaluateReminderFor2HourAlert(reminder, tz, now);
+          await this.evaluateOverdueOccurrences(reminder, tz, now);
+        } catch (err: any) {
           this.logger.error(`Error processing reminder ${reminder.id}: ${err.message}`);
         }
       }
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error(`Failed to process reminders: ${error.message}`);
     } finally {
       this.isProcessing = false;
@@ -79,121 +113,297 @@ export class RemindersScheduler implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Evaluates if a reminder has an occurrence due within the 2-hour alert window.
+   * Dispatches real-time in-app pre-alerts 2 hours before an uncompleted occurrence.
    */
-  private async evaluateReminderForAlert(reminder: any, now: Date) {
-    const tz = (reminder.tenant?.settings as any)?.timezone || DEFAULT_TIMEZONE;
-    const nowTz = getTimePartsInTz(now, tz);
-
-    const [remHourStr, remMinStr] = reminder.reminderTime.split(':');
-    const remHour = parseInt(remHourStr, 10);
-    const remMin = parseInt(remMinStr, 10);
-
-    // Check candidate days: today and tomorrow in tenant timezone
-    const candidateDates = this.getCandidateDateKeys(now, tz);
+  private async evaluateReminderFor2HourAlert(reminder: any, tz: string, now: Date) {
+    const todayKey = getDateKeyInTz(now, tz);
+    const tomorrowKey = getDateKeyInTz(new Date(now.getTime() + 24 * 60 * 60 * 1000), tz);
+    const candidateDates = todayKey === tomorrowKey ? [todayKey] : [todayKey, tomorrowKey];
+    const normTime = normalizeReminderTime(reminder.reminderTime);
 
     for (const dateKey of candidateDates) {
-      const isDue = this.isOccurrenceOnDate(reminder, dateKey, tz);
-      if (!isDue) continue;
+      if (!isOccurrenceOnDate(reminder, dateKey, tz)) continue;
 
-      // Construct scheduled timestamp in tenant timezone
-      const [y, m, d] = dateKey.split('-').map((v) => parseInt(v, 10));
-      // Local time in target timezone
-      const scheduledDateUtc = this.createUtcDateFromTzParts(y, m, d, remHour, remMin, tz);
-      const diffMs = scheduledDateUtc.getTime() - now.getTime();
-      const diffMinutes = diffMs / (1000 * 60);
+      // Respect AFTER_OCCURRENCES end condition accurately via deterministic schedule count
+      if (
+        (reminder.endType === ReminderEndType.AFTER_OCCURRENCES ||
+          reminder.endType === 'AFTER_OCCURRENCES') &&
+        typeof reminder.endOccurrences === 'number' &&
+        reminder.endOccurrences > 0
+      ) {
+        const { points } = generateSchedulePoints(reminder, tz, dateKey, reminder.endOccurrences);
+        if (!points.some((p) => p.dateKey === dateKey)) {
+          continue;
+        }
+      }
 
-      // Check if scheduled time is between 105 and 135 minutes away (around 2 hours prior)
-      // or if it's within the next 2 hours and hasn't been notified yet (catch-up safety)
+      const scheduledDateUtc = computeScheduledUtcForDateKey(dateKey, normTime, tz);
+      const diffMinutes = (scheduledDateUtc.getTime() - now.getTime()) / (1000 * 60);
+
+      // Alert around 2 hours prior (135m window catches reminders created < 2h before start as well)
       if (diffMinutes >= 0 && diffMinutes <= 135) {
-        const occurrenceKey = `${dateKey}_${reminder.reminderTime}`;
+        const occurrenceKey = buildOccurrenceKey(dateKey, normTime);
 
-        // Check if already notified
+        const existingOcc = (reminder.occurrences || []).find(
+          (o: any) => o.occurrenceKey === occurrenceKey,
+        );
+        if (existingOcc?.status === ReminderExecutionStatus.COMPLETED || existingOcc?.notified2hAt) {
+          continue;
+        }
+
         const existingLog = await this.prisma.reminderNotificationLog.findUnique({
           where: {
-            reminderId_occurrenceKey: {
+            reminderId_occurrenceKey_alertType: {
               reminderId: reminder.id,
               occurrenceKey,
+              alertType: ReminderAlertType.PRE_2H,
             },
           },
         });
+        if (existingLog) continue;
 
-        if (existingLog) {
-          continue; // Already notified
-        }
-
-        await this.dispatchNotifications(reminder, occurrenceKey, scheduledDateUtc, dateKey, tz);
+        await this.dispatchInAppAlert(
+          reminder,
+          occurrenceKey,
+          scheduledDateUtc,
+          dateKey,
+          tz,
+          ReminderAlertType.PRE_2H,
+        );
       }
     }
   }
 
   /**
-   * Dispatches email notifications and in-app notifications to all assignees.
+   * Sweeps occurrences whose scheduledAt has already passed without completion and emits one overdue escalation alert.
    */
-  private async dispatchNotifications(
+  private async evaluateOverdueOccurrences(reminder: any, tz: string, now: Date) {
+    const todayKey = getDateKeyInTz(now, tz);
+    const lookbackMinKey = addDaysToDateKey(todayKey, -30);
+    const startKey = getDateKeyInTz(reminder.startDate, tz);
+    const effectiveStartFloor =
+      reminder.recurrence === ReminderRecurrence.ONE_TIME
+        ? startKey
+        : startKey > lookbackMinKey
+        ? startKey
+        : lookbackMinKey;
+
+    const { points } = generateSchedulePoints(reminder, tz, todayKey, 365);
+    const occByKey = new Map<string, any>();
+    for (const occ of reminder.occurrences || []) {
+      occByKey.set(occ.occurrenceKey, occ);
+    }
+
+    for (const pt of points) {
+      if (pt.dateKey < effectiveStartFloor) continue;
+      if (pt.scheduledAtUtc.getTime() >= now.getTime()) continue;
+
+      const existingOcc = occByKey.get(pt.occurrenceKey);
+      if (
+        existingOcc &&
+        (existingOcc.status === ReminderExecutionStatus.COMPLETED ||
+          existingOcc.status === ReminderExecutionStatus.CANCELLED ||
+          existingOcc.overdueNotifiedAt)
+      ) {
+        continue;
+      }
+
+      const existingLog = await this.prisma.reminderNotificationLog.findUnique({
+        where: {
+          reminderId_occurrenceKey_alertType: {
+            reminderId: reminder.id,
+            occurrenceKey: pt.occurrenceKey,
+            alertType: ReminderAlertType.OVERDUE,
+          },
+        },
+      });
+      if (existingLog) continue;
+
+      await this.dispatchInAppAlert(
+        reminder,
+        pt.occurrenceKey,
+        pt.scheduledAtUtc,
+        pt.dateKey,
+        tz,
+        ReminderAlertType.OVERDUE,
+      );
+    }
+  }
+
+  /**
+   * Sends real-time in-app WebSocket + DB notifications via NotificationsService (zero emails)
+   * and logs deduplicated delivery in ReminderOccurrence + ReminderNotificationLog.
+   */
+  private async dispatchInAppAlert(
     reminder: any,
     occurrenceKey: string,
     scheduledAt: Date,
     dateKey: string,
     tz: string,
+    alertType: ReminderAlertType,
   ) {
-    const scheduledFormatted = `${dateKey} at ${reminder.reminderTime} (${tz})`;
-    const assigneesList = reminder.assignees.map((a: any) => `${a.name} (${a.profession})`).join(', ');
+    const normTime = normalizeReminderTime(reminder.reminderTime);
+    const scheduledFormatted = `${dateKey} ${normTime} (${tz})`;
+    const isOverdueAlert = alertType === ReminderAlertType.OVERDUE;
+    const now = new Date();
 
+    const notifiedUsers = new Set<string>();
     let recipientCount = 0;
 
-    for (const assignee of reminder.assignees) {
-      // 1. Send Email Notification if email is available
-      if (assignee.email) {
-        try {
-          await this.mailService.sendReminderAlert({
-            to: assignee.email,
-            assigneeName: assignee.name,
-            tenantName: reminder.tenant?.name || 'Unified Dental',
-            tenantSlug: reminder.tenant?.slug,
-            title: reminder.title,
-            priority: reminder.priority,
-            category: reminder.category,
-            scheduledDateTime: scheduledFormatted,
-            recurrenceLabel: this.formatRecurrenceLabel(reminder),
-            description: reminder.description,
-            assigneesList,
-          });
-          recipientCount++;
-        } catch (mailError) {
-          this.logger.warn(`Failed to send reminder email to ${assignee.email}: ${mailError.message}`);
-        }
-      }
+    // 1. Ensure occurrence record exists with updated notification timestamp
+    await this.prisma.reminderOccurrence.upsert({
+      where: {
+        reminderId_occurrenceKey: {
+          reminderId: reminder.id,
+          occurrenceKey,
+        },
+      },
+      update: isOverdueAlert ? { overdueNotifiedAt: now } : { notified2hAt: now },
+      create: {
+        reminderId: reminder.id,
+        occurrenceKey,
+        scheduledAt,
+        status: ReminderExecutionStatus.PENDING,
+        ...(isOverdueAlert ? { overdueNotifiedAt: now } : { notified2hAt: now }),
+      },
+    });
 
-      // 2. Dispatch In-App Notification if assignee has a registered system account
-      if (assignee.userId) {
+    // 2. Direct in-app notification for Portal User assignees
+    for (const assignee of reminder.assignees || []) {
+      if (assignee.userId && !notifiedUsers.has(assignee.userId)) {
+        notifiedUsers.add(assignee.userId);
         try {
-          await this.prisma.notification.create({
+          await this.notificationsService.create({
+            tenantId: reminder.tenantId,
+            userId: assignee.userId,
+            moduleKey: reminder.moduleKey,
+            type: isOverdueAlert ? 'REMINDER_OVERDUE' : 'REMINDER',
+            title: isOverdueAlert
+              ? `Overdue Reminder: ${reminder.title}`
+              : `Reminder in 2 Hours: ${reminder.title}`,
+            body: isOverdueAlert
+              ? `Was due at ${scheduledFormatted} and is still pending completion.`
+              : `Scheduled for ${scheduledFormatted}. ${
+                  reminder.description ? reminder.description.substring(0, 100) : ''
+                }`.trim(),
             data: {
-              tenantId: reminder.tenantId,
-              userId: assignee.userId,
-              type: 'REMINDER',
-              title: `⏰ Reminder in 2 Hours: ${reminder.title}`,
-              body: `Scheduled for ${scheduledFormatted}. ${reminder.description ? reminder.description.substring(0, 100) : ''}`,
-              data: {
-                reminderId: reminder.id,
-                occurrenceKey,
-                priority: reminder.priority,
-                category: reminder.category,
-              },
+              reminderId: reminder.id,
+              occurrenceKey,
+              moduleKey: reminder.moduleKey,
+              priority: reminder.priority,
+              category: reminder.category,
+              scheduledLabel: scheduledFormatted,
+              reminderTitle: reminder.title,
             },
           });
-        } catch (notifErr) {
-          this.logger.warn(`Failed to create in-app notification for user ${assignee.userId}: ${notifErr.message}`);
+          recipientCount++;
+        } catch (notifErr: any) {
+          this.logger.warn(
+            `Failed to push in-app reminder alert to user ${assignee.userId}: ${notifErr.message}`,
+          );
         }
       }
     }
 
-    // Record notification log to prevent duplicate sends
+    // 3. Proxy In-App Notification for LOCAL Lab Doctors (no portal account)
+    const externalDoctors = (reminder.assignees || []).filter(
+      (a: any) => !a.userId && a.doctorId,
+    );
+    if (externalDoctors.length > 0) {
+      const proxyAdmins = await this.remindersService.resolveDoctorProxyRecipients(
+        reminder.tenantId,
+        reminder.branchId,
+        reminder.createdBy,
+        reminder.moduleKey,
+      );
+
+      for (const docAssignee of externalDoctors) {
+        for (const admin of proxyAdmins) {
+          const proxyDedupeKey = `${admin.id}:proxy:${docAssignee.doctorId}`;
+          if (notifiedUsers.has(proxyDedupeKey)) continue;
+          notifiedUsers.add(proxyDedupeKey);
+
+          try {
+            await this.notificationsService.create({
+              tenantId: reminder.tenantId,
+              userId: admin.id,
+              moduleKey: reminder.moduleKey,
+              type: isOverdueAlert ? 'REMINDER_OVERDUE' : 'REMINDER_DOCTOR_PROXY',
+              title: isOverdueAlert
+                ? `Overdue Doctor Follow-Up: ${reminder.title}`
+                : `Lab Doctor Follow-Up in 2 Hours: ${docAssignee.name}`,
+              body: isOverdueAlert
+                ? `Reminder "${reminder.title}" for Dr. ${docAssignee.name} (No Portal Access) was due at ${scheduledFormatted}.`
+                : `Reminder "${reminder.title}" for Dr. ${docAssignee.name} (No Portal Access) is scheduled at ${scheduledFormatted}.`,
+              data: {
+                reminderId: reminder.id,
+                occurrenceKey,
+                moduleKey: reminder.moduleKey,
+                priority: reminder.priority,
+                scheduledLabel: scheduledFormatted,
+                reminderTitle: reminder.title,
+                doctorId: docAssignee.doctorId,
+                doctorName: docAssignee.name,
+                doctorPhone: docAssignee.doctor?.phone || null,
+                isProxy: true,
+              },
+            });
+            recipientCount++;
+          } catch (proxyErr: any) {
+            this.logger.warn(
+              `Failed to send doctor proxy notification to ${admin.id}: ${proxyErr.message}`,
+            );
+          }
+        }
+      }
+    }
+
+    // 4. Supervisor escalation on OVERDUE to Reminder Creator (if active and not already notified)
+    if (isOverdueAlert && reminder.createdBy && !notifiedUsers.has(reminder.createdBy)) {
+      const creatorActive = await this.prisma.user.findFirst({
+        where: {
+          id: reminder.createdBy,
+          status: UserStatus.ACTIVE,
+          memberships: { some: { tenantId: reminder.tenantId, status: UserStatus.ACTIVE } },
+        },
+        select: { id: true },
+      });
+
+      if (creatorActive) {
+        notifiedUsers.add(creatorActive.id);
+        try {
+          await this.notificationsService.create({
+            tenantId: reminder.tenantId,
+            userId: creatorActive.id,
+            moduleKey: reminder.moduleKey,
+            type: 'REMINDER_OVERDUE',
+            title: `Overdue Reminder Alert: ${reminder.title}`,
+            body: `Reminder "${reminder.title}" was due at ${scheduledFormatted} and has not been completed yet.`,
+            data: {
+              reminderId: reminder.id,
+              occurrenceKey,
+              moduleKey: reminder.moduleKey,
+              priority: reminder.priority,
+              scheduledLabel: scheduledFormatted,
+              reminderTitle: reminder.title,
+              isSupervisorEscalation: true,
+            },
+          });
+          recipientCount++;
+        } catch (supErr: any) {
+          this.logger.warn(
+            `Failed to escalate overdue alert to creator ${creatorActive.id}: ${supErr.message}`,
+          );
+        }
+      }
+    }
+
+    // 5. Persist deduplicated delivery log
     await this.prisma.reminderNotificationLog.create({
       data: {
         reminderId: reminder.id,
         occurrenceKey,
+        alertType,
         scheduledAt,
         recipientCount,
         status: 'SENT',
@@ -201,147 +411,7 @@ export class RemindersScheduler implements OnModuleInit, OnModuleDestroy {
     });
 
     this.logger.log(
-      `🔔 2-Hour reminder alert dispatched for "${reminder.title}" (${occurrenceKey}) to ${recipientCount} assignees.`,
+      `🔔 In-app reminder [${alertType}] dispatched for "${reminder.title}" (${occurrenceKey}) to ${recipientCount} recipient(s).`,
     );
-  }
-
-  /**
-   * Determine if an occurrence falls on a specific dateKey (YYYY-MM-DD)
-   */
-  private isOccurrenceOnDate(reminder: any, dateKey: string, tz: string): boolean {
-    const [y, m, d] = dateKey.split('-').map((v) => parseInt(v, 10));
-    const targetDate = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
-
-    const startDateKey = getDateKeyInTz(reminder.startDate, tz);
-    if (dateKey < startDateKey) return false;
-
-    // Check end condition
-    if (reminder.endType === ReminderEndType.ON_DATE && reminder.endDate) {
-      const endDateKey = getDateKeyInTz(reminder.endDate, tz);
-      if (dateKey > endDateKey) return false;
-    }
-
-    if (
-      reminder.endType === ReminderEndType.AFTER_OCCURRENCES &&
-      typeof reminder.endOccurrences === 'number' &&
-      (reminder._count?.notificationLogs ?? 0) >= reminder.endOccurrences
-    ) {
-      return false;
-    }
-
-    const startParts = getTimePartsInTz(reminder.startDate, tz);
-    const startObj = new Date(Date.UTC(startParts.year, startParts.month - 1, startParts.day));
-    const targetObj = new Date(Date.UTC(y, m - 1, d));
-    const diffDays = Math.round((targetObj.getTime() - startObj.getTime()) / (1000 * 60 * 60 * 24));
-
-    if (diffDays < 0) return false;
-
-    const config = (reminder.recurrenceConfig as any) || {};
-    const repeatEvery = config.repeatEvery || 1;
-
-    switch (reminder.recurrence) {
-      case ReminderRecurrence.ONE_TIME:
-        return dateKey === startDateKey;
-
-      case ReminderRecurrence.DAILY:
-        return diffDays % repeatEvery === 0;
-
-      case ReminderRecurrence.WEEKLY: {
-        const diffWeeks = Math.floor(diffDays / 7);
-        if (diffWeeks % repeatEvery !== 0) return false;
-        const dayOfWeek = targetObj.getUTCDay(); // 0=Sun, 1=Mon, ..., 6=Sat
-        const repeatOnDays = config.repeatOnDays || [startObj.getUTCDay()];
-        return repeatOnDays.includes(dayOfWeek);
-      }
-
-      case ReminderRecurrence.MONTHLY: {
-        const monthDiff = (y - startParts.year) * 12 + (m - startParts.month);
-        if (monthDiff < 0 || monthDiff % repeatEvery !== 0) return false;
-
-        if (config.monthlyType === 'ON_THE') {
-          return this.matchesMonthlyRankDay(targetDate, config.monthlyRank, config.monthlyWeekday);
-        } else {
-          const targetDay = config.monthlyDay || startParts.day;
-          return d === targetDay;
-        }
-      }
-
-      case ReminderRecurrence.YEARLY: {
-        const yearDiff = y - startParts.year;
-        if (yearDiff < 0 || yearDiff % repeatEvery !== 0) return false;
-        return m === startParts.month && d === startParts.day;
-      }
-
-      default:
-        return false;
-    }
-  }
-
-  private matchesMonthlyRankDay(date: Date, rank?: string, weekdayName?: string): boolean {
-    const weekdayMap: Record<string, number> = {
-      SUNDAY: 0,
-      MONDAY: 1,
-      TUESDAY: 2,
-      WEDNESDAY: 3,
-      THURSDAY: 4,
-      FRIDAY: 5,
-      SATURDAY: 6,
-    };
-
-    const targetDayOfWeek = weekdayMap[weekdayName?.toUpperCase() || ''] ?? 1;
-    if (date.getUTCDay() !== targetDayOfWeek) return false;
-
-    const dayOfMonth = date.getUTCDate();
-    const rankUpper = rank?.toUpperCase() || 'FIRST';
-
-    if (rankUpper === 'FIRST') return dayOfMonth <= 7;
-    if (rankUpper === 'SECOND') return dayOfMonth > 7 && dayOfMonth <= 14;
-    if (rankUpper === 'THIRD') return dayOfMonth > 14 && dayOfMonth <= 21;
-    if (rankUpper === 'FOURTH') return dayOfMonth > 21 && dayOfMonth <= 28;
-    if (rankUpper === 'LAST') {
-      const nextWeek = new Date(date.getTime() + 7 * 24 * 60 * 60 * 1000);
-      return nextWeek.getUTCMonth() !== date.getUTCMonth();
-    }
-    return false;
-  }
-
-  private getCandidateDateKeys(now: Date, tz: string): string[] {
-    const today = getDateKeyInTz(now, tz);
-    const tomorrowDate = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-    const tomorrow = getDateKeyInTz(tomorrowDate, tz);
-    return [today, tomorrow];
-  }
-
-  private createUtcDateFromTzParts(
-    year: number,
-    month: number,
-    day: number,
-    hour: number,
-    minute: number,
-    tz: string,
-  ): Date {
-    const approx = new Date(Date.UTC(year, month - 1, day, hour, minute, 0));
-    const parts = getTimePartsInTz(approx, tz);
-    const diffMs =
-      Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second) -
-      Date.UTC(year, month - 1, day, hour, minute, 0);
-    return new Date(approx.getTime() - diffMs);
-  }
-
-  private formatRecurrenceLabel(reminder: any): string {
-    switch (reminder.recurrence) {
-      case ReminderRecurrence.ONE_TIME:
-        return 'One time';
-      case ReminderRecurrence.DAILY:
-        return `Daily (every ${reminder.recurrenceConfig?.repeatEvery || 1} day(s))`;
-      case ReminderRecurrence.WEEKLY:
-        return `Weekly (every ${reminder.recurrenceConfig?.repeatEvery || 1} week(s))`;
-      case ReminderRecurrence.MONTHLY:
-        return `Monthly (every ${reminder.recurrenceConfig?.repeatEvery || 1} month(s))`;
-      case ReminderRecurrence.YEARLY:
-        return `Yearly (every ${reminder.recurrenceConfig?.repeatEvery || 1} year(s))`;
-      default:
-        return 'Custom';
-    }
   }
 }

@@ -3,19 +3,25 @@ import { useNotifications, NotificationItem } from '../../core/context/Notificat
 import { useAuth } from '../../core/context/AuthContext';
 import { Bell, CheckCheck, Clock, Eye, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 import { formatTime } from '../../core/utils/dateUtils';
 import { Tooltip } from '../common/Tooltip';
 import { ViewWorkOrderModal } from '../lab/ViewWorkOrderModal';
 import { TechnicianWorkOrderDetailModal } from '../lab/TechnicianWorkOrderDetailModal';
+import { ViewReminderModal } from '../reminders/ViewReminderModal';
+import { ReminderItem, reminderService } from '../../services/reminderService';
 import api from '../../services/api';
 
 export const NotificationDropdown: React.FC = () => {
-  const { notifications, unreadCount, markAsRead, markAllAsRead, removeNotification, removeAllRead } = useNotifications();
+  const { notifications, unreadCount, markAsRead, markAllAsRead, removeNotification, removeAllRead, triggerReminderSync } = useNotifications();
   const { t, i18n } = useTranslation();
+  const navigate = useNavigate();
   const { user, isTenantAdmin, isLabAdmin } = useAuth();
   const tenantTz = user?.activeTenant?.settings?.timezone;
   const [open, setOpen] = useState(false);
   const [selectedWorkOrderId, setSelectedWorkOrderId] = useState<string | null>(null);
+  const [selectedReminder, setSelectedReminder] = useState<ReminderItem | null>(null);
+  const [selectedOccurrenceKey, setSelectedOccurrenceKey] = useState<string | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   const isTechnician = Boolean(
@@ -94,6 +100,37 @@ export const NotificationDropdown: React.FC = () => {
 
     if (woId) {
       setSelectedWorkOrderId(woId);
+    }
+  };
+
+  const isReminderNotification = (n: NotificationItem) => {
+    return Boolean(
+      n.type === 'REMINDER' ||
+        n.type === 'REMINDER_ASSIGNED' ||
+        n.type === 'REMINDER_OVERDUE' ||
+        n.type === 'REMINDER_DOCTOR_PROXY' ||
+        n.data?.reminderId,
+    );
+  };
+
+  const handleViewReminder = async (notification: NotificationItem) => {
+    if (!notification.readAt) {
+      markAsRead(notification.id);
+    }
+    setOpen(false);
+
+    const reminderId = notification.data?.reminderId;
+    if (!reminderId) {
+      navigate('/reminders');
+      return;
+    }
+
+    try {
+      const rem = await reminderService.getById(reminderId);
+      setSelectedOccurrenceKey(notification.data?.occurrenceKey || rem.activeOccurrenceKey || null);
+      setSelectedReminder(rem);
+    } catch {
+      navigate(`/reminders?view=${encodeURIComponent(reminderId)}`);
     }
   };
 
@@ -206,6 +243,59 @@ export const NotificationDropdown: React.FC = () => {
         default:
           break;
       }
+    }
+
+    // Dynamic Reminder Notification localization
+    if (isReminderNotification(n)) {
+      const remTitle = n.data?.reminderTitle || n.title;
+      const scheduled = n.data?.scheduledLabel || '';
+      if (n.type === 'REMINDER_ASSIGNED') {
+        return {
+          displayTitle: t('notifications.titles.reminderAssigned', 'New Reminder Assigned'),
+          displayBody: scheduled
+            ? t('notifications.messages.reminderAssigned', {
+                title: remTitle,
+                scheduled,
+                defaultValue: n.body,
+              })
+            : n.body,
+        };
+      }
+      if (n.type === 'REMINDER_OVERDUE') {
+        return {
+          displayTitle: t('notifications.titles.reminderOverdue', 'Overdue Reminder'),
+          displayBody: scheduled
+            ? t('notifications.messages.reminderOverdue', {
+                title: remTitle,
+                scheduled,
+                defaultValue: n.body,
+              })
+            : n.body,
+        };
+      }
+      if (n.type === 'REMINDER_DOCTOR_PROXY') {
+        return {
+          displayTitle: t('notifications.titles.reminderDoctorProxy', 'Lab Doctor Follow-Up Reminder'),
+          displayBody: scheduled
+            ? t('notifications.messages.reminderDoctorProxy', {
+                doctorName: n.data?.doctorName || 'Doctor',
+                title: remTitle,
+                scheduled,
+                defaultValue: n.body,
+              })
+            : n.body,
+        };
+      }
+      return {
+        displayTitle: t('notifications.titles.reminder2h', 'Reminder in 2 Hours'),
+        displayBody: scheduled
+          ? t('notifications.messages.reminder2h', {
+              title: remTitle,
+              scheduled,
+              defaultValue: n.body,
+            })
+          : n.body,
+      };
     }
 
     // Pattern matching fallback for existing database notifications
@@ -455,7 +545,13 @@ export const NotificationDropdown: React.FC = () => {
               notifications.map((n) => (
                 <div
                   key={n.id}
-                  onClick={() => !n.readAt && markAsRead(n.id)}
+                  onClick={() => {
+                    if (isReminderNotification(n)) {
+                      handleViewReminder(n);
+                    } else if (!n.readAt) {
+                      markAsRead(n.id);
+                    }
+                  }}
                   style={{
                     padding: '9px 12px',
                     borderRadius: '8px',
@@ -491,6 +587,36 @@ export const NotificationDropdown: React.FC = () => {
                   </div>
 
                   <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: '4px' }} onClick={(e) => e.stopPropagation()}>
+                    {/* View Reminder Icon Button */}
+                    {isReminderNotification(n) && (
+                      <Tooltip content={t('reminders.actions.viewAndComplete', 'View & Complete')}>
+                        <button
+                          type="button"
+                          onClick={() => handleViewReminder(n)}
+                          style={{
+                            background: 'transparent',
+                            border: 'none',
+                            color: 'var(--primary-600)',
+                            padding: '5px',
+                            borderRadius: '6px',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            transition: 'all 0.15s ease',
+                          }}
+                          onMouseEnter={(e) => {
+                            e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
+                          }}
+                          onMouseLeave={(e) => {
+                            e.currentTarget.style.backgroundColor = 'transparent';
+                          }}
+                        >
+                          <Eye size={15} />
+                        </button>
+                      </Tooltip>
+                    )}
+
                     {/* View Work Order Icon Button */}
                     {isWorkOrderNotification(n) && (
                       <Tooltip content={t('common.viewWorkOrder', { defaultValue: 'View Work Order' })}>
@@ -556,6 +682,23 @@ export const NotificationDropdown: React.FC = () => {
             )}
           </div>
         </div>
+      )}
+
+      {/* Reminder Details & Completion Modal */}
+      {selectedReminder && (
+        <ViewReminderModal
+          isOpen={Boolean(selectedReminder)}
+          onClose={() => {
+            setSelectedReminder(null);
+            setSelectedOccurrenceKey(null);
+          }}
+          reminder={selectedReminder}
+          focusOccurrenceKey={selectedOccurrenceKey}
+          onStatusUpdated={(updated) => {
+            setSelectedReminder(updated);
+            triggerReminderSync();
+          }}
+        />
       )}
 
       {/* Respective Work Order Modal based on User Role */}

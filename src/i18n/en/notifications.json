@@ -2,5 +2,13 @@
   "welcome_title": "Welcome to Unified Dental!",
   "welcome_body": "Your account has been created. Start configuring your branches and services.",
   "branch_created": "A new branch '{name}' has been created.",
-  "user_invited": "User {name} has been invited to the organization."
+  "user_invited": "User {name} has been invited to the organization.",
+  "reminder_assigned_title": "New Reminder Assigned: {title}",
+  "reminder_assigned_body": "You have been assigned to reminder \"{title}\" scheduled for {scheduled}.",
+  "reminder_2h_title": "Reminder in 2 Hours: {title}",
+  "reminder_2h_body": "Scheduled for {scheduled}. Open to review details and mark completed when done.",
+  "reminder_overdue_title": "Overdue Reminder: {title}",
+  "reminder_overdue_body": "Was due at {scheduled} and is still pending completion.",
+  "reminder_doctor_proxy_title": "Lab Doctor Follow-Up Reminder: {doctorName}",
+  "reminder_doctor_proxy_body": "Reminder \"{title}\" assigned to Dr. {doctorName} (No Portal Access) is scheduled for {scheduled}."
 }

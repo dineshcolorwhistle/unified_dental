@@ -328,6 +328,9 @@ model User {
   createdIncomePayments       IncomePayment[] @relation("IncomePaymentCreatedBy")
   incomeAudits                IncomeAudit[] @relation("IncomeAuditUser")
   treatmentPlanAudits         TreatmentPlanAudit[] @relation("TreatmentPlanAuditUser")
+  completedReminders          Reminder[] @relation("ReminderCompletedBy")
+  startedReminderOccurrences  ReminderOccurrence[] @relation("ReminderOccurrenceStartedBy")
+  completedReminderOccurrences ReminderOccurrence[] @relation("ReminderOccurrenceCompletedBy")
 
   @@map("users")
 }
@@ -1182,53 +1185,74 @@ enum ReminderEndType {
   NEVER
 }
 
-model Reminder {
-  id               String              @id @default(uuid())
-  tenantId         String              @map("tenant_id")
-  branchId         String?             @map("branch_id")
-  moduleKey        String              @default("LAB") @map("module_key")
-  title            String
-  priority         ReminderPriority    @default(MEDIUM)
-  category         String?
-  description      String?             @db.Text
-  recurrence       ReminderRecurrence  @default(ONE_TIME)
-  startDate        DateTime            @map("start_date")
-  reminderTime     String              @map("reminder_time")
-  recurrenceConfig Json?               @default("{}") @map("recurrence_config")
-  endType          ReminderEndType?    @map("end_type")
-  endDate          DateTime?           @map("end_date")
-  endOccurrences   Int?                @map("end_occurrences")
-  isActive         Boolean             @default(true) @map("is_active")
-  createdBy        String?             @map("created_by")
-  createdAt        DateTime            @default(now()) @map("created_at")
-  updatedAt        DateTime            @updatedAt @map("updated_at")
+enum ReminderExecutionStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
 
-  tenant           Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  branch           Branch?             @relation(fields: [branchId], references: [id], onDelete: SetNull)
-  creator          User?               @relation("ReminderCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
+enum ReminderAlertType {
+  ASSIGNED
+  PRE_2H
+  OVERDUE
+}
+
+model Reminder {
+  id               String                  @id @default(uuid())
+  tenantId         String                  @map("tenant_id")
+  branchId         String?                 @map("branch_id")
+  moduleKey        String                  @default("LAB") @map("module_key")
+  title            String
+  priority         ReminderPriority        @default(MEDIUM)
+  category         String?
+  description      String?                 @db.Text
+  recurrence       ReminderRecurrence      @default(ONE_TIME)
+  startDate        DateTime                @map("start_date")
+  reminderTime     String                  @map("reminder_time")
+  recurrenceConfig Json?                   @default("{}") @map("recurrence_config")
+  endType          ReminderEndType?        @map("end_type")
+  endDate          DateTime?               @map("end_date")
+  endOccurrences   Int?                    @map("end_occurrences")
+  status           ReminderExecutionStatus @default(PENDING)
+  isActive         Boolean                 @default(true) @map("is_active")
+  completedAt      DateTime?               @map("completed_at")
+  completedById    String?                 @map("completed_by_id")
+  completionNote   String?                 @db.Text @map("completion_note")
+  createdBy        String?                 @map("created_by")
+  createdAt        DateTime                @default(now()) @map("created_at")
+  updatedAt        DateTime                @updatedAt @map("updated_at")
+
+  tenant           Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch           Branch?                 @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  creator          User?                   @relation("ReminderCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
+  completedBy      User?                   @relation("ReminderCompletedBy", fields: [completedById], references: [id], onDelete: SetNull)
   assignees        ReminderAssignee[]
+  occurrences      ReminderOccurrence[]
   notificationLogs ReminderNotificationLog[]
 
   @@index([tenantId])
   @@index([tenantId, moduleKey])
   @@index([tenantId, branchId])
   @@index([tenantId, isActive])
+  @@index([tenantId, status])
   @@map("reminders")
 }
 
 model ReminderAssignee {
-  id           String    @id @default(uuid())
-  reminderId   String    @map("reminder_id")
-  userId       String?   @map("user_id")
-  doctorId     String?   @map("doctor_id")
-  name         String
-  email        String?
-  profession   String
-  createdAt    DateTime  @default(now()) @map("created_at")
+  id                        String               @id @default(uuid())
+  reminderId                String               @map("reminder_id")
+  userId                    String?              @map("user_id")
+  doctorId                  String?              @map("doctor_id")
+  name                      String
+  email                     String?
+  profession                String
+  createdAt                 DateTime             @default(now()) @map("created_at")
 
-  reminder     Reminder  @relation(fields: [reminderId], references: [id], onDelete: Cascade)
-  user         User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  doctor       Doctor?   @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  reminder                  Reminder             @relation(fields: [reminderId], references: [id], onDelete: Cascade)
+  user                      User?                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  doctor                    Doctor?              @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  proxyCompletedOccurrences ReminderOccurrence[]
 
   @@unique([reminderId, userId, doctorId])
   @@index([reminderId])
@@ -1237,18 +1261,48 @@ model ReminderAssignee {
   @@map("reminder_assignees")
 }
 
-model ReminderNotificationLog {
-  id             String    @id @default(uuid())
-  reminderId     String    @map("reminder_id")
-  occurrenceKey  String    @map("occurrence_key")
-  scheduledAt    DateTime  @map("scheduled_at")
-  notifiedAt     DateTime  @default(now()) @map("notified_at")
-  recipientCount Int       @default(0) @map("recipient_count")
-  status         String    @default("SENT")
+model ReminderOccurrence {
+  id                 String                  @id @default(uuid())
+  reminderId         String                  @map("reminder_id")
+  occurrenceKey      String                  @map("occurrence_key")
+  scheduledAt        DateTime                @map("scheduled_at")
+  status             ReminderExecutionStatus @default(PENDING)
+  startedAt          DateTime?               @map("started_at")
+  startedById        String?                 @map("started_by_id")
+  completedAt        DateTime?               @map("completed_at")
+  completedById      String?                 @map("completed_by_id")
+  proxyForAssigneeId String?                 @map("proxy_for_assignee_id")
+  completionNote     String?                 @db.Text @map("completion_note")
+  completedLate      Boolean                 @default(false) @map("completed_late")
+  notified2hAt       DateTime?               @map("notified_2h_at")
+  overdueNotifiedAt  DateTime?               @map("overdue_notified_at")
+  createdAt          DateTime                @default(now()) @map("created_at")
+  updatedAt          DateTime                @updatedAt @map("updated_at")
 
-  reminder       Reminder  @relation(fields: [reminderId], references: [id], onDelete: Cascade)
+  reminder           Reminder                @relation(fields: [reminderId], references: [id], onDelete: Cascade)
+  startedBy          User?                   @relation("ReminderOccurrenceStartedBy", fields: [startedById], references: [id], onDelete: SetNull)
+  completedBy        User?                   @relation("ReminderOccurrenceCompletedBy", fields: [completedById], references: [id], onDelete: SetNull)
+  proxyForAssignee   ReminderAssignee?       @relation(fields: [proxyForAssigneeId], references: [id], onDelete: SetNull)
 
   @@unique([reminderId, occurrenceKey])
+  @@index([reminderId, status])
+  @@index([scheduledAt, status])
+  @@map("reminder_occurrences")
+}
+
+model ReminderNotificationLog {
+  id             String            @id @default(uuid())
+  reminderId     String            @map("reminder_id")
+  occurrenceKey  String            @map("occurrence_key")
+  alertType      ReminderAlertType @default(PRE_2H) @map("alert_type")
+  scheduledAt    DateTime          @map("scheduled_at")
+  notifiedAt     DateTime          @default(now()) @map("notified_at")
+  recipientCount Int               @default(0) @map("recipient_count")
+  status         String            @default("SENT")
+
+  reminder       Reminder          @relation(fields: [reminderId], references: [id], onDelete: Cascade)
+
+  @@unique([reminderId, occurrenceKey, alertType])
   @@index([reminderId])
   @@map("reminder_notification_logs")
 }

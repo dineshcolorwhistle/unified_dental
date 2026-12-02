@@ -6,13 +6,33 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../shared/prisma/prisma.service';
+import { NotificationsService } from '../../core/notifications/notifications.service';
+import { AuditService } from '../../core/audit/audit.service';
 import { AuthenticatedUser } from '../../shared/common/decorators/current-user.decorator';
 import { CreateReminderDto } from './dto/create-reminder.dto';
 import { UpdateReminderDto } from './dto/update-reminder.dto';
 import { QueryRemindersDto } from './dto/query-reminders.dto';
-import { parseCalendarDate, DEFAULT_TIMEZONE } from '../../shared/common/utils/timezone.util';
-import { ReminderPriority, ReminderRecurrence, ReminderEndType, UserStatus } from '@prisma/client';
-import { computeReminderStatus } from './utils/reminder-status.util';
+import { UpdateReminderStatusDto } from './dto/update-reminder-status.dto';
+import {
+  parseCalendarDate,
+  getDateKeyInTz,
+  DEFAULT_TIMEZONE,
+} from '../../shared/common/utils/timezone.util';
+import {
+  ReminderPriority,
+  ReminderRecurrence,
+  ReminderEndType,
+  ReminderExecutionStatus,
+  DoctorType,
+  UserStatus,
+} from '@prisma/client';
+import {
+  computeReminderStatus,
+  buildOccurrenceKey,
+  computeScheduledUtcForDateKey,
+  normalizeReminderTime,
+  isOccurrenceOnDate,
+} from './utils/reminder-status.util';
 
 export interface CandidateAssignee {
   id: string; // "u:<userId>" or "d:<doctorId>"
@@ -20,15 +40,19 @@ export interface CandidateAssignee {
   rawId: string;
   name: string;
   email: string | null;
-  profession: string; // 'Tenant Admin' | 'Lab Admin' | 'Technician' | 'Doctor'
-  label: string; // e.g. "Dr. Roberto Silva (Doctor)"
+  profession: string; // 'Tenant Admin' | 'Lab Admin' | 'Technician' | 'Doctor' | 'Clinic Admin' | 'Clinic Staff'
+  label: string;
 }
 
 @Injectable()
 export class RemindersService {
   private readonly logger = new Logger(RemindersService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notificationsService: NotificationsService,
+    private readonly auditService: AuditService,
+  ) {}
 
   /**
    * Helper to verify if the actor is a Tenant Administrator or Super Admin
@@ -117,19 +141,293 @@ export class RemindersService {
     return Boolean(userRole);
   }
 
+  private async getActorScopeFlags(actor: AuthenticatedUser, tenantId: string) {
+    const [isTenantAdminUser, isLabAdminUser, isClinicAdminUser] = await Promise.all([
+      this.isTenantAdmin(actor, tenantId),
+      this.isLabAdmin(actor, tenantId),
+      this.isClinicAdmin(actor, tenantId),
+    ]);
+    return {
+      isTenantAdminUser,
+      isLabAdminUser,
+      isClinicAdminUser,
+      isManager: isTenantAdminUser || isLabAdminUser || isClinicAdminUser,
+    };
+  }
+
+  private async resolveActorDefaultBranchId(
+    actorId: string,
+    tenantId: string,
+    moduleKey: string,
+  ): Promise<string | null> {
+    const ub = await this.prisma.userBranch.findFirst({
+      where: {
+        userId: actorId,
+        branch: { tenantId, moduleKey: moduleKey.toUpperCase() },
+      },
+      orderBy: [{ isDefault: 'desc' }, { id: 'asc' }],
+      select: { branchId: true },
+    });
+    return ub?.branchId || null;
+  }
+
   /**
-   * Get all eligible assignees: Tenant Admins, Lab Admins, Technicians, and Doctors
-   * Each entry includes their Name and Profession formatted for multi-select dropdown.
+   * Resolve active portal Admin user(s) who act as notification & follow-up proxies for
+   * LOCAL Lab Doctors (who do not have portal login access).
+   * Follows the branch-default admin resolution pattern used in WorkOrdersService.
+   */
+  async resolveDoctorProxyRecipients(
+    tenantId: string,
+    branchId?: string | null,
+    createdById?: string | null,
+    moduleKey: string = 'LAB',
+  ): Promise<Array<{ id: string; name: string }>> {
+    const recipients = new Map<string, { id: string; name: string }>();
+    const targetMod = moduleKey.toUpperCase();
+    const adminSlugs =
+      targetMod === 'CLINIC' ? ['clinic-admin', 'clinic_admin'] : ['lab-admin', 'lab_admin'];
+
+    // 1. Include the active creator admin if present
+    if (createdById) {
+      const creator = await this.prisma.user.findFirst({
+        where: {
+          id: createdById,
+          status: UserStatus.ACTIVE,
+          memberships: { some: { tenantId, status: UserStatus.ACTIVE } },
+        },
+        select: { id: true, name: true },
+      });
+      if (creator) {
+        recipients.set(creator.id, creator);
+      }
+    }
+
+    // 2. Branch default (or earliest active) module admin for the reminder branch
+    if (branchId) {
+      const defaultAdminBranch = await this.prisma.userBranch.findFirst({
+        where: {
+          branchId,
+          isDefault: true,
+          user: {
+            status: UserStatus.ACTIVE,
+            memberships: { some: { tenantId, status: UserStatus.ACTIVE } },
+            userRoles: {
+              some: {
+                tenantId,
+                role: { slug: { in: adminSlugs } },
+              },
+            },
+          },
+        },
+        include: { user: { select: { id: true, name: true } } },
+      });
+
+      if (defaultAdminBranch?.user) {
+        recipients.set(defaultAdminBranch.user.id, defaultAdminBranch.user);
+      } else {
+        const earliestBranchAdmin = await this.prisma.userBranch.findFirst({
+          where: {
+            branchId,
+            user: {
+              status: UserStatus.ACTIVE,
+              memberships: { some: { tenantId, status: UserStatus.ACTIVE } },
+              userRoles: {
+                some: {
+                  tenantId,
+                  role: { slug: { in: adminSlugs } },
+                },
+              },
+            },
+          },
+          orderBy: { id: 'asc' },
+          include: { user: { select: { id: true, name: true } } },
+        });
+        if (earliestBranchAdmin?.user) {
+          recipients.set(earliestBranchAdmin.user.id, earliestBranchAdmin.user);
+        }
+      }
+    }
+
+    // 3. Fallback to any active module admin in the tenant if none found yet
+    if (recipients.size === 0) {
+      const anyModuleAdmin = await this.prisma.user.findFirst({
+        where: {
+          status: UserStatus.ACTIVE,
+          memberships: { some: { tenantId, status: UserStatus.ACTIVE } },
+          userRoles: {
+            some: {
+              tenantId,
+              role: { slug: { in: adminSlugs } },
+            },
+          },
+        },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true, name: true },
+      });
+      if (anyModuleAdmin) {
+        recipients.set(anyModuleAdmin.id, anyModuleAdmin);
+      }
+    }
+
+    // 4. Final fallback: tenant owner / tenant-admin
+    if (recipients.size === 0) {
+      const ownerMem = await this.prisma.tenantMembership.findFirst({
+        where: {
+          tenantId,
+          status: UserStatus.ACTIVE,
+          user: { status: UserStatus.ACTIVE },
+          OR: [
+            { isOwner: true },
+            {
+              user: {
+                userRoles: {
+                  some: { tenantId, role: { slug: { in: ['tenant-admin', 'admin'] } } },
+                },
+              },
+            },
+          ],
+        },
+        include: { user: { select: { id: true, name: true } } },
+      });
+      if (ownerMem?.user) {
+        recipients.set(ownerMem.user.id, ownerMem.user);
+      }
+    }
+
+    return Array.from(recipients.values());
+  }
+
+  /**
+   * Resolve a user's canonical operational profession from their tenant roles & ownership.
+   * Checks doctor/associate-doctor/dentist roles before general staff roles so multi-role
+   * practitioners are never misclassified as generic staff.
+   */
+  private resolveMemberProfession(
+    userRoles: Array<{ role?: { slug?: string | null; name?: string | null } | null }>,
+    isOwner: boolean,
+    isSuperAdmin = false,
+  ): string {
+    const roleSlugs = userRoles.map((ur) => ur.role?.slug?.toLowerCase() || '').filter(Boolean);
+    const roleNames = userRoles.map((ur) => ur.role?.name?.toLowerCase() || '').filter(Boolean);
+
+    if (
+      isOwner ||
+      isSuperAdmin ||
+      roleSlugs.some((s) => ['tenant-admin', 'tenant_admin', 'admin', 'administrator'].includes(s))
+    ) {
+      return 'Tenant Admin';
+    }
+    if (
+      roleSlugs.some((s) => ['lab-admin', 'lab_admin', 'lab-administrator'].includes(s)) ||
+      roleNames.some((n) => n.includes('lab admin'))
+    ) {
+      return 'Lab Admin';
+    }
+    if (
+      roleSlugs.some((s) => ['clinic-admin', 'clinic_admin', 'clinic-administrator'].includes(s)) ||
+      roleNames.some((n) => n.includes('clinic admin'))
+    ) {
+      return 'Clinic Admin';
+    }
+    if (
+      roleSlugs.some(
+        (s) =>
+          ['clinic-doctor', 'clinic_doctor', 'doctor', 'dentist', 'associate-doctor', 'associate_doctor'].includes(s) ||
+          s.includes('doctor') ||
+          s.includes('dentist'),
+      ) ||
+      roleNames.some((n) => n.includes('doctor') || n.includes('dentist'))
+    ) {
+      return 'Doctor';
+    }
+    if (
+      roleSlugs.some((s) => ['lab-technician', 'lab_technician', 'technician', 'tech'].includes(s)) ||
+      roleNames.some((n) => n.includes('technician'))
+    ) {
+      return 'Technician';
+    }
+    if (
+      roleSlugs.some((s) => ['clinic-staff', 'clinic_staff', 'staff', 'receptionist', 'nurse'].includes(s))
+    ) {
+      return 'Clinic Staff';
+    }
+    return 'Staff';
+  }
+
+  private buildReminderInclude(includeNotificationLogs = false) {
+    return {
+      assignees: {
+        include: {
+          doctor: {
+            select: {
+              id: true,
+              name: true,
+              phone: true,
+              clinicName: true,
+              type: true,
+              moduleKey: true,
+            },
+          },
+        },
+      },
+      branch: { select: { id: true, name: true, code: true } },
+      creator: { select: { id: true, name: true, email: true } },
+      completedBy: { select: { id: true, name: true, email: true } },
+      occurrences: {
+        orderBy: { scheduledAt: 'asc' as const },
+        include: {
+          startedBy: { select: { id: true, name: true } },
+          completedBy: { select: { id: true, name: true } },
+          proxyForAssignee: { select: { id: true, name: true, profession: true } },
+        },
+      },
+      _count: { select: { notificationLogs: true } },
+      ...(includeNotificationLogs
+        ? {
+            notificationLogs: {
+              orderBy: { scheduledAt: 'desc' as const },
+              take: 50,
+            },
+          }
+        : {}),
+    };
+  }
+
+  private enrichReminder(item: any, tz: string, now: Date) {
+    const statusData = computeReminderStatus(item, tz, now);
+    return {
+      ...item,
+      computedStatus: statusData.computedStatus,
+      isOverdue: statusData.isOverdue,
+      overdueMinutes: statusData.overdueMinutes,
+      overdueCount: statusData.overdueCount,
+      completedCount: statusData.completedCount,
+      activeOccurrenceKey: statusData.activeOccurrenceKey,
+      nextOccurrenceKey: statusData.nextOccurrenceKey,
+      nextScheduledAtUtc: statusData.nextScheduledAtUtc,
+      sentCount: statusData.sentCount,
+      canCancel: statusData.canCancel,
+      isStarted: statusData.isStarted,
+      targetOccurrences: statusData.targetOccurrences,
+      scheduledAtUtc: statusData.scheduledAtUtc,
+    };
+  }
+
+  /**
+   * Get all eligible assignees: Tenant Admins, Lab Admins, Clinic Staff, Technicians, and Doctors
+   * (including associate/clinic doctors with User logins and external/local Doctor records).
    */
   async getCandidateAssignees(
     tenantId: string,
     actor: AuthenticatedUser,
     moduleKey?: string,
+    branchId?: string,
   ): Promise<CandidateAssignee[]> {
     const candidates: CandidateAssignee[] = [];
     const seenIds = new Set<string>();
+    const seenDoctorEmails = new Set<string>();
+    const modUpper = moduleKey ? moduleKey.toUpperCase() : undefined;
 
-    // 1. Fetch active system users (Admins & Technicians) belonging to this tenant
     const memberships = await this.prisma.tenantMembership.findMany({
       where: {
         tenantId,
@@ -143,6 +441,13 @@ export class RemindersService {
               where: { tenantId },
               include: { role: true },
             },
+            moduleAccess: {
+              where: { tenantId, isActive: true },
+            },
+            userBranches: {
+              where: { branch: { tenantId } },
+              include: { branch: { select: { id: true, moduleKey: true } } },
+            },
           },
         },
       },
@@ -151,40 +456,53 @@ export class RemindersService {
     for (const mem of memberships) {
       const u = mem.user;
       if (!u || seenIds.has(`u:${u.id}`)) continue;
-      seenIds.add(`u:${u.id}`);
 
-      // Determine profession
-      let profession = 'Staff';
-      const roleSlugs = u.userRoles.map((ur) => ur.role.slug.toLowerCase());
+      const profession = this.resolveMemberProfession(u.userRoles || [], mem.isOwner, u.isSuperAdmin);
 
-      if (mem.isOwner || roleSlugs.includes('tenant-admin') || roleSlugs.includes('admin')) {
-        profession = 'Tenant Admin';
-      } else if (roleSlugs.includes('lab-admin')) {
-        profession = 'Lab Admin';
-      } else if (roleSlugs.includes('clinic-admin')) {
-        profession = 'Clinic Admin';
-      } else if (roleSlugs.includes('clinic-staff') || roleSlugs.includes('staff')) {
-        profession = 'Clinic Staff';
-      } else if (roleSlugs.includes('clinic-doctor') || roleSlugs.includes('doctor')) {
-        profession = 'Doctor';
-      } else if (roleSlugs.includes('lab-technician') || roleSlugs.includes('technician') || roleSlugs.includes('tech')) {
-        profession = 'Technician';
-      } else if (u.isSuperAdmin) {
-        profession = 'Tenant Admin';
+      const userModuleKeys = new Set<string>([
+        ...(u.moduleAccess || []).map((ma) => ma.moduleKey.toUpperCase()),
+        ...(u.userBranches || [])
+          .map((ub) => ub.branch?.moduleKey?.toUpperCase())
+          .filter((k): k is string => Boolean(k)),
+      ]);
+
+      if (modUpper === 'LAB') {
+        if (['Clinic Admin', 'Clinic Staff'].includes(profession)) {
+          continue;
+        }
+        if (
+          ['Doctor', 'Staff'].includes(profession) &&
+          userModuleKeys.size > 0 &&
+          !userModuleKeys.has('LAB')
+        ) {
+          continue;
+        }
+      } else if (modUpper === 'CLINIC') {
+        if (['Lab Admin', 'Technician'].includes(profession)) {
+          continue;
+        }
+        if (
+          ['Doctor', 'Staff'].includes(profession) &&
+          userModuleKeys.size > 0 &&
+          !userModuleKeys.has('CLINIC')
+        ) {
+          continue;
+        }
       }
 
-      // Filter by moduleKey if specified
-      if (moduleKey) {
-        const modUpper = moduleKey.toUpperCase();
-        if (modUpper === 'LAB') {
-          if (['Clinic Admin', 'Clinic Staff'].includes(profession)) {
-            continue;
-          }
-        } else if (modUpper === 'CLINIC') {
-          if (['Lab Admin', 'Technician'].includes(profession)) {
-            continue;
-          }
+      if (branchId && branchId !== 'all' && profession !== 'Tenant Admin') {
+        const assignedBranchIds = new Set<string>([
+          ...(u.userBranches || []).map((ub) => ub.branchId),
+          ...(u.userRoles || []).map((ur) => ur.branchId).filter((b): b is string => Boolean(b)),
+        ]);
+        if (assignedBranchIds.size > 0 && !assignedBranchIds.has(branchId)) {
+          continue;
         }
+      }
+
+      seenIds.add(`u:${u.id}`);
+      if (profession === 'Doctor' && u.email) {
+        seenDoctorEmails.add(u.email.trim().toLowerCase());
       }
 
       candidates.push({
@@ -198,38 +516,161 @@ export class RemindersService {
       });
     }
 
-    // 2. Fetch external Doctors in the tenant (applicable to LAB module only)
-    // For CLINIC module, doctors are internal Clinic Doctors from the User table with role 'clinic-doctor'
-    const isClinic = moduleKey && moduleKey.toUpperCase() === 'CLINIC';
-    if (!isClinic) {
-      const doctors = await this.prisma.doctor.findMany({
-        where: { tenantId, isActive: true },
-        orderBy: { name: 'asc' },
-      });
-
-      for (const doc of doctors) {
-        if (seenIds.has(`d:${doc.id}`)) continue;
-        seenIds.add(`d:${doc.id}`);
-
-        const profession = 'Doctor';
-        candidates.push({
-          id: `d:${doc.id}`,
-          type: 'DOCTOR',
-          rawId: doc.id,
-          name: doc.name,
-          email: doc.email || null,
-          profession,
-          label: `${doc.name} (${profession})`,
-        });
-      }
+    const doctorWhere: any = { tenantId, isActive: true };
+    if (modUpper === 'LAB' || modUpper === 'CLINIC') {
+      doctorWhere.moduleKey = modUpper;
+    }
+    if (branchId && branchId !== 'all') {
+      doctorWhere.OR = [{ branchId }, { branchId: null }];
     }
 
-    // Sort alphabetically by name
+    const doctors = await this.prisma.doctor.findMany({
+      where: doctorWhere,
+      orderBy: { name: 'asc' },
+    });
+
+    for (const doc of doctors) {
+      if (seenIds.has(`d:${doc.id}`)) continue;
+
+      const docEmailLower = doc.email?.trim().toLowerCase();
+      if (docEmailLower && seenDoctorEmails.has(docEmailLower)) {
+        continue;
+      }
+
+      seenIds.add(`d:${doc.id}`);
+
+      candidates.push({
+        id: `d:${doc.id}`,
+        type: 'DOCTOR',
+        rawId: doc.id,
+        name: doc.name,
+        email: doc.email || null,
+        profession: 'Doctor',
+        label: `${doc.name} (Doctor)`,
+      });
+    }
+
     return candidates.sort((a, b) => a.name.localeCompare(b.name));
   }
 
   /**
-   * List reminders with filters, search, pagination, and multi-tenant scoping
+   * Lightweight summary of upcoming, due-today, and overdue reminders assigned to the current user
+   * (plus LOCAL Lab Doctor proxy items needing Lab Admin follow-up).
+   */
+  async getMySummary(tenantId: string, actor: AuthenticatedUser, moduleKey?: string) {
+    const { isLabAdminUser } = await this.getActorScopeFlags(actor, tenantId);
+    const modUpper =
+      moduleKey && moduleKey !== 'ALL' && moduleKey !== 'all' ? moduleKey.toUpperCase() : undefined;
+
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { settings: true },
+    });
+    const tz = (tenant?.settings as any)?.timezone || DEFAULT_TIMEZONE;
+    const now = new Date();
+    const todayKey = getDateKeyInTz(now, tz);
+
+    const baseWhere: any = {
+      tenantId,
+      isActive: true,
+      status: { not: ReminderExecutionStatus.CANCELLED },
+      ...(modUpper ? { moduleKey: modUpper } : {}),
+    };
+
+    const assignedRaw = await this.prisma.reminder.findMany({
+      where: {
+        ...baseWhere,
+        assignees: { some: { userId: actor.id } },
+      },
+      include: this.buildReminderInclude(false),
+    });
+
+    const assignedEnriched = assignedRaw.map((item) => this.enrichReminder(item, tz, now));
+    const actionable = assignedEnriched.filter(
+      (r) => r.computedStatus === 'PENDING' || r.computedStatus === 'IN_PROGRESS',
+    );
+
+    const sortActionable = (list: any[]) =>
+      list.sort((a, b) => {
+        if (a.isOverdue !== b.isOverdue) return a.isOverdue ? -1 : 1;
+        const aTime = a.nextScheduledAtUtc ? new Date(a.nextScheduledAtUtc).getTime() : Number.MAX_SAFE_INTEGER;
+        const bTime = b.nextScheduledAtUtc ? new Date(b.nextScheduledAtUtc).getTime() : Number.MAX_SAFE_INTEGER;
+        return aTime - bTime;
+      });
+
+    sortActionable(actionable);
+
+    let pendingCount = 0;
+    let inProgressCount = 0;
+    let overdueCount = 0;
+    let dueTodayCount = 0;
+
+    for (const r of actionable) {
+      if (r.computedStatus === 'IN_PROGRESS') {
+        inProgressCount++;
+      } else {
+        pendingCount++;
+      }
+      if (r.isOverdue) {
+        overdueCount++;
+      }
+      if (r.nextScheduledAtUtc && getDateKeyInTz(r.nextScheduledAtUtc, tz) === todayKey) {
+        dueTodayCount++;
+      }
+    }
+
+    // Lab Admin also sees LOCAL Lab Doctor proxy tasks (no portal login) awaiting follow-up
+    let proxyItems: any[] = [];
+    let proxyPendingCount = 0;
+    let proxyOverdueCount = 0;
+
+    if (isLabAdminUser && (!modUpper || modUpper === 'LAB')) {
+      const actorBranchId = await this.resolveActorDefaultBranchId(actor.id, tenantId, 'LAB');
+      const proxyWhere: any = {
+        ...baseWhere,
+        moduleKey: 'LAB',
+        assignees: {
+          some: {
+            userId: null,
+            doctorId: { not: null },
+            doctor: { type: DoctorType.LOCAL },
+          },
+        },
+      };
+      if (actorBranchId) {
+        proxyWhere.OR = [{ branchId: actorBranchId }, { branchId: null }];
+      }
+
+      const proxyRaw = await this.prisma.reminder.findMany({
+        where: proxyWhere,
+        include: this.buildReminderInclude(false),
+      });
+
+      const proxyEnriched = proxyRaw
+        .map((item) => this.enrichReminder(item, tz, now))
+        .filter((r) => r.computedStatus === 'PENDING' || r.computedStatus === 'IN_PROGRESS');
+
+      sortActionable(proxyEnriched);
+      proxyPendingCount = proxyEnriched.length;
+      proxyOverdueCount = proxyEnriched.filter((r) => r.isOverdue).length;
+      proxyItems = proxyEnriched.slice(0, 5);
+    }
+
+    return {
+      pendingCount,
+      inProgressCount,
+      overdueCount,
+      dueTodayCount,
+      totalActionable: actionable.length,
+      items: actionable.slice(0, 5),
+      proxyPendingCount,
+      proxyOverdueCount,
+      proxyItems,
+    };
+  }
+
+  /**
+   * List reminders with role-scoped visibility, filters, search, and pagination
    */
   async findAll(query: QueryRemindersDto, tenantId: string, actor: AuthenticatedUser) {
     const {
@@ -242,10 +683,14 @@ export class RemindersService {
       branchId,
       moduleKey,
       status = 'all',
+      scope,
+      assigneeId,
+      overdueOnly,
     } = query;
 
     const skip = (Number(page) - 1) * Number(limit);
     const take = Number(limit);
+    const { isManager } = await this.getActorScopeFlags(actor, tenantId);
 
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
@@ -259,7 +704,7 @@ export class RemindersService {
     };
 
     if (moduleKey && moduleKey !== 'all' && moduleKey !== 'ALL') {
-      where.moduleKey = moduleKey;
+      where.moduleKey = moduleKey.toUpperCase();
     }
 
     if (branchId && branchId !== 'all') {
@@ -287,47 +732,81 @@ export class RemindersService {
       ];
     }
 
-    const normStatus = (status || 'all').toLowerCase();
+    // Strict visibility scope: Non-admin roles (Lab Technician, Clinic Staff, Clinic Doctor)
+    // ONLY see reminders assigned to them. Managers may toggle "assigned_to_me" or filter by assignee.
+    const forceAssignedToMe = !isManager || scope === 'assigned_to_me';
+    if (forceAssignedToMe) {
+      where.assignees = { some: { userId: actor.id } };
+    } else if (assigneeId && assigneeId !== 'all') {
+      const rawId = assigneeId.replace(/^(u:|d:)/, '');
+      where.assignees = {
+        some: {
+          OR: [{ userId: rawId }, { doctorId: rawId }],
+        },
+      };
+    }
 
-    // If status filter is 'cancelled', filter directly by isActive: false
+    const normStatus = (status || 'all').toLowerCase();
+    const isOverdueFilter = normStatus === 'overdue' || overdueOnly === 'true';
+
     if (normStatus === 'cancelled' || normStatus === 'inactive') {
       where.isActive = false;
     }
 
-    // When status is 'active' or 'completed', since computedStatus is dynamic,
-    // evaluate candidate items and paginate the filtered set
-    if (normStatus === 'active' || normStatus === 'completed') {
-      where.isActive = true;
+    // Filters that depend on dynamic occurrence/overdue computation evaluate candidates cleanly
+    if (
+      isOverdueFilter ||
+      ['pending', 'in_progress', 'completed', 'active'].includes(normStatus) ||
+      forceAssignedToMe
+    ) {
+      if (isOverdueFilter || ['pending', 'in_progress', 'active'].includes(normStatus)) {
+        where.isActive = true;
+      }
 
       const candidates = await this.prisma.reminder.findMany({
         where,
         orderBy: [{ startDate: 'desc' }, { reminderTime: 'asc' }],
-        include: {
-          assignees: true,
-          branch: { select: { id: true, name: true, code: true } },
-          creator: { select: { id: true, name: true, email: true } },
-          _count: { select: { notificationLogs: true } },
-        },
+        include: this.buildReminderInclude(false),
       });
 
-      const targetStatus = normStatus.toUpperCase();
-      const filtered = candidates
-        .map((item) => {
-          const statusData = computeReminderStatus(item, tz, now);
-          return {
-            ...item,
-            computedStatus: statusData.computedStatus,
-            sentCount: statusData.sentCount,
-            canCancel: statusData.canCancel,
-            isStarted: statusData.isStarted,
-            targetOccurrences: statusData.targetOccurrences,
-            scheduledAtUtc: statusData.scheduledAtUtc,
-          };
-        })
-        .filter((item) => item.computedStatus === targetStatus);
+      let enriched = candidates.map((item) => this.enrichReminder(item, tz, now));
 
-      const total = filtered.length;
-      const paginated = filtered.slice(skip, skip + take);
+      if (isOverdueFilter) {
+        enriched = enriched.filter(
+          (r) =>
+            r.isOverdue &&
+            (r.computedStatus === 'PENDING' || r.computedStatus === 'IN_PROGRESS'),
+        );
+      } else if (normStatus === 'pending') {
+        enriched = enriched.filter((r) => r.computedStatus === 'PENDING');
+      } else if (normStatus === 'in_progress') {
+        enriched = enriched.filter((r) => r.computedStatus === 'IN_PROGRESS');
+      } else if (normStatus === 'completed') {
+        enriched = enriched.filter((r) => r.computedStatus === 'COMPLETED');
+      } else if (normStatus === 'active') {
+        enriched = enriched.filter(
+          (r) => r.computedStatus === 'PENDING' || r.computedStatus === 'IN_PROGRESS',
+        );
+      }
+
+      if (forceAssignedToMe || isOverdueFilter) {
+        enriched.sort((a, b) => {
+          const aDone = a.computedStatus === 'COMPLETED' || a.computedStatus === 'CANCELLED';
+          const bDone = b.computedStatus === 'COMPLETED' || b.computedStatus === 'CANCELLED';
+          if (aDone !== bDone) return aDone ? 1 : -1;
+          if (a.isOverdue !== b.isOverdue) return a.isOverdue ? -1 : 1;
+          const aTime = a.nextScheduledAtUtc
+            ? new Date(a.nextScheduledAtUtc).getTime()
+            : new Date(a.startDate).getTime();
+          const bTime = b.nextScheduledAtUtc
+            ? new Date(b.nextScheduledAtUtc).getTime()
+            : new Date(b.startDate).getTime();
+          return aTime - bTime;
+        });
+      }
+
+      const total = enriched.length;
+      const paginated = enriched.slice(skip, skip + take);
 
       return {
         data: paginated,
@@ -340,35 +819,18 @@ export class RemindersService {
       };
     }
 
-    // Default: 'all' or 'cancelled'
     const [items, total] = await Promise.all([
       this.prisma.reminder.findMany({
         where,
         skip,
         take,
         orderBy: [{ startDate: 'desc' }, { reminderTime: 'asc' }],
-        include: {
-          assignees: true,
-          branch: { select: { id: true, name: true, code: true } },
-          creator: { select: { id: true, name: true, email: true } },
-          _count: { select: { notificationLogs: true } },
-        },
+        include: this.buildReminderInclude(false),
       }),
       this.prisma.reminder.count({ where }),
     ]);
 
-    const enriched = items.map((item) => {
-      const statusData = computeReminderStatus(item, tz, now);
-      return {
-        ...item,
-        computedStatus: statusData.computedStatus,
-        sentCount: statusData.sentCount,
-        canCancel: statusData.canCancel,
-        isStarted: statusData.isStarted,
-        targetOccurrences: statusData.targetOccurrences,
-        scheduledAtUtc: statusData.scheduledAtUtc,
-      };
-    });
+    const enriched = items.map((item) => this.enrichReminder(item, tz, now));
 
     return {
       data: enriched,
@@ -382,44 +844,35 @@ export class RemindersService {
   }
 
   /**
-   * Find single reminder by ID with enriched status and delivery logs
+   * Find single reminder by ID with enriched status, occurrence audit trail, and delivery logs
    */
   async findOne(id: string, tenantId: string, actor: AuthenticatedUser) {
-    const tenant = await this.prisma.tenant.findUnique({
-      where: { id: tenantId },
-      select: { settings: true },
-    });
+    const [{ isManager }, tenant] = await Promise.all([
+      this.getActorScopeFlags(actor, tenantId),
+      this.prisma.tenant.findUnique({
+        where: { id: tenantId },
+        select: { settings: true },
+      }),
+    ]);
     const tz = (tenant?.settings as any)?.timezone || DEFAULT_TIMEZONE;
 
     const reminder = await this.prisma.reminder.findFirst({
       where: { id, tenantId },
-      include: {
-        assignees: true,
-        branch: { select: { id: true, name: true, code: true } },
-        creator: { select: { id: true, name: true, email: true } },
-        _count: { select: { notificationLogs: true } },
-        notificationLogs: {
-          orderBy: { scheduledAt: 'desc' },
-          take: 50,
-        },
-      },
+      include: this.buildReminderInclude(true),
     });
 
     if (!reminder) {
       throw new NotFoundException(`Reminder with ID '${id}' not found`);
     }
 
-    const statusData = computeReminderStatus(reminder, tz, new Date());
+    if (!isManager) {
+      const isAssigned = reminder.assignees.some((a) => a.userId === actor.id);
+      if (!isAssigned) {
+        throw new ForbiddenException('You can only view reminders assigned to you.');
+      }
+    }
 
-    return {
-      ...reminder,
-      computedStatus: statusData.computedStatus,
-      sentCount: statusData.sentCount,
-      canCancel: statusData.canCancel,
-      isStarted: statusData.isStarted,
-      targetOccurrences: statusData.targetOccurrences,
-      scheduledAtUtc: statusData.scheduledAtUtc,
-    };
+    return this.enrichReminder(reminder, tz, new Date());
   }
 
   /**
@@ -459,25 +912,8 @@ export class RemindersService {
     }> = [];
 
     for (const u of users) {
-      let profession = 'Technician';
-      const roleSlugs = u.userRoles.map((ur) => ur.role.slug.toLowerCase());
-      const isOwner = u.memberships?.some((m) => m.isOwner);
-
-      if (isOwner || roleSlugs.includes('tenant-admin') || roleSlugs.includes('admin') || u.isSuperAdmin) {
-        profession = 'Tenant Admin';
-      } else if (roleSlugs.includes('lab-admin')) {
-        profession = 'Lab Admin';
-      } else if (roleSlugs.includes('clinic-admin')) {
-        profession = 'Clinic Admin';
-      } else if (roleSlugs.includes('clinic-staff') || roleSlugs.includes('staff')) {
-        profession = 'Clinic Staff';
-      } else if (roleSlugs.includes('clinic-doctor') || roleSlugs.includes('doctor')) {
-        profession = 'Doctor';
-      } else if (roleSlugs.includes('lab-technician') || roleSlugs.includes('technician') || roleSlugs.includes('tech')) {
-        profession = 'Technician';
-      } else {
-        profession = 'Staff';
-      }
+      const isOwner = Boolean(u.memberships?.some((m) => m.isOwner));
+      const profession = this.resolveMemberProfession(u.userRoles || [], isOwner, u.isSuperAdmin);
 
       assigneesData.push({
         userId: u.id,
@@ -499,9 +935,96 @@ export class RemindersService {
     return assigneesData;
   }
 
+  private async notifyAssignedRecipients(
+    reminder: any,
+    assignees: Array<{ userId?: string | null; doctorId?: string | null; name: string }>,
+    tz: string,
+    actorId: string,
+    onlyUserIds?: Set<string>,
+  ) {
+    const startDateKey = getDateKeyInTz(reminder.startDate, tz);
+    const normTime = normalizeReminderTime(reminder.reminderTime);
+    const occurrenceKey = buildOccurrenceKey(startDateKey, normTime);
+    const scheduledLabel = `${startDateKey} ${normTime} (${tz})`;
+
+    const notifiedUserIds = new Set<string>();
+
+    for (const assignee of assignees) {
+      if (assignee.userId) {
+        if (onlyUserIds && !onlyUserIds.has(assignee.userId)) continue;
+        if (assignee.userId === actorId) continue;
+        if (notifiedUserIds.has(assignee.userId)) continue;
+        notifiedUserIds.add(assignee.userId);
+
+        try {
+          await this.notificationsService.create({
+            tenantId: reminder.tenantId,
+            userId: assignee.userId,
+            moduleKey: reminder.moduleKey,
+            type: 'REMINDER_ASSIGNED',
+            title: `New Reminder Assigned: ${reminder.title}`,
+            body: `You have been assigned to "${reminder.title}" scheduled for ${scheduledLabel}.`,
+            data: {
+              reminderId: reminder.id,
+              occurrenceKey,
+              moduleKey: reminder.moduleKey,
+              priority: reminder.priority,
+              scheduledLabel,
+              reminderTitle: reminder.title,
+            },
+          });
+        } catch (err: any) {
+          this.logger.warn(`Failed to send REMINDER_ASSIGNED to ${assignee.userId}: ${err.message}`);
+        }
+      }
+    }
+
+    // For initial assignment to LOCAL Lab Doctors (without userId), alert branch default Lab Admin if different from actor
+    if (!onlyUserIds) {
+      const localDoctorAssignees = assignees.filter((a) => !a.userId && a.doctorId);
+      if (localDoctorAssignees.length > 0) {
+        const proxyAdmins = await this.resolveDoctorProxyRecipients(
+          reminder.tenantId,
+          reminder.branchId,
+          reminder.createdBy,
+          reminder.moduleKey,
+        );
+        for (const docAssignee of localDoctorAssignees) {
+          for (const admin of proxyAdmins) {
+            if (admin.id === actorId || notifiedUserIds.has(`proxy:${admin.id}:${docAssignee.doctorId}`)) {
+              continue;
+            }
+            notifiedUserIds.add(`proxy:${admin.id}:${docAssignee.doctorId}`);
+            try {
+              await this.notificationsService.create({
+                tenantId: reminder.tenantId,
+                userId: admin.id,
+                moduleKey: reminder.moduleKey,
+                type: 'REMINDER_DOCTOR_PROXY',
+                title: `Lab Doctor Follow-Up Assigned: ${docAssignee.name}`,
+                body: `Reminder "${reminder.title}" assigned to Dr. ${docAssignee.name} (No Portal Access) is scheduled for ${scheduledLabel}.`,
+                data: {
+                  reminderId: reminder.id,
+                  occurrenceKey,
+                  moduleKey: reminder.moduleKey,
+                  priority: reminder.priority,
+                  scheduledLabel,
+                  reminderTitle: reminder.title,
+                  doctorId: docAssignee.doctorId,
+                  doctorName: docAssignee.name,
+                },
+              });
+            } catch (err: any) {
+              this.logger.warn(`Failed to send REMINDER_DOCTOR_PROXY to ${admin.id}: ${err.message}`);
+            }
+          }
+        }
+      }
+    }
+  }
+
   /**
    * Create a new Reminder
-   * STRICT BOUNDARY: Lab Admin ONLY. Tenant Admin is strictly prohibited.
    */
   async create(dto: CreateReminderDto, tenantId: string, actor: AuthenticatedUser) {
     const isTenantAdminUser = await this.isTenantAdmin(actor, tenantId);
@@ -510,26 +1033,18 @@ export class RemindersService {
 
     const targetModule = (dto.moduleKey || 'LAB').toUpperCase();
 
-    // Strict Boundary: Tenant Admin is prohibited from creating operational reminders.
-    // Creation is reserved for Lab Administrators (LAB) or Clinic Administrators (CLINIC).
     if (isTenantAdminUser && !actor.isSuperAdmin) {
       throw new ForbiddenException(
         'Tenant Administrators cannot create reminders. Creation is reserved for module administrators.',
       );
     }
 
-    // Lab Module boundary: Lab Admin ONLY
     if (targetModule === 'LAB' && !isLabAdminUser) {
-      throw new ForbiddenException(
-        'Creation is reserved for Lab Administrators.',
-      );
+      throw new ForbiddenException('Creation is reserved for Lab Administrators.');
     }
 
-    // Clinic Module boundary: Clinic Admin ONLY
     if (targetModule === 'CLINIC' && !isClinicAdminUser) {
-      throw new ForbiddenException(
-        'Creation is reserved for Clinic Administrators.',
-      );
+      throw new ForbiddenException('Creation is reserved for Clinic Administrators.');
     }
 
     if (!dto.assigneeIds || dto.assigneeIds.length === 0) {
@@ -544,53 +1059,96 @@ export class RemindersService {
     const parsedStartDate = parseCalendarDate(dto.startDate);
     const parsedEndDate = dto.endDate ? parseCalendarDate(dto.endDate) : null;
 
-    // Validate 3 years range
     const maxDate = new Date();
     maxDate.setFullYear(maxDate.getFullYear() + 3);
     if (parsedStartDate.getTime() > maxDate.getTime()) {
       throw new BadRequestException('Start date cannot be beyond 3 years from today.');
     }
 
-    const reminder = await this.prisma.reminder.create({
-      data: {
-        tenantId,
-        branchId: dto.branchId || null,
-        moduleKey: dto.moduleKey || 'LAB',
-        title: dto.title.trim(),
-        priority: dto.priority || ReminderPriority.MEDIUM,
-        category: dto.category ? dto.category.trim() : null,
-        description: dto.description ? dto.description.trim() : null,
-        recurrence: dto.recurrence,
-        startDate: parsedStartDate,
-        reminderTime: dto.reminderTime,
-        recurrenceConfig: (dto.recurrenceConfig as any) || {},
-        endType: dto.recurrence === ReminderRecurrence.ONE_TIME ? null : dto.endType || null,
-        endDate: dto.recurrence === ReminderRecurrence.ONE_TIME ? null : parsedEndDate,
-        endOccurrences: dto.recurrence === ReminderRecurrence.ONE_TIME ? null : dto.endOccurrences || null,
-        createdBy: actor.id,
-        assignees: {
-          create: assigneesData.map((a) => ({
-            userId: a.userId,
-            doctorId: a.doctorId,
-            name: a.name,
-            email: a.email,
-            profession: a.profession,
-          })),
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { settings: true },
+    });
+    const tz = (tenant?.settings as any)?.timezone || DEFAULT_TIMEZONE;
+    const normTime = normalizeReminderTime(dto.reminderTime);
+    const resolvedBranchId =
+      dto.branchId || (await this.resolveActorDefaultBranchId(actor.id, tenantId, targetModule));
+
+    const reminder = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.reminder.create({
+        data: {
+          tenantId,
+          branchId: resolvedBranchId || null,
+          moduleKey: targetModule,
+          title: dto.title.trim(),
+          priority: dto.priority || ReminderPriority.MEDIUM,
+          category: dto.category ? dto.category.trim() : null,
+          description: dto.description ? dto.description.trim() : null,
+          recurrence: dto.recurrence,
+          startDate: parsedStartDate,
+          reminderTime: normTime,
+          recurrenceConfig: (dto.recurrenceConfig as any) || {},
+          endType: dto.recurrence === ReminderRecurrence.ONE_TIME ? null : dto.endType || null,
+          endDate: dto.recurrence === ReminderRecurrence.ONE_TIME ? null : parsedEndDate,
+          endOccurrences:
+            dto.recurrence === ReminderRecurrence.ONE_TIME ? null : dto.endOccurrences || null,
+          status: ReminderExecutionStatus.PENDING,
+          isActive: true,
+          createdBy: actor.id,
+          assignees: {
+            create: assigneesData.map((a) => ({
+              userId: a.userId,
+              doctorId: a.doctorId,
+              name: a.name,
+              email: a.email,
+              profession: a.profession,
+            })),
+          },
         },
-      },
-      include: {
-        assignees: true,
-        branch: { select: { id: true, name: true, code: true } },
-      },
+        include: this.buildReminderInclude(false),
+      });
+
+      if (created.recurrence === ReminderRecurrence.ONE_TIME) {
+        const startDateKey = getDateKeyInTz(created.startDate, tz);
+        const occKey = buildOccurrenceKey(startDateKey, normTime);
+        const scheduledAtUtc = computeScheduledUtcForDateKey(startDateKey, normTime, tz);
+
+        await tx.reminderOccurrence.create({
+          data: {
+            reminderId: created.id,
+            occurrenceKey: occKey,
+            scheduledAt: scheduledAtUtc,
+            status: ReminderExecutionStatus.PENDING,
+          },
+        });
+      }
+
+      return tx.reminder.findUnique({
+        where: { id: created.id },
+        include: this.buildReminderInclude(false),
+      });
     });
 
-    this.logger.log(`✅ Reminder created: "${reminder.title}" by ${actor.email} for tenant ${tenantId}`);
-    return reminder;
+    if (reminder) {
+      await this.notifyAssignedRecipients(reminder, reminder.assignees, tz, actor.id);
+      await this.auditService.log({
+        tenantId,
+        branchId: reminder.branchId,
+        moduleKey: reminder.moduleKey,
+        userId: actor.id,
+        action: 'CREATE_REMINDER',
+        resourceType: 'REMINDER',
+        resourceId: reminder.id,
+        newValues: { title: reminder.title, recurrence: reminder.recurrence, priority: reminder.priority },
+      });
+    }
+
+    this.logger.log(`✅ Reminder created: "${dto.title}" by ${actor.email} for tenant ${tenantId}`);
+    return reminder ? this.enrichReminder(reminder, tz, new Date()) : null;
   }
 
   /**
    * Update an existing Reminder
-   * STRICT BOUNDARY: Lab Admin ONLY. Tenant Admin is strictly prohibited.
    */
   async update(id: string, dto: UpdateReminderDto, tenantId: string, actor: AuthenticatedUser) {
     const isTenantAdminUser = await this.isTenantAdmin(actor, tenantId);
@@ -600,26 +1158,25 @@ export class RemindersService {
     const existing = await this.findOne(id, tenantId, actor);
     const targetModule = (existing.moduleKey || 'LAB').toUpperCase();
 
-    // Strict Boundary: Tenant Admin is prohibited from updating operational reminders.
     if (isTenantAdminUser && !actor.isSuperAdmin) {
       throw new ForbiddenException(
         'Tenant Administrators cannot update reminders. Updates are reserved for module administrators.',
       );
     }
 
-    // Lab Module boundary: Lab Admin ONLY
     if (targetModule === 'LAB' && !isLabAdminUser) {
-      throw new ForbiddenException(
-        'Updates are reserved for Lab Administrators.',
-      );
+      throw new ForbiddenException('Updates are reserved for Lab Administrators.');
     }
 
-    // Clinic Module boundary: Clinic Admin ONLY
     if (targetModule === 'CLINIC' && !isClinicAdminUser) {
-      throw new ForbiddenException(
-        'Updates are reserved for Clinic Administrators.',
-      );
+      throw new ForbiddenException('Updates are reserved for Clinic Administrators.');
     }
+
+    const previousUserIds = new Set<string>(
+      (existing.assignees || [])
+        .map((a: any) => a.userId)
+        .filter((uId: any): uId is string => Boolean(uId)),
+    );
 
     let assigneesUpdate: any = undefined;
     if (dto.assigneeIds) {
@@ -644,44 +1201,347 @@ export class RemindersService {
     }
 
     const parsedStartDate = dto.startDate ? parseCalendarDate(dto.startDate) : undefined;
-    const parsedEndDate = dto.endDate !== undefined ? (dto.endDate ? parseCalendarDate(dto.endDate) : null) : undefined;
+    const parsedEndDate =
+      dto.endDate !== undefined ? (dto.endDate ? parseCalendarDate(dto.endDate) : null) : undefined;
+    const normTime =
+      dto.reminderTime !== undefined ? normalizeReminderTime(dto.reminderTime) : undefined;
 
-    const updated = await this.prisma.reminder.update({
-      where: { id: existing.id },
-      data: {
-        title: dto.title !== undefined ? dto.title.trim() : undefined,
-        priority: dto.priority !== undefined ? dto.priority : undefined,
-        category: dto.category !== undefined ? (dto.category ? dto.category.trim() : null) : undefined,
-        description: dto.description !== undefined ? (dto.description ? dto.description.trim() : null) : undefined,
-        recurrence: dto.recurrence !== undefined ? dto.recurrence : undefined,
-        startDate: parsedStartDate,
-        reminderTime: dto.reminderTime !== undefined ? dto.reminderTime : undefined,
-        recurrenceConfig: dto.recurrenceConfig !== undefined ? (dto.recurrenceConfig as any) : undefined,
-        endType: dto.endType !== undefined ? dto.endType : undefined,
-        endDate: parsedEndDate,
-        endOccurrences: dto.endOccurrences !== undefined ? dto.endOccurrences : undefined,
-        branchId: dto.branchId !== undefined ? (dto.branchId || null) : undefined,
-        assignees: assigneesUpdate,
-      },
-      include: {
-        assignees: true,
-        branch: { select: { id: true, name: true, code: true } },
-        _count: { select: { notificationLogs: true } },
-      },
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { settings: true },
+    });
+    const tz = (tenant?.settings as any)?.timezone || DEFAULT_TIMEZONE;
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const res = await tx.reminder.update({
+        where: { id: existing.id },
+        data: {
+          title: dto.title !== undefined ? dto.title.trim() : undefined,
+          priority: dto.priority !== undefined ? dto.priority : undefined,
+          category:
+            dto.category !== undefined ? (dto.category ? dto.category.trim() : null) : undefined,
+          description:
+            dto.description !== undefined
+              ? dto.description
+                ? dto.description.trim()
+                : null
+              : undefined,
+          recurrence: dto.recurrence !== undefined ? dto.recurrence : undefined,
+          startDate: parsedStartDate,
+          reminderTime: normTime,
+          recurrenceConfig:
+            dto.recurrenceConfig !== undefined ? (dto.recurrenceConfig as any) : undefined,
+          endType: dto.endType !== undefined ? dto.endType : undefined,
+          endDate: parsedEndDate,
+          endOccurrences: dto.endOccurrences !== undefined ? dto.endOccurrences : undefined,
+          branchId: dto.branchId !== undefined ? dto.branchId || null : undefined,
+          assignees: assigneesUpdate,
+        },
+        include: this.buildReminderInclude(true),
+      });
+
+      if (res.recurrence === ReminderRecurrence.ONE_TIME && res.status !== ReminderExecutionStatus.COMPLETED) {
+        const startDateKey = getDateKeyInTz(res.startDate, tz);
+        const targetOccKey = buildOccurrenceKey(startDateKey, res.reminderTime);
+        const scheduledAtUtc = computeScheduledUtcForDateKey(startDateKey, res.reminderTime, tz);
+
+        // Keep one clean active occurrence synced to any schedule edit
+        await tx.reminderOccurrence.deleteMany({
+          where: {
+            reminderId: res.id,
+            status: { not: ReminderExecutionStatus.COMPLETED },
+            occurrenceKey: { not: targetOccKey },
+          },
+        });
+
+        await tx.reminderOccurrence.upsert({
+          where: {
+            reminderId_occurrenceKey: {
+              reminderId: res.id,
+              occurrenceKey: targetOccKey,
+            },
+          },
+          update: { scheduledAt: scheduledAtUtc },
+          create: {
+            reminderId: res.id,
+            occurrenceKey: targetOccKey,
+            scheduledAt: scheduledAtUtc,
+            status: res.status || ReminderExecutionStatus.PENDING,
+          },
+        });
+      }
+
+      return tx.reminder.findUnique({
+        where: { id: res.id },
+        include: this.buildReminderInclude(true),
+      });
     });
 
-    this.logger.log(`✅ Reminder updated: "${updated.title}" by ${actor.email}`);
-    return updated;
+    if (updated && dto.assigneeIds) {
+      const newlyAddedUserIds = new Set<string>(
+        updated.assignees
+          .map((a) => a.userId)
+          .filter((uId): uId is string => Boolean(uId) && !previousUserIds.has(uId)),
+      );
+      if (newlyAddedUserIds.size > 0) {
+        await this.notifyAssignedRecipients(updated, updated.assignees, tz, actor.id, newlyAddedUserIds);
+      }
+    }
+
+    this.logger.log(`✅ Reminder updated: "${updated?.title}" by ${actor.email}`);
+    return updated ? this.enrichReminder(updated, tz, new Date()) : null;
   }
 
   /**
-   * Cancel an active Reminder
-   * Conditional rules:
-   * - ONE_TIME: can ONLY be cancelled if not started and scheduled time has not passed.
-   * - RECURRING: can ONLY be cancelled if currently ACTIVE (not already completed or cancelled).
-   * Boundary:
-   * - Lab Admin for LAB module.
-   * - Clinic Admin or Tenant Admin for CLINIC module.
+   * Update execution status (PENDING <-> IN_PROGRESS -> COMPLETED, or Admin Reopen / Proxy Complete)
+   */
+  async updateStatus(
+    id: string,
+    dto: UpdateReminderStatusDto,
+    tenantId: string,
+    actor: AuthenticatedUser,
+  ) {
+    if (dto.status === ReminderExecutionStatus.CANCELLED) {
+      throw new BadRequestException('Use the cancel endpoint to cancel an active reminder.');
+    }
+
+    const { isLabAdminUser, isClinicAdminUser } = await this.getActorScopeFlags(actor, tenantId);
+    const existing = await this.findOne(id, tenantId, actor);
+
+    if (!existing.isActive || existing.status === ReminderExecutionStatus.CANCELLED) {
+      throw new BadRequestException('Cannot update status of a cancelled reminder.');
+    }
+
+    const targetModule = (existing.moduleKey || 'LAB').toUpperCase();
+    const isTargetModuleAdmin =
+      actor.isSuperAdmin || (targetModule === 'LAB' ? isLabAdminUser : isClinicAdminUser);
+    const isAssignedUser = existing.assignees.some((a: any) => a.userId === actor.id);
+
+    if (!isAssignedUser && !isTargetModuleAdmin) {
+      throw new ForbiddenException(
+        'Only assigned users or module administrators can update reminder execution status.',
+      );
+    }
+
+    if (dto.proxyForAssigneeId) {
+      if (!isTargetModuleAdmin) {
+        throw new ForbiddenException(
+          'Only module administrators can mark completion on behalf of an external doctor.',
+        );
+      }
+      const proxyTarget = existing.assignees.find((a: any) => a.id === dto.proxyForAssigneeId);
+      if (!proxyTarget) {
+        throw new BadRequestException('Invalid assignee reference for proxy completion.');
+      }
+    }
+
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { settings: true },
+    });
+    const tz = (tenant?.settings as any)?.timezone || DEFAULT_TIMEZONE;
+    const now = new Date();
+
+    const startDateKey = getDateKeyInTz(existing.startDate, tz);
+    const normTime = normalizeReminderTime(existing.reminderTime);
+
+    let targetOccKey: string;
+    let targetDateKey: string;
+
+    if (existing.recurrence === ReminderRecurrence.ONE_TIME) {
+      targetDateKey = startDateKey;
+      targetOccKey = buildOccurrenceKey(startDateKey, normTime);
+    } else {
+      targetOccKey =
+        dto.occurrenceKey ||
+        existing.activeOccurrenceKey ||
+        existing.nextOccurrenceKey ||
+        buildOccurrenceKey(getDateKeyInTz(now, tz), normTime);
+
+      const datePart = targetOccKey.split('_')[0];
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) {
+        throw new BadRequestException(`Invalid occurrenceKey format: "${targetOccKey}".`);
+      }
+      targetDateKey = datePart;
+      targetOccKey = buildOccurrenceKey(targetDateKey, normTime);
+
+      const existsInDb = existing.occurrences?.some((o: any) => o.occurrenceKey === targetOccKey);
+      if (!existsInDb && !isOccurrenceOnDate(existing, targetDateKey, tz)) {
+        throw new BadRequestException(
+          `Date "${targetDateKey}" does not match the recurrence schedule for this reminder.`,
+        );
+      }
+    }
+
+    const scheduledAtUtc = computeScheduledUtcForDateKey(targetDateKey, normTime, tz);
+    const existingOcc = existing.occurrences?.find((o: any) => o.occurrenceKey === targetOccKey);
+
+    if (
+      existingOcc?.status === ReminderExecutionStatus.COMPLETED &&
+      dto.status !== ReminderExecutionStatus.COMPLETED &&
+      !isTargetModuleAdmin
+    ) {
+      throw new ForbiddenException('Only module administrators can reopen a completed reminder.');
+    }
+
+    const cleanedNote = dto.completionNote?.trim() || null;
+
+    await this.prisma.$transaction(async (tx) => {
+      if (dto.status === ReminderExecutionStatus.IN_PROGRESS) {
+        await tx.reminderOccurrence.upsert({
+          where: {
+            reminderId_occurrenceKey: {
+              reminderId: existing.id,
+              occurrenceKey: targetOccKey,
+            },
+          },
+          update: {
+            status: ReminderExecutionStatus.IN_PROGRESS,
+            startedAt: existingOcc?.startedAt ? new Date(existingOcc.startedAt) : now,
+            startedById: existingOcc?.startedById || actor.id,
+            completedAt: null,
+            completedById: null,
+            completedLate: false,
+            ...(cleanedNote !== null ? { completionNote: cleanedNote } : {}),
+          },
+          create: {
+            reminderId: existing.id,
+            occurrenceKey: targetOccKey,
+            scheduledAt: scheduledAtUtc,
+            status: ReminderExecutionStatus.IN_PROGRESS,
+            startedAt: now,
+            startedById: actor.id,
+            completionNote: cleanedNote,
+          },
+        });
+      } else if (dto.status === ReminderExecutionStatus.COMPLETED) {
+        const isLate = now.getTime() > scheduledAtUtc.getTime();
+        await tx.reminderOccurrence.upsert({
+          where: {
+            reminderId_occurrenceKey: {
+              reminderId: existing.id,
+              occurrenceKey: targetOccKey,
+            },
+          },
+          update: {
+            status: ReminderExecutionStatus.COMPLETED,
+            startedAt: existingOcc?.startedAt ? new Date(existingOcc.startedAt) : now,
+            startedById: existingOcc?.startedById || actor.id,
+            completedAt: now,
+            completedById: actor.id,
+            proxyForAssigneeId: dto.proxyForAssigneeId || null,
+            completionNote: cleanedNote,
+            completedLate: isLate,
+          },
+          create: {
+            reminderId: existing.id,
+            occurrenceKey: targetOccKey,
+            scheduledAt: scheduledAtUtc,
+            status: ReminderExecutionStatus.COMPLETED,
+            startedAt: now,
+            startedById: actor.id,
+            completedAt: now,
+            completedById: actor.id,
+            proxyForAssigneeId: dto.proxyForAssigneeId || null,
+            completionNote: cleanedNote,
+            completedLate: isLate,
+          },
+        });
+      } else {
+        // Reopen to PENDING
+        await tx.reminderOccurrence.upsert({
+          where: {
+            reminderId_occurrenceKey: {
+              reminderId: existing.id,
+              occurrenceKey: targetOccKey,
+            },
+          },
+          update: {
+            status: ReminderExecutionStatus.PENDING,
+            completedAt: null,
+            completedById: null,
+            proxyForAssigneeId: null,
+            completedLate: false,
+          },
+          create: {
+            reminderId: existing.id,
+            occurrenceKey: targetOccKey,
+            scheduledAt: scheduledAtUtc,
+            status: ReminderExecutionStatus.PENDING,
+          },
+        });
+      }
+
+      // Reload with all occurrences to compute authoritative parent series rollup
+      const reloaded = await tx.reminder.findUnique({
+        where: { id: existing.id },
+        include: {
+          occurrences: true,
+          _count: { select: { notificationLogs: true } },
+        },
+      });
+
+      if (reloaded) {
+        // Clear stale COMPLETED rollup before recomputing if reopened
+        const evalCandidate = {
+          ...reloaded,
+          status:
+            dto.status === ReminderExecutionStatus.COMPLETED
+              ? reloaded.status
+              : ReminderExecutionStatus.PENDING,
+        };
+        const rolledUp = computeReminderStatus(evalCandidate, tz, now);
+
+        const nextParentStatus =
+          rolledUp.computedStatus === 'COMPLETED'
+            ? ReminderExecutionStatus.COMPLETED
+            : rolledUp.computedStatus === 'IN_PROGRESS'
+            ? ReminderExecutionStatus.IN_PROGRESS
+            : ReminderExecutionStatus.PENDING;
+
+        await tx.reminder.update({
+          where: { id: existing.id },
+          data: {
+            status: nextParentStatus,
+            completedAt: nextParentStatus === ReminderExecutionStatus.COMPLETED ? now : null,
+            completedById:
+              nextParentStatus === ReminderExecutionStatus.COMPLETED ? actor.id : null,
+            completionNote:
+              nextParentStatus === ReminderExecutionStatus.COMPLETED ? cleanedNote : null,
+          },
+        });
+      }
+    });
+
+    await this.auditService.log({
+      tenantId,
+      branchId: existing.branchId,
+      moduleKey: existing.moduleKey,
+      userId: actor.id,
+      action:
+        dto.status === ReminderExecutionStatus.COMPLETED
+          ? 'REMINDER_COMPLETED'
+          : 'REMINDER_STATUS_CHANGED',
+      resourceType: 'REMINDER',
+      resourceId: existing.id,
+      oldValues: { status: existingOcc?.status || existing.computedStatus },
+      newValues: {
+        occurrenceKey: targetOccKey,
+        status: dto.status,
+        proxyForAssigneeId: dto.proxyForAssigneeId || null,
+        completionNote: cleanedNote,
+      },
+    });
+
+    this.logger.log(
+      `📌 Reminder "${existing.title}" (${targetOccKey}) -> ${dto.status} by ${actor.email}`,
+    );
+
+    return this.findOne(existing.id, tenantId, actor);
+  }
+
+  /**
+   * Cancel an active Reminder (Module Admin)
    */
   async cancel(id: string, tenantId: string, actor: AuthenticatedUser) {
     const isTenantAdminUser = await this.isTenantAdmin(actor, tenantId);
@@ -691,25 +1551,18 @@ export class RemindersService {
     const existing = await this.findOne(id, tenantId, actor);
     const targetModule = (existing.moduleKey || 'LAB').toUpperCase();
 
-    // Strict Boundary: Tenant Admin is prohibited from cancelling operational reminders.
     if (isTenantAdminUser && !actor.isSuperAdmin) {
       throw new ForbiddenException(
         'Tenant Administrators cannot cancel reminders. Cancellation is reserved for module administrators.',
       );
     }
 
-    // Lab Module boundary: Lab Admin ONLY
     if (targetModule === 'LAB' && !isLabAdminUser) {
-      throw new ForbiddenException(
-        'Cancellation is reserved for Lab Administrators.',
-      );
+      throw new ForbiddenException('Cancellation is reserved for Lab Administrators.');
     }
 
-    // Clinic Module boundary: Clinic Admin ONLY
     if (targetModule === 'CLINIC' && !isClinicAdminUser) {
-      throw new ForbiddenException(
-        'Cancellation is reserved for Clinic Administrators.',
-      );
+      throw new ForbiddenException('Cancellation is reserved for Clinic Administrators.');
     }
 
     if (!existing.canCancel) {
@@ -719,40 +1572,47 @@ export class RemindersService {
       if (existing.computedStatus === 'CANCELLED') {
         throw new BadRequestException('This reminder is already cancelled.');
       }
-      throw new BadRequestException(
-        'This reminder has already started or its scheduled time has passed, so it cannot be cancelled.',
-      );
+      throw new BadRequestException('This reminder cannot be cancelled in its current state.');
     }
 
-    const updated = await this.prisma.reminder.update({
-      where: { id: existing.id },
-      data: { isActive: false },
-      include: {
-        assignees: true,
-        branch: { select: { id: true, name: true, code: true } },
-        _count: { select: { notificationLogs: true } },
-      },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.reminder.update({
+        where: { id: existing.id },
+        data: {
+          isActive: false,
+          status: ReminderExecutionStatus.CANCELLED,
+        },
+      });
+
+      await tx.reminderOccurrence.updateMany({
+        where: {
+          reminderId: existing.id,
+          status: { in: [ReminderExecutionStatus.PENDING, ReminderExecutionStatus.IN_PROGRESS] },
+        },
+        data: { status: ReminderExecutionStatus.CANCELLED },
+      });
     });
 
-    this.logger.log(`🛑 Reminder cancelled: "${updated.title}" by ${actor.email}`);
+    await this.auditService.log({
+      tenantId,
+      branchId: existing.branchId,
+      moduleKey: existing.moduleKey,
+      userId: actor.id,
+      action: 'CANCEL_REMINDER',
+      resourceType: 'REMINDER',
+      resourceId: existing.id,
+    });
 
-    return {
-      ...updated,
-      computedStatus: 'CANCELLED',
-      sentCount: existing.sentCount,
-      canCancel: false,
-      isStarted: existing.isStarted,
-    };
+    this.logger.log(`🛑 Reminder cancelled: "${existing.title}" by ${actor.email}`);
+    return this.findOne(existing.id, tenantId, actor);
   }
 
   /**
-   * Delete a Reminder
-   * STRICT BOUNDARY: Tenant Admin ONLY. Lab Admin is strictly prohibited from deleting.
+   * Delete a Reminder (Tenant Admin ONLY)
    */
   async remove(id: string, tenantId: string, actor: AuthenticatedUser) {
     const isTenantAdminUser = await this.isTenantAdmin(actor, tenantId);
 
-    // Only Tenant Admin can delete!
     if (!isTenantAdminUser) {
       throw new ForbiddenException(
         'Only Tenant Administrators have the authority to delete reminders. Lab Administrators cannot delete reminders.',
@@ -763,6 +1623,17 @@ export class RemindersService {
 
     await this.prisma.reminder.delete({
       where: { id: existing.id },
+    });
+
+    await this.auditService.log({
+      tenantId,
+      branchId: existing.branchId,
+      moduleKey: existing.moduleKey,
+      userId: actor.id,
+      action: 'DELETE_REMINDER',
+      resourceType: 'REMINDER',
+      resourceId: existing.id,
+      oldValues: { title: existing.title },
     });
 
     this.logger.log(`🗑️ Reminder deleted: "${existing.title}" by Tenant Admin ${actor.email}`);

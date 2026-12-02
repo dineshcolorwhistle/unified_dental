@@ -1,57 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { X, Clock, Calendar } from 'lucide-react';
+import { X, Clock, Calendar, ShieldAlert } from 'lucide-react';
 import { SearchableSelect } from '../common/SearchableSelect';
 import { MultiSearchableSelect, MultiSelectOption } from '../common/MultiSearchableSelect';
 import api from '../../services/api';
 import { useToast } from '../../core/context/ToastContext';
+import { useNotifications } from '../../core/context/NotificationContext';
+import type { ReminderItem } from '../../services/reminderService';
 
-export interface ReminderItem {
-  id: string;
-  title: string;
-  priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
-  category?: string;
-  description?: string;
-  recurrence: 'ONE_TIME' | 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
-  startDate: string;
-  reminderTime: string;
-  recurrenceConfig?: {
-    repeatEvery?: number;
-    repeatOnDays?: number[];
-    monthlyType?: 'ON_DAY' | 'ON_THE';
-    monthlyDay?: number;
-    monthlyRank?: 'FIRST' | 'SECOND' | 'THIRD' | 'FOURTH' | 'LAST';
-    monthlyWeekday?: string;
-  };
-  endType?: 'ON_DATE' | 'AFTER_OCCURRENCES' | 'NEVER';
-  endDate?: string;
-  endOccurrences?: number;
-  branchId?: string;
-  moduleKey?: string;
-  isActive?: boolean;
-  computedStatus?: 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
-  sentCount?: number;
-  canCancel?: boolean;
-  isStarted?: boolean;
-  targetOccurrences?: number | null;
-  scheduledAtUtc?: string;
-  notificationLogs?: Array<{
-    id: string;
-    occurrenceKey: string;
-    scheduledAt: string;
-    notifiedAt: string;
-    recipientCount: number;
-    status: string;
-  }>;
-  assignees: Array<{
-    id: string;
-    userId?: string;
-    doctorId?: string;
-    name: string;
-    email?: string;
-    profession: string;
-  }>;
-}
+export type { ReminderItem };
 
 interface CreateReminderModalProps {
   isOpen: boolean;
@@ -70,6 +27,7 @@ export const CreateReminderModal: React.FC<CreateReminderModalProps> = ({
 }) => {
   const { t } = useTranslation();
   const toast = useToast();
+  const { triggerReminderSync } = useNotifications();
 
   const isEditing = Boolean(reminderToEdit);
 
@@ -312,6 +270,7 @@ export const CreateReminderModal: React.FC<CreateReminderModalProps> = ({
         toast.success(t('reminders.notifications.createSuccess', 'Reminder created successfully.'));
       }
 
+      triggerReminderSync();
       onSuccess();
       onClose();
     } catch (err: any) {
@@ -438,6 +397,30 @@ export const CreateReminderModal: React.FC<CreateReminderModalProps> = ({
                 placeholder={t('reminders.selectUsersPlaceholder', 'Select users to assign')}
                 disabled={loadingAssignees}
               />
+              {assignedValues.some((v) => v.startsWith('d:')) && (
+                <div
+                  style={{
+                    marginTop: '6px',
+                    padding: '6px 10px',
+                    borderRadius: '6px',
+                    backgroundColor: 'var(--badge-warning-bg, #fef3c7)',
+                    color: 'var(--amber-700, #b45309)',
+                    fontSize: '11px',
+                    lineHeight: 1.4,
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: '6px',
+                  }}
+                >
+                  <ShieldAlert size={13} style={{ flexShrink: 0, marginTop: '1px' }} />
+                  <span>
+                    {t(
+                      'reminders.completion.proxyAdminHint',
+                      'External Lab Doctors do not have a portal login. 2-hour & overdue alerts notify the Branch Lab Admin for follow-up.',
+                    )}
+                  </span>
+                </div>
+              )}
             </div>
 
             <div>
@@ -488,7 +471,10 @@ export const CreateReminderModal: React.FC<CreateReminderModalProps> = ({
                 style={{ width: '100%' }}
               />
               <span style={{ display: 'block', fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                {t('reminders.timeHelper', 'You will be notified 2 hours before the scheduled time.')}
+                {t(
+                  'reminders.timeHelper',
+                  'Assignees receive an instant in-app alert and a notification 2 hours before the scheduled time.',
+                )}
               </span>
             </div>
           </div>

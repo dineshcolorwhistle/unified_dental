@@ -34,6 +34,7 @@ import {
   TechnicianDashboardData,
 } from '../../services/workOrderService';
 import { TechnicianWorkOrderDetailModal } from '../../components/lab/TechnicianWorkOrderDetailModal';
+import { MyRemindersWidget } from '../../components/reminders/MyRemindersWidget';
 
 export const TechnicianDashboardPage: React.FC = () => {
   const { t } = useTranslation();
@@ -317,6 +318,11 @@ export const TechnicianDashboardPage: React.FC = () => {
             </div>
           </div>
         ))}
+      </div>
+
+      {/* Assigned Reminders Widget */}
+      <div style={{ marginBottom: '20px' }}>
+        <MyRemindersWidget moduleKey="LAB" compact />
       </div>
 
       {/* Main Content Row: 70% My Work Queue / 30% Operational Workflow Rules */}

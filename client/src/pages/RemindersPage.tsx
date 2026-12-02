@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   Bell,
@@ -11,34 +12,37 @@ import {
   Clock,
   Calendar,
   AlertTriangle,
-  X,
   XCircle,
-  Send,
   Repeat,
   User,
+  CheckCircle2,
+  Play,
+  ShieldAlert,
 } from 'lucide-react';
 import api from '../services/api';
+import { reminderService, ReminderItem } from '../services/reminderService';
 import { useAuth } from '../core/context/AuthContext';
 import { useModule } from '../core/context/ModuleContext';
 import { useToast } from '../core/context/ToastContext';
+import { useNotifications } from '../core/context/NotificationContext';
 import { SearchableSelect } from '../components/common/SearchableSelect';
 import { Tooltip } from '../components/common/Tooltip';
 import { Pagination } from '../components/common/Pagination';
 import { DeleteConfirmationModal } from '../components/common/DeleteConfirmationModal';
 import { CalendarView, CalendarEvent } from '../components/common/CalendarView';
 import { formatDate } from '../core/utils/dateUtils';
-import {
-  CreateReminderModal,
-  ReminderItem,
-} from '../components/reminders/CreateReminderModal';
+import { CreateReminderModal } from '../components/reminders/CreateReminderModal';
 import { ViewReminderModal } from '../components/reminders/ViewReminderModal';
-import { generateOccurrenceSchedule } from '../utils/reminderOccurrences';
+import { generateOccurrenceSchedule, formatOverdueDuration } from '../utils/reminderOccurrences';
 
 export const RemindersPage: React.FC = () => {
   const { t, i18n } = useTranslation();
+  const isSpanish = i18n.language?.toLowerCase().startsWith('es');
+  const [searchParams, setSearchParams] = useSearchParams();
   const { isTenantAdmin, isLabAdmin, isClinicAdmin, user } = useAuth();
   const { activeModuleMode, enabledModules } = useModule();
   const toast = useToast();
+  const { reminderSyncTick, triggerReminderSync } = useNotifications();
 
   const currentModuleKey = useMemo(() => {
     if (activeModuleMode && activeModuleMode !== 'PLATFORM') {
@@ -54,14 +58,19 @@ export const RemindersPage: React.FC = () => {
     return enabledModules[0] || 'CLINIC';
   }, [activeModuleMode, isTenantAdmin, user?.allowedModules, enabledModules]);
 
+  const isManager = Boolean(isTenantAdmin || isLabAdmin || isClinicAdmin);
   const canCreate = !isTenantAdmin && (currentModuleKey === 'CLINIC' ? isClinicAdmin : isLabAdmin);
   const canEdit = !isTenantAdmin && (currentModuleKey === 'CLINIC' ? isClinicAdmin : isLabAdmin);
 
+  const [scopeTab, setScopeTab] = useState<'all' | 'assigned_to_me'>(
+    isManager ? 'all' : 'assigned_to_me',
+  );
   const [reminders, setReminders] = useState<ReminderItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
   const [total, setTotal] = useState(0);
+  const [myOverdueCount, setMyOverdueCount] = useState(0);
 
   // Filters
   const [search, setSearch] = useState('');
@@ -77,9 +86,23 @@ export const RemindersPage: React.FC = () => {
   const [deleting, setDeleting] = useState(false);
   const [reminderToCancel, setReminderToCancel] = useState<ReminderItem | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const [quickBusyId, setQuickBusyId] = useState<string | null>(null);
 
   // View mode: list or calendar
   const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
+
+  useEffect(() => {
+    setScopeTab(isManager ? 'all' : 'assigned_to_me');
+  }, [isManager]);
+
+  const fetchMyOverdue = useCallback(async () => {
+    try {
+      const summary = await reminderService.getMySummary(currentModuleKey);
+      setMyOverdueCount(summary?.overdueCount || 0);
+    } catch {
+      setMyOverdueCount(0);
+    }
+  }, [currentModuleKey]);
 
   const fetchReminders = useCallback(async () => {
     setLoading(true);
@@ -88,20 +111,13 @@ export const RemindersPage: React.FC = () => {
         page,
         limit,
         moduleKey: currentModuleKey,
+        scope: isManager ? scopeTab : 'assigned_to_me',
       };
 
-      if (search.trim()) {
-        params.search = search.trim();
-      }
-      if (priorityFilter !== 'ALL') {
-        params.priority = priorityFilter;
-      }
-      if (recurrenceFilter !== 'ALL') {
-        params.recurrence = recurrenceFilter;
-      }
-      if (statusFilter !== 'ALL') {
-        params.status = statusFilter;
-      }
+      if (search.trim()) params.search = search.trim();
+      if (priorityFilter !== 'ALL') params.priority = priorityFilter;
+      if (recurrenceFilter !== 'ALL') params.recurrence = recurrenceFilter;
+      if (statusFilter !== 'ALL') params.status = statusFilter;
 
       const res = await api.get('/reminders', { params });
       const items: ReminderItem[] = Array.isArray(res.data)
@@ -111,12 +127,22 @@ export const RemindersPage: React.FC = () => {
 
       setReminders(items);
       setTotal(meta.total !== undefined ? meta.total : items.length);
-    } catch (err: any) {
+    } catch {
       toast.error(t('reminders.notifications.loadFailed', 'Failed to load reminders.'));
     } finally {
       setLoading(false);
     }
-  }, [page, limit, search, priorityFilter, recurrenceFilter, statusFilter, currentModuleKey]);
+  }, [
+    page,
+    limit,
+    search,
+    priorityFilter,
+    recurrenceFilter,
+    statusFilter,
+    currentModuleKey,
+    isManager,
+    scopeTab,
+  ]);
 
   useEffect(() => {
     setPage(1);
@@ -128,7 +154,29 @@ export const RemindersPage: React.FC = () => {
 
   useEffect(() => {
     fetchReminders();
-  }, [fetchReminders]);
+    fetchMyOverdue();
+  }, [fetchReminders, fetchMyOverdue, reminderSyncTick]);
+
+  // Support deep-link ?view=<reminderId>
+  useEffect(() => {
+    const viewId = searchParams.get('view');
+    if (!viewId) return;
+    reminderService
+      .getById(viewId)
+      .then((rem) => {
+        setReminderToView(rem);
+      })
+      .catch(() => {});
+  }, [searchParams]);
+
+  const handleCloseView = () => {
+    setReminderToView(null);
+    if (searchParams.has('view')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('view');
+      setSearchParams(next, { replace: true });
+    }
+  };
 
   const handleResetFilters = () => {
     setSearch('');
@@ -136,6 +184,43 @@ export const RemindersPage: React.FC = () => {
     setRecurrenceFilter('ALL');
     setStatusFilter('ALL');
     setPage(1);
+  };
+
+  const handleQuickStatus = async (
+    item: ReminderItem,
+    nextStatus: 'IN_PROGRESS' | 'COMPLETED',
+  ) => {
+    setQuickBusyId(item.id);
+    try {
+      const isAssignedToMe = Boolean(
+        user?.id && item.assignees?.some((a) => a.userId === user.id),
+      );
+      const localDoctor = !isAssignedToMe
+        ? item.assignees?.find((a) => !a.userId && a.doctorId)
+        : undefined;
+
+      await reminderService.updateStatus(item.id, {
+        status: nextStatus,
+        occurrenceKey: item.activeOccurrenceKey || undefined,
+        proxyForAssigneeId: localDoctor?.id,
+      });
+
+      toast.success(
+        nextStatus === 'COMPLETED'
+          ? t('reminders.completion.completedSuccess', 'Reminder marked as completed.')
+          : t('reminders.completion.statusUpdated', 'Reminder status updated.'),
+      );
+      triggerReminderSync();
+      fetchReminders();
+      fetchMyOverdue();
+    } catch (err: any) {
+      toast.error(
+        err.response?.data?.message ||
+          t('reminders.notifications.actionFailed', 'Operation failed. Please try again.'),
+      );
+    } finally {
+      setQuickBusyId(null);
+    }
   };
 
   const handleCancelConfirm = async () => {
@@ -146,11 +231,16 @@ export const RemindersPage: React.FC = () => {
       toast.success(t('reminders.cancelSuccess', 'Reminder cancelled successfully.'));
       setReminderToCancel(null);
       if (reminderToView && reminderToView.id === reminderToCancel.id) {
-        setReminderToView(null);
+        handleCloseView();
       }
+      triggerReminderSync();
       fetchReminders();
+      fetchMyOverdue();
     } catch (err: any) {
-      toast.error(err.response?.data?.message || t('reminders.notifications.actionFailed', 'Failed to cancel reminder.'));
+      toast.error(
+        err.response?.data?.message ||
+          t('reminders.notifications.actionFailed', 'Failed to cancel reminder.'),
+      );
     } finally {
       setCancelling(false);
     }
@@ -163,7 +253,9 @@ export const RemindersPage: React.FC = () => {
       await api.delete(`/reminders/${reminderToDelete.id}`);
       toast.success(t('reminders.notifications.deleteSuccess', 'Reminder deleted successfully.'));
       setReminderToDelete(null);
+      triggerReminderSync();
       fetchReminders();
+      fetchMyOverdue();
     } finally {
       setDeleting(false);
     }
@@ -188,26 +280,28 @@ export const RemindersPage: React.FC = () => {
 
   const statusOptions = [
     { value: 'ALL', label: t('reminders.filters.allStatuses', 'All Statuses') },
-    { value: 'ACTIVE', label: t('reminders.status.active', 'Active') },
-    { value: 'COMPLETED', label: t('reminders.status.completed', 'Completed') },
-    { value: 'CANCELLED', label: t('reminders.status.cancelled', 'Cancelled') },
+    { value: 'PENDING', label: t('reminders.filters.pendingOnly', 'Pending') },
+    { value: 'IN_PROGRESS', label: t('reminders.filters.inProgressOnly', 'In Progress') },
+    { value: 'OVERDUE', label: t('reminders.filters.overdueOnly', 'Overdue') },
+    { value: 'COMPLETED', label: t('reminders.filters.completedOnly', 'Completed') },
+    { value: 'CANCELLED', label: t('reminders.filters.cancelledOnly', 'Cancelled') },
   ];
 
   const getStatusBadge = (status?: string) => {
     switch (status) {
-      case 'ACTIVE':
+      case 'COMPLETED':
         return {
           bg: 'var(--badge-success-bg, #dcfce7)',
           text: 'var(--emerald-700, #15803d)',
           border: 'var(--emerald-200, #a7f3d0)',
-          label: t('reminders.status.active', 'Active'),
-        };
-      case 'COMPLETED':
-        return {
-          bg: 'var(--badge-gray-bg, #f1f5f9)',
-          text: 'var(--text-muted, #64748b)',
-          border: 'var(--border-color, #e2e8f0)',
           label: t('reminders.status.completed', 'Completed'),
+        };
+      case 'IN_PROGRESS':
+        return {
+          bg: 'rgba(219, 234, 254, 0.85)',
+          text: '#1d4ed8',
+          border: '#93c5fd',
+          label: t('reminders.status.inProgress', 'In Progress'),
         };
       case 'CANCELLED':
         return {
@@ -218,10 +312,10 @@ export const RemindersPage: React.FC = () => {
         };
       default:
         return {
-          bg: 'var(--badge-primary-bg, #f0fdfa)',
-          text: 'var(--primary-700, #0f766e)',
-          border: 'var(--primary-200, #99f6e4)',
-          label: status || t('reminders.status.active', 'Active'),
+          bg: 'var(--badge-warning-bg, #fef3c7)',
+          text: 'var(--amber-700, #b45309)',
+          border: '#fde68a',
+          label: t('reminders.status.pending', 'Pending'),
         };
     }
   };
@@ -239,44 +333,89 @@ export const RemindersPage: React.FC = () => {
     }
   };
 
-  const formatDispatchesSummary = (r: ReminderItem) => {
-    const sent = r.sentCount ?? 0;
-    if (r.recurrence === 'ONE_TIME') {
-      if (r.computedStatus === 'COMPLETED' || sent > 0) {
-        return `${t('reminders.sent', 'Sent')} (1/1)`;
-      }
-      return `${t('reminders.pending', 'Pending')} (0/1)`;
+  const canActOnItem = (item: ReminderItem) => {
+    if (item.computedStatus === 'COMPLETED' || item.computedStatus === 'CANCELLED' || item.isActive === false) {
+      return false;
     }
-    if (r.endType === 'AFTER_OCCURRENCES' && r.endOccurrences) {
-      return `${sent} / ${r.endOccurrences} ${t('reminders.sent', 'sent')}`;
-    }
-    return `${sent} ${t('reminders.sent', 'sent')}`;
+    const isAssigned = Boolean(user?.id && item.assignees?.some((a) => a.userId === user.id));
+    return isAssigned || canEdit;
   };
 
-  const formatRecurrenceSummary = (r: ReminderItem) => {
-    switch (r.recurrence) {
-      case 'ONE_TIME':
-        return t('reminders.oneTime', 'One time');
-      case 'DAILY':
-        return `${t('reminders.daily', 'Daily')} (${r.recurrenceConfig?.repeatEvery || 1}d)`;
-      case 'WEEKLY': {
-        const daysMap: Record<number, string> = { 0: 'Sun', 1: 'Mon', 2: 'Tue', 3: 'Wed', 4: 'Thu', 5: 'Fri', 6: 'Sat' };
-        const days = (r.recurrenceConfig?.repeatOnDays || []).map((d) => daysMap[d]).join(', ');
-        return `${t('reminders.weekly', 'Weekly')}${days ? ` (${days})` : ''}`;
-      }
-      case 'MONTHLY':
-        return `${t('reminders.monthly', 'Monthly')} (${r.recurrenceConfig?.repeatEvery || 1}m)`;
-      case 'YEARLY':
-        return `${t('reminders.yearly', 'Yearly')} (${r.recurrenceConfig?.repeatEvery || 1}y)`;
-      default:
-        return r.recurrence;
-    }
+  const renderStatusCluster = (item: ReminderItem) => {
+    const statusBadge = getStatusBadge(item.computedStatus);
+    const showOverdue =
+      Boolean(item.isOverdue) &&
+      item.computedStatus !== 'COMPLETED' &&
+      item.computedStatus !== 'CANCELLED';
+
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+        <span
+          style={{
+            fontSize: '11px',
+            fontWeight: 700,
+            padding: '3px 8px',
+            borderRadius: '9999px',
+            backgroundColor: statusBadge.bg,
+            color: statusBadge.text,
+            border: `1px solid ${statusBadge.border}`,
+            textTransform: 'uppercase',
+            letterSpacing: '0.03em',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '5px',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          <span
+            style={{
+              width: '6px',
+              height: '6px',
+              borderRadius: '50%',
+              backgroundColor: statusBadge.text,
+              display: 'inline-block',
+            }}
+          />
+          {statusBadge.label}
+        </span>
+        {showOverdue && (
+          <span
+            style={{
+              fontSize: '10.5px',
+              fontWeight: 700,
+              padding: '3px 7px',
+              borderRadius: '9999px',
+              backgroundColor: '#fee2e2',
+              color: '#b91c1c',
+              border: '1px solid #fecaca',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <AlertTriangle size={11} />
+            {t('reminders.status.overdueBy', 'Overdue by {{duration}}', {
+              duration: formatOverdueDuration(item.overdueMinutes || 0, isSpanish),
+            })}
+          </span>
+        )}
+      </div>
+    );
   };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       {/* Page Header */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px' }}>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '14px',
+        }}
+      >
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '4px' }}>
             <div
@@ -293,29 +432,70 @@ export const RemindersPage: React.FC = () => {
             >
               <Bell size={20} />
             </div>
-            <h1 style={{ fontSize: '24px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
+            <h1 style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
               {t('modulePage.remindersTitle', 'Reminder & Follow-ups')}
             </h1>
           </div>
           <p style={{ fontSize: '13.5px', color: 'var(--text-muted)', margin: 0 }}>
-            {t('modulePage.remindersDesc', 'Track and manage production reminders, doctor follow-ups, and calendar alerts.')}
+            {t(
+              'modulePage.remindersDesc',
+              'Track and manage production reminders, doctor follow-ups, and calendar alerts.',
+            )}
           </p>
         </div>
 
         {/* Action Buttons */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          {/* Calendar View Toggle */}
+          {myOverdueCount > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                if (isManager) setScopeTab('assigned_to_me');
+                setStatusFilter('OVERDUE');
+                setViewMode('list');
+                setPage(1);
+              }}
+              className="btn btn-secondary"
+              style={{
+                minHeight: '40px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                backgroundColor: 'rgba(254, 226, 226, 0.7)',
+                borderColor: '#fca5a5',
+                color: '#b91c1c',
+                fontWeight: 700,
+                fontSize: '12.5px',
+              }}
+            >
+              <AlertTriangle size={14} />
+              <span>
+                {myOverdueCount} {t('reminders.status.overdue', 'Overdue')}
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             className="btn btn-secondary"
             onClick={() => setViewMode(viewMode === 'list' ? 'calendar' : 'list')}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 600, fontSize: '13px' }}
+            style={{
+              minHeight: '40px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              fontWeight: 600,
+              fontSize: '13px',
+            }}
           >
             <Calendar size={15} />
-            <span>{viewMode === 'list' ? t('calendar.calendarView', 'Calendar View') : t('calendar.listView', 'List View')}</span>
+            <span>
+              {viewMode === 'list'
+                ? t('calendar.calendarView', 'Calendar View')
+                : t('calendar.listView', 'List View')}
+            </span>
           </button>
 
-          {/* Create Reminder Button */}
           {canCreate && (
             <button
               type="button"
@@ -324,7 +504,7 @@ export const RemindersPage: React.FC = () => {
                 setReminderToEdit(null);
                 setIsCreateOpen(true);
               }}
-              style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
+              style={{ minHeight: '40px', display: 'flex', alignItems: 'center', gap: '8px' }}
             >
               <Plus size={17} />
               <span>{t('reminders.createBtn', 'Create Reminder')}</span>
@@ -333,423 +513,665 @@ export const RemindersPage: React.FC = () => {
         </div>
       </div>
 
-      {viewMode === 'list' ? (
-      <>
-      {/* Filter Row */}
-      <div
-        className="card reminders-filter-bar"
-        style={{
-          padding: '12px 16px',
-          display: 'flex',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '12px',
-          backgroundColor: 'var(--bg-card)',
-          borderRadius: '12px',
-          marginBottom: '20px',
-        }}
-      >
-        {/* Search */}
-        <div className="reminders-filter-search" style={{ position: 'relative', flex: 1, minWidth: '240px', maxWidth: '380px' }}>
-          <Search
-            size={16}
-            style={{
-              position: 'absolute',
-              left: '12px',
-              top: '50%',
-              transform: 'translateY(-50%)',
-              color: 'var(--text-muted)',
-              pointerEvents: 'none',
-            }}
-          />
-          <input
-            type="text"
-            className="input"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-            }}
-            placeholder={t('reminders.filters.searchPlaceholder', 'Search by title, category, description, or assignee...')}
-            style={{ paddingLeft: '36px', width: '100%', height: '38px' }}
-          />
-        </div>
-
-        {/* Priority, Recurrence & Status Dropdowns Row */}
-        <div className="reminders-filter-dropdowns" style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-          <div style={{ width: '150px', minWidth: '130px' }}>
-            <SearchableSelect
-              options={statusOptions}
-              value={statusFilter}
-              onChange={(val) => {
-                setStatusFilter(val);
-                setPage(1);
-              }}
-            />
-          </div>
-
-          <div style={{ width: '150px', minWidth: '130px' }}>
-            <SearchableSelect
-              options={priorityOptions}
-              value={priorityFilter}
-              onChange={(val) => {
-                setPriorityFilter(val);
-                setPage(1);
-              }}
-            />
-          </div>
-
-          <div style={{ width: '160px', minWidth: '130px' }}>
-            <SearchableSelect
-              options={recurrenceOptions}
-              value={recurrenceFilter}
-              onChange={(val) => {
-                setRecurrenceFilter(val);
-                setPage(1);
-              }}
-            />
-          </div>
-        </div>
-
-        {/* Reset Filter Button */}
-        {(search || priorityFilter !== 'ALL' || recurrenceFilter !== 'ALL' || statusFilter !== 'ALL') && (
+      {/* Scope Tabs for Managers (All Reminders vs Assigned to Me) */}
+      {isManager && (
+        <div
+          style={{
+            display: 'inline-flex',
+            gap: '6px',
+            padding: '4px',
+            borderRadius: '10px',
+            backgroundColor: 'var(--bg-surface, #f8fafc)',
+            border: '1px solid var(--border-color)',
+            width: 'fit-content',
+            maxWidth: '100%',
+            flexWrap: 'wrap',
+          }}
+        >
           <button
             type="button"
-            className="btn btn-secondary reminders-filter-reset-btn"
-            onClick={handleResetFilters}
-            style={{ height: '38px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', whiteSpace: 'nowrap' }}
+            className={`btn btn-sm ${scopeTab === 'all' ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => {
+              setScopeTab('all');
+              setPage(1);
+            }}
+            style={{ minHeight: '38px', fontSize: '12.5px', fontWeight: 600 }}
           >
-            <RotateCcw size={14} />
-            <span>{t('reminders.filters.reset', 'Reset Filters')}</span>
+            {t('reminders.tabs.allReminders', 'All Reminders')}
           </button>
-        )}
-      </div>
+          <button
+            type="button"
+            className={`btn btn-sm ${scopeTab === 'assigned_to_me' ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => {
+              setScopeTab('assigned_to_me');
+              setPage(1);
+            }}
+            style={{ minHeight: '38px', fontSize: '12.5px', fontWeight: 600 }}
+          >
+            {t('reminders.tabs.assignedToMe', 'Assigned to Me')}
+          </button>
+        </div>
+      )}
 
-      {/* Reminders Data Table Card (Rule 13 Standard) */}
-      <div className="card" style={{ padding: 0, overflow: 'hidden', borderRadius: '12px' }}>
-        <div className="table-responsive">
-          <table className="table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', tableLayout: 'auto' }}>
-            <thead>
-              <tr style={{ backgroundColor: 'var(--table-th-bg)', borderBottom: '1px solid var(--border-color)' }}>
-                <th style={{ padding: '12px 16px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                  {t('reminders.table.titleAndCategory', 'Title & Category')}
-                </th>
-                <th style={{ padding: '12px 16px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                  {t('reminders.table.status', 'Status')}
-                </th>
-                <th style={{ padding: '12px 16px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                  {t('reminders.table.priority', 'Priority')}
-                </th>
-                <th style={{ padding: '12px 16px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                  {t('reminders.table.recurrence', 'Recurrence')}
-                </th>
-                <th style={{ padding: '12px 16px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                  {t('reminders.table.scheduledTime', 'Scheduled / Start Date & Time')}
-                </th>
-                <th style={{ padding: '12px 16px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                  {t('reminders.table.assignedTo', 'Assigned To')}
-                </th>
-                <th style={{ padding: '12px 16px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em', textAlign: 'right' }}>
-                  {t('reminders.table.actions', 'Actions')}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={7} style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                    {t('common.loading', 'Loading reminders...')}
-                  </td>
-                </tr>
-              ) : reminders.length === 0 ? (
-                <tr>
-                  <td colSpan={7} style={{ padding: '50px 20px', textAlign: 'center' }}>
-                    <div
-                      style={{
-                        width: '48px',
-                        height: '48px',
-                        borderRadius: '12px',
-                        backgroundColor: 'var(--badge-primary-bg)',
-                        color: 'var(--primary-600)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        margin: '0 auto 12px',
-                      }}
-                    >
-                      <Bell size={24} />
-                    </div>
-                    <h3 style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text-heading)', margin: '0 0 6px 0' }}>
-                      {t('reminders.table.noReminders', 'No reminders found')}
-                    </h3>
-                    <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '0 0 16px 0', maxWidth: '360px', marginLeft: 'auto', marginRight: 'auto' }}>
-                      {t('reminders.table.noRemindersDesc', 'There are no reminders matching your current search or filter criteria.')}
-                    </p>
-                    {canCreate && (
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        onClick={() => {
-                          setReminderToEdit(null);
-                          setIsCreateOpen(true);
-                        }}
-                      >
-                        {t('reminders.table.createFirstReminder', 'Create First Reminder')}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ) : (
-                reminders.map((item) => {
-                  const badge = getPriorityBadge(item.priority);
-                  const statusBadge = getStatusBadge(item.computedStatus);
-                  return (
-                    <tr
-                      key={item.id}
-                      style={{
-                        borderBottom: '1px solid var(--border-color)',
-                        transition: 'background-color 0.15s ease',
-                      }}
-                    >
-                      {/* Title & Category */}
-                      <td style={{ padding: '12px 16px', verticalAlign: 'middle' }}>
-                        <div style={{ fontWeight: 600, color: 'var(--text-heading)', fontSize: '13.5px' }}>
-                          {item.title}
-                        </div>
-                        {item.category && (
-                          <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                            {item.category}
-                          </div>
-                        )}
+      {viewMode === 'list' ? (
+        <>
+          {/* Filter Row */}
+          <div
+            className="card reminders-filter-bar"
+            style={{
+              padding: '12px 16px',
+              display: 'flex',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '12px',
+              backgroundColor: 'var(--bg-card)',
+              borderRadius: '12px',
+            }}
+          >
+            <div
+              className="reminders-filter-search"
+              style={{ position: 'relative', flex: 1, minWidth: '220px', maxWidth: '380px' }}
+            >
+              <Search
+                size={16}
+                style={{
+                  position: 'absolute',
+                  left: '12px',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  color: 'var(--text-muted)',
+                  pointerEvents: 'none',
+                }}
+              />
+              <input
+                type="text"
+                className="input"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                placeholder={t(
+                  'reminders.filters.searchPlaceholder',
+                  'Search by title, category, description, or assignee...',
+                )}
+                style={{ paddingLeft: '36px', width: '100%', height: '40px' }}
+              />
+            </div>
+
+            <div
+              className="reminders-filter-dropdowns"
+              style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}
+            >
+              <div style={{ width: '155px', minWidth: '130px' }}>
+                <SearchableSelect
+                  options={statusOptions}
+                  value={statusFilter}
+                  onChange={(val) => {
+                    setStatusFilter(val);
+                    setPage(1);
+                  }}
+                />
+              </div>
+
+              <div style={{ width: '150px', minWidth: '130px' }}>
+                <SearchableSelect
+                  options={priorityOptions}
+                  value={priorityFilter}
+                  onChange={(val) => {
+                    setPriorityFilter(val);
+                    setPage(1);
+                  }}
+                />
+              </div>
+
+              <div style={{ width: '160px', minWidth: '130px' }}>
+                <SearchableSelect
+                  options={recurrenceOptions}
+                  value={recurrenceFilter}
+                  onChange={(val) => {
+                    setRecurrenceFilter(val);
+                    setPage(1);
+                  }}
+                />
+              </div>
+            </div>
+
+            {(search ||
+              priorityFilter !== 'ALL' ||
+              recurrenceFilter !== 'ALL' ||
+              statusFilter !== 'ALL') && (
+              <button
+                type="button"
+                className="btn btn-secondary reminders-filter-reset-btn"
+                onClick={handleResetFilters}
+                style={{
+                  height: '40px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                <RotateCcw size={14} />
+                <span>{t('reminders.filters.reset', 'Reset Filters')}</span>
+              </button>
+            )}
+          </div>
+
+          {/* Reminders List Card: Desktop Table + Mobile Stacked Cards (Rule 10 & Rule 11) */}
+          <div className="card" style={{ padding: 0, overflow: 'hidden', borderRadius: '12px' }}>
+            {/* Desktop Table */}
+            <div className="table-responsive reminders-desktop-table">
+              <table
+                className="table"
+                style={{
+                  width: '100%',
+                  borderCollapse: 'collapse',
+                  textAlign: 'left',
+                  tableLayout: 'auto',
+                }}
+              >
+                <thead>
+                  <tr
+                    style={{
+                      backgroundColor: 'var(--table-th-bg)',
+                      borderBottom: '1px solid var(--border-color)',
+                    }}
+                  >
+                    <th style={{ padding: '12px 16px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                      {t('reminders.table.titleAndCategory', 'Title & Category')}
+                    </th>
+                    <th style={{ padding: '12px 16px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                      {t('reminders.table.status', 'Status')}
+                    </th>
+                    <th style={{ padding: '12px 16px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                      {t('reminders.table.priority', 'Priority')}
+                    </th>
+                    <th style={{ padding: '12px 16px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                      {t('reminders.table.recurrence', 'Recurrence')}
+                    </th>
+                    <th style={{ padding: '12px 16px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                      {t('reminders.table.scheduledTime', 'Scheduled / Start Date & Time')}
+                    </th>
+                    <th style={{ padding: '12px 16px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                      {t('reminders.table.assignedTo', 'Assigned To')}
+                    </th>
+                    <th style={{ padding: '12px 16px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em', textAlign: 'right' }}>
+                      {t('reminders.table.actions', 'Actions')}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {loading ? (
+                    <tr>
+                      <td colSpan={7} style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                        {t('common.loading', 'Loading reminders...')}
                       </td>
-
-                      {/* Status */}
-                      <td style={{ padding: '12px 16px', verticalAlign: 'middle' }}>
-                        <span
+                    </tr>
+                  ) : reminders.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} style={{ padding: '50px 20px', textAlign: 'center' }}>
+                        <div
                           style={{
-                            fontSize: '11px',
-                            fontWeight: 700,
-                            padding: '3px 8px',
-                            borderRadius: '9999px',
-                            backgroundColor: statusBadge.bg,
-                            color: statusBadge.text,
-                            border: `1px solid ${statusBadge.border}`,
-                            textTransform: 'uppercase',
-                            letterSpacing: '0.03em',
-                            display: 'inline-flex',
+                            width: '48px',
+                            height: '48px',
+                            borderRadius: '12px',
+                            backgroundColor: 'var(--badge-primary-bg)',
+                            color: 'var(--primary-600)',
+                            display: 'flex',
                             alignItems: 'center',
-                            gap: '5px',
-                            whiteSpace: 'nowrap',
+                            justifyContent: 'center',
+                            margin: '0 auto 12px',
                           }}
                         >
-                          <span
-                            style={{
-                              width: '6px',
-                              height: '6px',
-                              borderRadius: '50%',
-                              backgroundColor: statusBadge.text,
-                              display: 'inline-block',
-                            }}
-                          />
-                          {statusBadge.label}
-                        </span>
-                      </td>
-
-                      {/* Priority */}
-                      <td style={{ padding: '12px 16px', verticalAlign: 'middle' }}>
-                        <span
-                          style={{
-                            fontSize: '11px',
-                            fontWeight: 700,
-                            padding: '3px 8px',
-                            borderRadius: '9999px',
-                            backgroundColor: badge.bg,
-                            color: badge.text,
-                            textTransform: 'uppercase',
-                            letterSpacing: '0.03em',
-                          }}
-                        >
-                          {t(`reminders.priorities.${item.priority.toLowerCase()}`, item.priority)}
-                        </span>
-                      </td>
-
-                      {/* Recurrence & Progress */}
-                      <td style={{ padding: '12px 16px', verticalAlign: 'middle', fontSize: '13px', color: 'var(--text-main)' }}>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '6px',
-                              fontWeight: 600,
-                              color: 'var(--text-heading)',
-                              fontSize: '13px',
+                          <Bell size={24} />
+                        </div>
+                        <h3 style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text-heading)', margin: '0 0 6px 0' }}>
+                          {t('reminders.table.noReminders', 'No reminders found')}
+                        </h3>
+                        <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '0 0 16px 0', maxWidth: '360px', marginLeft: 'auto', marginRight: 'auto' }}>
+                          {t('reminders.table.noRemindersDesc', 'There are no reminders matching your current search or filter criteria.')}
+                        </p>
+                        {canCreate && (
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            onClick={() => {
+                              setReminderToEdit(null);
+                              setIsCreateOpen(true);
                             }}
                           >
-                            <Repeat size={13} style={{ color: 'var(--text-muted)' }} />
-                            <span>
-                              {item.recurrence === 'ONE_TIME'
-                                ? t('reminders.oneTime', 'One time')
-                                : t(`reminders.${item.recurrence.toLowerCase()}`, item.recurrence.charAt(0) + item.recurrence.slice(1).toLowerCase())}
+                            {t('reminders.table.createFirstReminder', 'Create First Reminder')}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ) : (
+                    reminders.map((item) => {
+                      const badge = getPriorityBadge(item.priority);
+                      const hasLocalDoc = item.assignees?.some((a) => !a.userId && a.doctorId);
+                      const actionable = canActOnItem(item);
+                      const busy = quickBusyId === item.id;
+
+                      return (
+                        <tr
+                          key={item.id}
+                          style={{
+                            borderBottom: '1px solid var(--border-color)',
+                            backgroundColor:
+                              item.isOverdue && item.computedStatus !== 'COMPLETED'
+                                ? 'rgba(254, 226, 226, 0.16)'
+                                : undefined,
+                          }}
+                        >
+                          <td style={{ padding: '12px 16px', verticalAlign: 'middle' }}>
+                            <div style={{ fontWeight: 600, color: 'var(--text-heading)', fontSize: '13.5px' }}>
+                              {item.title}
+                            </div>
+                            {item.category && (
+                              <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                                {item.category}
+                              </div>
+                            )}
+                          </td>
+
+                          <td style={{ padding: '12px 16px', verticalAlign: 'middle' }}>
+                            {renderStatusCluster(item)}
+                          </td>
+
+                          <td style={{ padding: '12px 16px', verticalAlign: 'middle' }}>
+                            <span
+                              style={{
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                padding: '3px 8px',
+                                borderRadius: '9999px',
+                                backgroundColor: badge.bg,
+                                color: badge.text,
+                                textTransform: 'uppercase',
+                                letterSpacing: '0.03em',
+                              }}
+                            >
+                              {t(`reminders.priorities.${item.priority.toLowerCase()}`, item.priority)}
                             </span>
-                          </span>
+                          </td>
 
-                          {item.recurrence !== 'ONE_TIME' && (() => {
-                            const schedule = generateOccurrenceSchedule(item, i18n.language || 'en-US');
-                            const done = schedule.completedCount;
-                            const total = schedule.totalCount;
-                            const isAllDone = done >= total && total > 0;
-
-                            return (
+                          <td style={{ padding: '12px 16px', verticalAlign: 'middle', fontSize: '13px', color: 'var(--text-main)' }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                               <span
                                 style={{
                                   display: 'inline-flex',
                                   alignItems: 'center',
-                                  padding: '2px 10px',
-                                  borderRadius: '9999px',
-                                  fontSize: '11.5px',
+                                  gap: '6px',
                                   fontWeight: 600,
-                                  width: 'fit-content',
-                                  backgroundColor: isAllDone ? '#dcfce7' : '#dbeafe',
-                                  color: isAllDone ? '#16a34a' : '#2563eb',
-                                  border: `1px solid ${isAllDone ? 'rgba(22, 163, 74, 0.25)' : 'rgba(37, 99, 235, 0.25)'}`,
+                                  color: 'var(--text-heading)',
+                                  fontSize: '13px',
                                 }}
                               >
-                                {t('reminders.doneBadge', '{{done}}/{{total}} done', { done, total })}
+                                <Repeat size={13} style={{ color: 'var(--text-muted)' }} />
+                                <span>
+                                  {item.recurrence === 'ONE_TIME'
+                                    ? t('reminders.oneTime', 'One time')
+                                    : t(
+                                        `reminders.${item.recurrence.toLowerCase()}`,
+                                        item.recurrence.charAt(0) + item.recurrence.slice(1).toLowerCase(),
+                                      )}
+                                </span>
                               </span>
-                            );
-                          })()}
-                        </div>
-                      </td>
 
-                      {/* Scheduled Time */}
-                      <td style={{ padding: '12px 16px', verticalAlign: 'middle', fontSize: '13px', color: 'var(--text-main)' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <Calendar size={13} style={{ color: 'var(--text-muted)' }} />
-                          <span>{formatDate(item.startDate)}</span>
-                          <span style={{ fontWeight: 600, color: 'var(--primary-600)' }}>
-                            {item.reminderTime}
-                          </span>
-                        </div>
-                      </td>
+                              {item.recurrence !== 'ONE_TIME' &&
+                                (() => {
+                                  const schedule = generateOccurrenceSchedule(
+                                    item,
+                                    i18n.language || 'en-US',
+                                  );
+                                  const done = schedule.completedCount;
+                                  const occTotal = schedule.totalCount;
+                                  const isAllDone = done >= occTotal && occTotal > 0;
+                                  return (
+                                    <span
+                                      style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        padding: '2px 10px',
+                                        borderRadius: '9999px',
+                                        fontSize: '11.5px',
+                                        fontWeight: 600,
+                                        width: 'fit-content',
+                                        backgroundColor: isAllDone ? '#dcfce7' : '#dbeafe',
+                                        color: isAllDone ? '#16a34a' : '#2563eb',
+                                      }}
+                                    >
+                                      {t('reminders.doneBadge', '{{done}}/{{total}} done', {
+                                        done,
+                                        total: occTotal,
+                                      })}
+                                    </span>
+                                  );
+                                })()}
+                            </div>
+                          </td>
 
-                      {/* Assigned To */}
-                      <td style={{ padding: '12px 16px', verticalAlign: 'middle' }}>
-                        {item.assignees && item.assignees.length > 0 ? (
-                          <Tooltip
-                            content={item.assignees.map((a) => `${a.name} (${a.profession})`).join(', ')}
-                          >
-                            <span
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '6px',
-                                padding: '4px 12px',
-                                borderRadius: '9999px',
-                                backgroundColor: '#eff6ff',
-                                color: '#2563eb',
-                                border: '1px solid #bfdbfe',
-                                fontSize: '12px',
-                                fontWeight: 600,
-                                cursor: 'default',
-                              }}
-                            >
-                              <User size={13} />
+                          <td style={{ padding: '12px 16px', verticalAlign: 'middle', fontSize: '13px', color: 'var(--text-main)' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <Calendar size={13} style={{ color: 'var(--text-muted)' }} />
                               <span>
-                                {item.assignees.length} {t('reminders.assigned', 'Assigned')}
+                                {formatDate(item.nextScheduledAtUtc || item.startDate)}
                               </span>
-                            </span>
-                          </Tooltip>
-                        ) : (
-                          <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>—</span>
-                        )}
-                      </td>
+                              <span style={{ fontWeight: 600, color: 'var(--primary-600)' }}>
+                                {item.reminderTime}
+                              </span>
+                            </div>
+                          </td>
 
-                      {/* Actions */}
-                      <td style={{ padding: '12px 16px', textAlign: 'right', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px' }}>
-                          {/* View Details: Both Tenant Admin & Lab Admin */}
-                          <Tooltip content={t('reminders.actions.view', 'View Details')}>
+                          <td style={{ padding: '12px 16px', verticalAlign: 'middle' }}>
+                            {item.assignees && item.assignees.length > 0 ? (
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                <Tooltip
+                                  content={item.assignees
+                                    .map((a) => `${a.name} (${a.profession})`)
+                                    .join(', ')}
+                                >
+                                  <span
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '6px',
+                                      padding: '4px 10px',
+                                      borderRadius: '9999px',
+                                      backgroundColor: '#eff6ff',
+                                      color: '#2563eb',
+                                      border: '1px solid #bfdbfe',
+                                      fontSize: '12px',
+                                      fontWeight: 600,
+                                      cursor: 'default',
+                                    }}
+                                  >
+                                    <User size={13} />
+                                    <span>
+                                      {item.assignees.length} {t('reminders.assigned', 'Assigned')}
+                                    </span>
+                                  </span>
+                                </Tooltip>
+                                {hasLocalDoc && (
+                                  <Tooltip
+                                    content={t(
+                                      'reminders.completion.proxyAdminHint',
+                                      'External Lab Doctors do not have a portal login. 2-hour & overdue alerts notify the Branch Lab Admin for follow-up.',
+                                    )}
+                                  >
+                                    <span
+                                      style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        padding: '3px 6px',
+                                        borderRadius: '6px',
+                                        backgroundColor: 'var(--badge-warning-bg, #fef3c7)',
+                                        color: 'var(--amber-700, #b45309)',
+                                        fontSize: '10.5px',
+                                        fontWeight: 700,
+                                      }}
+                                    >
+                                      <ShieldAlert size={11} />
+                                    </span>
+                                  </Tooltip>
+                                )}
+                              </div>
+                            ) : (
+                              <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>—</span>
+                            )}
+                          </td>
+
+                          <td style={{ padding: '12px 16px', textAlign: 'right', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '6px' }}>
+                              {actionable && item.computedStatus !== 'IN_PROGRESS' && (
+                                <Tooltip content={t('reminders.actions.start', 'Start Task')}>
+                                  <button
+                                    type="button"
+                                    className="btn-icon"
+                                    disabled={busy}
+                                    onClick={() => handleQuickStatus(item, 'IN_PROGRESS')}
+                                    style={{ width: '34px', height: '34px', color: '#1d4ed8' }}
+                                  >
+                                    <Play size={14} />
+                                  </button>
+                                </Tooltip>
+                              )}
+
+                              {actionable && (
+                                <Tooltip content={t('reminders.actions.markCompleted', 'Mark as Completed')}>
+                                  <button
+                                    type="button"
+                                    className="btn-icon"
+                                    disabled={busy}
+                                    onClick={() => handleQuickStatus(item, 'COMPLETED')}
+                                    style={{ width: '34px', height: '34px', color: 'var(--emerald-600, #059669)' }}
+                                  >
+                                    <CheckCircle2 size={16} />
+                                  </button>
+                                </Tooltip>
+                              )}
+
+                              <Tooltip content={t('reminders.actions.view', 'View Details')}>
+                                <button
+                                  type="button"
+                                  className="btn-icon"
+                                  onClick={() => setReminderToView(item)}
+                                  style={{ width: '34px', height: '34px' }}
+                                >
+                                  <Eye size={15} />
+                                </button>
+                              </Tooltip>
+
+                              {canEdit &&
+                                item.computedStatus !== 'COMPLETED' &&
+                                item.computedStatus !== 'CANCELLED' && (
+                                  <Tooltip content={t('reminders.actions.edit', 'Edit Reminder')}>
+                                    <button
+                                      type="button"
+                                      className="btn-icon"
+                                      onClick={() => {
+                                        setReminderToEdit(item);
+                                        setIsCreateOpen(true);
+                                      }}
+                                      style={{ width: '34px', height: '34px' }}
+                                    >
+                                      <Edit2 size={15} />
+                                    </button>
+                                  </Tooltip>
+                                )}
+
+                              {canEdit && item.canCancel && (
+                                <Tooltip content={t('reminders.cancelReminder', 'Cancel Reminder')}>
+                                  <button
+                                    type="button"
+                                    className="btn-icon"
+                                    onClick={() => setReminderToCancel(item)}
+                                    style={{ width: '34px', height: '34px', color: 'var(--amber-600, #d97706)' }}
+                                  >
+                                    <XCircle size={15} />
+                                  </button>
+                                </Tooltip>
+                              )}
+
+                              {isTenantAdmin && (
+                                <Tooltip content={t('reminders.actions.delete', 'Delete Reminder')}>
+                                  <button
+                                    type="button"
+                                    className="btn-icon"
+                                    onClick={() => setReminderToDelete(item)}
+                                    style={{ width: '34px', height: '34px', color: 'var(--rose-600, #e11d48)' }}
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                </Tooltip>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile Stacked Cards View (< 768px) */}
+            <div className="reminders-mobile-cards">
+              {loading ? (
+                <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                  {t('common.loading', 'Loading reminders...')}
+                </div>
+              ) : reminders.length === 0 ? (
+                <div style={{ padding: '36px 16px', textAlign: 'center' }}>
+                  <h3 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-heading)', margin: '0 0 6px' }}>
+                    {t('reminders.table.noReminders', 'No reminders found')}
+                  </h3>
+                  <p style={{ fontSize: '12.5px', color: 'var(--text-muted)', margin: '0 0 14px' }}>
+                    {t('reminders.table.noRemindersDesc', 'There are no reminders matching your current search or filter criteria.')}
+                  </p>
+                  {canCreate && (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => {
+                        setReminderToEdit(null);
+                        setIsCreateOpen(true);
+                      }}
+                      style={{ minHeight: '42px' }}
+                    >
+                      {t('reminders.table.createFirstReminder', 'Create First Reminder')}
+                    </button>
+                  )}
+                </div>
+              ) : (
+                reminders.map((item) => {
+                  const badge = getPriorityBadge(item.priority);
+                  const actionable = canActOnItem(item);
+                  const busy = quickBusyId === item.id;
+
+                  return (
+                    <div
+                      key={item.id}
+                      style={{
+                        padding: '14px',
+                        borderRadius: '12px',
+                        border:
+                          item.isOverdue && item.computedStatus !== 'COMPLETED'
+                            ? '1px solid #fca5a5'
+                            : '1px solid var(--border-color)',
+                        backgroundColor:
+                          item.isOverdue && item.computedStatus !== 'COMPLETED'
+                            ? 'rgba(254, 226, 226, 0.28)'
+                            : 'var(--bg-surface, #f8fafc)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '10px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', alignItems: 'flex-start' }}>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 700, fontSize: '14.5px', color: 'var(--text-heading)' }}>
+                            {item.title}
+                          </div>
+                          {item.category && (
+                            <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                              {item.category}
+                            </div>
+                          )}
+                        </div>
+                        <span
+                          style={{
+                            fontSize: '10.5px',
+                            fontWeight: 700,
+                            padding: '2px 7px',
+                            borderRadius: '9999px',
+                            backgroundColor: badge.bg,
+                            color: badge.text,
+                            textTransform: 'uppercase',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {t(`reminders.priorities.${item.priority.toLowerCase()}`, item.priority)}
+                        </span>
+                      </div>
+
+                      {renderStatusCluster(item)}
+
+                      <div style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                          <Clock size={12} /> {formatDate(item.nextScheduledAtUtc || item.startDate)} • {item.reminderTime}
+                        </span>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                          <User size={12} /> {item.assignees?.length || 0} {t('reminders.assigned', 'Assigned')}
+                        </span>
+                      </div>
+
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', paddingTop: '6px', borderTop: '1px solid var(--border-color)' }}>
+                        {actionable && (
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            disabled={busy}
+                            onClick={() => handleQuickStatus(item, 'COMPLETED')}
+                            style={{ minHeight: '42px', flex: '1 1 130px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+                          >
+                            <CheckCircle2 size={15} />
+                            <span>{t('reminders.actions.markCompleted', 'Mark as Completed')}</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => setReminderToView(item)}
+                          style={{ minHeight: '42px', flex: '1 1 90px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+                        >
+                          <Eye size={14} />
+                          <span>{t('reminders.actions.view', 'View Details')}</span>
+                        </button>
+                        {canEdit &&
+                          item.computedStatus !== 'COMPLETED' &&
+                          item.computedStatus !== 'CANCELLED' && (
                             <button
                               type="button"
-                              className="btn-icon"
-                              onClick={() => setReminderToView(item)}
-                              style={{ width: '32px', height: '32px' }}
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => {
+                                setReminderToEdit(item);
+                                setIsCreateOpen(true);
+                              }}
+                              style={{ minHeight: '42px', minWidth: '44px' }}
+                              aria-label={t('reminders.actions.edit', 'Edit Reminder')}
                             >
-                              <Eye size={15} />
+                              <Edit2 size={14} />
                             </button>
-                          </Tooltip>
-
-                          {/* Edit: Lab Admin (in LAB) / Clinic Admin or Tenant Admin (in CLINIC) - Active only */}
-                          {canEdit && item.computedStatus === 'ACTIVE' && (
-                            <Tooltip content={t('reminders.actions.edit', 'Edit Reminder')}>
-                              <button
-                                type="button"
-                                className="btn-icon"
-                                onClick={() => {
-                                  setReminderToEdit(item);
-                                  setIsCreateOpen(true);
-                                }}
-                                style={{ width: '32px', height: '32px' }}
-                              >
-                                <Edit2 size={15} />
-                              </button>
-                            </Tooltip>
                           )}
-
-                          {/* Cancel: Strictly conditional on lifecycle (hidden when completed or already cancelled) */}
-                          {canEdit && item.canCancel && (
-                            <Tooltip content={t('reminders.cancelReminder', 'Cancel Reminder')}>
-                              <button
-                                type="button"
-                                className="btn-icon"
-                                onClick={() => setReminderToCancel(item)}
-                                style={{ width: '32px', height: '32px', color: 'var(--amber-600, #d97706)' }}
-                              >
-                                <XCircle size={15} />
-                              </button>
-                            </Tooltip>
-                          )}
-
-                          {/* Delete: Tenant Admin ONLY (Hidden for Lab Admin per prompt instructions) */}
-                          {isTenantAdmin && (
-                            <Tooltip content={t('reminders.actions.delete', 'Delete Reminder')}>
-                              <button
-                                type="button"
-                                className="btn-icon"
-                                onClick={() => setReminderToDelete(item)}
-                                style={{ width: '32px', height: '32px', color: 'var(--rose-600, #e11d48)' }}
-                              >
-                                <Trash2 size={15} />
-                              </button>
-                            </Tooltip>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
+                      </div>
+                    </div>
                   );
                 })
               )}
-            </tbody>
-          </table>
-        </div>
+            </div>
 
-        {/* Pagination */}
-        <Pagination
-          currentPage={page}
-          totalPages={Math.ceil(total / limit) || 1}
-          pageSize={limit}
-          totalItems={total}
-          onPageChange={setPage}
-          onPageSizeChange={(newSize) => {
-            setLimit(newSize);
-            setPage(1);
-          }}
-        />
-      </div>
-      </>
+            {/* Pagination (Always rendered whenever total > 0 per Rule 11) */}
+            {total > 0 && (
+              <Pagination
+                currentPage={page}
+                totalPages={Math.ceil(total / limit) || 1}
+                pageSize={limit}
+                pageSizeOptions={[10, 25, 50, 100]}
+                totalItems={total}
+                onPageChange={(p) => setPage(p)}
+                onPageSizeChange={(newSize) => {
+                  setLimit(newSize);
+                  setPage(1);
+                }}
+              />
+            )}
+          </div>
+        </>
       ) : (
-        /* ─── CALENDAR VIEW ───────────────────────────────────── */
         <CalendarView
           title={t('calendar.remindersTitle', 'Reminders Calendar')}
           subtitle={t('calendar.remindersSubtitle', 'Overview of reminders scheduled by date')}
@@ -767,8 +1189,18 @@ export const RemindersPage: React.FC = () => {
               subtitle: r.category ? `${r.category} • ${r.reminderTime}` : r.reminderTime,
               priorityColor: priColors[r.priority] || '#94a3b8',
               badgeLabel: t(`reminders.priorities.${r.priority.toLowerCase()}`, r.priority),
-              badgeBg: r.priority === 'URGENT' ? 'var(--badge-danger-bg)' : r.priority === 'HIGH' ? 'var(--badge-warning-bg)' : 'var(--badge-primary-bg)',
-              badgeColor: r.priority === 'URGENT' ? 'var(--rose-700, #b91c1c)' : r.priority === 'HIGH' ? 'var(--amber-700, #b45309)' : 'var(--primary-700)',
+              badgeBg:
+                r.priority === 'URGENT'
+                  ? 'var(--badge-danger-bg)'
+                  : r.priority === 'HIGH'
+                  ? 'var(--badge-warning-bg)'
+                  : 'var(--badge-primary-bg)',
+              badgeColor:
+                r.priority === 'URGENT'
+                  ? 'var(--rose-700, #b91c1c)'
+                  : r.priority === 'HIGH'
+                  ? 'var(--amber-700, #b45309)'
+                  : 'var(--primary-700)',
               meta: r,
             };
           })}
@@ -809,25 +1241,34 @@ export const RemindersPage: React.FC = () => {
           setIsCreateOpen(false);
           setReminderToEdit(null);
         }}
-        onSuccess={fetchReminders}
+        onSuccess={() => {
+          fetchReminders();
+          fetchMyOverdue();
+        }}
         reminderToEdit={reminderToEdit}
         moduleKey={currentModuleKey}
       />
 
-      {/* View Details Modal */}
+      {/* View & Completion Details Modal */}
       <ViewReminderModal
         isOpen={Boolean(reminderToView)}
-        onClose={() => setReminderToView(null)}
+        onClose={handleCloseView}
         reminder={reminderToView}
+        focusOccurrenceKey={reminderToView?.activeOccurrenceKey}
         onCancelReminder={(r) => {
           setReminderToCancel(r);
         }}
         canCancel={canEdit}
         canEdit={canEdit}
         onEditReminder={(r) => {
-          setReminderToView(null);
+          handleCloseView();
           setReminderToEdit(r);
           setIsCreateOpen(true);
+        }}
+        onStatusUpdated={(updated) => {
+          setReminderToView(updated);
+          fetchReminders();
+          fetchMyOverdue();
         }}
       />
 
@@ -932,6 +1373,7 @@ export const RemindersPage: React.FC = () => {
                 className="btn btn-secondary"
                 onClick={() => setReminderToCancel(null)}
                 disabled={cancelling}
+                style={{ minHeight: '42px' }}
               >
                 {t('reminders.actions.cancel', 'Cancel')}
               </button>
@@ -941,12 +1383,15 @@ export const RemindersPage: React.FC = () => {
                 onClick={handleCancelConfirm}
                 disabled={cancelling}
                 style={{
+                  minHeight: '42px',
                   backgroundColor: 'var(--amber-600, #d97706)',
                   color: '#ffffff',
                   borderColor: 'var(--amber-600, #d97706)',
                 }}
               >
-                {cancelling ? t('common.loading', 'Processing...') : t('reminders.confirmCancel', 'Yes, Cancel Reminder')}
+                {cancelling
+                  ? t('common.loading', 'Processing...')
+                  : t('reminders.confirmCancel', 'Yes, Cancel Reminder')}
               </button>
             </div>
           </div>

@@ -4025,5 +4025,27 @@ button {
   }
 }
 
+/* Reminders Desktop Table vs Mobile Stacked Cards */
+.reminders-mobile-cards {
+  display: none;
+}
+
+.reminders-desktop-table {
+  display: block;
+}
+
+@media (max-width: 767px) {
+  .reminders-desktop-table {
+    display: none;
+  }
+
+  .reminders-mobile-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+  }
+}
+
 
 

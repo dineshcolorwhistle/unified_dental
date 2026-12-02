@@ -5,6 +5,8 @@ import { NavLink, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../core/context/AuthContext';
 import { useModule } from '../../core/context/ModuleContext';
+import { useNotifications } from '../../core/context/NotificationContext';
+import { reminderService } from '../../services/reminderService';
 import {
   LayoutDashboard,
   Building2,
@@ -125,6 +127,8 @@ interface SidebarNavItemProps {
   label: string;
   category?: string;
   isCollapsed: boolean;
+  badgeCount?: number;
+  badgeUrgent?: boolean;
 }
 
 const SidebarNavItem: React.FC<SidebarNavItemProps> = ({
@@ -134,6 +138,8 @@ const SidebarNavItem: React.FC<SidebarNavItemProps> = ({
   label,
   category,
   isCollapsed,
+  badgeCount,
+  badgeUrgent = false,
 }) => {
   const { t } = useTranslation();
   const subtitle = category || t('nav.clinicModule', 'Clinic Module');
@@ -150,6 +156,8 @@ const SidebarNavItem: React.FC<SidebarNavItemProps> = ({
     setIsHovered(false);
   };
 
+  const showBadge = typeof badgeCount === 'number' && badgeCount > 0;
+
   return (
     <div
       className="nav-item-wrapper"
@@ -162,8 +170,48 @@ const SidebarNavItem: React.FC<SidebarNavItemProps> = ({
         className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
         aria-label={label}
       >
-        <span className="nav-link-icon">{icon}</span>
-        {!isCollapsed && <span className="nav-link-text">{label}</span>}
+        <span className="nav-link-icon" style={{ position: 'relative' }}>
+          {icon}
+          {isCollapsed && showBadge && (
+            <span
+              style={{
+                position: 'absolute',
+                top: '-3px',
+                right: '-4px',
+                width: '8px',
+                height: '8px',
+                borderRadius: '50%',
+                backgroundColor: badgeUrgent ? '#ef4444' : '#0d9488',
+                border: '1.5px solid var(--bg-sidebar, #0f172a)',
+              }}
+            />
+          )}
+        </span>
+        {!isCollapsed && (
+          <span
+            className="nav-link-text"
+            style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flex: 1, gap: '6px' }}
+          >
+            <span>{label}</span>
+            {showBadge && (
+              <span
+                style={{
+                  fontSize: '10px',
+                  fontWeight: 800,
+                  padding: '1px 6px',
+                  borderRadius: '9999px',
+                  backgroundColor: badgeUrgent ? '#ef4444' : 'rgba(20, 184, 166, 0.2)',
+                  color: badgeUrgent ? '#ffffff' : '#2dd4bf',
+                  lineHeight: 1.3,
+                  minWidth: '18px',
+                  textAlign: 'center',
+                }}
+              >
+                {badgeCount > 99 ? '99+' : badgeCount}
+              </span>
+            )}
+          </span>
+        )}
       </NavLink>
 
       {/* Render Portal Tooltip when collapsed & hovered */}
@@ -171,7 +219,7 @@ const SidebarNavItem: React.FC<SidebarNavItemProps> = ({
         <SidebarPortalTooltip
           visible={isHovered}
           targetRect={targetRect}
-          title={label}
+          title={showBadge ? `${label} (${badgeCount})` : label}
           subtitle={subtitle}
         />
       )}
@@ -212,6 +260,41 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const location = useLocation();
   const { user, isTenantAdmin, isLabAdmin, isClinicDoctor, logout } = useAuth();
   const { isClinicEnabled, isLabEnabled, clinicType, hasClinicFeature } = useModule();
+  const { reminderSyncTick } = useNotifications();
+  const [reminderBadgeCount, setReminderBadgeCount] = useState(0);
+  const [hasOverdueReminders, setHasOverdueReminders] = useState(false);
+
+  useEffect(() => {
+    if (!user?.activeTenant || activeModuleMode === 'PLATFORM') {
+      setReminderBadgeCount(0);
+      setHasOverdueReminders(false);
+      return;
+    }
+
+    let cancelled = false;
+    const modParam =
+      activeModuleMode === 'LAB' || activeModuleMode === 'CLINIC' ? activeModuleMode : undefined;
+
+    reminderService
+      .getMySummary(modParam)
+      .then((res) => {
+        if (cancelled) return;
+        const count = (res?.totalActionable || 0) + (res?.proxyPendingCount || 0);
+        const urgent = (res?.overdueCount || 0) + (res?.proxyOverdueCount || 0) > 0;
+        setReminderBadgeCount(count);
+        setHasOverdueReminders(urgent);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setReminderBadgeCount(0);
+          setHasOverdueReminders(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, user?.activeTenant?.id, activeModuleMode, reminderSyncTick]);
 
   const [internalCollapsed, setInternalCollapsed] = useState<boolean>(() => {
     return localStorage.getItem('ud_sidebar_collapsed') === 'true';
@@ -648,6 +731,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
             />
 
             <SidebarNavItem
+              to="/reminders"
+              icon={<Bell size={17} />}
+              label={t('nav.reminder')}
+              badgeCount={reminderBadgeCount}
+              badgeUrgent={hasOverdueReminders}
+              isCollapsed={isCollapsed}
+            />
+
+            <SidebarNavItem
               to="/lab/onboarding"
               icon={<Compass size={17} />}
               label={t('nav.onboardingGuide', 'Onboarding Instructions')}
@@ -715,6 +807,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   to="/reminders"
                   icon={<Bell size={17} />}
                   label={t('nav.reminder')}
+                  badgeCount={reminderBadgeCount}
+                  badgeUrgent={hasOverdueReminders}
                   isCollapsed={isCollapsed}
                 />
 
@@ -957,11 +1051,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   />
                 )}
 
-                {!isClinicDoctor && hasClinicFeature('reminders') && (
+                {hasClinicFeature('reminders') && (
                   <SidebarNavItem
                     to="/reminders"
                     icon={<Bell size={17} />}
                     label={t('nav.reminder')}
+                    badgeCount={reminderBadgeCount}
+                    badgeUrgent={hasOverdueReminders}
                     isCollapsed={isCollapsed}
                   />
                 )}
@@ -1263,6 +1359,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
               label={t('nav.dashboard')}
               isCollapsed={isCollapsed}
             />
+            {isTenantContext && (activeModuleMode !== 'CLINIC' || hasClinicFeature('reminders')) && (
+              <SidebarNavItem
+                to="/reminders"
+                icon={<Bell size={17} />}
+                label={t('nav.reminder')}
+                badgeCount={reminderBadgeCount}
+                badgeUrgent={hasOverdueReminders}
+                isCollapsed={isCollapsed}
+              />
+            )}
             <SidebarNavItem
               to="/onboarding"
               icon={<Compass size={17} />}

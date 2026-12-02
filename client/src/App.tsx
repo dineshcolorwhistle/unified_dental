@@ -114,8 +114,8 @@ const FeatureProtectedRoute: React.FC<{
   const { isClinicDoctor } = useAuth();
   const { activeModuleMode, hasClinicFeature } = useModule();
 
-  // Once logged in, the doctor should have access only to Dashboard (core) and Appointments (clinic)
-  if (isClinicDoctor && feature !== 'appointments') {
+  // Clinic Doctors retain access strictly to their Appointments workspace and assigned Reminders (when enabled)
+  if (isClinicDoctor && feature !== 'appointments' && feature !== 'reminders') {
     return <Navigate to="/clinic/appointments" replace />;
   }
 

@@ -43,6 +43,7 @@ import {
 } from '../../components/lab';
 import { Tooltip } from '../../components/common/Tooltip';
 import { Pagination } from '../../components/common/Pagination';
+import { MyRemindersWidget } from '../../components/reminders/MyRemindersWidget';
 
 export const LabAdminDashboard: React.FC = () => {
   const { t } = useTranslation();
@@ -659,6 +660,9 @@ export const LabAdminDashboard: React.FC = () => {
           </div>
         ))}
       </div>
+
+      {/* ─── MY REMINDERS & LAB DOCTOR PROXY FOLLOW-UPS ─── */}
+      <MyRemindersWidget moduleKey="LAB" showProxyTab />
 
       {/* ─── 3. PRIORITY TASKS & ALERTS (LATEST 3 CARDS PER TAB) ────────── */}
       <div

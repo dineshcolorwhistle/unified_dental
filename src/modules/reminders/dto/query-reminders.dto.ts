@@ -48,8 +48,28 @@ export class QueryRemindersDto {
   @IsString()
   moduleKey?: string;
 
-  @ApiPropertyOptional({ description: 'Filter by status: ALL, ACTIVE, COMPLETED, CANCELLED' })
+  @ApiPropertyOptional({
+    description: 'Filter by status: ALL, PENDING, IN_PROGRESS, OVERDUE, COMPLETED, CANCELLED',
+  })
   @IsOptional()
   @IsString()
-  status?: string; // 'all', 'active', 'completed', 'cancelled'
+  status?: string;
+
+  @ApiPropertyOptional({
+    description: 'Scope: all (admins) or assigned_to_me',
+    example: 'assigned_to_me',
+  })
+  @IsOptional()
+  @IsString()
+  scope?: string;
+
+  @ApiPropertyOptional({ description: 'Filter reminders assigned to a specific userId or doctorId' })
+  @IsOptional()
+  @IsString()
+  assigneeId?: string;
+
+  @ApiPropertyOptional({ description: 'Return only reminders with overdue pending/in-progress occurrences' })
+  @IsOptional()
+  @IsString()
+  overdueOnly?: string;
 }

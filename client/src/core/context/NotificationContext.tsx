@@ -17,6 +17,8 @@ interface NotificationContextType {
   notifications: NotificationItem[];
   unreadCount: number;
   socket: Socket | null;
+  reminderSyncTick: number;
+  triggerReminderSync: () => void;
   fetchNotifications: () => Promise<void>;
   markAsRead: (id: string) => Promise<void>;
   markAllAsRead: () => Promise<void>;
@@ -31,6 +33,11 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [socket, setSocket] = useState<Socket | null>(null);
+  const [reminderSyncTick, setReminderSyncTick] = useState(0);
+
+  const triggerReminderSync = () => {
+    setReminderSyncTick((prev) => prev + 1);
+  };
 
   const fetchNotifications = async () => {
     if (!user) return;
@@ -61,6 +68,9 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     newSocket.on('notification:new', (notification: NotificationItem) => {
       setNotifications((prev) => [notification, ...prev]);
       setUnreadCount((prev) => prev + 1);
+      if (notification.type?.startsWith('REMINDER')) {
+        setReminderSyncTick((prev) => prev + 1);
+      }
     });
 
     newSocket.on('notification:refresh', () => {
@@ -128,6 +138,8 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         notifications,
         unreadCount,
         socket,
+        reminderSyncTick,
+        triggerReminderSync,
         fetchNotifications,
         markAsRead,
         markAllAsRead,
