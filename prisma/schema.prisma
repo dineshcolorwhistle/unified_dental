@@ -135,6 +135,9 @@ model Tenant {
   clinicOdontogramConfigs     ClinicOdontogramConfig[]
   clinicOdontogramTreatments  ClinicOdontogramTreatment[]
   clinicOdontogramDiagnostics ClinicOdontogramDiagnostic[]
+  labOdontogramConfigs        LabOdontogramConfig[]
+  labOdontogramTreatments     LabOdontogramTreatment[]
+  labOdontogramDiagnostics    LabOdontogramDiagnostic[]
   patientOdontograms          PatientOdontogram[]
   patientOdontogramDiagnostics PatientOdontogramDiagnostic[]
   patientOdontogramTreatments PatientOdontogramTreatment[]
@@ -259,6 +262,9 @@ model Branch {
   clinicOdontogramConfigs     ClinicOdontogramConfig[]
   clinicOdontogramTreatments  ClinicOdontogramTreatment[]
   clinicOdontogramDiagnostics ClinicOdontogramDiagnostic[]
+  labOdontogramConfigs        LabOdontogramConfig[]
+  labOdontogramTreatments     LabOdontogramTreatment[]
+  labOdontogramDiagnostics    LabOdontogramDiagnostic[]
   patientOdontograms          PatientOdontogram[]
   patientOdontogramDiagnostics PatientOdontogramDiagnostic[]
   patientOdontogramTreatments PatientOdontogramTreatment[]
@@ -2052,4 +2058,66 @@ model TreatmentPlanAudit {
   @@index([odontogramId, createdAt])
   @@index([createdAt])
   @@map("treatment_plan_audits")
+}
+
+// ─── Dental Lab Configuration: Odontogram ──────────────────
+
+model LabOdontogramConfig {
+  id                String     @id @default(uuid())
+  tenantId          String     @map("tenant_id")
+  branchId          String     @map("branch_id")
+  moduleKey         String     @default("LAB") @map("module_key")
+  defaultTeethModel TeethModel @default(ADULT) @map("default_teeth_model")
+  createdAt         DateTime   @default(now()) @map("created_at")
+  updatedAt         DateTime   @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, branchId])
+  @@index([tenantId])
+  @@index([tenantId, branchId])
+  @@map("lab_odontogram_configs")
+}
+
+model LabOdontogramTreatment {
+  id                  String   @id @default(uuid())
+  tenantId            String   @map("tenant_id")
+  branchId            String   @map("branch_id")
+  moduleKey           String   @default("LAB") @map("module_key")
+  name                String
+  description         String?  @db.Text
+  color               String
+  appliesToWholeTooth Boolean  @default(false) @map("applies_to_whole_tooth")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, branchId, name])
+  @@index([tenantId])
+  @@index([tenantId, branchId])
+  @@map("lab_odontogram_treatments")
+}
+
+model LabOdontogramDiagnostic {
+  id                  String   @id @default(uuid())
+  tenantId            String   @map("tenant_id")
+  branchId            String   @map("branch_id")
+  moduleKey           String   @default("LAB") @map("module_key")
+  name                String
+  description         String?  @db.Text
+  color               String
+  appliesToWholeTooth Boolean  @default(false) @map("applies_to_whole_tooth")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, branchId, name])
+  @@index([tenantId])
+  @@index([tenantId, branchId])
+  @@map("lab_odontogram_diagnostics")
 }

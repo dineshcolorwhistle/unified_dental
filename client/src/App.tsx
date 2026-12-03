@@ -39,6 +39,7 @@ import { LabDeliveriesPage } from './pages/lab/LabDeliveriesPage';
 import { LabProsthesisPage } from './pages/lab/LabProsthesisPage';
 import { LabDoctorsPage } from './pages/lab/LabDoctorsPage';
 import { LabClinicsPage } from './pages/lab/LabClinicsPage';
+import { LabOdontogramSettingsPage } from './pages/lab/LabOdontogramSettingsPage';
 import { LabPaymentMethodsPage } from './pages/lab/LabPaymentMethodsPage';
 import { LabSupportPortalPage } from './pages/lab/LabSupportPortalPage';
 import { LabBulkUploadPage } from './pages/lab/LabBulkUploadPage';
@@ -252,6 +253,7 @@ export const App: React.FC = () => {
                     <Route path="lab/deliveries" element={<ProtectedRoute blockClinicDoctor><LabDeliveriesPage /></ProtectedRoute>} />
                     <Route path="lab/doctors" element={<ProtectedRoute blockClinicDoctor><LabDoctorsPage /></ProtectedRoute>} />
                     <Route path="lab/clinics" element={<ProtectedRoute blockClinicDoctor><LabAdminProtectedRoute><LabClinicsPage /></LabAdminProtectedRoute></ProtectedRoute>} />
+                    <Route path="lab/odontogram" element={<ProtectedRoute blockClinicDoctor><LabAdminProtectedRoute><LabOdontogramSettingsPage /></LabAdminProtectedRoute></ProtectedRoute>} />
                     <Route path="lab/bulk-upload" element={<ProtectedRoute blockClinicDoctor><LabBulkUploadPage /></ProtectedRoute>} />
                     <Route path="lab/support" element={<ProtectedRoute blockClinicDoctor><LabSupportPortalPage /></ProtectedRoute>} />
 

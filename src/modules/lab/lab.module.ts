@@ -18,6 +18,8 @@ import { DoctorsController } from './doctors/doctors.controller';
 import { DoctorsService } from './doctors/doctors.service';
 import { LabClinicsController } from './clinics/lab-clinics.controller';
 import { LabClinicsService } from './clinics/lab-clinics.service';
+import { LabOdontogramController } from './odontogram/lab-odontogram.controller';
+import { LabOdontogramService } from './odontogram/lab-odontogram.service';
 import { PaymentMethodsController } from './payment-methods/payment-methods.controller';
 import { PaymentMethodsService } from './payment-methods/payment-methods.service';
 import { WhatsappTemplatesController } from './whatsapp-templates/whatsapp-templates.controller';
@@ -42,6 +44,7 @@ import { BulkUploadModule } from './bulk-upload/bulk-upload.module';
     ProcessesController,
     ProsthesisTypesController,
     LabClinicsController,
+    LabOdontogramController,
     DoctorsController,
     PaymentMethodsController,
     WhatsappTemplatesController,
@@ -52,6 +55,7 @@ import { BulkUploadModule } from './bulk-upload/bulk-upload.module';
     ProcessesService,
     ProsthesisTypesService,
     LabClinicsService,
+    LabOdontogramService,
     DoctorsService,
     PaymentMethodsService,
     WhatsappTemplatesService,
@@ -62,6 +66,7 @@ import { BulkUploadModule } from './bulk-upload/bulk-upload.module';
     ProcessesService,
     ProsthesisTypesService,
     LabClinicsService,
+    LabOdontogramService,
     DoctorsService,
     PaymentMethodsService,
     WhatsappTemplatesService,

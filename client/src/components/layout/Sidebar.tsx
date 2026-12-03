@@ -935,6 +935,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 />
 
                 <SidebarNavItem
+                  to="/lab/odontogram"
+                  icon={<ToothIcon size={17} />}
+                  label={t('nav.odontogram')}
+                  category={t('header.labModule')}
+                  isCollapsed={isCollapsed}
+                />
+
+                <SidebarNavItem
                   to="/lab/work-orders"
                   icon={<ClipboardList size={17} />}
                   label={t('nav.labWorkOrdersMenu')}
