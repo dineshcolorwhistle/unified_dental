@@ -1904,30 +1904,39 @@ model AppointmentService {
   @@map("appointment_services")
 }
 
-model IncomeRecord {
-  id              String   @id @default(uuid())
-  tenantId        String   @map("tenant_id")
-  branchId        String?  @map("branch_id")
-  appointmentId   String   @unique @map("appointment_id")
-  patientId       String   @map("patient_id")
-  doctorId        String   @map("doctor_id")
-  status          String   @default("DRAFT") // DRAFT, FINALIZED, CANCELLED
-  totalServices   Decimal  @default(0) @db.Decimal(10, 2) @map("total_services")
-  totalProducts   Decimal  @default(0) @db.Decimal(10, 2) @map("total_products")
-  totalDiscount   Decimal  @default(0) @db.Decimal(10, 2) @map("total_discount")
-  grandTotal      Decimal  @default(0) @db.Decimal(10, 2) @map("grand_total")
-  totalPaid       Decimal  @default(0) @db.Decimal(10, 2) @map("total_paid")
-  balanceDue      Decimal  @default(0) @db.Decimal(10, 2) @map("balance_due")
-  createdById     String   @map("created_by_id")
-  createdAt       DateTime @default(now()) @map("created_at")
-  updatedAt       DateTime @updatedAt @map("updated_at")
+enum IncomeType {
+  APPOINTMENT
+  INVENTORY
+}
 
-  tenant      Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  branch      Branch?     @relation(fields: [branchId], references: [id], onDelete: SetNull)
-  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
-  patient     Patient     @relation(fields: [patientId], references: [id], onDelete: Cascade)
-  doctor      User        @relation("IncomeRecordDoctor", fields: [doctorId], references: [id], onDelete: Cascade)
-  createdBy   User        @relation("IncomeRecordCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
+model IncomeRecord {
+  id              String     @id @default(uuid())
+  tenantId        String     @map("tenant_id")
+  branchId        String?    @map("branch_id")
+  incomeNumber    String?    @map("income_number")
+  incomeType      IncomeType @default(APPOINTMENT) @map("income_type")
+  incomeDate      DateTime   @default(now()) @map("income_date")
+  appointmentId   String?    @unique @map("appointment_id")
+  patientId       String     @map("patient_id")
+  doctorId        String     @map("doctor_id")
+  status          String     @default("DRAFT") // DRAFT, FINALIZED, CANCELLED
+  notes           String?    @db.Text
+  totalServices   Decimal    @default(0) @db.Decimal(10, 2) @map("total_services")
+  totalProducts   Decimal    @default(0) @db.Decimal(10, 2) @map("total_products")
+  totalDiscount   Decimal    @default(0) @db.Decimal(10, 2) @map("total_discount")
+  grandTotal      Decimal    @default(0) @db.Decimal(10, 2) @map("grand_total")
+  totalPaid       Decimal    @default(0) @db.Decimal(10, 2) @map("total_paid")
+  balanceDue      Decimal    @default(0) @db.Decimal(10, 2) @map("balance_due")
+  createdById     String     @map("created_by_id")
+  createdAt       DateTime   @default(now()) @map("created_at")
+  updatedAt       DateTime   @updatedAt @map("updated_at")
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch      Branch?      @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  appointment Appointment? @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  patient     Patient      @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor      User         @relation("IncomeRecordDoctor", fields: [doctorId], references: [id], onDelete: Cascade)
+  createdBy   User         @relation("IncomeRecordCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
 
   serviceLines  IncomeServiceLine[]
   productLines  IncomeProductLine[]
@@ -1935,6 +1944,9 @@ model IncomeRecord {
   auditEntries  IncomeAudit[]
 
   @@index([tenantId])
+  @@index([tenantId, incomeType])
+  @@index([tenantId, incomeDate])
+  @@index([tenantId, incomeNumber])
   @@index([tenantId, appointmentId])
   @@index([tenantId, patientId])
   @@index([tenantId, doctorId])

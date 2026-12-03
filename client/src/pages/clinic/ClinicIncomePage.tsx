@@ -1,81 +1,51 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { useAuth } from '../../core/context/AuthContext';
 import { useToast } from '../../core/context/ToastContext';
 import { Pagination } from '../../components/common/Pagination';
 import { SearchableSelect, SearchableSelectOption } from '../../components/common/SearchableSelect';
 import { DateRangePicker, DateRange } from '../../components/common/DateRangePicker';
 import { Tooltip } from '../../components/common/Tooltip';
-import { incomeService, IncomeRecordSummary } from '../../services/incomeService';
+import {
+  AddInventoryIncomeModal,
+  DoctorOption,
+} from '../../components/clinic/AddInventoryIncomeModal';
+import {
+  incomeService,
+  IncomeRecordSummary,
+  CreateInventoryIncomeResponse,
+} from '../../services/incomeService';
 import api from '../../services/api';
 import {
   DollarSign,
   Search,
-  Filter,
-  Eye,
-  User,
   Calendar,
-  Clock,
-  ArrowRight,
   RotateCcw,
   Receipt,
-  FileText,
-  AlertCircle,
+  Plus,
+  Package,
+  AlertTriangle,
+  X,
 } from 'lucide-react';
-
-interface DoctorOption {
-  id: string;
-  name: string;
-  email: string;
-  colorCode?: string | null;
-}
-
-const INCOME_STATUS_CONFIG: Record<
-  string,
-  { labelEn: string; labelEs: string; bg: string; color: string; border: string }
-> = {
-  NOT_STARTED: {
-    labelEn: 'Not Started',
-    labelEs: 'No iniciada',
-    bg: 'rgba(148, 163, 184, 0.12)',
-    color: '#64748b',
-    border: 'rgba(148, 163, 184, 0.3)',
-  },
-  IN_PROGRESS: {
-    labelEn: 'In Progress',
-    labelEs: 'En progreso',
-    bg: 'rgba(99, 102, 241, 0.12)',
-    color: '#4f46e5',
-    border: 'rgba(99, 102, 241, 0.3)',
-  },
-  PENDING: {
-    labelEn: 'Pending',
-    labelEs: 'Pendiente',
-    bg: 'rgba(245, 158, 11, 0.12)',
-    color: '#d97706',
-    border: 'rgba(245, 158, 11, 0.35)',
-  },
-  PARTIAL: {
-    labelEn: 'Partially Paid',
-    labelEs: 'Pago Parcial',
-    bg: 'rgba(14, 165, 233, 0.12)',
-    color: '#0284c7',
-    border: 'rgba(14, 165, 233, 0.3)',
-  },
-  PAID: {
-    labelEn: 'Paid',
-    labelEs: 'Pagado',
-    bg: 'rgba(16, 185, 129, 0.12)',
-    color: '#059669',
-    border: 'rgba(16, 185, 129, 0.3)',
-  },
-};
 
 export const ClinicIncomePage: React.FC = () => {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
+  const { isClinicDoctor } = useAuth();
   const { error } = useToast();
   const isSpanish = i18n.language?.startsWith('es');
+
+  // Responsive viewport check (< 768px)
+  const [isMobile, setIsMobile] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false,
+  );
+
+  useEffect(() => {
+    const handleResize = () => setIsMobile(window.innerWidth < 768);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
 
   // List State
   const [records, setRecords] = useState<IncomeRecordSummary[]>([]);
@@ -87,6 +57,7 @@ export const ClinicIncomePage: React.FC = () => {
 
   // Filters
   const [search, setSearch] = useState<string>('');
+  const [incomeTypeFilter, setIncomeTypeFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [doctorFilter, setDoctorFilter] = useState<string>('ALL');
   const [dateRange, setDateRange] = useState<DateRange>({
@@ -95,10 +66,15 @@ export const ClinicIncomePage: React.FC = () => {
     preset: 'all',
   });
 
-  // Doctors for Filter
+  // Doctors for Filter & Modal
   const [doctors, setDoctors] = useState<DoctorOption[]>([]);
 
-  // Fetch doctors
+  // Add Income Modal & Low Stock Alert
+  const [isAddIncomeModalOpen, setIsAddIncomeModalOpen] = useState<boolean>(false);
+  const [lowStockAlerts, setLowStockAlerts] = useState<
+    CreateInventoryIncomeResponse['lowStockAlerts']
+  >([]);
+
   const fetchDoctors = useCallback(async () => {
     try {
       const res = await api.get('/clinic/appointments/working-hours/doctors');
@@ -121,6 +97,7 @@ export const ClinicIncomePage: React.FC = () => {
         page,
         limit,
         search: search.trim() || undefined,
+        incomeType: incomeTypeFilter !== 'ALL' ? incomeTypeFilter : undefined,
         status: statusFilter !== 'ALL' ? statusFilter : undefined,
         doctorId: doctorFilter !== 'ALL' ? doctorFilter : undefined,
         startDate: dateRange.startDate || undefined,
@@ -137,7 +114,7 @@ export const ClinicIncomePage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [page, limit, search, statusFilter, doctorFilter, dateRange, error]);
+  }, [page, limit, search, incomeTypeFilter, statusFilter, doctorFilter, dateRange, error]);
 
   useEffect(() => {
     fetchRecords();
@@ -146,6 +123,7 @@ export const ClinicIncomePage: React.FC = () => {
   // Reset Filters
   const handleResetFilters = () => {
     setSearch('');
+    setIncomeTypeFilter('ALL');
     setStatusFilter('ALL');
     setDoctorFilter('ALL');
     setDateRange({ startDate: '', endDate: '', preset: 'all' });
@@ -154,6 +132,7 @@ export const ClinicIncomePage: React.FC = () => {
 
   const hasActiveFilters = Boolean(
     search.trim() ||
+      incomeTypeFilter !== 'ALL' ||
       statusFilter !== 'ALL' ||
       doctorFilter !== 'ALL' ||
       dateRange.startDate ||
@@ -162,56 +141,178 @@ export const ClinicIncomePage: React.FC = () => {
 
   const doctorOptions: SearchableSelectOption[] = useMemo(() => {
     const opts: SearchableSelectOption[] = [
-      { value: 'ALL', label: isSpanish ? 'Todos los Doctores' : 'All Doctors' },
+      { value: 'ALL', label: t('income.allDoctors', 'All Doctors') },
     ];
     doctors.forEach((d) => {
       opts.push({ value: d.id, label: d.name });
     });
     return opts;
-  }, [doctors, isSpanish]);
+  }, [doctors, t]);
+
+  const incomeTypeOptions: SearchableSelectOption[] = useMemo(
+    () => [
+      { value: 'ALL', label: t('income.allIncomeTypes', 'All Income Types') },
+      { value: 'APPOINTMENT', label: t('income.typeAppointment', 'Appointment Income') },
+      { value: 'INVENTORY', label: t('income.typeInventory', 'Inventory Income') },
+    ],
+    [t],
+  );
 
   const statusOptions: SearchableSelectOption[] = useMemo(
     () => [
-      { value: 'ALL', label: isSpanish ? 'Todos los Estados' : 'All Statuses' },
-      { value: 'NOT_STARTED', label: isSpanish ? 'No iniciada' : 'Not Started' },
-      { value: 'IN_PROGRESS', label: isSpanish ? 'En progreso' : 'In Progress' },
-      { value: 'PENDING', label: isSpanish ? 'Pendiente' : 'Pending' },
-      { value: 'PARTIAL', label: isSpanish ? 'Pago Parcial' : 'Partially Paid' },
-      { value: 'PAID', label: isSpanish ? 'Pagado' : 'Paid' },
+      { value: 'ALL', label: t('income.allStatuses', 'All Statuses') },
+      { value: 'NOT_STARTED', label: t('income.statusNotStarted', 'Not Started') },
+      { value: 'IN_PROGRESS', label: t('income.statusInProgress', 'In Progress') },
+      { value: 'PENDING', label: t('income.statusPending', 'Pending') },
+      { value: 'PARTIAL', label: t('income.statusPartiallyPaid', 'Partially Paid') },
+      { value: 'PAID', label: t('income.statusPaid', 'Paid') },
     ],
-    [isSpanish],
+    [t],
   );
 
+  const handleInventoryIncomeCreated = (res: CreateInventoryIncomeResponse) => {
+    setPage(1);
+    fetchRecords();
+    if (res?.lowStockAlerts && res.lowStockAlerts.length > 0) {
+      setLowStockAlerts(res.lowStockAlerts);
+    }
+  };
+
+  const getRecordMeta = (rec: IncomeRecordSummary) => {
+    const isInventory = rec.incomeType === 'INVENTORY' || !rec.appointmentId;
+    const patientFullName = `${rec.patient?.firstName || ''} ${rec.patient?.fatherLastName || ''}`.trim();
+    const refNumber = isInventory
+      ? rec.incomeNumber || '—'
+      : rec.appointment?.appointmentNumber || '—';
+    const displayDateRaw = isInventory
+      ? rec.incomeDate || rec.createdAt
+      : rec.appointment?.date || rec.incomeDate || rec.createdAt;
+    const displayDate = displayDateRaw ? String(displayDateRaw).substring(0, 10) : '';
+    const docName = rec.doctor?.name || '—';
+    const docColor = rec.doctor?.colorCode || '#6366f1';
+
+    const isScheduled = !isInventory && rec.appointment?.status === 'SCHEDULED';
+    const balDue = Number(rec.balanceDue || 0);
+    const paid = Number(rec.totalPaid || 0);
+    const grandTotal = Number(rec.grandTotal || 0);
+    const hasCompletedService = Boolean(
+      rec.serviceLines?.some((s) => s.isCompleted) || Number(rec.totalServices || 0) > 0,
+    );
+    const hasProduct = Boolean(
+      (rec.productLines && rec.productLines.length > 0) || Number(rec.totalProducts || 0) > 0,
+    );
+    const hasServiceOrProduct = hasCompletedService || hasProduct || grandTotal > 0;
+
+    const isIncomeInProgress = !isInventory && !isScheduled && !hasServiceOrProduct;
+    const isPaid = hasServiceOrProduct && balDue <= 0 && (paid > 0 || grandTotal > 0);
+    const isPartial = hasServiceOrProduct && paid > 0 && balDue > 0;
+
+    const statusLabel = isScheduled
+      ? t('income.statusNotStarted', 'Not Started')
+      : isIncomeInProgress
+      ? t('income.statusInProgress', 'In Progress')
+      : isPaid
+      ? t('income.statusPaid', 'Paid')
+      : isPartial
+      ? t('income.statusPartiallyPaid', 'Partially Paid')
+      : t('income.statusUnpaid', 'Pending');
+
+    const statusBadgeClass = isScheduled
+      ? 'badge-secondary'
+      : isIncomeInProgress
+      ? 'badge-info'
+      : isPaid
+      ? 'badge-success'
+      : isPartial
+      ? 'badge-info'
+      : 'badge-warning';
+
+    const detailUrl = isInventory
+      ? `/clinic/income/${rec.id}`
+      : `/clinic/appointments/${rec.appointmentId}/income`;
+
+    return {
+      isInventory,
+      patientFullName,
+      refNumber,
+      displayDate,
+      docName,
+      docColor,
+      isScheduled,
+      balDue,
+      paid,
+      grandTotal,
+      statusLabel,
+      statusBadgeClass,
+      detailUrl,
+      productCount: rec.productLines?.length || 0,
+    };
+  };
+
   return (
-    <div>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       {/* Page Header */}
-      <div style={{ marginBottom: '24px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', marginBottom: '6px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div
-              style={{
-                width: '38px',
-                height: '38px',
-                borderRadius: '10px',
-                backgroundColor: 'rgba(16, 185, 129, 0.12)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#059669',
-              }}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '14px',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+          <div
+            style={{
+              width: '40px',
+              height: '40px',
+              borderRadius: '10px',
+              backgroundColor: 'rgba(16, 185, 129, 0.12)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: '#059669',
+              flexShrink: 0,
+            }}
+          >
+            <DollarSign size={22} />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <h1
+              className="text-lg sm:text-xl md:text-2xl"
+              style={{ fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}
             >
-              <DollarSign size={22} />
-            </div>
-            <div>
-              <h1 style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
-                {t('income.listingTitle', isSpanish ? 'Registros de Ingresos' : 'Income Records')}
-              </h1>
-              <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: 0 }}>
-                {t('income.listingSubtitle', isSpanish ? 'Registro completo de facturación e ingresos asociados a citas médicas' : 'Comprehensive log of all clinic appointment billing and income transactions')}
-              </p>
-            </div>
+              {t('income.listingTitle', 'Income Records')}
+            </h1>
+            <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '2px 0 0' }}>
+              {t(
+                'income.listingSubtitleUpdated',
+                'Comprehensive log of appointment billing and direct inventory income transactions',
+              )}
+            </p>
           </div>
         </div>
+
+        {!isClinicDoctor && (
+          <button
+            type="button"
+            onClick={() => setIsAddIncomeModalOpen(true)}
+            className="btn btn-primary"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              minHeight: '42px',
+              padding: '8px 16px',
+              fontSize: '13.5px',
+              fontWeight: 600,
+              backgroundColor: '#059669',
+            }}
+          >
+            <Plus size={16} />
+            <span>{t('income.addIncome', 'Add Income')}</span>
+          </button>
+        )}
       </div>
 
       {/* Filter Toolbar */}
@@ -219,7 +320,6 @@ export const ClinicIncomePage: React.FC = () => {
         className="card"
         style={{
           padding: '16px',
-          marginBottom: '20px',
           display: 'flex',
           flexDirection: 'column',
           gap: '12px',
@@ -228,7 +328,7 @@ export const ClinicIncomePage: React.FC = () => {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
             gap: '12px',
             alignItems: 'center',
           }}
@@ -253,8 +353,24 @@ export const ClinicIncomePage: React.FC = () => {
                 setSearch(e.target.value);
                 setPage(1);
               }}
-              placeholder={t('income.searchPlaceholder', isSpanish ? 'Buscar paciente o n° de cita...' : 'Search patient or appointment #...')}
-              style={{ paddingLeft: '34px', width: '100%', height: '38px', fontSize: '13px' }}
+              placeholder={t(
+                'income.searchPlaceholderUpdated',
+                'Search patient, ref/appointment #, product, or doctor...',
+              )}
+              style={{ paddingLeft: '34px', width: '100%', minHeight: '40px', fontSize: '13px' }}
+            />
+          </div>
+
+          {/* Income Type Filter */}
+          <div>
+            <SearchableSelect
+              options={incomeTypeOptions}
+              value={incomeTypeFilter}
+              onChange={(val) => {
+                setIncomeTypeFilter(val);
+                setPage(1);
+              }}
+              placeholder={t('income.incomeTypeFilter', 'Income Type')}
             />
           </div>
 
@@ -267,7 +383,7 @@ export const ClinicIncomePage: React.FC = () => {
                 setDoctorFilter(val);
                 setPage(1);
               }}
-              placeholder={t('income.doctorFilter', isSpanish ? 'Doctor' : 'Doctor')}
+              placeholder={t('income.doctorFilter', 'Doctor')}
             />
           </div>
 
@@ -280,7 +396,7 @@ export const ClinicIncomePage: React.FC = () => {
                 setStatusFilter(val);
                 setPage(1);
               }}
-              placeholder={t('income.statusFilter', isSpanish ? 'Estado' : 'Status')}
+              placeholder={t('income.statusFilter', 'Status')}
             />
           </div>
 
@@ -303,20 +419,20 @@ export const ClinicIncomePage: React.FC = () => {
               type="button"
               onClick={handleResetFilters}
               className="btn btn-secondary btn-sm"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', minHeight: '36px' }}
             >
               <RotateCcw size={13} />
-              <span>{isSpanish ? 'Limpiar Filtros' : 'Reset Filters'}</span>
+              <span>{t('income.resetFilters', 'Reset Filters')}</span>
             </button>
           </div>
         )}
       </div>
 
-      {/* Income Records Table */}
+      {/* Income Records List / Table */}
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
         {loading ? (
           <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '14px' }}>
-            {isSpanish ? 'Cargando registros de ingresos...' : 'Loading income records...'}
+            {t('income.loadingRecords', 'Loading income records...')}
           </div>
         ) : records.length === 0 ? (
           <div
@@ -344,91 +460,228 @@ export const ClinicIncomePage: React.FC = () => {
               <Receipt size={24} />
             </div>
             <h3 style={{ fontSize: '15px', fontWeight: 600, color: 'var(--text-heading)', margin: 0 }}>
-              {isSpanish ? 'No se encontraron registros de ingresos' : 'No income records found'}
+              {t('income.noRecordsFound', 'No income records found')}
             </h3>
-            <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: 0, maxWidth: '380px' }}>
+            <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: 0, maxWidth: '400px' }}>
               {hasActiveFilters
-                ? isSpanish
-                  ? 'Intenta ajustar los filtros de búsqueda para ver más resultados.'
-                  : 'Try adjusting your search filters to find more results.'
-                : isSpanish
-                ? 'Los registros de ingresos se crearán automáticamente al programar o iniciar citas médicas.'
-                : 'Income records are generated automatically when appointments are scheduled or started.'}
+                ? t('income.noRecordsFilteredHint', 'Try adjusting your search filters to find more results.')
+                : t(
+                    'income.noRecordsEmptyHint',
+                    'Income records are generated automatically from appointments or can be added directly for inventory purchases.',
+                  )}
             </p>
           </div>
+        ) : isMobile ? (
+          /* Mobile Stacked Card View (< 768px) */
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '12px' }}>
+            {records.map((rec) => {
+              const meta = getRecordMeta(rec);
+              return (
+                <div
+                  key={rec.id}
+                  style={{
+                    padding: '14px',
+                    borderRadius: '10px',
+                    border: '1px solid var(--border-color)',
+                    backgroundColor: 'var(--bg-secondary)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px',
+                  }}
+                >
+                  {/* Top Row: Type Badge & Status Badge */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '8px',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        padding: '3px 9px',
+                        borderRadius: '999px',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        backgroundColor: meta.isInventory
+                          ? 'rgba(16, 185, 129, 0.12)'
+                          : 'rgba(99, 102, 241, 0.12)',
+                        color: meta.isInventory ? '#059669' : '#4f46e5',
+                        border: meta.isInventory
+                          ? '1px solid rgba(16, 185, 129, 0.3)'
+                          : '1px solid rgba(99, 102, 241, 0.3)',
+                      }}
+                    >
+                      {meta.isInventory ? <Package size={12} /> : <Calendar size={12} />}
+                      <span>
+                        {meta.isInventory
+                          ? t('income.typeInventory', 'Inventory Income')
+                          : t('income.typeAppointment', 'Appointment Income')}
+                      </span>
+                    </span>
+
+                    <span
+                      className={`badge ${meta.statusBadgeClass}`}
+                      style={{ fontSize: '11px', padding: '3px 8px', fontWeight: 600 }}
+                    >
+                      {meta.statusLabel}
+                    </span>
+                  </div>
+
+                  {/* Patient + Reference + Doctor */}
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '14px', color: 'var(--text-heading)' }}>
+                      {meta.patientFullName || '—'}
+                    </div>
+                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                      <strong style={{ color: meta.isInventory ? '#059669' : 'var(--primary-600)' }}>
+                        {meta.refNumber}
+                      </strong>
+                      {meta.displayDate && ` • ${meta.displayDate}`}
+                      {meta.isInventory &&
+                        meta.productCount > 0 &&
+                        ` • ${t('income.itemsCountLabel', '{{count}} item(s)', { count: meta.productCount })}`}
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px', fontSize: '12px' }}>
+                      <span
+                        style={{
+                          width: '8px',
+                          height: '8px',
+                          borderRadius: '50%',
+                          backgroundColor: meta.docColor,
+                          display: 'inline-block',
+                        }}
+                      />
+                      <span>{meta.docName}</span>
+                    </div>
+                  </div>
+
+                  {/* Totals Row */}
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(3, 1fr)',
+                      gap: '8px',
+                      padding: '8px 10px',
+                      borderRadius: '8px',
+                      backgroundColor: 'var(--bg-card)',
+                      border: '1px solid var(--border-color)',
+                      fontSize: '12px',
+                    }}
+                  >
+                    <div>
+                      <span style={{ display: 'block', fontSize: '10px', color: 'var(--text-muted)' }}>
+                        {t('income.grandTotal', 'Grand Total')}
+                      </span>
+                      <span style={{ fontFamily: 'monospace', fontWeight: 700 }}>
+                        ${meta.grandTotal.toFixed(2)}
+                      </span>
+                    </div>
+                    <div>
+                      <span style={{ display: 'block', fontSize: '10px', color: 'var(--text-muted)' }}>
+                        {t('income.totalPaid', 'Total Paid')}
+                      </span>
+                      <span style={{ fontFamily: 'monospace', fontWeight: 700, color: 'var(--emerald-600)' }}>
+                        ${meta.paid.toFixed(2)}
+                      </span>
+                    </div>
+                    <div>
+                      <span style={{ display: 'block', fontSize: '10px', color: 'var(--text-muted)' }}>
+                        {t('income.colPendingAmount', 'Pending Amount')}
+                      </span>
+                      <span
+                        style={{
+                          fontFamily: 'monospace',
+                          fontWeight: 700,
+                          color: meta.balDue > 0 ? 'var(--rose-500)' : 'var(--emerald-600)',
+                        }}
+                      >
+                        ${meta.balDue.toFixed(2)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Action Button */}
+                  {meta.isScheduled ? (
+                    <button
+                      type="button"
+                      disabled
+                      className="btn btn-secondary btn-sm"
+                      style={{
+                        width: '100%',
+                        minHeight: '42px',
+                        justifyContent: 'center',
+                        opacity: 0.55,
+                        cursor: 'not-allowed',
+                      }}
+                    >
+                      <DollarSign size={14} />
+                      <span>{t('income.statusNotStarted', 'Not Started')}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => navigate(meta.detailUrl)}
+                      className="btn btn-primary btn-sm"
+                      style={{
+                        width: '100%',
+                        minHeight: '42px',
+                        justifyContent: 'center',
+                        gap: '6px',
+                        fontWeight: 600,
+                      }}
+                    >
+                      <DollarSign size={14} />
+                      <span>{t('income.manageIncome', 'Manage')}</span>
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         ) : (
+          /* Desktop Table View (>= 768px) */
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
               <thead>
                 <tr style={{ backgroundColor: 'var(--bg-secondary)', borderBottom: '1px solid var(--border-color)' }}>
                   <th style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--text-muted)' }}>
-                    {t('income.colPatient', isSpanish ? 'Nombre del Paciente' : 'Patient Name')}
+                    {t('income.colPatient', 'Patient Name')}
                   </th>
                   <th style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--text-muted)' }}>
-                    {t('income.colAppointmentNumber', isSpanish ? 'N° de Cita' : 'Appointment #')}
+                    {t('income.colIncomeType', 'Type')}
                   </th>
                   <th style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--text-muted)' }}>
-                    {t('income.colDoctor', isSpanish ? 'Doctor' : 'Doctor')}
+                    {t('income.colReference', 'Reference / Appointment #')}
+                  </th>
+                  <th style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--text-muted)' }}>
+                    {t('income.colDoctor', 'Doctor')}
                   </th>
                   <th style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--text-muted)', textAlign: 'right' }}>
-                    {t('income.grandTotal', isSpanish ? 'Total General' : 'Grand Total')}
+                    {t('income.grandTotal', 'Grand Total')}
                   </th>
                   <th style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--text-muted)', textAlign: 'right' }}>
-                    {t('income.totalPaid', isSpanish ? 'Total Pagado' : 'Total Paid')}
+                    {t('income.totalPaid', 'Total Paid')}
                   </th>
                   <th style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--text-muted)', textAlign: 'right' }}>
-                    {t('income.colPendingAmount', isSpanish ? 'Monto Pendiente' : 'Pending Amount')}
+                    {t('income.colPendingAmount', 'Pending Amount')}
                   </th>
                   <th style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--text-muted)', textAlign: 'center' }}>
-                    {t('income.colStatus', isSpanish ? 'Estado' : 'Status')}
+                    {t('income.colStatus', 'Status')}
                   </th>
                   <th style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--text-muted)', textAlign: 'right' }}>
-                    {t('income.colActions', isSpanish ? 'Acciones' : 'Actions')}
+                    {t('income.colActions', 'Actions')}
                   </th>
                 </tr>
               </thead>
               <tbody>
                 {records.map((rec) => {
-                  const patientFullName = `${rec.patient?.firstName || ''} ${rec.patient?.fatherLastName || ''}`.trim();
-                  const aptNum = rec.appointment?.appointmentNumber || '—';
-                  const docName = rec.doctor?.name || '—';
-                  const docColor = rec.doctor?.colorCode || '#6366f1';
-                  
-                  const isScheduled = rec.appointment?.status === 'SCHEDULED';
-                  const balDue = Number(rec.balanceDue || 0);
-                  const paid = Number(rec.totalPaid || 0);
-                  const grandTotal = Number(rec.grandTotal || 0);
-                  const hasCompletedService = Boolean(
-                    rec.serviceLines?.some((s) => s.isCompleted) || Number(rec.totalServices || 0) > 0
-                  );
-                  const hasProduct = Boolean(
-                    (rec.productLines && rec.productLines.length > 0) || Number(rec.totalProducts || 0) > 0
-                  );
-                  const hasServiceOrProduct = hasCompletedService || hasProduct || grandTotal > 0;
-
-                  const isIncomeInProgress = !isScheduled && !hasServiceOrProduct;
-                  const isPaid = hasServiceOrProduct && balDue <= 0 && (paid > 0 || grandTotal > 0);
-                  const isPartial = hasServiceOrProduct && paid > 0 && balDue > 0;
-
-                  const statusLabel = isScheduled
-                    ? t('income.statusNotStarted', isSpanish ? 'No iniciada' : 'Not Started')
-                    : isIncomeInProgress
-                    ? t('income.statusInProgress', isSpanish ? 'En progreso' : 'In Progress')
-                    : isPaid
-                    ? t('income.statusPaid', isSpanish ? 'Pagado' : 'Paid')
-                    : isPartial
-                    ? t('income.statusPartiallyPaid', isSpanish ? 'Pago Parcial' : 'Partially Paid')
-                    : t('income.statusUnpaid', isSpanish ? 'Pendiente' : 'Pending');
-
-                  const statusBadgeClass = isScheduled
-                    ? 'badge-secondary'
-                    : isIncomeInProgress
-                    ? 'badge-info'
-                    : isPaid
-                    ? 'badge-success'
-                    : isPartial
-                    ? 'badge-info'
-                    : 'badge-warning';
+                  const meta = getRecordMeta(rec);
 
                   return (
                     <tr
@@ -447,7 +700,7 @@ export const ClinicIncomePage: React.FC = () => {
                       {/* 1. Patient Name */}
                       <td style={{ padding: '14px 16px' }}>
                         <div style={{ fontWeight: 600, color: 'var(--text-heading)' }}>
-                          {patientFullName || '—'}
+                          {meta.patientFullName || '—'}
                         </div>
                         {rec.patient?.recordNumber && (
                           <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>
@@ -456,19 +709,54 @@ export const ClinicIncomePage: React.FC = () => {
                         )}
                       </td>
 
-                      {/* 2. Appointment Number */}
-                      <td style={{ padding: '14px 16px' }}>
-                        <div style={{ fontWeight: 600, color: 'var(--primary-600)' }}>
-                          {aptNum}
-                        </div>
-                        {rec.appointment?.date && (
-                          <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                            {String(rec.appointment.date).substring(0, 10)}
-                          </div>
-                        )}
+                      {/* 2. Income Type Badge */}
+                      <td style={{ padding: '14px 16px', whiteSpace: 'nowrap' }}>
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            padding: '3px 9px',
+                            borderRadius: '999px',
+                            fontSize: '11px',
+                            fontWeight: 700,
+                            backgroundColor: meta.isInventory
+                              ? 'rgba(16, 185, 129, 0.12)'
+                              : 'rgba(99, 102, 241, 0.12)',
+                            color: meta.isInventory ? '#059669' : '#4f46e5',
+                            border: meta.isInventory
+                              ? '1px solid rgba(16, 185, 129, 0.3)'
+                              : '1px solid rgba(99, 102, 241, 0.3)',
+                          }}
+                        >
+                          {meta.isInventory ? <Package size={12} /> : <Calendar size={12} />}
+                          <span>
+                            {meta.isInventory
+                              ? t('income.typeInventory', 'Inventory Income')
+                              : t('income.typeAppointment', 'Appointment Income')}
+                          </span>
+                        </span>
                       </td>
 
-                      {/* 3. Doctor */}
+                      {/* 3. Reference / Appointment Number + Date */}
+                      <td style={{ padding: '14px 16px' }}>
+                        <div
+                          style={{
+                            fontWeight: 600,
+                            color: meta.isInventory ? '#059669' : 'var(--primary-600)',
+                          }}
+                        >
+                          {meta.refNumber}
+                        </div>
+                        <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                          {meta.displayDate}
+                          {meta.isInventory &&
+                            meta.productCount > 0 &&
+                            ` • ${t('income.itemsCountLabel', '{{count}} item(s)', { count: meta.productCount })}`}
+                        </div>
+                      </td>
+
+                      {/* 4. Doctor */}
                       <td style={{ padding: '14px 16px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                           <span
@@ -476,30 +764,30 @@ export const ClinicIncomePage: React.FC = () => {
                               width: '8px',
                               height: '8px',
                               borderRadius: '50%',
-                              backgroundColor: docColor,
+                              backgroundColor: meta.docColor,
                               display: 'inline-block',
                               flexShrink: 0,
                             }}
                           />
-                          <span style={{ fontWeight: 500, color: 'var(--text-body)' }}>{docName}</span>
+                          <span style={{ fontWeight: 500, color: 'var(--text-body)' }}>{meta.docName}</span>
                         </div>
                       </td>
 
-                      {/* 4. Grand Total */}
+                      {/* 5. Grand Total */}
                       <td style={{ padding: '14px 16px', textAlign: 'right', fontFamily: 'monospace', fontWeight: 600 }}>
-                        ${grandTotal.toFixed(2)}
+                        ${meta.grandTotal.toFixed(2)}
                       </td>
 
-                      {/* 5. Total Paid */}
+                      {/* 6. Total Paid */}
                       <td style={{ padding: '14px 16px', textAlign: 'right', fontFamily: 'monospace', color: 'var(--emerald-600)', fontWeight: 600 }}>
-                        ${paid.toFixed(2)}
+                        ${meta.paid.toFixed(2)}
                       </td>
 
-                      {/* 6. Pending Amount (Balance Due) */}
+                      {/* 7. Pending Amount */}
                       <td style={{ padding: '14px 16px', textAlign: 'right', fontFamily: 'monospace' }}>
-                        {balDue > 0 ? (
+                        {meta.balDue > 0 ? (
                           <span style={{ fontWeight: 700, color: 'var(--rose-500)' }}>
-                            ${balDue.toFixed(2)}
+                            ${meta.balDue.toFixed(2)}
                           </span>
                         ) : (
                           <span style={{ color: 'var(--emerald-600)', fontWeight: 500 }}>
@@ -508,25 +796,24 @@ export const ClinicIncomePage: React.FC = () => {
                         )}
                       </td>
 
-                      {/* 7. Status */}
+                      {/* 8. Status */}
                       <td style={{ padding: '14px 16px', textAlign: 'center' }}>
                         <span
-                          className={`badge ${statusBadgeClass}`}
+                          className={`badge ${meta.statusBadgeClass}`}
                           style={{ fontSize: '11px', padding: '3px 8px', fontWeight: 600 }}
                         >
-                          {statusLabel}
+                          {meta.statusLabel}
                         </span>
                       </td>
 
-                      {/* 8. Actions */}
+                      {/* 9. Actions */}
                       <td style={{ padding: '14px 16px', textAlign: 'right' }}>
-                        {rec.appointment?.status === 'SCHEDULED' ? (
+                        {meta.isScheduled ? (
                           <Tooltip
-                            content={
-                              isSpanish
-                                ? 'La cita no ha comenzado. El cobro estará disponible cuando inicie la cita.'
-                                : 'Appointment has not started yet. Billing is available once started.'
-                            }
+                            content={t(
+                              'income.notStartedTooltip',
+                              'Appointment has not started yet. Billing is available once started.',
+                            )}
                           >
                             <span style={{ display: 'inline-flex' }}>
                               <button
@@ -543,19 +830,20 @@ export const ClinicIncomePage: React.FC = () => {
                                   opacity: 0.5,
                                   cursor: 'not-allowed',
                                   pointerEvents: 'none',
+                                  minHeight: '36px',
                                 }}
-                                aria-label={isSpanish ? 'No iniciada' : 'Not Started'}
+                                aria-label={t('income.statusNotStarted', 'Not Started')}
                               >
                                 <DollarSign size={13} />
-                                <span>{isSpanish ? 'No iniciada' : 'Not Started'}</span>
+                                <span>{t('income.statusNotStarted', 'Not Started')}</span>
                               </button>
                             </span>
                           </Tooltip>
                         ) : (
-                          <Tooltip content={isSpanish ? 'Gestionar Ingreso' : 'Manage Income'}>
+                          <Tooltip content={t('income.manageIncomeTooltip', 'Manage Income')}>
                             <button
                               type="button"
-                              onClick={() => navigate(`/clinic/appointments/${rec.appointmentId}/income`)}
+                              onClick={() => navigate(meta.detailUrl)}
                               className="btn btn-primary btn-sm"
                               style={{
                                 display: 'inline-flex',
@@ -564,11 +852,12 @@ export const ClinicIncomePage: React.FC = () => {
                                 padding: '6px 12px',
                                 fontSize: '12px',
                                 fontWeight: 600,
+                                minHeight: '36px',
                               }}
-                              aria-label={isSpanish ? 'Gestionar Ingreso' : 'Manage Income'}
+                              aria-label={t('income.manageIncomeTooltip', 'Manage Income')}
                             >
                               <DollarSign size={13} />
-                              <span>{isSpanish ? 'Gestionar' : 'Manage'}</span>
+                              <span>{t('income.manageIncome', 'Manage')}</span>
                             </button>
                           </Tooltip>
                         )}
@@ -581,7 +870,7 @@ export const ClinicIncomePage: React.FC = () => {
           </div>
         )}
 
-        {/* Mandatory Pagination */}
+        {/* Mandatory Pagination (Rule 11) */}
         {totalCount > 0 && (
           <Pagination
             currentPage={page}
@@ -597,6 +886,105 @@ export const ClinicIncomePage: React.FC = () => {
           />
         )}
       </div>
+
+      {/* Add Inventory Income Modal */}
+      <AddInventoryIncomeModal
+        isOpen={isAddIncomeModalOpen}
+        onClose={() => setIsAddIncomeModalOpen(false)}
+        onCreated={handleInventoryIncomeCreated}
+        initialDoctors={doctors}
+      />
+
+      {/* Low Stock / Out of Stock Alert Modal after Inventory Sale */}
+      {lowStockAlerts.length > 0 && (
+        <div className="modal-backdrop" style={{ zIndex: 1100 }}>
+          <div className="modal-content" style={{ maxWidth: '480px', width: '95%' }}>
+            <div className="modal-header" style={{ borderBottom: '1px solid var(--border-color)' }}>
+              <h3
+                style={{
+                  margin: 0,
+                  fontSize: '16px',
+                  fontWeight: 700,
+                  color: lowStockAlerts.some((a) => a.isOutOfStock) ? '#dc2626' : '#d97706',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                }}
+              >
+                <AlertTriangle size={20} />
+                <span>
+                  {lowStockAlerts.some((a) => a.isOutOfStock)
+                    ? t('income.outOfStockTitle', 'Product Out of Stock')
+                    : t('income.minStockAlertTitle', 'Low Stock Alert')}
+                </span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setLowStockAlerts([])}
+                className="btn-icon"
+                style={{ border: 'none', background: 'none', cursor: 'pointer', minWidth: '36px', minHeight: '36px' }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="modal-body" style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <p style={{ fontSize: '13px', color: 'var(--text-body)', margin: 0, lineHeight: 1.5 }}>
+                {t(
+                  'income.minStockAlertMsg',
+                  'Adding this product reduced inventory to or below the configured minimum quantity threshold. Please plan a restock purchase order.',
+                )}
+              </p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {lowStockAlerts.map((alertItem, idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: '8px',
+                      backgroundColor: 'var(--bg-secondary)',
+                      border: '1px solid var(--border-color)',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '8px',
+                      fontSize: '12.5px',
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontWeight: 700, color: 'var(--text-heading)' }}>
+                        {alertItem.productName}
+                      </div>
+                      <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                        {t('income.configuredMinStockLabel', 'Configured Min. Stock')}: {alertItem.minQuantity}
+                      </div>
+                    </div>
+                    <div style={{ textAlign: 'right' }}>
+                      <div
+                        style={{
+                          fontWeight: 700,
+                          color: alertItem.isOutOfStock ? '#dc2626' : '#d97706',
+                        }}
+                      >
+                        {t('income.remainingStockLabel', 'Remaining Stock')}: {alertItem.remainingStock}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="modal-footer" style={{ padding: '12px 20px', display: 'flex', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                onClick={() => setLowStockAlerts([])}
+                className="btn btn-primary btn-sm"
+                style={{ minHeight: '40px', minWidth: '100px' }}
+              >
+                {t('income.alertUnderstood', 'Understood')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -14,6 +14,7 @@ import {
   AddProductLineDto,
   UpdateProductLineDto,
   AddIncomePaymentDto,
+  CreateInventoryIncomeDto,
 } from './dto';
 import { Prisma } from '@prisma/client';
 
@@ -24,17 +25,42 @@ export class IncomeService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * Helper to ensure appointment is in progress (active) before mutating service/product lines.
-   * - If appointment is SCHEDULED (not started yet): cannot manage services, products, or record payments.
-   * - If appointment is SCHEDULED (not started yet): cannot manage services, products, or record payments.
-   * - If appointment is COMPLETED / CANCELLED: cannot manage services or products.
+   * Helper to ensure record is active/editable before mutating service/product lines.
+   * - For APPOINTMENT income:
+   *   - SCHEDULED: cannot manage services, products, or record payments.
+   *   - COMPLETED / CANCELLED: cannot manage services or products.
+   * - For INVENTORY income:
+   *   - Service lines are disallowed.
+   *   - CANCELLED / FINALIZED: cannot add, modify, or delete products.
    */
-  private async assertAppointmentActive(incomeRecordId: string, tenantId: string) {
+  private async assertAppointmentActive(
+    incomeRecordId: string,
+    tenantId: string,
+    options?: { forServiceLine?: boolean },
+  ) {
     const record = await this.prisma.incomeRecord.findFirst({
       where: { id: incomeRecordId, tenantId },
       include: { appointment: { select: { status: true } } },
     });
     if (!record) throw new NotFoundException('Income record not found');
+
+    if ((record as any).incomeType === 'INVENTORY' || !record.appointmentId) {
+      if (options?.forServiceLine) {
+        throw new BadRequestException(
+          'Service lines cannot be added or modified on an Inventory Income record.',
+        );
+      }
+      if (record.status === 'CANCELLED') {
+        throw new ForbiddenException('Cannot modify products for a cancelled income record.');
+      }
+      if (record.status === 'FINALIZED') {
+        throw new ForbiddenException(
+          'Cannot add, modify, or delete products on a finalized income record. Only payment settlements are permitted.',
+        );
+      }
+      return record;
+    }
+
     const aptStatus = record.appointment?.status;
 
     if (aptStatus === 'SCHEDULED') {
@@ -54,8 +80,9 @@ export class IncomeService {
   }
 
   /**
-   * Helper to ensure appointment is at least started before processing payments.
-   * Payments are only allowed when appointment is IN_PROGRESS or COMPLETED (not SCHEDULED or CANCELLED).
+   * Helper to ensure payments are permitted for this income record.
+   * - APPOINTMENT: allowed when appointment is IN_PROGRESS or COMPLETED (not SCHEDULED or CANCELLED).
+   * - INVENTORY: allowed whenever record is not CANCELLED.
    */
   private async assertPaymentAllowed(incomeRecordId: string, tenantId: string) {
     const record = await this.prisma.incomeRecord.findFirst({
@@ -63,6 +90,14 @@ export class IncomeService {
       include: { appointment: { select: { status: true } } },
     });
     if (!record) throw new NotFoundException('Income record not found');
+
+    if ((record as any).incomeType === 'INVENTORY' || !record.appointmentId) {
+      if (record.status === 'CANCELLED') {
+        throw new ForbiddenException('Cannot record payments for a cancelled income record.');
+      }
+      return record;
+    }
+
     const aptStatus = record.appointment?.status;
 
     if (aptStatus === 'SCHEDULED') {
@@ -74,6 +109,151 @@ export class IncomeService {
       throw new ForbiddenException('Cannot record payments for a cancelled appointment.');
     }
     return record;
+  }
+
+  /**
+   * Normalizes a YYYY-MM-DD string or Date to UTC noon to prevent timezone date shifts
+   */
+  private normalizeDateToUtcNoon(dateInput?: string | Date | null): Date {
+    if (!dateInput) {
+      const now = new Date();
+      return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 12, 0, 0, 0));
+    }
+
+    if (typeof dateInput === 'string') {
+      const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateInput.trim());
+      if (match) {
+        return new Date(
+          Date.UTC(parseInt(match[1], 10), parseInt(match[2], 10) - 1, parseInt(match[3], 10), 12, 0, 0, 0),
+        );
+      }
+      const parsed = new Date(dateInput);
+      if (!isNaN(parsed.getTime())) {
+        return new Date(
+          Date.UTC(parsed.getUTCFullYear(), parsed.getUTCMonth(), parsed.getUTCDate(), 12, 0, 0, 0),
+        );
+      }
+      throw new BadRequestException(`Invalid date format: ${dateInput}`);
+    }
+
+    return new Date(
+      Date.UTC(dateInput.getUTCFullYear(), dateInput.getUTCMonth(), dateInput.getUTCDate(), 12, 0, 0, 0),
+    );
+  }
+
+  /**
+   * Generate sequential yearly income reference number (e.g. INC-2026-0001)
+   */
+  private async generateIncomeNumber(
+    tenantId: string,
+    client: Prisma.TransactionClient | PrismaService = this.prisma,
+  ): Promise<string> {
+    const currentYear = new Date().getFullYear();
+    const prefix = `INC-${currentYear}-`;
+
+    const lastRecord = await (client as any).incomeRecord.findFirst({
+      where: {
+        tenantId,
+        incomeNumber: { startsWith: prefix },
+      },
+      orderBy: { incomeNumber: 'desc' },
+      select: { incomeNumber: true },
+    });
+
+    let nextSeq = 1;
+    if (lastRecord?.incomeNumber) {
+      const parts = String(lastRecord.incomeNumber).split('-');
+      const numPart = parseInt(parts[2], 10);
+      if (!isNaN(numPart)) {
+        nextSeq = numPart + 1;
+      }
+    }
+
+    return `${prefix}${nextSeq.toString().padStart(4, '0')}`;
+  }
+
+  /**
+   * Resolve Clinic branch ID for actor
+   */
+  private async resolveClinicBranch(
+    actor: AuthenticatedUser,
+    tenantId: string,
+    requestedBranchId?: string,
+    fallbackBranchId?: string | null,
+  ): Promise<string | null> {
+    const isAdmin = await this.isTenantAdmin(actor, tenantId);
+
+    if (isAdmin) {
+      if (requestedBranchId && requestedBranchId !== 'all') {
+        const branch = await this.prisma.branch.findFirst({
+          where: { id: requestedBranchId, tenantId, moduleKey: 'CLINIC' },
+        });
+        if (!branch) {
+          throw new BadRequestException('Selected clinic branch is invalid or does not belong to this organization.');
+        }
+        return branch.id;
+      }
+      if (fallbackBranchId) {
+        return fallbackBranchId;
+      }
+      const firstBranch = await this.prisma.branch.findFirst({
+        where: { tenantId, moduleKey: 'CLINIC', status: 'ACTIVE' },
+        select: { id: true },
+      });
+      return firstBranch?.id || null;
+    }
+
+    const userRole = await this.prisma.userRole.findFirst({
+      where: {
+        userId: actor.id,
+        tenantId,
+        branch: { tenantId, moduleKey: 'CLINIC' },
+      },
+      select: { branchId: true },
+    });
+    if (userRole?.branchId) return userRole.branchId;
+
+    const userBranch = await this.prisma.userBranch.findFirst({
+      where: {
+        userId: actor.id,
+        branch: { tenantId, moduleKey: 'CLINIC' },
+      },
+      select: { branchId: true },
+    });
+    if (userBranch?.branchId) return userBranch.branchId;
+
+    return actor.activeBranchId || fallbackBranchId || null;
+  }
+
+  /**
+   * Check whether actor is restricted strictly to Clinic Doctor role
+   */
+  private async isStrictClinicDoctor(actor: AuthenticatedUser, tenantId: string): Promise<boolean> {
+    if (actor.isSuperAdmin) return false;
+    if (await this.isTenantAdmin(actor, tenantId)) return false;
+
+    const roles = actor.roles || [];
+    const hasOperationalRole = roles.some((r) => {
+      const lower = r.toLowerCase().replace(/_/g, '-');
+      return lower.includes('clinic-admin') || lower.includes('clinic admin') || lower.includes('clinic-staff') || lower.includes('clinic staff');
+    });
+    if (hasOperationalRole) return false;
+
+    const isDoc = roles.some((r) => {
+      const lower = r.toLowerCase().replace(/_/g, '-');
+      return lower === 'doctor' || lower.includes('clinic-doctor') || lower.includes('clinic doctor');
+    });
+    if (isDoc) return true;
+
+    const dbRoles = await this.prisma.userRole.findMany({
+      where: { userId: actor.id, tenantId },
+      include: { role: { select: { slug: true } } },
+    });
+    const slugs = dbRoles.map((ur) => ur.role?.slug || '');
+    if (slugs.some((s) => ['clinic-admin', 'clinic-staff', 'tenant-admin'].includes(s))) {
+      return false;
+    }
+    return slugs.some((s) => ['clinic-doctor', 'doctor', 'dentist'].includes(s));
   }
 
   /**
@@ -168,18 +348,21 @@ export class IncomeService {
   /**
    * Helper to update line payment statuses accurately based on received payments and completion
    */
-  async updatePaymentStatuses(incomeRecordId: string): Promise<void> {
-    const serviceLines = await this.prisma.incomeServiceLine.findMany({
+  async updatePaymentStatuses(
+    incomeRecordId: string,
+    client: Prisma.TransactionClient | PrismaService = this.prisma,
+  ): Promise<void> {
+    const serviceLines = await client.incomeServiceLine.findMany({
       where: { incomeRecordId },
       orderBy: { createdAt: 'asc' },
     });
 
-    const productLines = await this.prisma.incomeProductLine.findMany({
+    const productLines = await client.incomeProductLine.findMany({
       where: { incomeRecordId },
       orderBy: { createdAt: 'asc' },
     });
 
-    const payments = await this.prisma.incomePayment.findMany({
+    const payments = await client.incomePayment.findMany({
       where: { incomeRecordId },
     });
 
@@ -204,7 +387,7 @@ export class IncomeService {
       const cost = Number(prod.lineTotal);
       if (remainingProdFunds >= cost) {
         remainingProdFunds -= cost;
-        await this.prisma.incomeProductLine.update({
+        await client.incomeProductLine.update({
           where: { id: prod.id },
           data: { paymentStatus: 'PAID' },
         });
@@ -212,12 +395,12 @@ export class IncomeService {
         const fromBoth = cost - remainingProdFunds;
         remainingProdFunds = 0;
         bothPaymentPool -= fromBoth;
-        await this.prisma.incomeProductLine.update({
+        await client.incomeProductLine.update({
           where: { id: prod.id },
           data: { paymentStatus: 'PAID' },
         });
       } else {
-        await this.prisma.incomeProductLine.update({
+        await client.incomeProductLine.update({
           where: { id: prod.id },
           data: { paymentStatus: 'PENDING' },
         });
@@ -230,7 +413,7 @@ export class IncomeService {
       // Uncompleted services cannot be paid
       if (!line.isCompleted) {
         if (line.paymentStatus !== 'PENDING') {
-          await this.prisma.incomeServiceLine.update({
+          await client.incomeServiceLine.update({
             where: { id: line.id },
             data: { paymentStatus: 'PENDING' },
           });
@@ -241,12 +424,12 @@ export class IncomeService {
       const cost = Number(line.lineTotal);
       if (remainingSvcFunds >= cost) {
         remainingSvcFunds -= cost;
-        await this.prisma.incomeServiceLine.update({
+        await client.incomeServiceLine.update({
           where: { id: line.id },
           data: { paymentStatus: 'PAID' },
         });
       } else {
-        await this.prisma.incomeServiceLine.update({
+        await client.incomeServiceLine.update({
           where: { id: line.id },
           data: { paymentStatus: 'PENDING' },
         });
@@ -298,41 +481,76 @@ export class IncomeService {
     const skip = (page - 1) * limit;
 
     const where: Prisma.IncomeRecordWhereInput = { tenantId };
-    const appointmentWhere: Prisma.AppointmentWhereInput = {};
+    const andConditions: Prisma.IncomeRecordWhereInput[] = [];
 
-    if (query.branchId) {
+    const isAdmin = await this.isTenantAdmin(actor, tenantId);
+    if (query.branchId && query.branchId !== 'all') {
       where.branchId = query.branchId;
+    } else if (!isAdmin) {
+      const actorBranchId = await this.resolveClinicBranch(actor, tenantId);
+      if (actorBranchId) {
+        where.branchId = actorBranchId;
+      }
     }
 
     if (query.doctorId && query.doctorId !== 'ALL') {
       where.doctorId = query.doctorId;
     }
 
+    if (query.incomeType && query.incomeType !== 'ALL') {
+      if (query.incomeType === 'APPOINTMENT' || query.incomeType === 'INVENTORY') {
+        (where as any).incomeType = query.incomeType;
+      }
+    }
+
     if (query.status && query.status !== 'ALL') {
       if (query.status === 'NOT_STARTED') {
-        appointmentWhere.status = 'SCHEDULED';
+        andConditions.push({
+          incomeType: 'APPOINTMENT' as any,
+          appointment: { status: 'SCHEDULED' },
+        });
       } else if (query.status === 'IN_PROGRESS') {
-        appointmentWhere.status = { not: 'SCHEDULED' };
-        where.serviceLines = { none: { isCompleted: true } };
-        where.productLines = { none: {} };
-        where.totalPaid = { equals: 0 };
-        where.grandTotal = { equals: 0 };
+        andConditions.push({
+          incomeType: 'APPOINTMENT' as any,
+          appointment: { status: { not: 'SCHEDULED' } },
+          serviceLines: { none: { isCompleted: true } },
+          productLines: { none: {} },
+          totalPaid: { equals: 0 },
+          grandTotal: { equals: 0 },
+        });
       } else if (query.status === 'PAID') {
-        appointmentWhere.status = { not: 'SCHEDULED' };
-        where.totalPaid = { gt: 0 };
-        where.balanceDue = { lte: 0 };
+        andConditions.push({
+          OR: [
+            { incomeType: 'INVENTORY' as any },
+            { appointment: { status: { not: 'SCHEDULED' } } },
+          ],
+          totalPaid: { gt: 0 },
+          balanceDue: { lte: 0 },
+        });
       } else if (query.status === 'PARTIAL') {
-        appointmentWhere.status = { not: 'SCHEDULED' };
-        where.totalPaid = { gt: 0 };
-        where.balanceDue = { gt: 0 };
+        andConditions.push({
+          OR: [
+            { incomeType: 'INVENTORY' as any },
+            { appointment: { status: { not: 'SCHEDULED' } } },
+          ],
+          totalPaid: { gt: 0 },
+          balanceDue: { gt: 0 },
+        });
       } else if (query.status === 'PENDING') {
-        appointmentWhere.status = { not: 'SCHEDULED' };
-        where.totalPaid = { equals: 0 };
-        where.OR = [
-          { grandTotal: { gt: 0 } },
-          { serviceLines: { some: { isCompleted: true } } },
-          { productLines: { some: {} } },
-        ];
+        andConditions.push({
+          OR: [
+            { incomeType: 'INVENTORY' as any },
+            { appointment: { status: { not: 'SCHEDULED' } } },
+          ],
+          totalPaid: { equals: 0 },
+        });
+        andConditions.push({
+          OR: [
+            { grandTotal: { gt: 0 } },
+            { serviceLines: { some: { isCompleted: true } } },
+            { productLines: { some: {} } },
+          ],
+        });
       } else {
         where.status = query.status;
       }
@@ -346,22 +564,31 @@ export class IncomeService {
       if (query.endDate) {
         dateFilter.lte = new Date(query.endDate + 'T23:59:59Z');
       }
-      appointmentWhere.date = dateFilter;
-    }
-
-    if (Object.keys(appointmentWhere).length > 0) {
-      where.appointment = appointmentWhere;
+      andConditions.push({
+        OR: [
+          { incomeType: 'APPOINTMENT' as any, appointment: { date: dateFilter } },
+          { incomeType: 'INVENTORY' as any, incomeDate: dateFilter },
+        ],
+      });
     }
 
     if (query.search?.trim()) {
       const q = query.search.trim();
-      where.OR = [
-        { appointment: { appointmentNumber: { contains: q, mode: 'insensitive' } } },
-        { patient: { firstName: { contains: q, mode: 'insensitive' } } },
-        { patient: { fatherLastName: { contains: q, mode: 'insensitive' } } },
-        { patient: { recordNumber: { contains: q, mode: 'insensitive' } } },
-        { doctor: { name: { contains: q, mode: 'insensitive' } } },
-      ];
+      andConditions.push({
+        OR: [
+          { incomeNumber: { contains: q, mode: 'insensitive' } } as any,
+          { appointment: { appointmentNumber: { contains: q, mode: 'insensitive' } } },
+          { patient: { firstName: { contains: q, mode: 'insensitive' } } },
+          { patient: { fatherLastName: { contains: q, mode: 'insensitive' } } },
+          { patient: { recordNumber: { contains: q, mode: 'insensitive' } } },
+          { doctor: { name: { contains: q, mode: 'insensitive' } } },
+          { productLines: { some: { productName: { contains: q, mode: 'insensitive' } } } },
+        ],
+      });
+    }
+
+    if (andConditions.length > 0) {
+      where.AND = andConditions;
     }
 
     const [total, records] = await Promise.all([
@@ -392,6 +619,8 @@ export class IncomeService {
           productLines: {
             select: {
               id: true,
+              productName: true,
+              quantity: true,
             },
           },
           patient: {
@@ -428,6 +657,359 @@ export class IncomeService {
       page,
       limit,
       totalPages: Math.ceil(total / limit) || 1,
+    };
+  }
+
+  /**
+   * Create a direct Inventory Income record without linking an appointment
+   */
+  async createInventoryIncome(
+    dto: CreateInventoryIncomeDto,
+    tenantId: string,
+    actor: AuthenticatedUser,
+  ) {
+    if (!tenantId) throw new BadRequestException('Tenant ID is required');
+
+    if (await this.isStrictClinicDoctor(actor, tenantId)) {
+      throw new ForbiddenException('Clinic Doctors do not have permission to create direct Inventory Income records.');
+    }
+
+    if (!dto.items || dto.items.length === 0) {
+      throw new BadRequestException('At least one inventory item is required.');
+    }
+
+    // Validate patient
+    const patient = await this.prisma.patient.findFirst({
+      where: { id: dto.patientId, tenantId },
+      select: {
+        id: true,
+        firstName: true,
+        fatherLastName: true,
+        recordNumber: true,
+        branchId: true,
+      },
+    });
+    if (!patient) {
+      throw new NotFoundException('Selected patient not found in this organization.');
+    }
+
+    // Validate doctor
+    const doctor = await this.prisma.user.findFirst({
+      where: {
+        id: dto.doctorId,
+        memberships: { some: { tenantId } },
+      },
+      select: { id: true, name: true },
+    });
+    if (!doctor) {
+      throw new NotFoundException('Selected doctor not found in this organization.');
+    }
+
+    // Aggregate quantities per inventoryItemId to protect against duplicate line stock bypass
+    const consolidatedItems = new Map<
+      string,
+      { inventoryItemId: string; quantity: number; unitPrice?: number }
+    >();
+    for (const raw of dto.items) {
+      const qty = Math.floor(Number(raw.quantity) || 0);
+      if (qty < 1) {
+        throw new BadRequestException('Item quantity must be at least 1.');
+      }
+      const existing = consolidatedItems.get(raw.inventoryItemId);
+      if (existing) {
+        existing.quantity += qty;
+        if (raw.unitPrice !== undefined) {
+          existing.unitPrice = Number(raw.unitPrice);
+        }
+      } else {
+        consolidatedItems.set(raw.inventoryItemId, {
+          inventoryItemId: raw.inventoryItemId,
+          quantity: qty,
+          unitPrice: raw.unitPrice !== undefined ? Number(raw.unitPrice) : undefined,
+        });
+      }
+    }
+
+    const itemEntries = Array.from(consolidatedItems.values());
+    const incomeDate = this.normalizeDateToUtcNoon(dto.incomeDate);
+    const isAdmin = await this.isTenantAdmin(actor, tenantId);
+    const resolvedBranchId = await this.resolveClinicBranch(
+      actor,
+      tenantId,
+      dto.branchId,
+      patient.branchId,
+    );
+
+    const lowStockAlerts: Array<{
+      productName: string;
+      quantityAdded: number;
+      remainingStock: number;
+      minQuantity: number;
+      isOutOfStock: boolean;
+    }> = [];
+
+    const createdRecordId = await this.prisma.$transaction(async (tx) => {
+      const incomeNumber = await this.generateIncomeNumber(tenantId, tx);
+
+      // Validate and deduct stock for each inventory item
+      const linePayloads: Array<{
+        inventoryItemId: string;
+        productName: string;
+        quantity: number;
+        unitPrice: number;
+        lineTotal: number;
+        branchId: string;
+      }> = [];
+
+      let totalProducts = 0;
+
+      for (const entry of itemEntries) {
+        const item = await tx.inventoryItem.findFirst({
+          where: { id: entry.inventoryItemId, tenantId },
+        });
+        if (!item) {
+          throw new NotFoundException(`Inventory item '${entry.inventoryItemId}' not found.`);
+        }
+        if (item.moduleKey !== 'CLINIC') {
+          throw new BadRequestException(
+            `Inventory item '${item.name}' does not belong to the Clinic module.`,
+          );
+        }
+        if (item.status === 'DISCONTINUED') {
+          throw new BadRequestException(
+            `Inventory item '${item.name}' is discontinued and cannot be sold.`,
+          );
+        }
+        if (!isAdmin && resolvedBranchId && item.branchId !== resolvedBranchId) {
+          throw new ForbiddenException(
+            `Inventory item '${item.name}' belongs to a different branch.`,
+          );
+        }
+        if (item.quantity < entry.quantity) {
+          throw new BadRequestException(
+            `Insufficient inventory stock for '${item.name}'. Available: ${item.quantity}, Requested: ${entry.quantity}`,
+          );
+        }
+
+        const prevQty = item.quantity;
+        const newQty = prevQty - entry.quantity;
+        const nextStatus =
+          newQty === 0
+            ? 'OUT_OF_STOCK'
+            : newQty <= item.minQuantity
+            ? 'LOW_STOCK'
+            : 'IN_STOCK';
+
+        await tx.inventoryItem.update({
+          where: { id: item.id },
+          data: {
+            quantity: newQty,
+            status: nextStatus,
+          },
+        });
+
+        await tx.inventoryActivity.create({
+          data: {
+            tenantId,
+            itemId: item.id,
+            userId: actor.id,
+            action: 'STOCK_ADJUSTED',
+            quantityChanged: -entry.quantity,
+            previousQuantity: prevQty,
+            newQuantity: newQty,
+            reason: `Sold via Inventory Income ${incomeNumber}`,
+          },
+        });
+
+        if (newQty <= item.minQuantity) {
+          lowStockAlerts.push({
+            productName: item.name,
+            quantityAdded: entry.quantity,
+            remainingStock: newQty,
+            minQuantity: item.minQuantity,
+            isOutOfStock: newQty === 0,
+          });
+        }
+
+        const unitPrice =
+          entry.unitPrice !== undefined ? Number(entry.unitPrice) : Number(item.unitPrice);
+        const lineTotal = unitPrice * entry.quantity;
+        totalProducts += lineTotal;
+
+        linePayloads.push({
+          inventoryItemId: item.id,
+          productName: item.name,
+          quantity: entry.quantity,
+          unitPrice,
+          lineTotal,
+          branchId: item.branchId,
+        });
+      }
+
+      const grandTotal = totalProducts;
+      const effectiveBranchId = resolvedBranchId || linePayloads[0]?.branchId || null;
+
+      // Validate payment details if supplied
+      let payAmount = 0;
+      let advanceUsed = 0;
+      let totalPaid = 0;
+      let paymentMethod: { id: string; name: string; type: string } | null = null;
+      let paymentDate = incomeDate;
+
+      if (dto.payment) {
+        payAmount = Number(dto.payment.amount || 0);
+        advanceUsed = Number(dto.payment.advanceUsed || 0);
+        totalPaid = payAmount + advanceUsed;
+
+        if (totalPaid <= 0) {
+          throw new BadRequestException(
+            'Payment amount or advance applied must be greater than zero when recording a payment.',
+          );
+        }
+
+        if (totalPaid > grandTotal + 0.01) {
+          throw new BadRequestException(
+            `Total payment ($${totalPaid.toFixed(2)}) cannot exceed the inventory total ($${grandTotal.toFixed(2)}).`,
+          );
+        }
+
+        const foundMethod = await tx.paymentMethod.findFirst({
+          where: { id: dto.payment.paymentMethodId, tenantId },
+          select: { id: true, name: true, type: true },
+        });
+        if (!foundMethod) {
+          throw new NotFoundException('Selected payment method not found.');
+        }
+        if (foundMethod.type !== 'INCOME' && foundMethod.type !== 'BOTH') {
+          throw new BadRequestException('Selected payment method is not configured for Income.');
+        }
+        paymentMethod = foundMethod;
+
+        if (advanceUsed > 0) {
+          if (!dto.payment.advancePaymentId) {
+            throw new BadRequestException('Advance payment ID is required when applying an advance.');
+          }
+          const adv = await tx.patientAdvancePayment.findFirst({
+            where: {
+              id: dto.payment.advancePaymentId,
+              tenantId,
+              patientId: patient.id,
+            },
+          });
+          if (!adv) {
+            throw new NotFoundException('Advance payment not found for selected patient.');
+          }
+          const currentAdvBal = Number(adv.balanceRemaining);
+          if (currentAdvBal < advanceUsed) {
+            throw new BadRequestException(
+              `Insufficient advance balance. Available: $${currentAdvBal.toFixed(2)}, Requested: $${advanceUsed.toFixed(2)}`,
+            );
+          }
+          const newAdvBal = currentAdvBal - advanceUsed;
+          await tx.patientAdvancePayment.update({
+            where: { id: adv.id },
+            data: {
+              balanceRemaining: new Prisma.Decimal(newAdvBal.toFixed(2)),
+              status: newAdvBal <= 0 ? 'CONSUMED' : 'PARTIALLY_USED',
+            },
+          });
+        }
+
+        if (dto.payment.paymentDate) {
+          paymentDate = this.normalizeDateToUtcNoon(dto.payment.paymentDate);
+        }
+      }
+
+      const balanceDue = Math.max(0, grandTotal - totalPaid);
+      const recordStatus = balanceDue <= 0 && totalPaid > 0 ? 'FINALIZED' : 'DRAFT';
+
+      const createdRecord = await (tx as any).incomeRecord.create({
+        data: {
+          tenantId,
+          branchId: effectiveBranchId,
+          incomeNumber,
+          incomeType: 'INVENTORY',
+          incomeDate,
+          appointmentId: null,
+          patientId: patient.id,
+          doctorId: doctor.id,
+          status: recordStatus,
+          notes: dto.notes?.trim() || null,
+          totalServices: new Prisma.Decimal('0.00'),
+          totalProducts: new Prisma.Decimal(totalProducts.toFixed(2)),
+          totalDiscount: new Prisma.Decimal('0.00'),
+          grandTotal: new Prisma.Decimal(grandTotal.toFixed(2)),
+          totalPaid: new Prisma.Decimal(totalPaid.toFixed(2)),
+          balanceDue: new Prisma.Decimal(balanceDue.toFixed(2)),
+          createdById: actor.id,
+        },
+      });
+
+      for (const lp of linePayloads) {
+        await tx.incomeProductLine.create({
+          data: {
+            tenantId,
+            incomeRecordId: createdRecord.id,
+            inventoryItemId: lp.inventoryItemId,
+            productName: lp.productName,
+            quantity: lp.quantity,
+            unitPrice: new Prisma.Decimal(lp.unitPrice.toFixed(2)),
+            lineTotal: new Prisma.Decimal(lp.lineTotal.toFixed(2)),
+            paymentStatus: 'PENDING',
+          },
+        });
+      }
+
+      if (paymentMethod && totalPaid > 0) {
+        await tx.incomePayment.create({
+          data: {
+            tenantId,
+            incomeRecordId: createdRecord.id,
+            paymentDate,
+            paymentMethodId: paymentMethod.id,
+            paymentMethodName: paymentMethod.name,
+            amount: new Prisma.Decimal(payAmount.toFixed(2)),
+            advanceUsed: new Prisma.Decimal(advanceUsed.toFixed(2)),
+            advancePaymentId: advanceUsed > 0 ? dto.payment?.advancePaymentId : null,
+            allocation: 'PRODUCTS',
+            notes: dto.payment?.notes?.trim() || null,
+            createdById: actor.id,
+          },
+        });
+      }
+
+      await this.updatePaymentStatuses(createdRecord.id, tx);
+
+      const patientDisplayName = `${patient.firstName} ${patient.fatherLastName || ''}`.trim();
+      await tx.incomeAudit.create({
+        data: {
+          tenantId,
+          incomeRecordId: createdRecord.id,
+          userId: actor.id,
+          action: 'INCOME_RECORD_CREATED',
+          resourceType: 'INCOME_RECORD',
+          resourceId: createdRecord.id,
+          newValues: {
+            incomeType: 'INVENTORY',
+            incomeNumber,
+            patientName: patientDisplayName,
+            doctorName: doctor.name,
+            itemsCount: linePayloads.length,
+            grandTotal,
+            totalPaid,
+            balanceDue,
+          },
+          description: `Created direct Inventory Income ${incomeNumber} for ${patientDisplayName} (${linePayloads.length} item(s), Total: $${grandTotal.toFixed(2)}${totalPaid > 0 ? `, Paid: $${totalPaid.toFixed(2)}` : ''})`,
+        },
+      });
+
+      return createdRecord.id;
+    });
+
+    const fullRecord = await this.findOne(createdRecordId, tenantId);
+    return {
+      record: fullRecord,
+      lowStockAlerts,
     };
   }
 
@@ -522,10 +1104,12 @@ export class IncomeService {
     }
 
     // Create DRAFT IncomeRecord
-    record = await this.prisma.incomeRecord.create({
+    record = await (this.prisma as any).incomeRecord.create({
       data: {
         tenantId,
         branchId: appointment.branchId,
+        incomeType: 'APPOINTMENT',
+        incomeDate: appointment.date,
         appointmentId: appointment.id,
         patientId: appointment.patientId,
         doctorId: appointment.doctorId,
@@ -688,7 +1272,7 @@ export class IncomeService {
     tenantId: string,
     actor: AuthenticatedUser,
   ) {
-    await this.assertAppointmentActive(incomeRecordId, tenantId);
+    await this.assertAppointmentActive(incomeRecordId, tenantId, { forServiceLine: true });
 
     const record = await this.prisma.incomeRecord.findFirst({
       where: { id: incomeRecordId, tenantId },
@@ -768,7 +1352,7 @@ export class IncomeService {
     tenantId: string,
     actor: AuthenticatedUser,
   ) {
-    await this.assertAppointmentActive(incomeRecordId, tenantId);
+    await this.assertAppointmentActive(incomeRecordId, tenantId, { forServiceLine: true });
 
     const line = await this.prisma.incomeServiceLine.findFirst({
       where: { id: lineId, incomeRecordId, tenantId },
@@ -830,7 +1414,7 @@ export class IncomeService {
     tenantId: string,
     actor: AuthenticatedUser,
   ) {
-    await this.assertAppointmentActive(incomeRecordId, tenantId);
+    await this.assertAppointmentActive(incomeRecordId, tenantId, { forServiceLine: true });
 
     const line = await this.prisma.incomeServiceLine.findFirst({
       where: { id: lineId, incomeRecordId, tenantId },
@@ -877,7 +1461,7 @@ export class IncomeService {
     tenantId: string,
     actor: AuthenticatedUser,
   ) {
-    await this.assertAppointmentActive(incomeRecordId, tenantId);
+    await this.assertAppointmentActive(incomeRecordId, tenantId, { forServiceLine: true });
 
     const line = await this.prisma.incomeServiceLine.findFirst({
       where: { id: lineId, incomeRecordId, tenantId },
@@ -927,6 +1511,9 @@ export class IncomeService {
       where: { id: dto.inventoryItemId, tenantId },
     });
     if (!item) throw new NotFoundException('Inventory item not found');
+    if (item.status === 'DISCONTINUED') {
+      throw new BadRequestException(`Inventory item '${item.name}' is discontinued.`);
+    }
 
     const qty = dto.quantity || 1;
     if (item.quantity < qty) {
@@ -960,7 +1547,7 @@ export class IncomeService {
           quantityChanged: -qty,
           previousQuantity: prevQty,
           newQuantity: newQty,
-          reason: `Used for Income Record #${record.id}`,
+          reason: `Used for Income Record #${(record as any).incomeNumber || record.id}`,
         },
       });
 
@@ -1213,7 +1800,7 @@ export class IncomeService {
     const remainingBalanceDue = Number(refreshedRecord?.balanceDue ?? record.balanceDue ?? 0);
 
     if (remainingBalanceDue <= 0) {
-      throw new BadRequestException('There is no remaining balance due on this appointment.');
+      throw new BadRequestException('There is no remaining balance due on this income record.');
     }
 
     if (totalPayment > remainingBalanceDue + 0.01) {
@@ -1251,7 +1838,7 @@ export class IncomeService {
       });
     }
 
-    const paymentDate = dto.paymentDate ? new Date(dto.paymentDate + 'T12:00:00Z') : new Date();
+    const paymentDate = this.normalizeDateToUtcNoon(dto.paymentDate);
 
     const payment = await this.prisma.incomePayment.create({
       data: {
@@ -1269,7 +1856,19 @@ export class IncomeService {
       },
     });
 
-    await this.recalculateTotals(incomeRecordId);
+    const updatedRecord = await this.recalculateTotals(incomeRecordId);
+
+    if (
+      ((record as any).incomeType === 'INVENTORY' || !record.appointmentId) &&
+      Number(updatedRecord?.balanceDue ?? 0) <= 0 &&
+      Number(updatedRecord?.totalPaid ?? 0) > 0 &&
+      record.status !== 'FINALIZED'
+    ) {
+      await this.prisma.incomeRecord.update({
+        where: { id: incomeRecordId },
+        data: { status: 'FINALIZED' },
+      });
+    }
 
     await this.writeAudit(
       tenantId,

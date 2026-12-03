@@ -48,7 +48,7 @@ import {
 } from 'lucide-react';
 
 export const AppointmentIncomePage: React.FC = () => {
-  const { appointmentId } = useParams<{ appointmentId: string }>();
+  const { appointmentId, incomeId } = useParams<{ appointmentId?: string; incomeId?: string }>();
   const navigate = useNavigate();
   const { t, i18n } = useTranslation();
   const isSpanish = i18n.language?.startsWith('es');
@@ -174,15 +174,18 @@ export const AppointmentIncomePage: React.FC = () => {
 
   // Load Record & Associated Metadata
   const loadIncomeDetails = useCallback(async () => {
-    if (!appointmentId) return;
+    if (!appointmentId && !incomeId) return;
     try {
       setLoading(true);
-      const detail = await incomeService.getByAppointment(appointmentId);
+      const detail = incomeId
+        ? await incomeService.getDetails(incomeId)
+        : await incomeService.getByAppointment(appointmentId!);
       setRecord(detail);
 
+      const isDirectInventory = detail?.incomeType === 'INVENTORY' || !detail?.appointmentId;
       if (detail?.id) {
         const [varData, auditData] = await Promise.allSettled([
-          incomeService.getVariance(detail.id),
+          isDirectInventory ? Promise.resolve(null) : incomeService.getVariance(detail.id),
           incomeService.getAudit(detail.id, { page: 1, limit: auditLimit }),
         ]);
         if (varData.status === 'fulfilled') setVariance(varData.value);
@@ -217,7 +220,7 @@ export const AppointmentIncomePage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [appointmentId, isSpanish, toastError, auditLimit]);
+  }, [appointmentId, incomeId, isSpanish, toastError, auditLimit]);
 
   useEffect(() => {
     loadIncomeDetails();
@@ -251,10 +254,10 @@ export const AppointmentIncomePage: React.FC = () => {
   const handleOpenAddProduct = async () => {
     if (!record || !canManageServicesAndProducts) return;
     try {
-      const res = await api.get('/inventory/items', { params: { limit: 100 } });
+      const res = await api.get('/inventory/items', { params: { moduleKey: 'CLINIC', limit: 500 } });
       const items = res.data?.items || [];
       const activeItems = items
-        .filter((it: any) => Number(it.quantity) > 0)
+        .filter((it: any) => it.status !== 'DISCONTINUED' && Number(it.quantity) > 0)
         .map((it: any) => ({
           id: it.id,
           name: it.name,
@@ -310,6 +313,7 @@ export const AppointmentIncomePage: React.FC = () => {
 
       const rawBalanceDue = Math.max(0, Number(record.balanceDue || 0));
       const balDue = rawBalanceDue > 0 ? rawBalanceDue : totalPendingAmount;
+      const isDirectInventory = record.incomeType === 'INVENTORY' || !record.appointmentId;
       setPaymentForm({
         paymentDate: new Date().toISOString().split('T')[0],
         paymentMethodId: validMethods[0]?.id || '',
@@ -317,7 +321,7 @@ export const AppointmentIncomePage: React.FC = () => {
         useAdvance: false,
         advancePaymentId: advances[0]?.id || '',
         advanceUsed: 0,
-        allocation: 'BOTH',
+        allocation: isDirectInventory ? 'PRODUCTS' : 'BOTH',
         notes: '',
       });
       setShowPaymentModal(true);
@@ -729,6 +733,7 @@ export const AppointmentIncomePage: React.FC = () => {
   }
 
   if (!record) {
+    const notFoundBackTarget = incomeId ? '/clinic/income' : '/clinic/appointments';
     return (
       <div className="card" style={{ maxWidth: '600px', margin: '40px auto', padding: '32px', textAlign: 'center' }}>
         <AlertCircle size={44} style={{ color: 'var(--rose-500)', margin: '0 auto 12px' }} />
@@ -736,17 +741,19 @@ export const AppointmentIncomePage: React.FC = () => {
           {isSpanish ? 'Registro no encontrado' : 'Record Not Found'}
         </h2>
         <p style={{ fontSize: '14px', color: 'var(--text-muted)', margin: '0 0 20px' }}>
-          {isSpanish
-            ? 'No se pudo encontrar el registro de ingresos para esta cita.'
-            : 'Could not find the income record associated with this appointment.'}
+          {t('income.recordNotFoundDesc', 'Could not find the requested income record.')}
         </p>
         <button
-          onClick={() => navigate('/clinic/appointments')}
+          onClick={() => navigate(notFoundBackTarget)}
           className="btn btn-primary btn-sm"
           style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', margin: '0 auto' }}
         >
           <ArrowLeft size={16} />
-          <span>{t('income.backToAppointments', 'Back to Appointments')}</span>
+          <span>
+            {incomeId
+              ? t('income.backToIncomeList', 'Back to Income List')
+              : t('income.backToAppointments', 'Back to Appointments')}
+          </span>
         </button>
       </div>
     );
@@ -760,16 +767,31 @@ export const AppointmentIncomePage: React.FC = () => {
     .filter(Boolean)
     .join(' ');
 
-  const isAppointmentScheduled = record.appointment.status === 'SCHEDULED';
-  const isAppointmentInProgress = record.appointment.status === 'IN_PROGRESS';
-  const isAppointmentEnded = record.appointment.status === 'COMPLETED';
-  const isAppointmentCancelled = record.appointment.status === 'CANCELLED';
+  const isInventoryIncome = record.incomeType === 'INVENTORY' || !record.appointment;
+  const backRoute = incomeId || isInventoryIncome ? '/clinic/income' : '/clinic/appointments';
+  const backLabel =
+    incomeId || isInventoryIncome
+      ? t('income.backToIncomeList', 'Back to Income List')
+      : t('income.backToAppointments', 'Back to Appointments');
 
-  // Can manage services and products ONLY when appointment is IN_PROGRESS
-  const canManageServicesAndProducts = isAppointmentInProgress && !isAppointmentEnded && !isAppointmentCancelled;
+  const isAppointmentScheduled = !isInventoryIncome && record.appointment?.status === 'SCHEDULED';
+  const isAppointmentInProgress = !isInventoryIncome && record.appointment?.status === 'IN_PROGRESS';
+  const isAppointmentEnded = !isInventoryIncome && record.appointment?.status === 'COMPLETED';
+  const isAppointmentCancelled = !isInventoryIncome && record.appointment?.status === 'CANCELLED';
 
-  // Can record payments when appointment is IN_PROGRESS or COMPLETED (not SCHEDULED or CANCELLED)
-  const canRecordPayments = (isAppointmentInProgress || isAppointmentEnded) && !isAppointmentCancelled;
+  // Can manage services/products:
+  // - Appointment income: ONLY when appointment is IN_PROGRESS
+  // - Inventory income: products can be managed unless FINALIZED or CANCELLED
+  const canManageServicesAndProducts = isInventoryIncome
+    ? record.status !== 'FINALIZED' && record.status !== 'CANCELLED'
+    : isAppointmentInProgress && !isAppointmentEnded && !isAppointmentCancelled;
+
+  // Can record payments:
+  // - Appointment income: IN_PROGRESS or COMPLETED (not SCHEDULED or CANCELLED)
+  // - Inventory income: whenever not CANCELLED
+  const canRecordPayments = isInventoryIncome
+    ? record.status !== 'CANCELLED'
+    : (isAppointmentInProgress || isAppointmentEnded) && !isAppointmentCancelled;
 
   // Compute Income Financial Status
   const hasCompletedService = Boolean(
@@ -832,13 +854,13 @@ export const AppointmentIncomePage: React.FC = () => {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
-          <Tooltip content={t('income.backToAppointments', 'Back to Appointments')}>
+          <Tooltip content={backLabel}>
             <button
               type="button"
-              onClick={() => navigate('/clinic/appointments')}
+              onClick={() => navigate(backRoute)}
               className="btn btn-secondary btn-icon"
               style={{ marginTop: '2px', flexShrink: 0 }}
-              aria-label={t('income.backToAppointments', 'Back to Appointments')}
+              aria-label={backLabel}
             >
               <ArrowLeft size={16} />
             </button>
@@ -846,8 +868,33 @@ export const AppointmentIncomePage: React.FC = () => {
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
               <h1 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-heading)', margin: 0 }}>
-                {t('income.incomeDetailTitle', 'Appointment Income & Billing')}
+                {isInventoryIncome
+                  ? t('income.inventoryIncomeDetailTitle', 'Inventory Income & Billing')
+                  : t('income.incomeDetailTitle', 'Appointment Income & Billing')}
               </h1>
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  padding: '2px 9px',
+                  borderRadius: '12px',
+                  backgroundColor: isInventoryIncome ? 'rgba(16, 185, 129, 0.12)' : 'rgba(99, 102, 241, 0.12)',
+                  color: isInventoryIncome ? '#059669' : '#4f46e5',
+                  border: isInventoryIncome
+                    ? '1px solid rgba(16, 185, 129, 0.3)'
+                    : '1px solid rgba(99, 102, 241, 0.3)',
+                }}
+              >
+                {isInventoryIncome ? <Package size={12} /> : <Calendar size={12} />}
+                <span>
+                  {isInventoryIncome
+                    ? t('income.typeInventory', 'Inventory Income')
+                    : t('income.typeAppointment', 'Appointment Income')}
+                </span>
+              </span>
               <span
                 style={{
                   fontSize: '11px',
@@ -859,7 +906,7 @@ export const AppointmentIncomePage: React.FC = () => {
                   border: '1px solid var(--border-color)',
                 }}
               >
-                {record.appointment.appointmentNumber}
+                {isInventoryIncome ? record.incomeNumber || 'INC' : record.appointment?.appointmentNumber}
               </span>
 
               {/* ONLY DISPLAY INCOME STATUS BADGE */}
@@ -871,14 +918,19 @@ export const AppointmentIncomePage: React.FC = () => {
               </span>
             </div>
             <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '4px 0 0' }}>
-              {t('income.pageSubtitle', 'Manage appointment revenue, services, products, and collection records')}
+              {isInventoryIncome
+                ? t(
+                    'income.inventoryPageSubtitle',
+                    'Manage direct inventory sales, stock items, and payment collection',
+                  )
+                : t('income.pageSubtitle', 'Manage appointment revenue, services, products, and collection records')}
             </p>
           </div>
         </div>
 
         {/* Action Buttons */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          {isAppointmentInProgress && (
+          {!isInventoryIncome && isAppointmentInProgress && (
             <button
               type="button"
               onClick={() => setShowEndModal(true)}
@@ -948,8 +1000,38 @@ export const AppointmentIncomePage: React.FC = () => {
         </div>
       )}
 
+      {/* Inventory Income Finalized Notice */}
+      {isInventoryIncome && record.status === 'FINALIZED' && (
+        <div
+          style={{
+            padding: '14px 18px',
+            borderRadius: '10px',
+            backgroundColor: 'rgba(16, 185, 129, 0.08)',
+            border: '1px solid rgba(16, 185, 129, 0.3)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '12px',
+            fontSize: '13.5px',
+            color: 'var(--text-heading)',
+          }}
+        >
+          <CheckCircle size={20} style={{ color: '#059669', flexShrink: 0 }} />
+          <div>
+            <strong style={{ display: 'block', marginBottom: '2px' }}>
+              {t('income.inventoryFinalizedNoticeTitle', 'Inventory Income Settled')}
+            </strong>
+            <span>
+              {t(
+                'income.inventoryFinalizedNoticeDesc',
+                'This inventory income record has been fully paid and finalized. Product items can no longer be modified.',
+              )}
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Appointment Ended Lock Notice */}
-      {isAppointmentEnded && (
+      {!isInventoryIncome && isAppointmentEnded && (
         <div
           style={{
             padding: '14px 18px',
@@ -1070,30 +1152,44 @@ export const AppointmentIncomePage: React.FC = () => {
           </div>
           <div>
             <span style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>
-              {t('income.colDate', 'Appointment Date')}
+              {isInventoryIncome
+                ? t('income.transactionDate', 'Transaction Date')
+                : t('income.colDate', 'Appointment Date')}
             </span>
             <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-heading)', marginTop: '2px' }}>
-              {new Date(record.appointment.date).toLocaleDateString()}
+              {new Date(
+                isInventoryIncome
+                  ? record.incomeDate || record.createdAt
+                  : record.appointment?.date || record.createdAt,
+              ).toLocaleDateString()}
             </div>
-            <div
-              style={{
-                fontSize: '12px',
-                color: 'var(--text-muted)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-                marginTop: '2px',
-              }}
-            >
-              <Clock size={13} />
-              <span>
-                {record.appointment.startTime} - {record.appointment.endTime}
-              </span>
-            </div>
+            {isInventoryIncome ? (
+              record.notes && (
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                  {record.notes}
+                </div>
+              )
+            ) : (
+              <div
+                style={{
+                  fontSize: '12px',
+                  color: 'var(--text-muted)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  marginTop: '2px',
+                }}
+              >
+                <Clock size={13} />
+                <span>
+                  {record.appointment?.startTime} - {record.appointment?.endTime}
+                </span>
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Expected Amount */}
+        {/* Expected Amount (Appointment) or Inventory Total (Inventory Income) */}
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
           <div
             style={{
@@ -1112,7 +1208,9 @@ export const AppointmentIncomePage: React.FC = () => {
           </div>
           <div>
             <span style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>
-              {t('income.expectedAmount', 'Expected Amount')}
+              {isInventoryIncome
+                ? t('income.inventoryGrandTotal', 'Inventory Total')
+                : t('income.expectedAmount', 'Expected Amount')}
             </span>
             <div
               style={{
@@ -1123,11 +1221,27 @@ export const AppointmentIncomePage: React.FC = () => {
                 marginTop: '2px',
               }}
             >
-              ${Number(record.appointment.expectedAmount || 0).toFixed(2)}
+              $
+              {Number(
+                isInventoryIncome
+                  ? record.totalProducts || 0
+                  : record.appointment?.expectedAmount || 0,
+              ).toFixed(2)}
             </div>
             <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-              {record.serviceLines.filter((l) => l.isCompleted).length} / {record.serviceLines.length}{' '}
-              {isSpanish ? 'servicios completados' : 'services completed'}
+              {isInventoryIncome ? (
+                <>
+                  {record.productLines.length}{' '}
+                  {record.productLines.length === 1
+                    ? t('income.productItemSingular', 'item')
+                    : t('income.productItemPlural', 'items')}
+                </>
+              ) : (
+                <>
+                  {record.serviceLines.filter((l) => l.isCompleted).length} / {record.serviceLines.length}{' '}
+                  {isSpanish ? 'servicios completados' : 'services completed'}
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -1289,8 +1403,8 @@ export const AppointmentIncomePage: React.FC = () => {
       ) : (
         /* MAIN BILLING & INCOME CONTENT */
         <>
-          {/* Variance Flag Card */}
-          {variance && (
+          {/* Variance Flag Card (Appointment Income Only) */}
+          {!isInventoryIncome && variance && (
             <div
               className="card"
               style={{
@@ -1396,7 +1510,8 @@ export const AppointmentIncomePage: React.FC = () => {
             </div>
           )}
 
-          {/* Section 1: Services Table */}
+          {/* Section 1: Services Table (Appointment Income Only) */}
+          {!isInventoryIncome && (
           <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
             <div
               style={{
@@ -1711,6 +1826,7 @@ export const AppointmentIncomePage: React.FC = () => {
               </table>
             </div>
           </div>
+          )}
 
           {/* Section 2: Products & Inventory Table (Collapsible & Expandable) */}
           <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
@@ -1983,13 +2099,15 @@ export const AppointmentIncomePage: React.FC = () => {
                 {isSpanish ? 'Resumen Financiero' : 'Financial Summary'}
               </h3>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '13px' }}>
-                {/* 1. Pending Services */}
+                {/* 1. Pending Services (Appointment Income Only) */}
+                {!isInventoryIncome && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-muted)' }}>
                   <span>{t('income.pendingServicesTotal', 'Pending Services')}</span>
                   <span style={{ fontFamily: 'monospace', fontWeight: 600, color: 'var(--text-heading)' }}>
                     ${pendingServicesAmount.toFixed(2)}
                   </span>
                 </div>
+                )}
 
                 {/* 2. Pending Products */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-muted)' }}>
@@ -2019,7 +2137,8 @@ export const AppointmentIncomePage: React.FC = () => {
                 {/* Separator line below the Total */}
                 <div style={{ borderTop: '1px solid var(--border-color)', margin: '2px 0' }} />
 
-                {/* 4. Completed Service Amount (Same font size and styling as settled services text) */}
+                {/* 4. Completed Service Amount (Appointment Income Only) */}
+                {!isInventoryIncome && (
                 <div
                   style={{
                     fontSize: '11px',
@@ -2031,6 +2150,7 @@ export const AppointmentIncomePage: React.FC = () => {
                   <span>{t('income.completedServiceAmount', 'Completed Service Amount')}</span>
                   <span style={{ fontFamily: 'monospace' }}>${settledServicesAmount.toFixed(2)}</span>
                 </div>
+                )}
 
                 {/* 5. Completed Product Amount (Same font size and styling as settled services text) */}
                 <div
@@ -3084,6 +3204,7 @@ export const AppointmentIncomePage: React.FC = () => {
                 )}
 
                 {/* Allocation */}
+                {!isInventoryIncome && (
                 <div>
                   <label
                     style={{
@@ -3115,6 +3236,7 @@ export const AppointmentIncomePage: React.FC = () => {
                     ))}
                   </div>
                 </div>
+                )}
 
                 {/* Payment Amount */}
                 <div>
@@ -3286,7 +3408,7 @@ export const AppointmentIncomePage: React.FC = () => {
                       color: 'var(--primary-700, #0f766e)',
                     }}
                   >
-                    #{record.appointment.appointmentNumber}
+                    #{record.appointment?.appointmentNumber || ''}
                   </span>
                 </div>
                 <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>

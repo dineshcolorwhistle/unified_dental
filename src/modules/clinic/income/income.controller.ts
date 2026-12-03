@@ -17,6 +17,7 @@ import {
   AddProductLineDto,
   UpdateProductLineDto,
   AddIncomePaymentDto,
+  CreateInventoryIncomeDto,
 } from './dto';
 import { CurrentUser, AuthenticatedUser } from '../../../shared/common/decorators/current-user.decorator';
 
@@ -33,6 +34,15 @@ export class IncomeController {
     @Query() query: QueryIncomeRecordsDto,
   ) {
     return this.incomeService.findAll(user.activeTenantId, query, user);
+  }
+
+  @Post('inventory')
+  @ApiOperation({ summary: 'Create a direct Inventory Income record without an appointment' })
+  createInventoryIncome(
+    @Body() dto: CreateInventoryIncomeDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.incomeService.createInventoryIncome(dto, user.activeTenantId, user);
   }
 
   @Get('by-appointment/:appointmentId')

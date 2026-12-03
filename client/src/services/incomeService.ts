@@ -1,8 +1,14 @@
 import api from './api';
 
+export type IncomeType = 'APPOINTMENT' | 'INVENTORY';
+
 export interface IncomeRecordSummary {
   id: string;
-  appointmentId: string;
+  incomeNumber?: string | null;
+  incomeType?: IncomeType;
+  incomeDate?: string | null;
+  notes?: string | null;
+  appointmentId?: string | null;
   status: string;
   grandTotal: number | string;
   totalServices: number | string;
@@ -12,8 +18,8 @@ export interface IncomeRecordSummary {
   balanceDue: number | string;
   createdAt: string;
   serviceLines?: Array<{ id: string; isCompleted: boolean }>;
-  productLines?: Array<{ id: string }>;
-  appointment: {
+  productLines?: Array<{ id: string; productName?: string; quantity?: number }>;
+  appointment?: {
     id: string;
     appointmentNumber: string;
     date: string;
@@ -21,7 +27,7 @@ export interface IncomeRecordSummary {
     endTime: string;
     status: string;
     expectedAmount?: number | string | null;
-  };
+  } | null;
   patient: {
     id: string;
     recordNumber: string;
@@ -159,6 +165,7 @@ export interface QueryIncomeParams {
   limit?: number;
   search?: string;
   status?: string;
+  incomeType?: string;
   doctorId?: string;
   branchId?: string;
   startDate?: string;
@@ -167,9 +174,48 @@ export interface QueryIncomeParams {
   sortOrder?: 'asc' | 'desc';
 }
 
+export interface CreateInventoryIncomePayload {
+  patientId: string;
+  doctorId: string;
+  branchId?: string;
+  incomeDate: string;
+  notes?: string;
+  items: Array<{
+    inventoryItemId: string;
+    quantity: number;
+    unitPrice?: number;
+  }>;
+  payment?: {
+    paymentMethodId: string;
+    amount: number;
+    paymentDate?: string;
+    advanceUsed?: number;
+    advancePaymentId?: string;
+    notes?: string;
+  };
+}
+
+export interface CreateInventoryIncomeResponse {
+  record: IncomeRecordDetail;
+  lowStockAlerts: Array<{
+    productName: string;
+    quantityAdded: number;
+    remainingStock: number;
+    minQuantity: number;
+    isOutOfStock: boolean;
+  }>;
+}
+
 export const incomeService = {
   getAll: async (params?: QueryIncomeParams): Promise<IncomeRecordListResponse> => {
     const res = await api.get('/clinic/income', { params });
+    return res.data;
+  },
+
+  createInventoryIncome: async (
+    payload: CreateInventoryIncomePayload,
+  ): Promise<CreateInventoryIncomeResponse> => {
+    const res = await api.post('/clinic/income/inventory', payload);
     return res.data;
   },
 

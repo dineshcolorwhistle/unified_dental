@@ -24,6 +24,10 @@ export class QueryIncomeRecordsDto {
 
   @IsOptional()
   @IsString()
+  incomeType?: string;
+
+  @IsOptional()
+  @IsString()
   doctorId?: string;
 
   @IsOptional()
