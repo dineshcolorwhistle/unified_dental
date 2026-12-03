@@ -29,6 +29,7 @@ import { LabUsersAdminPage } from './pages/lab/LabUsersAdminPage';
 import { LabUsersTechniciansPage } from './pages/lab/LabUsersTechniciansPage';
 import { LabUsersDoctorsPage } from './pages/lab/LabUsersDoctorsPage';
 import { LabWorkOrdersPage } from './pages/lab/LabWorkOrdersPage';
+import { WorkOrderOdontogramPage } from './pages/lab/WorkOrderOdontogramPage';
 import { LabPriorityTasksPage } from './pages/lab/LabPriorityTasksPage';
 import { TechnicianWorkOrdersPage } from './pages/lab/TechnicianWorkOrdersPage';
 import { TechnicianRequestedOrdersPage } from './pages/lab/TechnicianRequestedOrdersPage';
@@ -242,6 +243,7 @@ export const App: React.FC = () => {
                     <Route path="lab/users/technicians" element={<ProtectedRoute blockClinicDoctor><LabUsersTechniciansPage /></ProtectedRoute>} />
                     <Route path="lab/users/doctors" element={<ProtectedRoute blockClinicDoctor><LabUsersDoctorsPage /></ProtectedRoute>} />
                     <Route path="lab/work-orders" element={<ProtectedRoute blockClinicDoctor><LabWorkOrdersPage /></ProtectedRoute>} />
+                    <Route path="lab/work-orders/:workOrderId/odontogram" element={<ProtectedRoute blockClinicDoctor><WorkOrderOdontogramPage /></ProtectedRoute>} />
                     <Route path="lab/tasks" element={<ProtectedRoute blockClinicDoctor><LabPriorityTasksPage /></ProtectedRoute>} />
                     <Route path="lab/work-orders/my" element={<ProtectedRoute blockClinicDoctor><TechnicianWorkOrdersPage /></ProtectedRoute>} />
                     <Route path="lab/work-orders/requested" element={<ProtectedRoute blockClinicDoctor><TechnicianRequestedOrdersPage /></ProtectedRoute>} />

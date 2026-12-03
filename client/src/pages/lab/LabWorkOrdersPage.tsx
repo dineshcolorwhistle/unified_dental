@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   ClipboardList,
   Plus,
@@ -28,6 +29,7 @@ import { useAuth } from '../../core/context/AuthContext';
 import { useNotifications } from '../../core/context/NotificationContext';
 import { SearchableSelect } from '../../components/common/SearchableSelect';
 import { Tooltip } from '../../components/common/Tooltip';
+import { ToothIcon } from '../../components/common/ToothIcon';
 import { Pagination } from '../../components/common/Pagination';
 import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
 import { CalendarView, CalendarEvent } from '../../components/common/CalendarView';
@@ -40,6 +42,7 @@ import { formatDate, formatCurrency } from '../../core/utils/dateUtils';
 import api from '../../services/api';
 
 export const LabWorkOrdersPage: React.FC = () => {
+  const navigate = useNavigate();
   const { t, i18n } = useTranslation();
   const { toast } = useToast();
   const { user, isTenantAdmin, isLabAdmin, isLabTechnician } = useAuth();
@@ -158,11 +161,13 @@ export const LabWorkOrdersPage: React.FC = () => {
     socket.on('work_order:updated', handleRealtimeWorkOrderSync);
     socket.on('work_order:created', handleRealtimeWorkOrderSync);
     socket.on('work_order:process_updated', handleRealtimeWorkOrderSync);
+    socket.on('work_order:odontogram_updated', handleRealtimeWorkOrderSync);
 
     return () => {
       socket.off('work_order:updated', handleRealtimeWorkOrderSync);
       socket.off('work_order:created', handleRealtimeWorkOrderSync);
       socket.off('work_order:process_updated', handleRealtimeWorkOrderSync);
+      socket.off('work_order:odontogram_updated', handleRealtimeWorkOrderSync);
     };
   }, [socket, fetchWorkOrders]);
 
@@ -889,6 +894,48 @@ export const LabWorkOrdersPage: React.FC = () => {
                               <Eye size={14} />
                             </button>
                           </Tooltip>
+
+                          {/* Work Order Odontogram */}
+                          {(() => {
+                            const diagCount = order.odontogram?._count?.diagnostics || 0;
+                            const treatCount = order.odontogram?._count?.treatments || 0;
+                            const hasOdontogramData = Boolean(order.odontogram?.id) && (diagCount + treatCount > 0);
+                            const tooltipText =
+                              diagCount + treatCount > 0
+                                ? t('workOrders.table.odontogramSummaryTooltip', {
+                                    diagnostics: diagCount,
+                                    treatments: treatCount,
+                                  })
+                                : t('workOrders.table.odontogramTooltip');
+                            return (
+                              <Tooltip content={tooltipText}>
+                                <button
+                                  type="button"
+                                  onClick={() => navigate(`/lab/work-orders/${order.id}/odontogram`)}
+                                  className="btn-icon"
+                                  aria-label={t('workOrders.table.odontogramTooltip')}
+                                  style={{
+                                    width: '32px',
+                                    height: '32px',
+                                    borderRadius: '8px',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    border: hasOdontogramData
+                                      ? '1px solid rgba(2, 132, 199, 0.4)'
+                                      : '1px solid var(--border-color)',
+                                    backgroundColor: hasOdontogramData
+                                      ? 'rgba(2, 132, 199, 0.1)'
+                                      : 'var(--bg-surface)',
+                                    color: hasOdontogramData ? '#0284c7' : 'var(--primary-600)',
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  <ToothIcon size={14} />
+                                </button>
+                              </Tooltip>
+                            );
+                          })()}
 
                           {/* Chat Work Order */}
                           {(() => {

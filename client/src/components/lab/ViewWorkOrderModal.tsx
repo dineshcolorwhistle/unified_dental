@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   X,
   ClipboardList,
@@ -45,6 +46,7 @@ import { useToast } from '../../core/context/ToastContext';
 import { useAuth } from '../../core/context/AuthContext';
 import { useNotifications } from '../../core/context/NotificationContext';
 import { Tooltip } from '../common/Tooltip';
+import { ToothIcon } from '../common/ToothIcon';
 import { WorkOrderChatTab } from './WorkOrderChatTab';
 import { EditWorkOrderModal } from './EditWorkOrderModal';
 import { InitiateRepetitionModal } from './InitiateRepetitionModal';
@@ -81,6 +83,7 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
   initialTab,
   onNavigateToEdit,
 }) => {
+  const navigate = useNavigate();
   const { t, i18n } = useTranslation();
   const { toast } = useToast();
   const { user, isTenantAdmin, isLabAdmin } = useAuth();
@@ -782,6 +785,35 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
               >
                 <Repeat size={13} />
                 <span>{t('repetition.initiateBtn', 'Initiate Repetition')}</span>
+              </button>
+            )}
+
+            {currentWO?.id && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  navigate(`/lab/work-orders/${currentWO.id}/odontogram`);
+                }}
+                className="btn btn-secondary"
+                title={t('workOrders.table.odontogramTooltip')}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '6px 12px',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  borderRadius: '8px',
+                  border: '1px solid rgba(2, 132, 199, 0.35)',
+                  backgroundColor: 'rgba(2, 132, 199, 0.08)',
+                  color: '#0284c7',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                <ToothIcon size={13} />
+                <span>{t('nav.odontogram')}</span>
               </button>
             )}
 
@@ -3149,6 +3181,36 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
               >
                 <Repeat size={14} />
                 <span>{t('repetition.initiateBtn', 'Initiate Repetition')}</span>
+              </button>
+            )}
+
+            {currentWO?.id && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  navigate(`/lab/work-orders/${currentWO.id}/odontogram`);
+                }}
+                className="btn btn-secondary"
+                title={t('workOrders.table.odontogramTooltip')}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '8px 14px',
+                  minHeight: '40px',
+                  fontSize: '13px',
+                  fontWeight: 700,
+                  borderRadius: '8px',
+                  border: '1px solid rgba(2, 132, 199, 0.35)',
+                  backgroundColor: 'rgba(2, 132, 199, 0.08)',
+                  color: '#0284c7',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                <ToothIcon size={14} />
+                <span>{t('nav.odontogram')}</span>
               </button>
             )}
 

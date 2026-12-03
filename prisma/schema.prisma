@@ -138,6 +138,9 @@ model Tenant {
   labOdontogramConfigs        LabOdontogramConfig[]
   labOdontogramTreatments     LabOdontogramTreatment[]
   labOdontogramDiagnostics    LabOdontogramDiagnostic[]
+  workOrderOdontograms            WorkOrderOdontogram[]
+  workOrderOdontogramDiagnostics  WorkOrderOdontogramDiagnostic[]
+  workOrderOdontogramTreatments   WorkOrderOdontogramTreatment[]
   patientOdontograms          PatientOdontogram[]
   patientOdontogramDiagnostics PatientOdontogramDiagnostic[]
   patientOdontogramTreatments PatientOdontogramTreatment[]
@@ -265,6 +268,9 @@ model Branch {
   labOdontogramConfigs        LabOdontogramConfig[]
   labOdontogramTreatments     LabOdontogramTreatment[]
   labOdontogramDiagnostics    LabOdontogramDiagnostic[]
+  workOrderOdontograms            WorkOrderOdontogram[]
+  workOrderOdontogramDiagnostics  WorkOrderOdontogramDiagnostic[]
+  workOrderOdontogramTreatments   WorkOrderOdontogramTreatment[]
   patientOdontograms          PatientOdontogram[]
   patientOdontogramDiagnostics PatientOdontogramDiagnostic[]
   patientOdontogramTreatments PatientOdontogramTreatment[]
@@ -332,6 +338,10 @@ model User {
   doctorServices             DoctorService[] @relation("DoctorServices")
   diagnosedOdontograms       PatientOdontogramDiagnostic[]
   createdOdontogramTreatments PatientOdontogramTreatment[]
+  createdWorkOrderOdontograms     WorkOrderOdontogram[]           @relation("WorkOrderOdontogramCreatedBy")
+  updatedWorkOrderOdontograms     WorkOrderOdontogram[]           @relation("WorkOrderOdontogramUpdatedBy")
+  diagnosedWorkOrderOdontograms   WorkOrderOdontogramDiagnostic[]
+  createdWorkOrderTreatments      WorkOrderOdontogramTreatment[]
   patientNotes               PatientNote[] @relation("PatientNoteCreatedBy")
   advancePaymentsAsDoctor    PatientAdvancePayment[] @relation("AdvancePaymentDoctor")
   createdAdvancePayments     PatientAdvancePayment[] @relation("AdvancePaymentCreatedBy")
@@ -860,6 +870,9 @@ model WorkOrder {
   chatMessages   WorkOrderChatMessage[]
   chatReads      WorkOrderChatRead[]
   qrInquiries    QrInquiry[]
+  odontogram            WorkOrderOdontogram?
+  odontogramDiagnostics WorkOrderOdontogramDiagnostic[]
+  odontogramTreatments  WorkOrderOdontogramTreatment[]
 
   @@unique([tenantId, folioNumber])
   @@index([tenantId])
@@ -2092,8 +2105,9 @@ model LabOdontogramTreatment {
   createdAt           DateTime @default(now()) @map("created_at")
   updatedAt           DateTime @updatedAt @map("updated_at")
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  tenant              Tenant                         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch              Branch                         @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  workOrderTreatments WorkOrderOdontogramTreatment[]
 
   @@unique([tenantId, branchId, name])
   @@index([tenantId])
@@ -2113,11 +2127,102 @@ model LabOdontogramDiagnostic {
   createdAt           DateTime @default(now()) @map("created_at")
   updatedAt           DateTime @updatedAt @map("updated_at")
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  tenant               Tenant                          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch               Branch                          @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  workOrderDiagnostics WorkOrderOdontogramDiagnostic[]
 
   @@unique([tenantId, branchId, name])
   @@index([tenantId])
   @@index([tenantId, branchId])
   @@map("lab_odontogram_diagnostics")
+}
+
+// ─── Dental Lab: Work Order Odontogram Records ──────────────
+
+model WorkOrderOdontogram {
+  id          String     @id @default(uuid())
+  tenantId    String     @map("tenant_id")
+  workOrderId String     @unique @map("work_order_id")
+  branchId    String     @map("branch_id")
+  moduleKey   String     @default("LAB") @map("module_key")
+  teethModel  TeethModel @default(ADULT) @map("teeth_model")
+  notes       String?    @db.Text
+  createdById String?    @map("created_by_id")
+  updatedById String?    @map("updated_by_id")
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+
+  tenant      Tenant                          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  workOrder   WorkOrder                       @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  branch      Branch                          @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  createdBy   User?                           @relation("WorkOrderOdontogramCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy   User?                           @relation("WorkOrderOdontogramUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  diagnostics WorkOrderOdontogramDiagnostic[]
+  treatments  WorkOrderOdontogramTreatment[]
+
+  @@index([tenantId])
+  @@index([tenantId, branchId])
+  @@index([workOrderId])
+  @@map("work_order_odontograms")
+}
+
+model WorkOrderOdontogramDiagnostic {
+  id             String   @id @default(uuid())
+  tenantId       String   @map("tenant_id")
+  odontogramId   String   @map("odontogram_id")
+  workOrderId    String   @map("work_order_id")
+  branchId       String   @map("branch_id")
+  toothNumber    Int      @map("tooth_number")
+  surface        String   @default("WHOLE")
+  diagnosticId   String?  @map("diagnostic_id")
+  diagnosticName String   @map("diagnostic_name")
+  color          String   @default("#EF4444")
+  notes          String?  @db.Text
+  diagnosedAt    DateTime @default(now()) @map("diagnosed_at")
+  diagnosedById  String?  @map("diagnosed_by_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  tenant      Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  odontogram  WorkOrderOdontogram      @relation(fields: [odontogramId], references: [id], onDelete: Cascade)
+  workOrder   WorkOrder                @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  branch      Branch                   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  diagnostic  LabOdontogramDiagnostic? @relation(fields: [diagnosticId], references: [id], onDelete: SetNull)
+  diagnosedBy User?                    @relation(fields: [diagnosedById], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([tenantId, workOrderId])
+  @@index([odontogramId])
+  @@index([toothNumber])
+  @@map("work_order_odontogram_diagnostics")
+}
+
+model WorkOrderOdontogramTreatment {
+  id            String   @id @default(uuid())
+  tenantId      String   @map("tenant_id")
+  odontogramId  String   @map("odontogram_id")
+  workOrderId   String   @map("work_order_id")
+  branchId      String   @map("branch_id")
+  toothNumber   Int      @map("tooth_number")
+  surface       String   @default("WHOLE")
+  treatmentId   String?  @map("treatment_id")
+  treatmentName String   @map("treatment_name")
+  color         String   @default("#3B82F6")
+  notes         String?  @db.Text
+  createdById   String?  @map("created_by_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  tenant     Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  odontogram WorkOrderOdontogram     @relation(fields: [odontogramId], references: [id], onDelete: Cascade)
+  workOrder  WorkOrder               @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  branch     Branch                  @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  treatment  LabOdontogramTreatment? @relation(fields: [treatmentId], references: [id], onDelete: SetNull)
+  createdBy  User?                   @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([tenantId, workOrderId])
+  @@index([odontogramId])
+  @@index([toothNumber])
+  @@map("work_order_odontogram_treatments")
 }

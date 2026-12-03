@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Clock,
   Plus,
@@ -18,6 +19,7 @@ import { useTranslation } from 'react-i18next';
 import { useToast } from '../../core/context/ToastContext';
 import { SearchableSelect } from '../../components/common/SearchableSelect';
 import { Tooltip } from '../../components/common/Tooltip';
+import { ToothIcon } from '../../components/common/ToothIcon';
 import { Pagination } from '../../components/common/Pagination';
 import { workOrderService, WorkOrderListItem } from '../../services/workOrderService';
 import { TechnicianCreateWorkOrderModal } from '../../components/lab/TechnicianCreateWorkOrderModal';
@@ -25,6 +27,7 @@ import { ViewWorkOrderModal } from '../../components/lab/ViewWorkOrderModal';
 import { formatDate } from '../../core/utils/dateUtils';
 
 export const TechnicianRequestedOrdersPage: React.FC = () => {
+  const navigate = useNavigate();
   const { t } = useTranslation();
   const { toast } = useToast();
 
@@ -693,31 +696,65 @@ export const TechnicianRequestedOrdersPage: React.FC = () => {
 
                       {/* Actions */}
                       <td style={{ padding: '14px 18px', verticalAlign: 'middle', textAlign: 'right' }}>
-                        <Tooltip
-                          content={t(
-                            'technician.requestedOrders.table.viewDetails',
-                            'View Details',
-                          )}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => setOrderToView(wo)}
-                            className="btn-icon"
-                            style={{
-                              background: 'none',
-                              border: 'none',
-                              color: 'var(--primary-color)',
-                              cursor: 'pointer',
-                              padding: '6px',
-                              borderRadius: '6px',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                            }}
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                          <Tooltip
+                            content={t(
+                              'technician.requestedOrders.table.viewDetails',
+                              'View Details',
+                            )}
                           >
-                            <Eye size={17} />
-                          </button>
-                        </Tooltip>
+                            <button
+                              type="button"
+                              onClick={() => setOrderToView(wo)}
+                              className="btn-icon"
+                              style={{
+                                background: 'none',
+                                border: 'none',
+                                color: 'var(--primary-color)',
+                                cursor: 'pointer',
+                                padding: '6px',
+                                borderRadius: '6px',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                            >
+                              <Eye size={17} />
+                            </button>
+                          </Tooltip>
+
+                          <Tooltip content={t('workOrders.table.odontogramTooltip')}>
+                            <button
+                              type="button"
+                              onClick={() => navigate(`/lab/work-orders/${wo.id}/odontogram`)}
+                              className="btn-icon"
+                              aria-label={t('workOrders.table.odontogramTooltip')}
+                              style={{
+                                background:
+                                  (wo.odontogram?._count?.diagnostics || 0) +
+                                    (wo.odontogram?._count?.treatments || 0) >
+                                  0
+                                    ? 'rgba(2, 132, 199, 0.1)'
+                                    : 'none',
+                                border: 'none',
+                                color:
+                                  (wo.odontogram?._count?.diagnostics || 0) +
+                                    (wo.odontogram?._count?.treatments || 0) >
+                                  0
+                                    ? '#0284c7'
+                                    : 'var(--primary-color)',
+                                cursor: 'pointer',
+                                padding: '6px',
+                                borderRadius: '6px',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                            >
+                              <ToothIcon size={16} />
+                            </button>
+                          </Tooltip>
+                        </div>
                       </td>
                     </tr>
                   );

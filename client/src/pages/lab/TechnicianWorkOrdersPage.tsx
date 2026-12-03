@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   Search,
@@ -26,6 +27,7 @@ import { ViewWorkOrderModal } from '../../components/lab/ViewWorkOrderModal';
 import { TechnicianWorkOrderDetailModal } from '../../components/lab/TechnicianWorkOrderDetailModal';
 import { QrCodeModal } from '../../components/lab/QrCodeModal';
 import { Tooltip } from '../../components/common/Tooltip';
+import { ToothIcon } from '../../components/common/ToothIcon';
 import { Pagination } from '../../components/common/Pagination';
 
 const formatDurationDisplay = (totalSec: number) => {
@@ -35,6 +37,7 @@ const formatDurationDisplay = (totalSec: number) => {
 };
 
 export const TechnicianWorkOrdersPage: React.FC = () => {
+  const navigate = useNavigate();
   const { t } = useTranslation();
   const { toast } = useToast();
 
@@ -123,6 +126,7 @@ export const TechnicianWorkOrdersPage: React.FC = () => {
     socket.on('work_order:process_updated', handleRealtimeWorkOrdersSync);
     socket.on('work_order:assigned', handleRealtimeWorkOrdersSync);
     socket.on('work_order:unassigned', handleRealtimeWorkOrdersSync);
+    socket.on('work_order:odontogram_updated', handleRealtimeWorkOrdersSync);
 
     return () => {
       socket.off('work_order:created', handleRealtimeWorkOrdersSync);
@@ -130,6 +134,7 @@ export const TechnicianWorkOrdersPage: React.FC = () => {
       socket.off('work_order:process_updated', handleRealtimeWorkOrdersSync);
       socket.off('work_order:assigned', handleRealtimeWorkOrdersSync);
       socket.off('work_order:unassigned', handleRealtimeWorkOrdersSync);
+      socket.off('work_order:odontogram_updated', handleRealtimeWorkOrdersSync);
     };
   }, [socket, fetchOrders]);
 
@@ -501,6 +506,46 @@ export const TechnicianWorkOrdersPage: React.FC = () => {
                                 {unread > 9 ? '9+' : unread}
                               </span>
                             )}
+                          </button>
+                        </Tooltip>
+
+                        <Tooltip content={t('workOrders.table.odontogramTooltip')}>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigate(`/lab/work-orders/${order.id}/odontogram`);
+                            }}
+                            aria-label={t('workOrders.table.odontogramTooltip')}
+                            style={{
+                              width: '34px',
+                              height: '34px',
+                              borderRadius: '9px',
+                              border:
+                                (order.odontogram?._count?.diagnostics || 0) +
+                                  (order.odontogram?._count?.treatments || 0) >
+                                0
+                                  ? '1px solid rgba(2, 132, 199, 0.4)'
+                                  : '1px solid var(--border-color)',
+                              backgroundColor:
+                                (order.odontogram?._count?.diagnostics || 0) +
+                                  (order.odontogram?._count?.treatments || 0) >
+                                0
+                                  ? 'rgba(2, 132, 199, 0.1)'
+                                  : 'var(--bg-surface-muted, var(--bg-surface))',
+                              color:
+                                (order.odontogram?._count?.diagnostics || 0) +
+                                  (order.odontogram?._count?.treatments || 0) >
+                                0
+                                  ? '#0284c7'
+                                  : 'var(--text-muted)',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            <ToothIcon size={15} />
                           </button>
                         </Tooltip>
 

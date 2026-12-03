@@ -15,6 +15,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { LabOdontogramService } from './lab-odontogram.service';
 import {
   CreateLabOdontogramItemDto,
+  SaveWorkOrderOdontogramDto,
   UpdateLabOdontogramConfigDto,
   UpdateLabOdontogramItemDto,
 } from './dto';
@@ -190,6 +191,40 @@ export class LabOdontogramController {
       id,
       user.activeTenantId,
       user,
+    );
+  }
+
+  // ─── Work Order Odontogram Endpoints ─────────────────────
+
+  @Get('work-orders/:workOrderId')
+  @ApiOperation({
+    summary: 'Get Work Order odontogram state, branch default teeth model preload, and branch catalogs',
+  })
+  getWorkOrderOdontogram(
+    @Param('workOrderId') workOrderId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.labOdontogramService.getWorkOrderOdontogram(
+      user.activeTenantId,
+      workOrderId,
+      user,
+    );
+  }
+
+  @Post('work-orders/:workOrderId/save')
+  @ApiOperation({
+    summary: 'Save Work Order odontogram teeth model, diagnostics, treatment plan, and clinical notes atomically',
+  })
+  saveWorkOrderOdontogram(
+    @Param('workOrderId') workOrderId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: SaveWorkOrderOdontogramDto,
+  ) {
+    return this.labOdontogramService.saveWorkOrderOdontogram(
+      user.activeTenantId,
+      workOrderId,
+      user,
+      dto,
     );
   }
 }

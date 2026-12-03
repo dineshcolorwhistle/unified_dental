@@ -216,6 +216,15 @@ export interface WorkOrderListItem {
   _count?: {
     notesHistory: number;
   };
+  odontogram?: {
+    id: string;
+    teethModel: 'ADULT' | 'CHILD' | 'COMPLETE';
+    updatedAt?: string;
+    _count?: {
+      diagnostics: number;
+      treatments: number;
+    };
+  } | null;
 }
 
 export interface CreateWorkOrderPayload {

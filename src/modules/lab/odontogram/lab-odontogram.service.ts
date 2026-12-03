@@ -6,11 +6,13 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { TeethModel } from '@prisma/client';
+import { TeethModel, WorkOrderStatus } from '@prisma/client';
 import { PrismaService } from '../../../shared/prisma/prisma.service';
 import { AuthenticatedUser } from '../../../shared/common/decorators/current-user.decorator';
+import { NotificationsGateway } from '../../../core/notifications/notifications.gateway';
 import {
   CreateLabOdontogramItemDto,
+  SaveWorkOrderOdontogramDto,
   UpdateLabOdontogramConfigDto,
   UpdateLabOdontogramItemDto,
 } from './dto';
@@ -21,7 +23,10 @@ export type LabOdontogramCatalogKind = 'treatment' | 'diagnostic';
 export class LabOdontogramService {
   private readonly logger = new Logger(LabOdontogramService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notificationsGateway: NotificationsGateway,
+  ) {}
 
   /**
    * Verify whether the authenticated actor has Tenant Administrator or Super Admin privileges.
@@ -567,5 +572,410 @@ export class LabOdontogramService {
       success: true,
       message: `${label} deleted successfully.`,
     };
+  }
+
+  // ─── Work Order Odontogram Endpoints ─────────────────────
+
+  /**
+   * Verify whether the authenticated actor is a Lab Technician (not Tenant/Lab Admin).
+   */
+  private async isLabTechnicianUser(actor: AuthenticatedUser, tenantId: string): Promise<boolean> {
+    const hasTechRole = actor.roles?.some((r: string) => {
+      const lower = r.toLowerCase();
+      return (
+        lower === 'lab technician' ||
+        lower === 'technician' ||
+        lower === 'lab-technician' ||
+        lower.includes('technician')
+      );
+    });
+    if (hasTechRole) return true;
+
+    const userRole = await this.prisma.userRole.findFirst({
+      where: {
+        userId: actor.id,
+        tenantId,
+        role: { slug: 'lab-technician' },
+      },
+    });
+
+    return Boolean(userRole);
+  }
+
+  /**
+   * Resolve a LAB Work Order and verify the actor's tenant, branch, and role access.
+   */
+  private async resolveAccessibleWorkOrder(
+    tenantId: string,
+    actor: AuthenticatedUser,
+    workOrderId: string,
+  ) {
+    const isTenantAdmin = await this.isTenantAdminUser(actor, tenantId);
+    const isLabAdmin = isTenantAdmin ? false : await this.isLabAdminUser(actor, tenantId);
+    const isLabTechnician =
+      !isTenantAdmin && !isLabAdmin ? await this.isLabTechnicianUser(actor, tenantId) : false;
+
+    if (!isTenantAdmin && !isLabAdmin && !isLabTechnician) {
+      throw new ForbiddenException(
+        'You do not have permission to access Dental Lab Work Order odontograms.',
+      );
+    }
+
+    const workOrder = await this.prisma.workOrder.findFirst({
+      where: { id: workOrderId, tenantId, moduleKey: 'LAB' },
+      select: {
+        id: true,
+        tenantId: true,
+        branchId: true,
+        moduleKey: true,
+        folioNumber: true,
+        patient: true,
+        status: true,
+        createdById: true,
+        doctor: {
+          select: { id: true, name: true, clinicName: true },
+        },
+        prosthesisType: {
+          select: { id: true, name: true },
+        },
+        branch: {
+          select: { id: true, name: true, code: true },
+        },
+        processes: {
+          select: { technicianId: true },
+        },
+      },
+    });
+
+    if (!workOrder) {
+      throw new NotFoundException(`Work Order with ID "${workOrderId}" was not found.`);
+    }
+
+    if (isLabAdmin) {
+      const assignedBranchId = await this.resolveScopedLabBranch(actor, tenantId, false);
+      if (workOrder.branchId !== assignedBranchId) {
+        throw new ForbiddenException(
+          'You do not have permission to access Work Order odontograms outside your assigned branch.',
+        );
+      }
+    } else if (isLabTechnician) {
+      const techRole = await this.prisma.userRole.findFirst({
+        where: {
+          userId: actor.id,
+          tenantId,
+          role: { slug: 'lab-technician' },
+        },
+        select: { branchId: true },
+      });
+
+      let techBranchId = techRole?.branchId || null;
+      if (!techBranchId) {
+        const userBranch = await this.prisma.userBranch.findFirst({
+          where: {
+            userId: actor.id,
+            branch: { tenantId, moduleKey: 'LAB', status: 'ACTIVE' },
+          },
+          select: { branchId: true },
+        });
+        techBranchId = userBranch?.branchId || null;
+      }
+
+      if (techBranchId && workOrder.branchId !== techBranchId) {
+        throw new ForbiddenException(
+          'You do not have permission to access Work Order odontograms outside your assigned branch.',
+        );
+      }
+
+      const isCreator = workOrder.createdById === actor.id;
+      const isAssignedTech = workOrder.processes.some((p) => p.technicianId === actor.id);
+      if (!isCreator && !isAssignedTech) {
+        throw new ForbiddenException(
+          'You do not have permission to view this Work Order odontogram.',
+        );
+      }
+    }
+
+    const { processes: _processes, ...workOrderSummary } = workOrder;
+
+    return {
+      workOrder: workOrderSummary,
+      isTenantAdmin,
+      isLabAdmin,
+      isLabTechnician,
+    };
+  }
+
+  /**
+   * Fetch Lab branch config (preload default model), catalogs, and WO-scoped odontogram state.
+   */
+  async getWorkOrderOdontogram(
+    tenantId: string,
+    workOrderId: string,
+    actor: AuthenticatedUser,
+  ) {
+    const { workOrder, isTenantAdmin, isLabAdmin } = await this.resolveAccessibleWorkOrder(
+      tenantId,
+      actor,
+      workOrderId,
+    );
+
+    const [savedConfig, catalogDiagnostics, catalogTreatments, odontogram] = await Promise.all([
+      this.prisma.labOdontogramConfig.findUnique({
+        where: {
+          tenantId_branchId: { tenantId, branchId: workOrder.branchId },
+        },
+        include: {
+          branch: { select: { id: true, name: true, code: true } },
+        },
+      }),
+      this.prisma.labOdontogramDiagnostic.findMany({
+        where: {
+          tenantId,
+          branchId: workOrder.branchId,
+          moduleKey: 'LAB',
+        },
+        include: {
+          branch: { select: { id: true, name: true, code: true } },
+        },
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.labOdontogramTreatment.findMany({
+        where: {
+          tenantId,
+          branchId: workOrder.branchId,
+          moduleKey: 'LAB',
+        },
+        include: {
+          branch: { select: { id: true, name: true, code: true } },
+        },
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.workOrderOdontogram.findUnique({
+        where: { workOrderId: workOrder.id },
+        include: {
+          createdBy: { select: { id: true, name: true, email: true } },
+          updatedBy: { select: { id: true, name: true, email: true } },
+          diagnostics: {
+            include: {
+              diagnostic: true,
+              diagnosedBy: { select: { id: true, name: true, email: true } },
+            },
+            orderBy: { createdAt: 'asc' },
+          },
+          treatments: {
+            include: {
+              treatment: true,
+              createdBy: { select: { id: true, name: true, email: true } },
+            },
+            orderBy: { createdAt: 'asc' },
+          },
+        },
+      }),
+    ]);
+
+    const config = savedConfig || {
+      tenantId,
+      branchId: workOrder.branchId,
+      moduleKey: 'LAB',
+      defaultTeethModel: TeethModel.ADULT,
+      branch: workOrder.branch || null,
+    };
+
+    const isEditableStatus =
+      workOrder.status !== WorkOrderStatus.COMPLETED &&
+      workOrder.status !== WorkOrderStatus.CANCELLED;
+    const canModify = (isTenantAdmin || isLabAdmin) && isEditableStatus;
+
+    return {
+      workOrder,
+      odontogram: odontogram || null,
+      diagnostics: odontogram?.diagnostics || [],
+      treatments: odontogram?.treatments || [],
+      config,
+      catalogDiagnostics,
+      catalogTreatments,
+      canModify,
+    };
+  }
+
+  /**
+   * Atomically persist Work Order odontogram (teethModel, notes, diagnostics, and treatment plan).
+   */
+  async saveWorkOrderOdontogram(
+    tenantId: string,
+    workOrderId: string,
+    actor: AuthenticatedUser,
+    dto: SaveWorkOrderOdontogramDto,
+  ) {
+    const { workOrder, isTenantAdmin, isLabAdmin } = await this.resolveAccessibleWorkOrder(
+      tenantId,
+      actor,
+      workOrderId,
+    );
+
+    if (!isTenantAdmin && !isLabAdmin) {
+      throw new ForbiddenException(
+        'Only Tenant Administrators and Lab Administrators can save Work Order odontograms.',
+      );
+    }
+
+    if (
+      workOrder.status === WorkOrderStatus.COMPLETED ||
+      workOrder.status === WorkOrderStatus.CANCELLED
+    ) {
+      throw new BadRequestException(
+        'Completed or cancelled Work Orders are view-only and their odontogram cannot be modified.',
+      );
+    }
+
+    const [savedConfig, branchDiagnostics, branchTreatments] = await Promise.all([
+      this.prisma.labOdontogramConfig.findUnique({
+        where: { tenantId_branchId: { tenantId, branchId: workOrder.branchId } },
+        select: { defaultTeethModel: true },
+      }),
+      this.prisma.labOdontogramDiagnostic.findMany({
+        where: { tenantId, branchId: workOrder.branchId, moduleKey: 'LAB' },
+        select: { id: true, name: true, color: true },
+      }),
+      this.prisma.labOdontogramTreatment.findMany({
+        where: { tenantId, branchId: workOrder.branchId, moduleKey: 'LAB' },
+        select: { id: true, name: true, color: true },
+      }),
+    ]);
+
+    const diagMap = new Map(branchDiagnostics.map((d) => [d.id, d]));
+    const treatMap = new Map(branchTreatments.map((t) => [t.id, t]));
+
+    for (const d of dto.diagnostics || []) {
+      if (d.diagnosticId && !diagMap.has(d.diagnosticId)) {
+        throw new BadRequestException(
+          `Diagnostic reference "${d.diagnosticId}" does not belong to this Lab branch.`,
+        );
+      }
+    }
+    for (const tr of dto.treatments || []) {
+      if (tr.treatmentId && !treatMap.has(tr.treatmentId)) {
+        throw new BadRequestException(
+          `Treatment reference "${tr.treatmentId}" does not belong to this Lab branch.`,
+        );
+      }
+    }
+
+    const defaultTeethModel = savedConfig?.defaultTeethModel || TeethModel.ADULT;
+    const normalizedNotes =
+      dto.notes !== undefined ? (dto.notes.trim().length > 0 ? dto.notes.trim() : null) : undefined;
+
+    const { savedOdontogram, isCreate } = await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.workOrderOdontogram.findUnique({
+        where: { workOrderId: workOrder.id },
+      });
+
+      const header = existing
+        ? await tx.workOrderOdontogram.update({
+            where: { id: existing.id },
+            data: {
+              ...(dto.teethModel && { teethModel: dto.teethModel }),
+              ...(normalizedNotes !== undefined && { notes: normalizedNotes }),
+              updatedById: actor.id,
+            },
+          })
+        : await tx.workOrderOdontogram.create({
+            data: {
+              tenantId,
+              workOrderId: workOrder.id,
+              branchId: workOrder.branchId,
+              moduleKey: 'LAB',
+              teethModel: dto.teethModel || defaultTeethModel,
+              notes: normalizedNotes ?? null,
+              createdById: actor.id,
+              updatedById: actor.id,
+            },
+          });
+
+      if (dto.diagnostics !== undefined) {
+        await tx.workOrderOdontogramDiagnostic.deleteMany({
+          where: { odontogramId: header.id, tenantId },
+        });
+
+        if (dto.diagnostics.length > 0) {
+          await tx.workOrderOdontogramDiagnostic.createMany({
+            data: dto.diagnostics.map((d) => {
+              const catalogItem = d.diagnosticId ? diagMap.get(d.diagnosticId) : undefined;
+              return {
+                tenantId,
+                odontogramId: header.id,
+                workOrderId: workOrder.id,
+                branchId: workOrder.branchId,
+                toothNumber: d.toothNumber,
+                surface: d.surface.trim().toUpperCase() || 'WHOLE',
+                diagnosticId: d.diagnosticId || null,
+                diagnosticName: d.diagnosticName.trim() || catalogItem?.name || '',
+                color: (d.color || catalogItem?.color || '#EF4444').trim().toUpperCase(),
+                notes: d.notes?.trim() || null,
+                diagnosedById: actor.id,
+              };
+            }),
+          });
+        }
+      }
+
+      if (dto.treatments !== undefined) {
+        await tx.workOrderOdontogramTreatment.deleteMany({
+          where: { odontogramId: header.id, tenantId },
+        });
+
+        if (dto.treatments.length > 0) {
+          await tx.workOrderOdontogramTreatment.createMany({
+            data: dto.treatments.map((tr) => {
+              const catalogItem = tr.treatmentId ? treatMap.get(tr.treatmentId) : undefined;
+              return {
+                tenantId,
+                odontogramId: header.id,
+                workOrderId: workOrder.id,
+                branchId: workOrder.branchId,
+                toothNumber: tr.toothNumber,
+                surface: tr.surface.trim().toUpperCase() || 'WHOLE',
+                treatmentId: tr.treatmentId || null,
+                treatmentName: tr.treatmentName.trim() || catalogItem?.name || '',
+                color: (tr.color || catalogItem?.color || '#3B82F6').trim().toUpperCase(),
+                notes: tr.notes?.trim() || null,
+                createdById: actor.id,
+              };
+            }),
+          });
+        }
+      }
+
+      return { savedOdontogram: header, isCreate: !existing };
+    });
+
+    await this.prisma.auditLog.create({
+      data: {
+        tenantId,
+        branchId: workOrder.branchId,
+        moduleKey: 'LAB',
+        userId: actor.id,
+        action: isCreate ? 'CREATE' : 'UPDATE',
+        resourceType: 'WORK_ORDER_ODONTOGRAM',
+        resourceId: savedOdontogram.id,
+        newValues: {
+          workOrderId: workOrder.id,
+          folioNumber: workOrder.folioNumber,
+          teethModel: savedOdontogram.teethModel,
+          diagnosticsCount: dto.diagnostics?.length ?? undefined,
+          treatmentsCount: dto.treatments?.length ?? undefined,
+        },
+      },
+    });
+
+    this.notificationsGateway.sendToTenant(tenantId, 'work_order:odontogram_updated', {
+      workOrderId: workOrder.id,
+    });
+
+    this.logger.log(
+      `Work Order ${workOrder.folioNumber} (${workOrder.id}) odontogram ${isCreate ? 'created' : 'updated'} by user ${actor.id}`,
+    );
+
+    return this.getWorkOrderOdontogram(tenantId, workOrderId, actor);
   }
 }

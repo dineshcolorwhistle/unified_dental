@@ -897,6 +897,14 @@ export class WorkOrdersService {
           payments: {
             select: { id: true, amount: true, status: true },
           },
+          odontogram: {
+            select: {
+              id: true,
+              teethModel: true,
+              updatedAt: true,
+              _count: { select: { diagnostics: true, treatments: true } },
+            },
+          },
           _count: { select: { notesHistory: true } },
         },
         orderBy: { createdAt: 'desc' },
@@ -958,6 +966,14 @@ export class WorkOrdersService {
           orderBy: { createdAt: 'desc' },
           include: {
             recordedBy: { select: { id: true, name: true, email: true } },
+          },
+        },
+        odontogram: {
+          select: {
+            id: true,
+            teethModel: true,
+            updatedAt: true,
+            _count: { select: { diagnostics: true, treatments: true } },
           },
         },
       },
@@ -2549,6 +2565,14 @@ export class WorkOrdersService {
               repetitionCount: true,
               technician: { select: { id: true, name: true } },
               doctor: { select: { id: true, name: true, clinicName: true } },
+            },
+          },
+          odontogram: {
+            select: {
+              id: true,
+              teethModel: true,
+              updatedAt: true,
+              _count: { select: { diagnostics: true, treatments: true } },
             },
           },
           _count: { select: { notesHistory: true } },
