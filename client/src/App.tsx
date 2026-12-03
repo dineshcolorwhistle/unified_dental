@@ -38,6 +38,7 @@ import { LabWhatsappTemplatesPage } from './pages/lab/LabWhatsappTemplatesPage';
 import { LabDeliveriesPage } from './pages/lab/LabDeliveriesPage';
 import { LabProsthesisPage } from './pages/lab/LabProsthesisPage';
 import { LabDoctorsPage } from './pages/lab/LabDoctorsPage';
+import { LabClinicsPage } from './pages/lab/LabClinicsPage';
 import { LabPaymentMethodsPage } from './pages/lab/LabPaymentMethodsPage';
 import { LabSupportPortalPage } from './pages/lab/LabSupportPortalPage';
 import { LabBulkUploadPage } from './pages/lab/LabBulkUploadPage';
@@ -121,6 +122,23 @@ const FeatureProtectedRoute: React.FC<{
 
   // If in Clinic mode and feature is not permitted by clinic type, redirect to dashboard
   if (activeModuleMode === 'CLINIC' && !hasClinicFeature(feature)) {
+    return <Navigate to="/" replace />;
+  }
+
+  return <>{children}</>;
+};
+
+const LabAdminProtectedRoute: React.FC<{
+  children: React.ReactNode;
+}> = ({ children }) => {
+  const { isTenantAdmin, isLabAdmin, isLabTechnician, loading } = useAuth();
+  const { activeModuleMode, isLabEnabled } = useModule();
+
+  if (loading) {
+    return null;
+  }
+
+  if (!isLabEnabled || activeModuleMode !== 'LAB' || isLabTechnician || (!isTenantAdmin && !isLabAdmin)) {
     return <Navigate to="/" replace />;
   }
 
@@ -233,6 +251,7 @@ export const App: React.FC = () => {
                     <Route path="lab/whatsapp-templates" element={<ProtectedRoute blockClinicDoctor><LabWhatsappTemplatesPage /></ProtectedRoute>} />
                     <Route path="lab/deliveries" element={<ProtectedRoute blockClinicDoctor><LabDeliveriesPage /></ProtectedRoute>} />
                     <Route path="lab/doctors" element={<ProtectedRoute blockClinicDoctor><LabDoctorsPage /></ProtectedRoute>} />
+                    <Route path="lab/clinics" element={<ProtectedRoute blockClinicDoctor><LabAdminProtectedRoute><LabClinicsPage /></LabAdminProtectedRoute></ProtectedRoute>} />
                     <Route path="lab/bulk-upload" element={<ProtectedRoute blockClinicDoctor><LabBulkUploadPage /></ProtectedRoute>} />
                     <Route path="lab/support" element={<ProtectedRoute blockClinicDoctor><LabSupportPortalPage /></ProtectedRoute>} />
 

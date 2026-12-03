@@ -4047,5 +4047,191 @@ button {
   }
 }
 
+/* ─── Lab Clinics Page Responsive System ────────────────── */
+.lab-clinics-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.lab-clinics-title {
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--text-heading);
+  margin: 0;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.lab-clinics-subtitle {
+  font-size: 13.5px;
+  color: var(--text-muted);
+  margin: 4px 0 0;
+}
+
+.lab-clinics-add-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 9px 18px;
+  font-weight: 700;
+}
+
+.lab-clinics-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.lab-clinics-filter-card {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lab-clinics-search-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.lab-clinics-pills-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lab-clinics-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 9999px;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-surface);
+  color: var(--text-main);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.lab-clinics-pill-btn:hover {
+  background-color: var(--bg-surface-hover);
+}
+
+.lab-clinics-pill-btn.is-active {
+  background-color: var(--primary-600);
+  border-color: var(--primary-600);
+  color: #ffffff;
+}
+
+.lab-clinics-pill-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 700;
+  background-color: var(--bg-surface-muted);
+  color: var(--text-muted);
+}
+
+.lab-clinics-pill-btn.is-active .lab-clinics-pill-count {
+  background-color: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.lab-clinics-desktop-table {
+  display: block;
+}
+
+.lab-clinics-mobile-cards {
+  display: none;
+}
+
+.lab-clinics-modal-dialog {
+  max-width: 500px;
+  width: 100%;
+}
+
+@media (max-width: 1024px) {
+  .lab-clinics-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .lab-clinics-title {
+    font-size: 20px;
+  }
+
+  .lab-clinics-desktop-table {
+    display: none;
+  }
+
+  .lab-clinics-mobile-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px;
+  }
+
+  .lab-clinics-pill-btn {
+    min-height: 40px;
+  }
+}
+
+@media (max-width: 640px) {
+  .lab-clinics-title {
+    font-size: 18px;
+  }
+
+  .lab-clinics-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .lab-clinics-add-btn {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .lab-clinics-kpi-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .lab-clinics-filter-card {
+    padding: 12px;
+  }
+
+  .lab-clinics-modal-dialog {
+    max-width: 95vw !important;
+  }
+
+  .lab-clinics-modal-footer {
+    flex-direction: column-reverse !important;
+    align-items: stretch !important;
+  }
+
+  .lab-clinics-modal-footer button {
+    width: 100%;
+    min-height: 44px;
+  }
+}
+
+
 
 

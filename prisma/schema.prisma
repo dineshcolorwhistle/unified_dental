@@ -70,6 +70,11 @@ enum ServiceStatus {
   INACTIVE
 }
 
+enum LabClinicConnectionStatus {
+  CONNECTED
+  NOT_CONNECTED
+}
+
 
 model Tenant {
   id                  String         @id @default(uuid())
@@ -104,6 +109,7 @@ model Tenant {
   processAreas ProcessArea[]
   processes    Process[]
   prosthesisTypes ProsthesisType[]
+  labClinics      LabClinic[]
   doctors         Doctor[]
   doctorLists     DoctorList[]
   workOrders      WorkOrder[]
@@ -233,6 +239,7 @@ model Branch {
   processAreas ProcessArea[]
   processes    Process[]
   prosthesisTypes ProsthesisType[]
+  labClinics      LabClinic[]
   doctors         Doctor[]
   doctorLists     DoctorList[]
   workOrders      WorkOrder[]
@@ -290,6 +297,7 @@ model User {
   notifications       Notification[]
   defaultTechnicianBranches  Branch[] @relation("BranchDefaultTechnician")
   defaultTechnicianProcesses Process[] @relation("ProcessDefaultTechnician")
+  createdLabClinics          LabClinic[] @relation("LabClinicCreatedBy")
   createdWorkOrders          WorkOrder[] @relation("WorkOrderCreatedBy")
   assignedWorkOrderProcesses WorkOrderProcess[] @relation("WorkOrderProcessTechnician")
   workOrderRepetitionsInitiated WorkOrderRepetition[] @relation("WorkOrderRepetitionInitiatedBy")
@@ -637,7 +645,37 @@ model ProsthesisTypeProcess {
   @@map("prosthesis_type_processes")
 }
 
-// ─── Dental Lab Doctors & Groups (Phase 2.5) ─────────────
+// ─── Dental Lab Clinics & Doctors (Phase 2.5) ────────────
+
+model LabClinic {
+  id               String                    @id @default(uuid())
+  tenantId         String                    @map("tenant_id")
+  branchId         String?                   @map("branch_id")
+  moduleKey        String                    @default("LAB") @map("module_key")
+  name             String
+  websiteUrl       String                    @map("website_url")
+  address          String?                   @db.Text
+  phone            String?
+  connectionStatus LabClinicConnectionStatus @default(NOT_CONNECTED) @map("connection_status")
+  integrationDate  DateTime?                 @map("integration_date")
+  externalClinicId String?                   @map("external_clinic_id")
+  isActive         Boolean                   @default(true) @map("is_active")
+  createdById      String?                   @map("created_by_id")
+  createdAt        DateTime                  @default(now()) @map("created_at")
+  updatedAt        DateTime                  @updatedAt @map("updated_at")
+
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch    Branch?  @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  createdBy User?    @relation("LabClinicCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  doctors   Doctor[]
+
+  @@unique([tenantId, branchId, name])
+  @@index([tenantId])
+  @@index([tenantId, moduleKey])
+  @@index([tenantId, branchId])
+  @@index([tenantId, connectionStatus])
+  @@map("lab_clinics")
+}
 
 model Doctor {
   id             String      @id @default(uuid())
@@ -661,6 +699,7 @@ model Doctor {
 
   tenant      Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   branch      Branch?            @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  labClinic   LabClinic?         @relation(fields: [clinicId], references: [id], onDelete: SetNull)
   listMembers DoctorListMember[]
   workOrders  WorkOrder[]
   workOrderProcesses WorkOrderProcess[] @relation("WorkOrderProcessDoctor")
@@ -670,6 +709,7 @@ model Doctor {
   @@index([tenantId, moduleKey])
   @@index([tenantId, branchId])
   @@index([tenantId, type])
+  @@index([clinicId])
   @@map("doctors")
 }
 
