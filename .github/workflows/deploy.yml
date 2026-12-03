@@ -88,6 +88,7 @@ jobs:
             npx prisma generate
 
             echo "🗄️ Applying Database Schema Migrations..."
+            npx prisma db execute --schema=prisma/schema.prisma --file=prisma/pre-push.sql
             npx prisma db push --skip-generate
 
             echo "🌱 Seeding Essential Data (if first time or missing)..."
@@ -172,6 +173,7 @@ jobs:
             npx prisma generate
 
             echo "🗄️ Applying Database Schema Migrations..."
+            npx prisma db execute --schema=prisma/schema.prisma --file=prisma/pre-push.sql
             npx prisma db push --skip-generate
 
             echo "🌱 Seeding Essential Data (if first time or missing)..."
