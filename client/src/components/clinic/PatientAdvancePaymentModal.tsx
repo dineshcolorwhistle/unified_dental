@@ -1155,6 +1155,44 @@ export const PatientAdvancePaymentModal: React.FC<PatientAdvancePaymentModalProp
                   </div>
                 ) : (
                   payments.map((p) => {
+                    const originalAmt = Number(p.amount || 0);
+                    const remainingAmt = Number(p.balanceRemaining ?? originalAmt);
+                    const statusStyle =
+                      p.status === 'AVAILABLE'
+                        ? { bg: 'rgba(16, 185, 129, 0.12)', text: '#059669' }
+                        : p.status === 'PARTIALLY_USED'
+                          ? { bg: 'rgba(245, 158, 11, 0.14)', text: '#d97706' }
+                          : p.status === 'CONSUMED'
+                            ? { bg: '#f1f5f9', text: '#64748b' }
+                            : { bg: 'rgba(239, 68, 68, 0.12)', text: '#dc2626' };
+
+                    const usages =
+                      p.advanceUsages && p.advanceUsages.length > 0
+                        ? p.advanceUsages.map((u) => ({
+                            id: u.id,
+                            amountUsed: Number(u.amountUsed || 0),
+                            balanceBefore: Number(u.balanceBefore || 0),
+                            balanceAfter: Number(u.balanceAfter || 0),
+                            date: u.incomePayment?.paymentDate || u.createdAt,
+                            billRef:
+                              u.incomeRecord?.appointment?.appointmentNumber ||
+                              u.incomeRecord?.incomeNumber ||
+                              '',
+                            incomeType: u.incomeRecord?.incomeType,
+                          }))
+                        : (p.incomePayments || []).map((ip) => ({
+                            id: ip.id,
+                            amountUsed: Number(ip.advanceUsed || 0),
+                            balanceBefore: undefined as number | undefined,
+                            balanceAfter: undefined as number | undefined,
+                            date: ip.paymentDate,
+                            billRef:
+                              ip.incomeRecord?.appointment?.appointmentNumber ||
+                              ip.incomeRecord?.incomeNumber ||
+                              '',
+                            incomeType: ip.incomeRecord?.incomeType,
+                          }));
+
                     return (
                       <div
                         key={p.id}
@@ -1169,7 +1207,7 @@ export const PatientAdvancePaymentModal: React.FC<PatientAdvancePaymentModalProp
                           gap: '8px',
                         }}
                       >
-                        {/* Top row: Amount + Date */}
+                        {/* Top row: Amount, Status Badge & Payment Date */}
                         <div
                           style={{
                             display: 'flex',
@@ -1179,9 +1217,23 @@ export const PatientAdvancePaymentModal: React.FC<PatientAdvancePaymentModalProp
                             gap: '6px',
                           }}
                         >
-                          <span style={{ fontSize: '15px', fontWeight: 800, color: 'var(--text-heading, #0f172a)' }}>
-                            ${Number(p.amount).toFixed(2)} MXN
-                          </span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: '15px', fontWeight: 800, color: 'var(--text-heading, #0f172a)' }}>
+                              ${originalAmt.toFixed(2)} MXN
+                            </span>
+                            <span
+                              style={{
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                padding: '2px 8px',
+                                borderRadius: '999px',
+                                backgroundColor: statusStyle.bg,
+                                color: statusStyle.text,
+                              }}
+                            >
+                              {t(`clinicPatients.advancePaymentModal.status.${p.status}`, p.status)}
+                            </span>
+                          </div>
 
                           <div
                             style={{
@@ -1195,6 +1247,33 @@ export const PatientAdvancePaymentModal: React.FC<PatientAdvancePaymentModalProp
                             <Calendar size={12} />
                             <span>{formatDate(p.paymentDate)}</span>
                           </div>
+                        </div>
+
+                        {/* Balance Breakdown Row */}
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            flexWrap: 'wrap',
+                            gap: '8px',
+                            backgroundColor: '#f8fafc',
+                            border: '1px solid #e2e8f0',
+                            borderRadius: '8px',
+                            padding: '6px 10px',
+                            fontSize: '11.5px',
+                          }}
+                        >
+                          <span style={{ color: '#64748b' }}>
+                            {t('clinicPatients.advancePaymentModal.originalAmountLabel')}:{' '}
+                            <strong style={{ color: '#0f172a' }}>${originalAmt.toFixed(2)}</strong>
+                          </span>
+                          <span style={{ color: '#64748b' }}>
+                            {t('clinicPatients.advancePaymentModal.remainingBalanceLabel')}:{' '}
+                            <strong style={{ color: remainingAmt > 0 ? '#059669' : '#64748b' }}>
+                              ${remainingAmt.toFixed(2)}
+                            </strong>
+                          </span>
                         </div>
 
                         {/* Middle row: Doctor Attribution & Payment Method */}
@@ -1274,6 +1353,69 @@ export const PatientAdvancePaymentModal: React.FC<PatientAdvancePaymentModalProp
                             }}
                           >
                             {p.notes}
+                          </div>
+                        )}
+
+                        {/* Applied To Bills History */}
+                        {usages.length > 0 && (
+                          <div
+                            style={{
+                              borderTop: '1px dashed #e2e8f0',
+                              paddingTop: '8px',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '4px',
+                            }}
+                          >
+                            <div
+                              style={{
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                color: '#475569',
+                                textTransform: 'uppercase',
+                                letterSpacing: '0.02em',
+                              }}
+                            >
+                              {t('clinicPatients.advancePaymentModal.appliedToBills')}
+                            </div>
+                            {usages.map((u) => (
+                              <div
+                                key={u.id}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  flexWrap: 'wrap',
+                                  gap: '6px',
+                                  fontSize: '11.5px',
+                                  padding: '5px 8px',
+                                  borderRadius: '6px',
+                                  backgroundColor: '#f8fafc',
+                                  border: '1px solid #e2e8f0',
+                                }}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                  <span style={{ fontWeight: 700, color: '#0f172a', fontFamily: 'monospace' }}>
+                                    {u.billRef || (u.incomeType === 'INVENTORY' ? 'INC' : 'APT')}
+                                  </span>
+                                  {u.date && (
+                                    <span style={{ color: '#64748b' }}>
+                                      • {formatDate(u.date)}
+                                    </span>
+                                  )}
+                                </div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontFamily: 'monospace' }}>
+                                  <span style={{ fontWeight: 700, color: '#d97706' }}>
+                                    -${u.amountUsed.toFixed(2)}
+                                  </span>
+                                  {u.balanceBefore !== undefined && u.balanceAfter !== undefined && (
+                                    <span style={{ fontSize: '10.5px', color: '#64748b' }}>
+                                      (${u.balanceBefore.toFixed(2)} → ${u.balanceAfter.toFixed(2)})
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
                           </div>
                         )}
 

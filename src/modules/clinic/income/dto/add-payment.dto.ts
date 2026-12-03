@@ -1,10 +1,29 @@
-import { IsNotEmpty, IsString, IsOptional, IsNumber, Min } from 'class-validator';
+import {
+  IsArray,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 
-export class AddIncomePaymentDto {
+export class AdvanceAllocationItemDto {
   @IsNotEmpty()
   @IsString()
-  paymentMethodId: string;
+  advancePaymentId: string;
+
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  amountUsed: number;
+}
+
+export class AddIncomePaymentDto {
+  @IsOptional()
+  @IsString()
+  paymentMethodId?: string;
 
   @IsNotEmpty()
   @Type(() => Number)
@@ -25,6 +44,12 @@ export class AddIncomePaymentDto {
   @IsOptional()
   @IsString()
   advancePaymentId?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => AdvanceAllocationItemDto)
+  advanceAllocations?: AdvanceAllocationItemDto[];
 
   @IsOptional()
   @IsString()

@@ -14,6 +14,29 @@ export interface AdvancePaymentContextResponse {
   branchId?: string | null;
 }
 
+export interface AdvanceUsageItem {
+  id: string;
+  incomeRecordId: string;
+  incomePaymentId: string;
+  amountUsed: number | string;
+  balanceBefore: number | string;
+  balanceAfter: number | string;
+  createdAt: string;
+  incomeRecord?: {
+    id: string;
+    incomeNumber?: string | null;
+    incomeType: 'APPOINTMENT' | 'INVENTORY';
+    incomeDate?: string | null;
+    appointment?: {
+      appointmentNumber?: string | null;
+    } | null;
+  } | null;
+  incomePayment?: {
+    id: string;
+    paymentDate: string;
+  } | null;
+}
+
 export interface PatientAdvancePaymentItem {
   id: string;
   tenantId: string;
@@ -39,6 +62,21 @@ export interface PatientAdvancePaymentItem {
     name: string;
     email?: string;
   } | null;
+  advanceUsages?: AdvanceUsageItem[];
+  incomePayments?: Array<{
+    id: string;
+    incomeRecordId: string;
+    paymentDate: string;
+    advanceUsed: number | string;
+    incomeRecord?: {
+      id: string;
+      incomeNumber?: string | null;
+      incomeType?: 'APPOINTMENT' | 'INVENTORY';
+      appointment?: {
+        appointmentNumber?: string | null;
+      } | null;
+    } | null;
+  }>;
 }
 
 export interface PatientAdvancePaymentListResponse {
@@ -83,6 +121,9 @@ export const clinicAdvancePaymentService = {
       search?: string;
       doctorId?: string;
       status?: string;
+      scope?: 'ALL' | 'APPOINTMENT' | 'INVENTORY';
+      usableOnly?: boolean;
+      sortOrder?: 'asc' | 'desc';
     }
   ): Promise<PatientAdvancePaymentListResponse> => {
     const query = new URLSearchParams();
@@ -91,6 +132,9 @@ export const clinicAdvancePaymentService = {
     if (params?.search?.trim()) query.append('search', params.search.trim());
     if (params?.doctorId) query.append('doctorId', params.doctorId);
     if (params?.status) query.append('status', params.status);
+    if (params?.scope) query.append('scope', params.scope);
+    if (params?.usableOnly !== undefined) query.append('usableOnly', String(params.usableOnly));
+    if (params?.sortOrder) query.append('sortOrder', params.sortOrder);
 
     const queryString = query.toString();
     const url = `/clinic/patients/${patientId}/advance-payments${queryString ? `?${queryString}` : ''}`;

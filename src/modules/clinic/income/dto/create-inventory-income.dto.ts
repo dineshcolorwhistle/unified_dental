@@ -11,6 +11,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { AdvanceAllocationItemDto } from './add-payment.dto';
 
 export class CreateInventoryIncomeItemDto {
   @IsNotEmpty()
@@ -30,9 +31,9 @@ export class CreateInventoryIncomeItemDto {
 }
 
 export class InventoryIncomePaymentDto {
-  @IsNotEmpty()
+  @IsOptional()
   @IsString()
-  paymentMethodId: string;
+  paymentMethodId?: string;
 
   @Type(() => Number)
   @IsNumber()
@@ -52,6 +53,12 @@ export class InventoryIncomePaymentDto {
   @IsOptional()
   @IsString()
   advancePaymentId?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => AdvanceAllocationItemDto)
+  advanceAllocations?: AdvanceAllocationItemDto[];
 
   @IsOptional()
   @IsString()

@@ -9,7 +9,6 @@ import {
   Calendar,
   Package,
   CreditCard,
-  Wallet,
   AlertTriangle,
   Stethoscope,
   Building2,
@@ -28,6 +27,7 @@ import {
   PatientAdvancePaymentItem,
 } from '../../services/clinicAdvancePaymentService';
 import { SearchableSelect, SearchableSelectOption } from '../common/SearchableSelect';
+import { AdvancePaymentSelector } from './AdvancePaymentSelector';
 
 export interface DoctorOption {
   id: string;
@@ -147,9 +147,8 @@ export const AddInventoryIncomeModal: React.FC<AddInventoryIncomeModalProps> = (
   const [paymentMethodId, setPaymentMethodId] = useState<string>('');
   const [paymentAmount, setPaymentAmount] = useState<number>(0);
   const [paymentAmountTouched, setPaymentAmountTouched] = useState<boolean>(false);
-  const [useAdvance, setUseAdvance] = useState<boolean>(false);
-  const [advancePaymentId, setAdvancePaymentId] = useState<string>('');
-  const [advanceUsed, setAdvanceUsed] = useState<number>(0);
+  const [advanceSelections, setAdvanceSelections] = useState<Record<string, number>>({});
+  const [loadingAdvances, setLoadingAdvances] = useState<boolean>(false);
   const [paymentNotes, setPaymentNotes] = useState<string>('');
   const [submitting, setSubmitting] = useState<boolean>(false);
 
@@ -188,9 +187,7 @@ export const AddInventoryIncomeModal: React.FC<AddInventoryIncomeModalProps> = (
     setPaymentMethodId('');
     setPaymentAmount(0);
     setPaymentAmountTouched(false);
-    setUseAdvance(false);
-    setAdvancePaymentId('');
-    setAdvanceUsed(0);
+    setAdvanceSelections({});
     setAdvancePayments([]);
     setPaymentNotes('');
   }, [isOpen, user?.activeBranchId, clinicBranches]);
@@ -269,36 +266,37 @@ export const AddInventoryIncomeModal: React.FC<AddInventoryIncomeModalProps> = (
     }
   }, [isOpen, selectedBranchId, fetchCatalogs]);
 
-  // Fetch Patient Advance Payments when patient changes
+  // Fetch Patient General Advance Payments (INVENTORY income accepts general advances only)
   useEffect(() => {
     if (!isOpen || !patientId) {
       setAdvancePayments([]);
-      setUseAdvance(false);
-      setAdvancePaymentId('');
-      setAdvanceUsed(0);
+      setAdvanceSelections({});
+      setLoadingAdvances(false);
       return;
     }
 
     let cancelled = false;
     const loadAdvances = async () => {
+      setLoadingAdvances(true);
       try {
         const res = await clinicAdvancePaymentService.getPatientAdvancePayments(patientId, {
-          status: 'AVAILABLE',
-          limit: 20,
+          scope: 'INVENTORY',
+          usableOnly: true,
+          sortOrder: 'asc',
+          limit: 100,
         });
         if (!cancelled) {
-          const list = res?.payments || [];
-          setAdvancePayments(list);
-          setAdvancePaymentId(list[0]?.id || '');
-          setUseAdvance(false);
-          setAdvanceUsed(0);
+          setAdvancePayments(res?.payments || []);
+          setAdvanceSelections({});
         }
       } catch {
         if (!cancelled) {
           setAdvancePayments([]);
-          setAdvancePaymentId('');
-          setUseAdvance(false);
-          setAdvanceUsed(0);
+          setAdvanceSelections({});
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingAdvances(false);
         }
       }
     };
@@ -324,23 +322,52 @@ export const AddInventoryIncomeModal: React.FC<AddInventoryIncomeModalProps> = (
     }, 0);
   }, [itemLines]);
 
-  const selectedAdvanceBalance = useMemo(() => {
-    if (!advancePaymentId) return 0;
-    const found = advancePayments.find((a) => a.id === advancePaymentId);
-    return found ? Number(found.balanceRemaining || 0) : 0;
-  }, [advancePayments, advancePaymentId]);
+  const advanceAllocations = useMemo(() => {
+    return Object.entries(advanceSelections)
+      .filter(([, amt]) => Number(amt) > 0)
+      .map(([advancePaymentId, amountUsed]) => ({
+        advancePaymentId,
+        amountUsed: Math.round(Number(amountUsed) * 100) / 100,
+      }));
+  }, [advanceSelections]);
 
-  // Keep paymentAmount synced to (grandTotal - advanceUsed) unless manually edited
+  const totalAdvanceUsed = useMemo(
+    () =>
+      Math.round(advanceAllocations.reduce((sum, item) => sum + item.amountUsed, 0) * 100) / 100,
+    [advanceAllocations],
+  );
+
+  // Clamp advance selections if user reduces item quantities/totals
+  useEffect(() => {
+    setAdvanceSelections((prev) => {
+      const keys = Object.keys(prev);
+      if (keys.length === 0) return prev;
+      const currentSum = keys.reduce((sum, k) => sum + Number(prev[k] || 0), 0);
+      if (currentSum <= grandTotal + 0.001) return prev;
+
+      let remaining = Math.max(0, Math.round(grandTotal * 100) / 100);
+      const next: Record<string, number> = {};
+      for (const adv of advancePayments) {
+        if (!Object.prototype.hasOwnProperty.call(prev, adv.id)) continue;
+        const curAmt = Number(prev[adv.id] || 0);
+        const keep = Math.min(curAmt, remaining);
+        if (keep > 0) {
+          next[adv.id] = Math.round(keep * 100) / 100;
+          remaining = Math.max(0, Math.round((remaining - keep) * 100) / 100);
+        }
+      }
+      return next;
+    });
+  }, [grandTotal, advancePayments]);
+
+  // Keep paymentAmount synced to (grandTotal - totalAdvanceUsed) unless manually edited
   useEffect(() => {
     if (!recordPaymentNow) return;
-    const appliedAdv = useAdvance ? Math.min(advanceUsed, grandTotal) : 0;
-    if (useAdvance && advanceUsed > grandTotal) {
-      setAdvanceUsed(Number(grandTotal.toFixed(2)));
-    }
+    const appliedAdv = Math.min(totalAdvanceUsed, grandTotal);
     if (!paymentAmountTouched) {
       setPaymentAmount(Math.max(0, Number((grandTotal - appliedAdv).toFixed(2))));
     }
-  }, [grandTotal, useAdvance, advanceUsed, recordPaymentNow, paymentAmountTouched]);
+  }, [grandTotal, totalAdvanceUsed, recordPaymentNow, paymentAmountTouched]);
 
   // Memoized Select Options
   const branchOptions: SearchableSelectOption[] = useMemo(() => {
@@ -378,14 +405,6 @@ export const AddInventoryIncomeModal: React.FC<AddInventoryIncomeModalProps> = (
       badge: m.type,
     }));
   }, [paymentMethods]);
-
-  const advanceReceiptOptions: SearchableSelectOption[] = useMemo(() => {
-    return advancePayments.map((adv) => ({
-      value: adv.id,
-      label: adv.receiptNumber,
-      sublabel: `$${Number(adv.balanceRemaining).toFixed(2)}`,
-    }));
-  }, [advancePayments]);
 
   const getProductOptionsForRow = useCallback(
     (currentItemId: string): SearchableSelectOption[] => {
@@ -549,18 +568,18 @@ export const AddInventoryIncomeModal: React.FC<AddInventoryIncomeModalProps> = (
     }
 
     if (recordPaymentNow) {
-      if (!paymentMethodId) {
-        toastError(t('income.paymentMethodRequired', 'Please select a payment method'));
-        return;
-      }
-      const advAmt = useAdvance ? Number(advanceUsed || 0) : 0;
-      const directAmt = Number(paymentAmount || 0);
-      const totalPay = directAmt + advAmt;
+      const advAmt = totalAdvanceUsed;
+      const directAmt = Math.round(Number(paymentAmount || 0) * 100) / 100;
+      const totalPay = Math.round((directAmt + advAmt) * 100) / 100;
 
       if (totalPay <= 0) {
         toastError(
           t('income.paymentAmountRequired', 'Payment amount or advance applied must be greater than zero.'),
         );
+        return;
+      }
+      if (directAmt > 0 && !paymentMethodId) {
+        toastError(t('income.paymentMethodRequired', 'Please select a payment method'));
         return;
       }
       if (totalPay > grandTotal + 0.01) {
@@ -580,6 +599,7 @@ export const AddInventoryIncomeModal: React.FC<AddInventoryIncomeModalProps> = (
 
     try {
       setSubmitting(true);
+      const directAmt = Math.round(Number(paymentAmount || 0) * 100) / 100;
       const payload = {
         patientId,
         doctorId,
@@ -593,11 +613,11 @@ export const AddInventoryIncomeModal: React.FC<AddInventoryIncomeModalProps> = (
         })),
         payment: recordPaymentNow
           ? {
-              paymentMethodId,
-              amount: Number(paymentAmount || 0),
+              paymentMethodId: directAmt > 0 ? paymentMethodId : paymentMethodId || undefined,
+              amount: directAmt,
               paymentDate: paymentDate || incomeDate,
-              advancePaymentId: useAdvance && advanceUsed > 0 ? advancePaymentId : undefined,
-              advanceUsed: useAdvance ? Number(advanceUsed || 0) : 0,
+              advanceAllocations: advanceAllocations.length > 0 ? advanceAllocations : undefined,
+              advanceUsed: totalAdvanceUsed,
               notes: paymentNotes.trim() || undefined,
             }
           : undefined,
@@ -619,7 +639,7 @@ export const AddInventoryIncomeModal: React.FC<AddInventoryIncomeModalProps> = (
 
   if (!isOpen) return null;
 
-  const appliedAdvance = useAdvance ? Number(advanceUsed || 0) : 0;
+  const appliedAdvance = totalAdvanceUsed;
   const totalPaymentPreview = recordPaymentNow ? Number(paymentAmount || 0) + appliedAdvance : 0;
   const remainingPreview = Math.max(0, grandTotal - totalPaymentPreview);
 
@@ -1375,7 +1395,7 @@ export const AddInventoryIncomeModal: React.FC<AddInventoryIncomeModalProps> = (
                         setRecordPaymentNow(checked);
                         if (checked) {
                           setPaymentAmountTouched(false);
-                          const advAmt = useAdvance ? Math.min(advanceUsed, grandTotal) : 0;
+                          const advAmt = Math.min(totalAdvanceUsed, grandTotal);
                           setPaymentAmount(Math.max(0, Number((grandTotal - advAmt).toFixed(2))));
                         }
                       }}
@@ -1433,7 +1453,8 @@ export const AddInventoryIncomeModal: React.FC<AddInventoryIncomeModalProps> = (
                             textTransform: 'uppercase',
                           }}
                         >
-                          {t('income.paymentMethod', 'Payment Method')} *
+                          {t('income.paymentMethod', 'Payment Method')}{' '}
+                          {Number(paymentAmount || 0) > 0 ? '*' : ''}
                         </label>
                         <SearchableSelect
                           options={paymentMethodOptions}
@@ -1441,6 +1462,11 @@ export const AddInventoryIncomeModal: React.FC<AddInventoryIncomeModalProps> = (
                           onChange={(mid) => setPaymentMethodId(mid)}
                           placeholder={t('income.selectPaymentMethod', '-- Select Payment Method --')}
                         />
+                        {Number(paymentAmount || 0) === 0 && totalAdvanceUsed > 0 && (
+                          <div style={{ fontSize: '11px', color: '#10b981', marginTop: '4px', fontWeight: 600 }}>
+                            {t('income.paymentMethodOptionalForAdvance')}
+                          </div>
+                        )}
                       </div>
 
                       {/* Payment Date */}
@@ -1471,112 +1497,19 @@ export const AddInventoryIncomeModal: React.FC<AddInventoryIncomeModalProps> = (
                       </div>
                     </div>
 
-                    {/* Patient Advance Balance (if patient has available credit) */}
-                    {advancePayments.length > 0 && (
-                      <div
-                        style={{
-                          padding: '12px 14px',
-                          borderRadius: '8px',
-                          border: '1px solid var(--border-color)',
-                          backgroundColor: 'var(--bg-secondary)',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: '10px',
+                    {/* General Advance Selector (INVENTORY allows general advances only) */}
+                    {patientId && (
+                      <AdvancePaymentSelector
+                        advances={advancePayments}
+                        incomeType="INVENTORY"
+                        billRemainingDue={grandTotal}
+                        selections={advanceSelections}
+                        onChange={(nextSelections) => {
+                          setAdvanceSelections(nextSelections);
+                          setPaymentAmountTouched(false);
                         }}
-                      >
-                        <label
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '8px',
-                            cursor: 'pointer',
-                            fontSize: '12.5px',
-                            fontWeight: 700,
-                            color: 'var(--text-heading)',
-                          }}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={useAdvance}
-                            onChange={(e) => {
-                              const checked = e.target.checked;
-                              setUseAdvance(checked);
-                              const advToUse = checked
-                                ? Math.min(grandTotal, selectedAdvanceBalance)
-                                : 0;
-                              setAdvanceUsed(Number(advToUse.toFixed(2)));
-                              setPaymentAmountTouched(false);
-                              setPaymentAmount(
-                                Math.max(0, Number((grandTotal - advToUse).toFixed(2))),
-                              );
-                            }}
-                          />
-                          <Wallet size={15} style={{ color: 'var(--primary-600)' }} />
-                          <span>{t('income.useAdvance', 'Apply Patient Advance Balance')}</span>
-                        </label>
-
-                        {useAdvance && (
-                          <div className="rg-2" style={{ gap: '12px' }}>
-                            <div>
-                              <span
-                                style={{
-                                  display: 'block',
-                                  fontSize: '11px',
-                                  color: 'var(--text-muted)',
-                                  marginBottom: '4px',
-                                }}
-                              >
-                                {t('income.receiptLabel', 'Receipt')}
-                              </span>
-                              <SearchableSelect
-                                options={advanceReceiptOptions}
-                                value={advancePaymentId}
-                                onChange={(aid) => {
-                                  const found = advancePayments.find((a) => a.id === aid);
-                                  const bal = found ? Number(found.balanceRemaining || 0) : 0;
-                                  const advToUse = Math.min(grandTotal, bal);
-                                  setAdvancePaymentId(aid);
-                                  setAdvanceUsed(Number(advToUse.toFixed(2)));
-                                  setPaymentAmountTouched(false);
-                                  setPaymentAmount(
-                                    Math.max(0, Number((grandTotal - advToUse).toFixed(2))),
-                                  );
-                                }}
-                              />
-                            </div>
-                            <div>
-                              <span
-                                style={{
-                                  display: 'block',
-                                  fontSize: '11px',
-                                  color: 'var(--text-muted)',
-                                  marginBottom: '4px',
-                                }}
-                              >
-                                {t('income.advanceToApply', 'Advance Amount to Apply')}
-                              </span>
-                              <input
-                                type="number"
-                                step="0.01"
-                                min={0}
-                                max={Math.min(selectedAdvanceBalance, grandTotal)}
-                                className="input"
-                                value={advanceUsed}
-                                onChange={(e) => {
-                                  const val = Math.max(0, parseFloat(e.target.value) || 0);
-                                  const capped = Math.min(selectedAdvanceBalance, grandTotal, val);
-                                  setAdvanceUsed(Number(capped.toFixed(2)));
-                                  setPaymentAmountTouched(false);
-                                  setPaymentAmount(
-                                    Math.max(0, Number((grandTotal - capped).toFixed(2))),
-                                  );
-                                }}
-                                style={{ width: '100%', minHeight: '40px', fontFamily: 'monospace' }}
-                              />
-                            </div>
-                          </div>
-                        )}
-                      </div>
+                        loading={loadingAdvances}
+                      />
                     )}
 
                     <div className="rg-2" style={{ gap: '14px' }}>
@@ -1605,7 +1538,7 @@ export const AddInventoryIncomeModal: React.FC<AddInventoryIncomeModalProps> = (
                               type="button"
                               onClick={() => {
                                 setPaymentAmountTouched(false);
-                                const advAmt = useAdvance ? Math.min(advanceUsed, grandTotal) : 0;
+                                const advAmt = Math.min(totalAdvanceUsed, grandTotal);
                                 setPaymentAmount(
                                   Math.max(0, Number((grandTotal - advAmt).toFixed(2))),
                                 );

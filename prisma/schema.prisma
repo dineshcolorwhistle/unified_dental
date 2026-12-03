@@ -151,6 +151,7 @@ model Tenant {
   incomeServiceLines          IncomeServiceLine[]
   incomeProductLines          IncomeProductLine[]
   incomePayments              IncomePayment[]
+  incomePaymentAdvanceUsages  IncomePaymentAdvanceUsage[]
   incomeAudits                IncomeAudit[]
   treatmentPlanAudits         TreatmentPlanAudit[]
 
@@ -1542,6 +1543,7 @@ model PatientAdvancePayment {
   doctor    User?    @relation("AdvancePaymentDoctor", fields: [doctorId], references: [id], onDelete: SetNull)
   createdBy User     @relation("AdvancePaymentCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
   incomePayments IncomePayment[]
+  advanceUsages  IncomePaymentAdvanceUsage[]
 
   @@index([tenantId, patientId])
   @@index([patientId, paymentDate])
@@ -1941,6 +1943,7 @@ model IncomeRecord {
   serviceLines  IncomeServiceLine[]
   productLines  IncomeProductLine[]
   payments      IncomePayment[]
+  advanceUsages IncomePaymentAdvanceUsage[]
   auditEntries  IncomeAudit[]
 
   @@index([tenantId])
@@ -2012,7 +2015,7 @@ model IncomePayment {
   tenantId          String   @map("tenant_id")
   incomeRecordId    String   @map("income_record_id")
   paymentDate       DateTime @map("payment_date")
-  paymentMethodId   String   @map("payment_method_id")
+  paymentMethodId   String?  @map("payment_method_id")
   paymentMethodName String   @map("payment_method_name")
   amount            Decimal  @db.Decimal(10, 2)
   advanceUsed       Decimal  @default(0) @db.Decimal(10, 2) @map("advance_used")
@@ -2025,12 +2028,35 @@ model IncomePayment {
 
   tenant         Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   incomeRecord   IncomeRecord           @relation(fields: [incomeRecordId], references: [id], onDelete: Cascade)
-  paymentMethod  PaymentMethod          @relation(fields: [paymentMethodId], references: [id], onDelete: Restrict)
+  paymentMethod  PaymentMethod?         @relation(fields: [paymentMethodId], references: [id], onDelete: Restrict)
   advancePayment PatientAdvancePayment? @relation(fields: [advancePaymentId], references: [id], onDelete: SetNull)
   createdBy      User                   @relation("IncomePaymentCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
+  advanceUsages  IncomePaymentAdvanceUsage[]
 
   @@index([tenantId, incomeRecordId])
   @@map("income_payments")
+}
+
+model IncomePaymentAdvanceUsage {
+  id               String   @id @default(uuid())
+  tenantId         String   @map("tenant_id")
+  incomeRecordId   String   @map("income_record_id")
+  incomePaymentId  String   @map("income_payment_id")
+  advancePaymentId String   @map("advance_payment_id")
+  amountUsed       Decimal  @db.Decimal(10, 2) @map("amount_used")
+  balanceBefore    Decimal  @db.Decimal(10, 2) @map("balance_before")
+  balanceAfter     Decimal  @db.Decimal(10, 2) @map("balance_after")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  tenant         Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  incomeRecord   IncomeRecord          @relation(fields: [incomeRecordId], references: [id], onDelete: Cascade)
+  incomePayment  IncomePayment         @relation(fields: [incomePaymentId], references: [id], onDelete: Cascade)
+  advancePayment PatientAdvancePayment @relation(fields: [advancePaymentId], references: [id], onDelete: Cascade)
+
+  @@unique([incomePaymentId, advancePaymentId])
+  @@index([tenantId, advancePaymentId])
+  @@index([tenantId, incomeRecordId])
+  @@map("income_payment_advance_usages")
 }
 
 model IncomeAudit {

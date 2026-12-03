@@ -142,6 +142,209 @@ export class IncomeService {
   }
 
   /**
+   * Normalize legacy single advancePaymentId/advanceUsed or multi-advance advanceAllocations[]
+   * into a deduplicated, positive list of advance allocations and their total amount.
+   */
+  private normalizeAdvanceAllocations(paymentInput: {
+    advanceUsed?: number;
+    advancePaymentId?: string;
+    advanceAllocations?: Array<{ advancePaymentId: string; amountUsed: number }>;
+  }): {
+    allocations: Array<{ advancePaymentId: string; amountUsed: number }>;
+    totalAdvanceUsed: number;
+  } {
+    const rawAllocations = paymentInput.advanceAllocations;
+    if (rawAllocations && rawAllocations.length > 0) {
+      const seen = new Set<string>();
+      const allocations: Array<{ advancePaymentId: string; amountUsed: number }> = [];
+
+      for (const item of rawAllocations) {
+        if (!item?.advancePaymentId) {
+          throw new BadRequestException('Each advance allocation must specify an advancePaymentId.');
+        }
+        if (seen.has(item.advancePaymentId)) {
+          throw new BadRequestException(
+            'Duplicate advance payment in allocations. Each advance payment can only be applied once per transaction.',
+          );
+        }
+        const amt = Math.round(Number(item.amountUsed || 0) * 100) / 100;
+        if (!Number.isFinite(amt) || amt <= 0) {
+          throw new BadRequestException('Each selected advance allocation amount must be greater than zero.');
+        }
+        seen.add(item.advancePaymentId);
+        allocations.push({ advancePaymentId: item.advancePaymentId, amountUsed: amt });
+      }
+
+      const totalAdvanceUsed =
+        Math.round(allocations.reduce((sum, item) => sum + item.amountUsed, 0) * 100) / 100;
+
+      const legacyAmt = Number(paymentInput.advanceUsed || 0);
+      if (legacyAmt > 0 && Math.abs(legacyAmt - totalAdvanceUsed) > 0.02) {
+        throw new BadRequestException(
+          `Advance total ($${legacyAmt.toFixed(2)}) does not match the sum of selected advance allocations ($${totalAdvanceUsed.toFixed(2)}).`,
+        );
+      }
+
+      return { allocations, totalAdvanceUsed };
+    }
+
+    const legacyAdvanceUsed = Math.round(Number(paymentInput.advanceUsed || 0) * 100) / 100;
+    if (legacyAdvanceUsed > 0) {
+      if (!paymentInput.advancePaymentId) {
+        throw new BadRequestException('Advance payment ID is required when applying an advance.');
+      }
+      return {
+        allocations: [{ advancePaymentId: paymentInput.advancePaymentId, amountUsed: legacyAdvanceUsed }],
+        totalAdvanceUsed: legacyAdvanceUsed,
+      };
+    }
+
+    return { allocations: [], totalAdvanceUsed: 0 };
+  }
+
+  /**
+   * Validate income-type eligibility (doctor-based vs general) and atomically deduct balances
+   * across one or more advance payments within an active transaction.
+   */
+  private async deductAdvancesInTx(
+    tx: Prisma.TransactionClient,
+    params: {
+      tenantId: string;
+      patientId: string;
+      incomeType: 'APPOINTMENT' | 'INVENTORY';
+      doctorId: string | null;
+      allocations: Array<{ advancePaymentId: string; amountUsed: number }>;
+    },
+  ): Promise<
+    Array<{
+      advancePaymentId: string;
+      amountUsed: number;
+      balanceBefore: number;
+      balanceAfter: number;
+      paymentDate: Date;
+    }>
+  > {
+    const { tenantId, patientId, incomeType, doctorId, allocations } = params;
+    if (!allocations.length) return [];
+
+    const snapshots: Array<{
+      advancePaymentId: string;
+      amountUsed: number;
+      balanceBefore: number;
+      balanceAfter: number;
+      paymentDate: Date;
+    }> = [];
+
+    for (const alloc of allocations) {
+      const adv = await tx.patientAdvancePayment.findFirst({
+        where: { id: alloc.advancePaymentId, tenantId, patientId },
+        select: {
+          id: true,
+          doctorId: true,
+          paymentDate: true,
+          status: true,
+          balanceRemaining: true,
+        },
+      });
+
+      if (!adv) {
+        throw new NotFoundException('Advance payment not found for selected patient.');
+      }
+
+      if (incomeType === 'INVENTORY') {
+        if (adv.doctorId !== null) {
+          throw new BadRequestException(
+            'Only general advance payments (without an assigned doctor) can be applied to Inventory Income.',
+          );
+        }
+      } else {
+        if (!doctorId || adv.doctorId !== doctorId) {
+          throw new BadRequestException(
+            'Only advance payments associated with the appointment doctor can be applied to Appointment Income.',
+          );
+        }
+      }
+
+      if (adv.status === 'CONSUMED' || adv.status === 'CANCELLED') {
+        throw new BadRequestException('Selected advance payment is no longer available.');
+      }
+
+      const balanceBefore = Math.round(Number(adv.balanceRemaining) * 100) / 100;
+      if (balanceBefore + 0.001 < alloc.amountUsed) {
+        throw new BadRequestException(
+          `Insufficient advance balance. Available: $${balanceBefore.toFixed(2)}, Requested: $${alloc.amountUsed.toFixed(2)}`,
+        );
+      }
+
+      const rawAfter = Math.max(0, Math.round((balanceBefore - alloc.amountUsed) * 100) / 100);
+      const balanceAfter = rawAfter <= 0.005 ? 0 : rawAfter;
+      const newStatus = balanceAfter <= 0 ? 'CONSUMED' : 'PARTIALLY_USED';
+
+      const updateRes = await tx.patientAdvancePayment.updateMany({
+        where: {
+          id: adv.id,
+          tenantId,
+          patientId,
+          balanceRemaining: { gte: new Prisma.Decimal(alloc.amountUsed.toFixed(2)) },
+        },
+        data: {
+          balanceRemaining: new Prisma.Decimal(balanceAfter.toFixed(2)),
+          status: newStatus,
+        },
+      });
+
+      if (updateRes.count !== 1) {
+        throw new BadRequestException(
+          'Advance payment balance changed during transaction. Please refresh and try again.',
+        );
+      }
+
+      snapshots.push({
+        advancePaymentId: adv.id,
+        amountUsed: alloc.amountUsed,
+        balanceBefore,
+        balanceAfter,
+        paymentDate: adv.paymentDate,
+      });
+    }
+
+    return snapshots;
+  }
+
+  /**
+   * Persist per-advance adjustment ledger rows linked to a recorded IncomePayment.
+   */
+  private async recordAdvanceUsagesInTx(
+    tx: Prisma.TransactionClient,
+    params: {
+      tenantId: string;
+      incomeRecordId: string;
+      incomePaymentId: string;
+      usages: Array<{
+        advancePaymentId: string;
+        amountUsed: number;
+        balanceBefore: number;
+        balanceAfter: number;
+      }>;
+    },
+  ): Promise<void> {
+    const { tenantId, incomeRecordId, incomePaymentId, usages } = params;
+    for (const usage of usages) {
+      await (tx as any).incomePaymentAdvanceUsage.create({
+        data: {
+          tenantId,
+          incomeRecordId,
+          incomePaymentId,
+          advancePaymentId: usage.advancePaymentId,
+          amountUsed: new Prisma.Decimal(usage.amountUsed.toFixed(2)),
+          balanceBefore: new Prisma.Decimal(usage.balanceBefore.toFixed(2)),
+          balanceAfter: new Prisma.Decimal(usage.balanceAfter.toFixed(2)),
+        },
+      });
+    }
+  }
+
+  /**
    * Generate sequential yearly income reference number (e.g. INC-2026-0001)
    */
   private async generateIncomeNumber(
@@ -289,16 +492,19 @@ export class IncomeService {
    * Helper to recalculate IncomeRecord totals.
    * NOTE: ONLY COMPLETED service lines contribute to totalServices and grandTotal!
    */
-  async recalculateTotals(incomeRecordId: string): Promise<any> {
-    const serviceLines = await this.prisma.incomeServiceLine.findMany({
+  async recalculateTotals(
+    incomeRecordId: string,
+    client: Prisma.TransactionClient | PrismaService = this.prisma,
+  ): Promise<any> {
+    const serviceLines = await client.incomeServiceLine.findMany({
       where: { incomeRecordId },
     });
 
-    const productLines = await this.prisma.incomeProductLine.findMany({
+    const productLines = await client.incomeProductLine.findMany({
       where: { incomeRecordId },
     });
 
-    const payments = await this.prisma.incomePayment.findMany({
+    const payments = await client.incomePayment.findMany({
       where: { incomeRecordId },
     });
 
@@ -327,7 +533,7 @@ export class IncomeService {
 
     const balanceDue = Math.max(0, grandTotal - totalPaid);
 
-    const updated = await this.prisma.incomeRecord.update({
+    const updated = await client.incomeRecord.update({
       where: { id: incomeRecordId },
       data: {
         totalServices: new Prisma.Decimal(totalServices.toFixed(2)),
@@ -340,7 +546,7 @@ export class IncomeService {
     });
 
     // Settle individual line payment statuses based on payments received
-    await this.updatePaymentStatuses(incomeRecordId);
+    await this.updatePaymentStatuses(incomeRecordId, client);
 
     return updated;
   }
@@ -855,11 +1061,21 @@ export class IncomeService {
       let totalPaid = 0;
       let paymentMethod: { id: string; name: string; type: string } | null = null;
       let paymentDate = incomeDate;
+      let advanceAllocations: Array<{ advancePaymentId: string; amountUsed: number }> = [];
+      let appliedAdvanceUsages: Array<{
+        advancePaymentId: string;
+        amountUsed: number;
+        balanceBefore: number;
+        balanceAfter: number;
+        paymentDate: Date;
+      }> = [];
 
       if (dto.payment) {
-        payAmount = Number(dto.payment.amount || 0);
-        advanceUsed = Number(dto.payment.advanceUsed || 0);
-        totalPaid = payAmount + advanceUsed;
+        payAmount = Math.round(Number(dto.payment.amount || 0) * 100) / 100;
+        const normalizedAdv = this.normalizeAdvanceAllocations(dto.payment);
+        advanceAllocations = normalizedAdv.allocations;
+        advanceUsed = normalizedAdv.totalAdvanceUsed;
+        totalPaid = Math.round((payAmount + advanceUsed) * 100) / 100;
 
         if (totalPaid <= 0) {
           throw new BadRequestException(
@@ -873,45 +1089,31 @@ export class IncomeService {
           );
         }
 
-        const foundMethod = await tx.paymentMethod.findFirst({
-          where: { id: dto.payment.paymentMethodId, tenantId },
-          select: { id: true, name: true, type: true },
-        });
-        if (!foundMethod) {
-          throw new NotFoundException('Selected payment method not found.');
+        if (payAmount > 0 && !dto.payment.paymentMethodId) {
+          throw new BadRequestException('Payment method is required when recording a cash or card payment.');
         }
-        if (foundMethod.type !== 'INCOME' && foundMethod.type !== 'BOTH') {
-          throw new BadRequestException('Selected payment method is not configured for Income.');
-        }
-        paymentMethod = foundMethod;
 
-        if (advanceUsed > 0) {
-          if (!dto.payment.advancePaymentId) {
-            throw new BadRequestException('Advance payment ID is required when applying an advance.');
-          }
-          const adv = await tx.patientAdvancePayment.findFirst({
-            where: {
-              id: dto.payment.advancePaymentId,
-              tenantId,
-              patientId: patient.id,
-            },
+        if (dto.payment.paymentMethodId) {
+          const foundMethod = await tx.paymentMethod.findFirst({
+            where: { id: dto.payment.paymentMethodId, tenantId },
+            select: { id: true, name: true, type: true },
           });
-          if (!adv) {
-            throw new NotFoundException('Advance payment not found for selected patient.');
+          if (!foundMethod) {
+            throw new NotFoundException('Selected payment method not found.');
           }
-          const currentAdvBal = Number(adv.balanceRemaining);
-          if (currentAdvBal < advanceUsed) {
-            throw new BadRequestException(
-              `Insufficient advance balance. Available: $${currentAdvBal.toFixed(2)}, Requested: $${advanceUsed.toFixed(2)}`,
-            );
+          if (foundMethod.type !== 'INCOME' && foundMethod.type !== 'BOTH') {
+            throw new BadRequestException('Selected payment method is not configured for Income.');
           }
-          const newAdvBal = currentAdvBal - advanceUsed;
-          await tx.patientAdvancePayment.update({
-            where: { id: adv.id },
-            data: {
-              balanceRemaining: new Prisma.Decimal(newAdvBal.toFixed(2)),
-              status: newAdvBal <= 0 ? 'CONSUMED' : 'PARTIALLY_USED',
-            },
+          paymentMethod = foundMethod;
+        }
+
+        if (advanceAllocations.length > 0) {
+          appliedAdvanceUsages = await this.deductAdvancesInTx(tx, {
+            tenantId,
+            patientId: patient.id,
+            incomeType: 'INVENTORY',
+            doctorId: null,
+            allocations: advanceAllocations,
           });
         }
 
@@ -960,22 +1162,32 @@ export class IncomeService {
         });
       }
 
-      if (paymentMethod && totalPaid > 0) {
-        await tx.incomePayment.create({
+      if (totalPaid > 0) {
+        const createdPayment = await (tx as any).incomePayment.create({
           data: {
             tenantId,
             incomeRecordId: createdRecord.id,
             paymentDate,
-            paymentMethodId: paymentMethod.id,
-            paymentMethodName: paymentMethod.name,
+            paymentMethodId: paymentMethod ? paymentMethod.id : null,
+            paymentMethodName: paymentMethod ? paymentMethod.name : 'Advance Adjustment',
             amount: new Prisma.Decimal(payAmount.toFixed(2)),
             advanceUsed: new Prisma.Decimal(advanceUsed.toFixed(2)),
-            advancePaymentId: advanceUsed > 0 ? dto.payment?.advancePaymentId : null,
+            advancePaymentId:
+              advanceAllocations.length === 1 ? advanceAllocations[0].advancePaymentId : null,
             allocation: 'PRODUCTS',
             notes: dto.payment?.notes?.trim() || null,
             createdById: actor.id,
           },
         });
+
+        if (appliedAdvanceUsages.length > 0) {
+          await this.recordAdvanceUsagesInTx(tx, {
+            tenantId,
+            incomeRecordId: createdRecord.id,
+            incomePaymentId: createdPayment.id,
+            usages: appliedAdvanceUsages,
+          });
+        }
       }
 
       await this.updatePaymentStatuses(createdRecord.id, tx);
@@ -1051,9 +1263,18 @@ export class IncomeService {
           orderBy: { createdAt: 'desc' },
           include: {
             paymentMethod: true,
+            advancePayment: { select: { id: true, receiptNumber: true, paymentDate: true, balanceRemaining: true, doctorId: true } },
+            advanceUsages: {
+              orderBy: { createdAt: 'asc' },
+              include: {
+                advancePayment: {
+                  select: { id: true, paymentDate: true, amount: true, balanceRemaining: true, doctorId: true },
+                },
+              },
+            },
             createdBy: { select: { id: true, name: true } },
           },
-        },
+        } as any,
       },
     });
 
@@ -1139,9 +1360,18 @@ export class IncomeService {
         payments: {
           include: {
             paymentMethod: true,
+            advancePayment: { select: { id: true, receiptNumber: true, paymentDate: true, balanceRemaining: true, doctorId: true } },
+            advanceUsages: {
+              orderBy: { createdAt: 'asc' },
+              include: {
+                advancePayment: {
+                  select: { id: true, paymentDate: true, amount: true, balanceRemaining: true, doctorId: true },
+                },
+              },
+            },
             createdBy: { select: { id: true, name: true } },
           },
-        },
+        } as any,
       },
     });
 
@@ -1249,10 +1479,18 @@ export class IncomeService {
           orderBy: { paymentDate: 'desc' },
           include: {
             paymentMethod: { select: { id: true, name: true, type: true } },
-            advancePayment: { select: { id: true, receiptNumber: true, balanceRemaining: true } },
+            advancePayment: { select: { id: true, receiptNumber: true, paymentDate: true, balanceRemaining: true, doctorId: true } },
+            advanceUsages: {
+              orderBy: { createdAt: 'asc' },
+              include: {
+                advancePayment: {
+                  select: { id: true, paymentDate: true, amount: true, balanceRemaining: true, doctorId: true },
+                },
+              },
+            },
             createdBy: { select: { id: true, name: true } },
           },
-        },
+        } as any,
       },
     });
 
@@ -1768,119 +2006,148 @@ export class IncomeService {
   ) {
     await this.assertPaymentAllowed(incomeRecordId, tenantId);
 
-    const record = await this.prisma.incomeRecord.findFirst({
-      where: { id: incomeRecordId, tenantId },
-      include: { patient: true },
-    });
-    if (!record) throw new NotFoundException('Income record not found');
-
-    const method = await this.prisma.paymentMethod.findFirst({
-      where: { id: dto.paymentMethodId, tenantId },
-    });
-    if (!method) throw new NotFoundException('Payment method not found');
-
-    if (method.type !== 'INCOME' && method.type !== 'BOTH') {
-      throw new BadRequestException('Selected payment method is not configured for Income');
-    }
-
-    const payAmount = Number(dto.amount || 0);
-    const advanceUsed = Number(dto.advanceUsed || 0);
-    const totalPayment = payAmount + advanceUsed;
+    const payAmount = Math.round(Number(dto.amount || 0) * 100) / 100;
+    const { allocations, totalAdvanceUsed } = this.normalizeAdvanceAllocations(dto);
+    const totalPayment = Math.round((payAmount + totalAdvanceUsed) * 100) / 100;
 
     if (totalPayment <= 0) {
       throw new BadRequestException('Payment amount or advance applied must be greater than zero.');
     }
 
-    // Ensure totals are fresh and validate against remaining balance due
-    await this.recalculateTotals(incomeRecordId);
-    const refreshedRecord = await this.prisma.incomeRecord.findFirst({
-      where: { id: incomeRecordId, tenantId },
-      select: { balanceDue: true },
-    });
-    const remainingBalanceDue = Number(refreshedRecord?.balanceDue ?? record.balanceDue ?? 0);
-
-    if (remainingBalanceDue <= 0) {
-      throw new BadRequestException('There is no remaining balance due on this income record.');
-    }
-
-    if (totalPayment > remainingBalanceDue + 0.01) {
-      throw new BadRequestException(
-        `Total payment ($${totalPayment.toFixed(2)}) cannot exceed the remaining balance due ($${remainingBalanceDue.toFixed(2)}).`,
-      );
-    }
-
-    // Validate and deduct advance payment if requested
-    if (advanceUsed > 0) {
-      if (!dto.advancePaymentId) {
-        throw new BadRequestException('Advance payment ID is required when applying an advance');
-      }
-      const adv = await this.prisma.patientAdvancePayment.findFirst({
-        where: { id: dto.advancePaymentId, tenantId, patientId: record.patientId },
-      });
-      if (!adv) throw new NotFoundException('Advance payment not found for patient');
-
-      const currentBalance = Number(adv.balanceRemaining);
-      if (currentBalance < advanceUsed) {
-        throw new BadRequestException(
-          `Insufficient advance balance. Available: $${currentBalance}, Requested: $${advanceUsed}`,
-        );
-      }
-
-      const newBalance = currentBalance - advanceUsed;
-      const newStatus = newBalance === 0 ? 'CONSUMED' : 'PARTIALLY_USED';
-
-      await this.prisma.patientAdvancePayment.update({
-        where: { id: adv.id },
-        data: {
-          balanceRemaining: new Prisma.Decimal(newBalance.toFixed(2)),
-          status: newStatus,
-        },
-      });
+    if (payAmount > 0 && !dto.paymentMethodId) {
+      throw new BadRequestException('Payment method is required when recording a cash or card payment.');
     }
 
     const paymentDate = this.normalizeDateToUtcNoon(dto.paymentDate);
 
-    const payment = await this.prisma.incomePayment.create({
-      data: {
-        tenantId,
-        incomeRecordId,
-        paymentDate,
-        paymentMethodId: method.id,
-        paymentMethodName: method.name,
-        amount: new Prisma.Decimal(payAmount.toFixed(2)),
-        advanceUsed: new Prisma.Decimal(advanceUsed.toFixed(2)),
-        advancePaymentId: advanceUsed > 0 ? dto.advancePaymentId : null,
-        allocation: dto.allocation || 'BOTH',
-        notes: dto.notes,
-        createdById: actor.id,
-      },
-    });
-
-    const updatedRecord = await this.recalculateTotals(incomeRecordId);
-
-    if (
-      ((record as any).incomeType === 'INVENTORY' || !record.appointmentId) &&
-      Number(updatedRecord?.balanceDue ?? 0) <= 0 &&
-      Number(updatedRecord?.totalPaid ?? 0) > 0 &&
-      record.status !== 'FINALIZED'
-    ) {
-      await this.prisma.incomeRecord.update({
-        where: { id: incomeRecordId },
-        data: { status: 'FINALIZED' },
+    await this.prisma.$transaction(async (tx) => {
+      const record = await tx.incomeRecord.findFirst({
+        where: { id: incomeRecordId, tenantId },
+        include: { patient: true },
       });
-    }
+      if (!record) throw new NotFoundException('Income record not found');
 
-    await this.writeAudit(
-      tenantId,
-      incomeRecordId,
-      actor.id,
-      'PAYMENT_ADDED',
-      'PAYMENT',
-      payment.id,
-      null,
-      { amount: payAmount, method: method.name, advanceUsed, allocation: dto.allocation },
-      `Recorded payment of $${payAmount} via ${method.name}${advanceUsed > 0 ? ` (Advance used: $${advanceUsed})` : ''}`,
-    );
+      let method: { id: string; name: string; type: string } | null = null;
+      if (dto.paymentMethodId) {
+        const foundMethod = await tx.paymentMethod.findFirst({
+          where: { id: dto.paymentMethodId, tenantId },
+          select: { id: true, name: true, type: true },
+        });
+        if (!foundMethod) throw new NotFoundException('Payment method not found');
+
+        if (foundMethod.type !== 'INCOME' && foundMethod.type !== 'BOTH') {
+          throw new BadRequestException('Selected payment method is not configured for Income');
+        }
+        method = foundMethod;
+      }
+
+      // Ensure totals are fresh and validate against remaining balance due
+      await this.recalculateTotals(incomeRecordId, tx);
+      const refreshedRecord = await tx.incomeRecord.findFirst({
+        where: { id: incomeRecordId, tenantId },
+        select: { balanceDue: true },
+      });
+      const remainingBalanceDue = Number(refreshedRecord?.balanceDue ?? record.balanceDue ?? 0);
+
+      if (remainingBalanceDue <= 0) {
+        throw new BadRequestException('There is no remaining balance due on this income record.');
+      }
+
+      if (totalPayment > remainingBalanceDue + 0.01) {
+        throw new BadRequestException(
+          `Total payment ($${totalPayment.toFixed(2)}) cannot exceed the remaining balance due ($${remainingBalanceDue.toFixed(2)}).`,
+        );
+      }
+
+      const effectiveIncomeType: 'APPOINTMENT' | 'INVENTORY' =
+        (record as any).incomeType === 'INVENTORY' || !record.appointmentId
+          ? 'INVENTORY'
+          : 'APPOINTMENT';
+
+      const appliedUsages = await this.deductAdvancesInTx(tx, {
+        tenantId,
+        patientId: record.patientId,
+        incomeType: effectiveIncomeType,
+        doctorId: record.doctorId,
+        allocations,
+      });
+
+      const methodDisplayName = method ? method.name : 'Advance Adjustment';
+
+      const payment = await (tx as any).incomePayment.create({
+        data: {
+          tenantId,
+          incomeRecordId,
+          paymentDate,
+          paymentMethodId: method ? method.id : null,
+          paymentMethodName: methodDisplayName,
+          amount: new Prisma.Decimal(payAmount.toFixed(2)),
+          advanceUsed: new Prisma.Decimal(totalAdvanceUsed.toFixed(2)),
+          advancePaymentId: allocations.length === 1 ? allocations[0].advancePaymentId : null,
+          allocation: dto.allocation || 'BOTH',
+          notes: dto.notes,
+          createdById: actor.id,
+        },
+      });
+
+      if (appliedUsages.length > 0) {
+        await this.recordAdvanceUsagesInTx(tx, {
+          tenantId,
+          incomeRecordId,
+          incomePaymentId: payment.id,
+          usages: appliedUsages,
+        });
+      }
+
+      const updatedRecord = await this.recalculateTotals(incomeRecordId, tx);
+
+      if (
+        effectiveIncomeType === 'INVENTORY' &&
+        Number(updatedRecord?.balanceDue ?? 0) <= 0 &&
+        Number(updatedRecord?.totalPaid ?? 0) > 0 &&
+        record.status !== 'FINALIZED'
+      ) {
+        await tx.incomeRecord.update({
+          where: { id: incomeRecordId },
+          data: { status: 'FINALIZED' },
+        });
+      }
+
+      const advanceAuditSummary =
+        appliedUsages.length > 0
+          ? ` (Advance used: $${totalAdvanceUsed.toFixed(2)} [${appliedUsages
+              .map(
+                (u) =>
+                  `${new Date(u.paymentDate).toISOString().slice(0, 10)}: $${u.amountUsed.toFixed(2)}`,
+              )
+              .join(', ')}])`
+          : '';
+
+      await tx.incomeAudit.create({
+        data: {
+          tenantId,
+          incomeRecordId,
+          userId: actor.id,
+          action: 'PAYMENT_ADDED',
+          resourceType: 'PAYMENT',
+          resourceId: payment.id,
+          newValues: {
+            amount: payAmount,
+            method: methodDisplayName,
+            advanceUsed: totalAdvanceUsed,
+            advanceUsages: appliedUsages.map((u) => ({
+              advancePaymentId: u.advancePaymentId,
+              paymentDate: new Date(u.paymentDate).toISOString().slice(0, 10),
+              amountUsed: u.amountUsed,
+              balanceBefore: u.balanceBefore,
+              balanceAfter: u.balanceAfter,
+            })),
+            allocation: dto.allocation,
+          },
+          description: `Recorded payment of $${payAmount.toFixed(2)} via ${methodDisplayName}${advanceAuditSummary}`,
+        },
+      });
+    });
 
     return this.findOne(incomeRecordId, tenantId);
   }

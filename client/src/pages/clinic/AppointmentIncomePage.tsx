@@ -19,6 +19,7 @@ import {
   PatientAdvancePaymentItem,
 } from '../../services/clinicAdvancePaymentService';
 import { SearchableSelect, SearchableSelectOption } from '../../components/common/SearchableSelect';
+import { AdvancePaymentSelector } from '../../components/clinic/AdvancePaymentSelector';
 import { Pagination } from '../../components/common/Pagination';
 import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
 import { Tooltip } from '../../components/common/Tooltip';
@@ -124,6 +125,8 @@ export const AppointmentIncomePage: React.FC = () => {
   } | null>(null);
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethodItem[]>([]);
   const [advancePayments, setAdvancePayments] = useState<PatientAdvancePaymentItem[]>([]);
+  const [loadingAdvances, setLoadingAdvances] = useState(false);
+  const [advanceSelections, setAdvanceSelections] = useState<Record<string, number>>({});
 
   // Add Service Form
   const [serviceForm, setServiceForm] = useState({
@@ -146,9 +149,6 @@ export const AppointmentIncomePage: React.FC = () => {
     paymentDate: new Date().toISOString().split('T')[0],
     paymentMethodId: '',
     amount: 0,
-    useAdvance: false,
-    advancePaymentId: '',
-    advanceUsed: 0,
     allocation: 'BOTH' as 'SERVICES' | 'PRODUCTS' | 'BOTH',
     notes: '',
   });
@@ -198,12 +198,15 @@ export const AppointmentIncomePage: React.FC = () => {
         }
       }
 
-      // Fetch patient available advance balance
+      // Fetch scoped patient available advance balance (Doctor advances for APPOINTMENT, General for INVENTORY)
       if (detail?.patient?.id) {
         try {
           const advRes = await clinicAdvancePaymentService.getPatientAdvancePayments(detail.patient.id, {
-            status: 'AVAILABLE',
-            limit: 50,
+            scope: isDirectInventory ? 'INVENTORY' : 'APPOINTMENT',
+            ...(isDirectInventory ? {} : detail?.doctor?.id ? { doctorId: detail.doctor.id } : {}),
+            usableOnly: true,
+            sortOrder: 'asc',
+            limit: 100,
           });
           setPatientAdvanceBalance(Number(advRes?.totalAvailableBalance || 0));
           setAdvancePayments(advRes?.payments || []);
@@ -298,29 +301,33 @@ export const AppointmentIncomePage: React.FC = () => {
       const validMethods = methods.filter((m) => m.type === 'INCOME' || m.type === 'BOTH');
       setPaymentMethods(validMethods);
 
+      const isDirectInventory = record.incomeType === 'INVENTORY' || !record.appointmentId;
       let advances: PatientAdvancePaymentItem[] = [];
+      setLoadingAdvances(true);
       try {
         const advRes = await clinicAdvancePaymentService.getPatientAdvancePayments(record.patient.id, {
-          status: 'AVAILABLE',
-          limit: 20,
+          scope: isDirectInventory ? 'INVENTORY' : 'APPOINTMENT',
+          ...(isDirectInventory ? {} : record.doctor?.id ? { doctorId: record.doctor.id } : {}),
+          usableOnly: true,
+          sortOrder: 'asc',
+          limit: 100,
         });
         advances = advRes.payments || [];
         setPatientAdvanceBalance(Number(advRes?.totalAvailableBalance || 0));
       } catch (e) {
         console.warn('No advance balance found or error fetching advances', e);
+      } finally {
+        setLoadingAdvances(false);
       }
       setAdvancePayments(advances);
+      setAdvanceSelections({});
 
       const rawBalanceDue = Math.max(0, Number(record.balanceDue || 0));
       const balDue = rawBalanceDue > 0 ? rawBalanceDue : totalPendingAmount;
-      const isDirectInventory = record.incomeType === 'INVENTORY' || !record.appointmentId;
       setPaymentForm({
         paymentDate: new Date().toISOString().split('T')[0],
         paymentMethodId: validMethods[0]?.id || '',
         amount: balDue,
-        useAdvance: false,
-        advancePaymentId: advances[0]?.id || '',
-        advanceUsed: 0,
         allocation: isDirectInventory ? 'PRODUCTS' : 'BOTH',
         notes: '',
       });
@@ -551,18 +558,32 @@ export const AppointmentIncomePage: React.FC = () => {
     await loadIncomeDetails();
   };
 
+  // Multi-Advance Allocation Helpers
+  const advanceAllocations = useMemo(
+    () =>
+      Object.entries(advanceSelections)
+        .filter(([, amt]) => Number(amt) > 0)
+        .map(([advancePaymentId, amountUsed]) => ({
+          advancePaymentId,
+          amountUsed: Math.round(Number(amountUsed) * 100) / 100,
+        })),
+    [advanceSelections],
+  );
+
+  const totalAdvanceUsed = useMemo(
+    () =>
+      Math.round(advanceAllocations.reduce((sum, item) => sum + item.amountUsed, 0) * 100) / 100,
+    [advanceAllocations],
+  );
+
   // Submit Payment
   const handlePaymentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!record || !canRecordPayments) return;
-    if (!paymentForm.paymentMethodId) {
-      toastError(isSpanish ? 'Seleccione un método de pago' : 'Please select a payment method');
-      return;
-    }
 
-    const payAmount = Number(paymentForm.amount || 0);
-    const advAmount = paymentForm.useAdvance ? Number(paymentForm.advanceUsed || 0) : 0;
-    const totalPay = payAmount + advAmount;
+    const payAmount = Math.round(Number(paymentForm.amount || 0) * 100) / 100;
+    const advAmount = totalAdvanceUsed;
+    const totalPay = Math.round((payAmount + advAmount) * 100) / 100;
     const currentBalanceDue = Math.max(0, Number(record.balanceDue || 0));
 
     if (currentBalanceDue <= 0) {
@@ -572,6 +593,11 @@ export const AppointmentIncomePage: React.FC = () => {
 
     if (totalPay <= 0) {
       toastError(t('income.paymentAmountRequired', 'Payment amount or advance applied must be greater than zero.'));
+      return;
+    }
+
+    if (payAmount > 0 && !paymentForm.paymentMethodId) {
+      toastError(isSpanish ? 'Seleccione un método de pago' : 'Please select a payment method');
       return;
     }
 
@@ -592,10 +618,10 @@ export const AppointmentIncomePage: React.FC = () => {
       setSubmittingPayment(true);
       await incomeService.addPayment(record.id, {
         paymentDate: paymentForm.paymentDate,
-        paymentMethodId: paymentForm.paymentMethodId,
-        amount: Number(paymentForm.amount || 0),
-        advancePaymentId: paymentForm.useAdvance ? paymentForm.advancePaymentId : undefined,
-        advanceUsed: paymentForm.useAdvance ? Number(paymentForm.advanceUsed || 0) : 0,
+        paymentMethodId: payAmount > 0 ? paymentForm.paymentMethodId : paymentForm.paymentMethodId || undefined,
+        amount: payAmount,
+        advanceAllocations: advanceAllocations.length > 0 ? advanceAllocations : undefined,
+        advanceUsed: totalAdvanceUsed,
         allocation: paymentForm.allocation,
         notes: paymentForm.notes.trim() || undefined,
       });
@@ -663,15 +689,6 @@ export const AppointmentIncomePage: React.FC = () => {
     }));
   }, [paymentMethods]);
 
-  // Dropdown options for Advance Receipts
-  const advanceReceiptOptions: SearchableSelectOption[] = useMemo(() => {
-    return advancePayments.map((adv) => ({
-      value: adv.id,
-      label: `${adv.receiptNumber}`,
-      sublabel: `Balance: $${Number(adv.balanceRemaining).toFixed(2)}`,
-    }));
-  }, [advancePayments]);
-
   // Calculated Pending vs Completed Amounts for Financial Summary
   // NOTE: Only COMPLETED services that are UNPAID are considered pending services!
   const pendingServicesAmount = useMemo(() => {
@@ -705,12 +722,6 @@ export const AppointmentIncomePage: React.FC = () => {
   const totalPendingAmount = useMemo(() => {
     return pendingServicesAmount + pendingProductsAmount;
   }, [pendingServicesAmount, pendingProductsAmount]);
-
-  const selectedAdvanceBalance = useMemo(() => {
-    if (!paymentForm.advancePaymentId) return 0;
-    const found = advancePayments.find((a) => a.id === paymentForm.advancePaymentId);
-    return found ? Number(found.balanceRemaining || 0) : 0;
-  }, [advancePayments, paymentForm.advancePaymentId]);
 
   if (loading) {
     return (
@@ -1265,7 +1276,9 @@ export const AppointmentIncomePage: React.FC = () => {
           </div>
           <div>
             <span style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>
-              {t('income.advanceBalance', isSpanish ? 'Saldo de Anticipo' : 'Advance Balance')}
+              {isInventoryIncome
+                ? t('income.generalAdvanceBalanceLabel')
+                : t('income.doctorAdvanceBalanceLabel')}
             </span>
             <div
               style={{
@@ -1280,9 +1293,9 @@ export const AppointmentIncomePage: React.FC = () => {
             </div>
             <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
               {patientAdvanceBalance > 0
-                ? isSpanish
-                  ? 'Disponible para aplicar'
-                  : 'Available to apply'
+                ? isInventoryIncome
+                  ? t('income.generalAdvanceEligibleHint')
+                  : t('income.doctorAdvanceEligibleHint', { doctor: record.doctor?.name || '' })
                 : isSpanish
                 ? 'Sin saldo a favor'
                 : 'No advance credit'}
@@ -2306,7 +2319,37 @@ export const AppointmentIncomePage: React.FC = () => {
                                 color: advAdjusted > 0 ? 'var(--primary-600)' : 'var(--text-muted)',
                               }}
                             >
-                              {advAdjusted > 0 ? `$${advAdjusted.toFixed(2)}` : '—'}
+                              {advAdjusted > 0 ? (
+                                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '3px' }}>
+                                  <span style={{ fontWeight: 700 }}>${advAdjusted.toFixed(2)}</span>
+                                  {p.advanceUsages && p.advanceUsages.length > 0 ? (
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', fontSize: '11px', color: 'var(--text-muted)' }}>
+                                      {p.advanceUsages.map((u) => {
+                                        const dt = u.advancePayment?.paymentDate
+                                          ? new Date(u.advancePayment.paymentDate).toLocaleDateString(
+                                              isSpanish ? 'es-MX' : 'en-US',
+                                              { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' },
+                                            )
+                                          : '';
+                                        return (
+                                          <span key={u.id}>
+                                            {dt ? `${dt}: ` : ''}${`$${Number(u.amountUsed).toFixed(2)}`}
+                                          </span>
+                                        );
+                                      })}
+                                    </div>
+                                  ) : p.advancePayment?.paymentDate ? (
+                                    <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                                      {new Date(p.advancePayment.paymentDate).toLocaleDateString(
+                                        isSpanish ? 'es-MX' : 'en-US',
+                                        { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' },
+                                      )}
+                                    </span>
+                                  ) : null}
+                                </div>
+                              ) : (
+                                '—'
+                              )}
                             </td>
                           </tr>
                         );
@@ -3024,11 +3067,20 @@ export const AppointmentIncomePage: React.FC = () => {
         </div>
       )}
 
-      {/* MODAL: RECORD PAYMENT (With SearchableSelect) */}
+      {/* MODAL: RECORD PAYMENT (With Multi-Advance Selector & SearchableSelect) */}
       {showPaymentModal && (
         <div className="modal-backdrop">
-          <div className="modal-content" style={{ maxWidth: '520px', width: '95%' }}>
-            <div className="modal-header">
+          <div
+            className="modal-content"
+            style={{
+              maxWidth: '600px',
+              width: '95%',
+              maxHeight: '92vh',
+              display: 'flex',
+              flexDirection: 'column',
+            }}
+          >
+            <div className="modal-header" style={{ flexShrink: 0 }}>
               <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>
                 {t('income.recordPayment', 'Record Payment')}
               </h3>
@@ -3042,10 +3094,20 @@ export const AppointmentIncomePage: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={handlePaymentSubmit}>
+            <form
+              onSubmit={handlePaymentSubmit}
+              style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}
+            >
               <div
                 className="modal-body"
-                style={{ display: 'flex', flexDirection: 'column', gap: '14px', padding: '16px 20px' }}
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '14px',
+                  padding: '16px 20px',
+                  overflowY: 'auto',
+                  flex: 1,
+                }}
               >
                 <div className="rg-2" style={{ gap: '12px' }}>
                   <div>
@@ -3080,7 +3142,8 @@ export const AppointmentIncomePage: React.FC = () => {
                         textTransform: 'uppercase',
                       }}
                     >
-                      {t('income.paymentMethod', 'Payment Method')}
+                      {t('income.paymentMethod', 'Payment Method')}{' '}
+                      {Number(paymentForm.amount || 0) > 0 ? '*' : ''}
                     </label>
                     <SearchableSelect
                       options={paymentMethodOptions}
@@ -3088,120 +3151,35 @@ export const AppointmentIncomePage: React.FC = () => {
                       onChange={(mid) => setPaymentForm((prev) => ({ ...prev, paymentMethodId: mid }))}
                       placeholder={isSpanish ? 'Seleccionar método...' : 'Select method...'}
                     />
-                  </div>
-                </div>
-
-                {/* Patient Advance Balance */}
-                {advancePayments.length > 0 && (
-                  <div
-                    style={{
-                      padding: '12px 14px',
-                      borderRadius: '8px',
-                      border: '1px solid var(--border-color)',
-                      backgroundColor: 'var(--bg-secondary)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '8px',
-                    }}
-                  >
-                    <label
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        cursor: 'pointer',
-                        fontSize: '12px',
-                        fontWeight: 700,
-                        color: 'var(--text-heading)',
-                      }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={paymentForm.useAdvance}
-                        onChange={(e) => {
-                          const checked = e.target.checked;
-                          const remBalance = Math.max(0, Number(record?.balanceDue || 0));
-                          const advToUse = checked ? Math.min(remBalance, selectedAdvanceBalance) : 0;
-                          setPaymentForm((prev) => ({
-                            ...prev,
-                            useAdvance: checked,
-                            advanceUsed: advToUse,
-                            amount: checked
-                              ? Math.max(0, Number((remBalance - advToUse).toFixed(2)))
-                              : remBalance,
-                          }));
-                        }}
-                      />
-                      <Wallet size={15} style={{ color: 'var(--primary-600)' }} />
-                      <span>{t('income.useAdvance', 'Apply Patient Advance Balance')}</span>
-                    </label>
-
-                    {paymentForm.useAdvance && (
-                      <div className="rg-2" style={{ gap: '10px', paddingTop: '6px' }}>
-                        <div>
-                          <span
-                            style={{
-                              display: 'block',
-                              fontSize: '11px',
-                              color: 'var(--text-muted)',
-                              marginBottom: '2px',
-                            }}
-                          >
-                            {isSpanish ? 'Recibo' : 'Receipt'}
-                          </span>
-                          <SearchableSelect
-                            options={advanceReceiptOptions}
-                            value={paymentForm.advancePaymentId}
-                            onChange={(aid) => {
-                              const found = advancePayments.find((a) => a.id === aid);
-                              const advBal = found ? Number(found.balanceRemaining || 0) : 0;
-                              const remBalance = Math.max(0, Number(record?.balanceDue || 0));
-                              const advToUse = Math.min(remBalance, advBal);
-                              setPaymentForm((prev) => ({
-                                ...prev,
-                                advancePaymentId: aid,
-                                advanceUsed: advToUse,
-                                amount: Math.max(0, Number((remBalance - advToUse).toFixed(2))),
-                              }));
-                            }}
-                            placeholder={isSpanish ? 'Seleccionar recibo...' : 'Select receipt...'}
-                          />
-                        </div>
-                        <div>
-                          <span
-                            style={{
-                              display: 'block',
-                              fontSize: '11px',
-                              color: 'var(--text-muted)',
-                              marginBottom: '2px',
-                            }}
-                          >
-                            {t('income.advanceToApply', 'Advance Amount')}
-                          </span>
-                          <input
-                            type="number"
-                            step="0.01"
-                            min="0"
-                            max={Math.min(selectedAdvanceBalance, Math.max(0, Number(record?.balanceDue || 0)))}
-                            className="input"
-                            style={{ fontSize: '12px', padding: '6px 8px', fontFamily: 'monospace' }}
-                            value={paymentForm.advanceUsed}
-                            onChange={(e) => {
-                              const remBalance = Math.max(0, Number(record?.balanceDue || 0));
-                              const val = Math.max(0, parseFloat(e.target.value) || 0);
-                              const cappedAdv = Math.min(selectedAdvanceBalance, remBalance, val);
-                              setPaymentForm((prev) => ({
-                                ...prev,
-                                advanceUsed: cappedAdv,
-                                amount: Math.max(0, Number((remBalance - cappedAdv).toFixed(2))),
-                              }));
-                            }}
-                          />
-                        </div>
+                    {Number(paymentForm.amount || 0) === 0 && totalAdvanceUsed > 0 && (
+                      <div style={{ fontSize: '11px', color: '#10b981', marginTop: '4px', fontWeight: 600 }}>
+                        {t('income.paymentMethodOptionalForAdvance')}
                       </div>
                     )}
                   </div>
-                )}
+                </div>
+
+                {/* Scoped Multi-Advance Payment Selector */}
+                <AdvancePaymentSelector
+                  advances={advancePayments}
+                  incomeType={isInventoryIncome ? 'INVENTORY' : 'APPOINTMENT'}
+                  doctorName={record?.doctor?.name}
+                  billRemainingDue={Math.max(0, Number(record?.balanceDue || 0))}
+                  selections={advanceSelections}
+                  onChange={(nextSelections) => {
+                    setAdvanceSelections(nextSelections);
+                    const nextTotalAdv =
+                      Math.round(
+                        Object.values(nextSelections).reduce((s, v) => s + Number(v || 0), 0) * 100,
+                      ) / 100;
+                    const remBalance = Math.max(0, Number(record?.balanceDue || 0));
+                    setPaymentForm((prev) => ({
+                      ...prev,
+                      amount: Math.max(0, Number((remBalance - nextTotalAdv).toFixed(2))),
+                    }));
+                  }}
+                  loading={loadingAdvances}
+                />
 
                 {/* Allocation */}
                 {!isInventoryIncome && (

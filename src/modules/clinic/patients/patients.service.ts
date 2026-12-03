@@ -941,12 +941,43 @@ export class PatientsService {
       patientId,
     };
 
-    if (query?.doctorId) {
+    const scopedTotalsBase: Prisma.PatientAdvancePaymentWhereInput = {
+      tenantId,
+      patientId,
+    };
+
+    // Enforce income-type eligibility scope
+    if (query?.scope === 'INVENTORY') {
+      where.doctorId = null;
+      scopedTotalsBase.doctorId = null;
+    } else if (query?.scope === 'APPOINTMENT') {
+      if (!query?.doctorId) {
+        throw new BadRequestException(
+          'Doctor ID is required when querying appointment-scoped advance payments.',
+        );
+      }
       where.doctorId = query.doctorId;
+      scopedTotalsBase.doctorId = query.doctorId;
+    } else if (query?.doctorId) {
+      where.doctorId = query.doctorId;
+      scopedTotalsBase.doctorId = query.doctorId;
     }
 
-    if (query?.status) {
-      where.status = query.status as any;
+    if (query?.usableOnly) {
+      where.status = {
+        in: [AdvancePaymentStatus.AVAILABLE, AdvancePaymentStatus.PARTIALLY_USED],
+      };
+      where.balanceRemaining = { gt: 0 };
+    } else if (query?.status) {
+      const statuses = query.status
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean) as AdvancePaymentStatus[];
+      if (statuses.length > 1) {
+        where.status = { in: statuses };
+      } else if (statuses.length === 1) {
+        where.status = statuses[0];
+      }
     }
 
     if (query?.search && query.search.trim()) {
@@ -959,15 +990,18 @@ export class PatientsService {
       ];
     }
 
-    const [total, payments, totalsAggregate] = await Promise.all([
+    const effectiveSortOrder: 'asc' | 'desc' =
+      query?.sortOrder || (query?.usableOnly ? 'asc' : 'desc');
+
+    const [total, payments, totalDepositedAggregate, usableBalanceAggregate] = await Promise.all([
       this.prisma.patientAdvancePayment.count({ where }),
-      this.prisma.patientAdvancePayment.findMany({
+      (this.prisma.patientAdvancePayment as any).findMany({
         where,
         skip,
         take: limit,
         orderBy: [
-          { paymentDate: 'desc' },
-          { createdAt: 'desc' },
+          { paymentDate: effectiveSortOrder },
+          { createdAt: effectiveSortOrder },
         ],
         include: {
           doctor: {
@@ -984,12 +1018,86 @@ export class PatientsService {
               email: true,
             },
           },
+          advanceUsages: {
+            orderBy: { createdAt: 'desc' },
+            select: {
+              id: true,
+              incomeRecordId: true,
+              incomePaymentId: true,
+              amountUsed: true,
+              balanceBefore: true,
+              balanceAfter: true,
+              createdAt: true,
+              incomeRecord: {
+                select: {
+                  id: true,
+                  incomeType: true,
+                  incomeNumber: true,
+                  incomeDate: true,
+                  appointment: {
+                    select: {
+                      id: true,
+                      appointmentNumber: true,
+                      date: true,
+                    },
+                  },
+                },
+              },
+              incomePayment: {
+                select: {
+                  id: true,
+                  paymentDate: true,
+                },
+              },
+            },
+          },
+          incomePayments: {
+            where: { advanceUsed: { gt: 0 } },
+            orderBy: { createdAt: 'desc' },
+            select: {
+              id: true,
+              incomeRecordId: true,
+              advanceUsed: true,
+              paymentDate: true,
+              incomeRecord: {
+                select: {
+                  id: true,
+                  incomeType: true,
+                  incomeNumber: true,
+                  incomeDate: true,
+                  appointment: {
+                    select: {
+                      id: true,
+                      appointmentNumber: true,
+                      date: true,
+                    },
+                  },
+                },
+              },
+            },
+          },
         },
       }),
       this.prisma.patientAdvancePayment.aggregate({
-        where: { tenantId, patientId },
+        where: {
+          ...scopedTotalsBase,
+          status: {
+            notIn: [AdvancePaymentStatus.CANCELLED, AdvancePaymentStatus.REFUNDED],
+          },
+        },
         _sum: {
           amount: true,
+        },
+      }),
+      this.prisma.patientAdvancePayment.aggregate({
+        where: {
+          ...scopedTotalsBase,
+          status: {
+            in: [AdvancePaymentStatus.AVAILABLE, AdvancePaymentStatus.PARTIALLY_USED],
+          },
+          balanceRemaining: { gt: 0 },
+        },
+        _sum: {
           balanceRemaining: true,
         },
       }),
@@ -1001,8 +1109,8 @@ export class PatientsService {
       page,
       limit,
       totalPages: Math.ceil(total / limit) || 1,
-      totalAdvancesAmount: Number(totalsAggregate._sum.amount || 0),
-      totalAvailableBalance: Number(totalsAggregate._sum.balanceRemaining || 0),
+      totalAdvancesAmount: Number(totalDepositedAggregate._sum.amount || 0),
+      totalAvailableBalance: Number(usableBalanceAggregate._sum.balanceRemaining || 0),
       patient,
     };
   }

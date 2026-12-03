@@ -100,12 +100,33 @@ export interface IncomeProductLineItem {
   };
 }
 
+export interface AdvanceAllocationPayload {
+  advancePaymentId: string;
+  amountUsed: number;
+}
+
+export interface IncomePaymentAdvanceUsageItem {
+  id: string;
+  advancePaymentId: string;
+  amountUsed: number | string;
+  balanceBefore: number | string;
+  balanceAfter: number | string;
+  createdAt?: string;
+  advancePayment?: {
+    id: string;
+    paymentDate: string;
+    amount: number | string;
+    balanceRemaining: number | string;
+    doctorId?: string | null;
+  } | null;
+}
+
 export interface IncomePaymentItem {
   id: string;
   tenantId: string;
   incomeRecordId: string;
   paymentDate: string;
-  paymentMethodId: string;
+  paymentMethodId?: string | null;
   paymentMethodName: string;
   amount: number | string;
   advanceUsed: number | string;
@@ -113,8 +134,15 @@ export interface IncomePaymentItem {
   allocation: 'SERVICES' | 'PRODUCTS' | 'BOTH';
   notes?: string | null;
   createdAt: string;
-  paymentMethod?: { id: string; name: string; type: string };
-  advancePayment?: { id: string; receiptNumber: string; balanceRemaining: number | string };
+  paymentMethod?: { id: string; name: string; type: string } | null;
+  advancePayment?: {
+    id: string;
+    receiptNumber?: string;
+    paymentDate?: string;
+    balanceRemaining: number | string;
+    doctorId?: string | null;
+  } | null;
+  advanceUsages?: IncomePaymentAdvanceUsageItem[];
   createdBy?: { id: string; name: string };
 }
 
@@ -186,11 +214,12 @@ export interface CreateInventoryIncomePayload {
     unitPrice?: number;
   }>;
   payment?: {
-    paymentMethodId: string;
+    paymentMethodId?: string;
     amount: number;
     paymentDate?: string;
     advanceUsed?: number;
     advancePaymentId?: string;
+    advanceAllocations?: AdvanceAllocationPayload[];
     notes?: string;
   };
 }
@@ -300,11 +329,12 @@ export const incomeService = {
   addPayment: async (
     id: string,
     payload: {
-      paymentMethodId: string;
+      paymentMethodId?: string;
       amount: number;
       paymentDate?: string;
       advanceUsed?: number;
       advancePaymentId?: string;
+      advanceAllocations?: AdvanceAllocationPayload[];
       allocation?: 'SERVICES' | 'PRODUCTS' | 'BOTH';
       notes?: string;
     },
