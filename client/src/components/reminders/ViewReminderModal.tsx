@@ -12,7 +12,6 @@ import {
   CheckCircle,
   Edit2,
   Eye,
-  RotateCcw,
   AlertTriangle,
   Phone,
   ShieldAlert,
@@ -23,6 +22,7 @@ import { formatDate, formatTime, formatDateTime } from '../../core/utils/dateUti
 import {
   generateOccurrenceSchedule,
   formatOverdueDuration,
+  isReminderCancellable,
   ScheduledOccurrence,
 } from '../../utils/reminderOccurrences';
 import { useAuth } from '../../core/context/AuthContext';
@@ -182,40 +182,109 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
     return isTargetModuleAdmin;
   };
 
-  // Determine target occurrence for footer Mark as Complete button
-  const footerTargetOcc: ScheduledOccurrence | null = (() => {
-    if (!canAct || isCompletedSeries || isCancelledSeries) return null;
+  const pickPreferredOccurrence = (
+    predicate: (occ: ScheduledOccurrence) => boolean,
+    preferredKey?: string | null,
+  ): ScheduledOccurrence | null => {
     if (focusOccurrenceKey) {
       const focused = scheduleResult.occurrences.find(
-        (o) => o.occurrenceKey === focusOccurrenceKey && canActorCompleteOcc(o),
+        (o) => o.occurrenceKey === focusOccurrenceKey && predicate(o),
       );
       if (focused) return focused;
     }
-    const preferredKey = isAssignedUser
-      ? activeReminder.myActiveOccurrenceKey
-      : activeReminder.activeOccurrenceKey;
     if (preferredKey) {
       const preferred = scheduleResult.occurrences.find(
-        (o) => o.occurrenceKey === preferredKey && canActorCompleteOcc(o),
+        (o) => o.occurrenceKey === preferredKey && predicate(o),
       );
       if (preferred) return preferred;
     }
-    return scheduleResult.occurrences.find((o) => canActorCompleteOcc(o)) || null;
+    return scheduleResult.occurrences.find((o) => predicate(o)) || null;
+  };
+
+  // Determine target occurrence for footer Mark as Complete button
+  const footerTargetOcc: ScheduledOccurrence | null =
+    canAct && !isCompletedSeries && !isCancelledSeries
+      ? pickPreferredOccurrence(
+          canActorCompleteOcc,
+          isAssignedUser ? activeReminder.myActiveOccurrenceKey : activeReminder.activeOccurrenceKey,
+        )
+      : null;
+
+  const canAdminProxyOcc = (occ: ScheduledOccurrence) => {
+    if (!isTargetModuleAdmin || isCancelledSeries) return false;
+    if (occ.status === 'COMPLETED' || occ.status === 'CANCELLED') return false;
+    if (!isOccurrenceInActionableWindow(occ)) return false;
+    return occ.assigneeStatuses.some((a) => a.isLocalDoctor && !a.completed);
+  };
+
+  const footerProxyOcc: ScheduledOccurrence | null =
+    !footerTargetOcc && isTargetModuleAdmin && !isCompletedSeries && !isCancelledSeries
+      ? pickPreferredOccurrence(canAdminProxyOcc, activeReminder.activeOccurrenceKey)
+      : null;
+
+  const footerCompletionAction = (() => {
+    if (footerTargetOcc) {
+      const remainingAssignees = footerTargetOcc.assigneeStatuses.filter((a) => !a.completed);
+      const singleRemainingLocalDoc =
+        !isAssignedUser &&
+        isTargetModuleAdmin &&
+        remainingAssignees.length === 1 &&
+        remainingAssignees[0].isLocalDoctor
+          ? remainingAssignees[0]
+          : null;
+
+      if (
+        isTargetModuleAdmin &&
+        !isAssignedUser &&
+        ((primaryProxyDoctor && activeReminder.assignees.length === 1) || singleRemainingLocalDoc)
+      ) {
+        const proxyName = singleRemainingLocalDoc?.name || primaryProxyDoctor?.name || '';
+        return {
+          occurrenceKey: footerTargetOcc.occurrenceKey,
+          proxyForAssigneeId: singleRemainingLocalDoc?.assigneeId || primaryProxyDoctor?.id,
+          label: t('reminders.actions.markCompletedProxy', 'Complete on Behalf of Dr. {{name}}', {
+            name: proxyName,
+          }),
+        };
+      }
+
+      return {
+        occurrenceKey: footerTargetOcc.occurrenceKey,
+        proxyForAssigneeId: undefined,
+        label: t('reminders.actions.markCompleted', 'Mark as Complete'),
+      };
+    }
+
+    const proxyDoc = footerProxyOcc?.assigneeStatuses.find((a) => a.isLocalDoctor && !a.completed);
+    if (footerProxyOcc && proxyDoc) {
+      return {
+        occurrenceKey: footerProxyOcc.occurrenceKey,
+        proxyForAssigneeId: proxyDoc.assigneeId,
+        label: t('reminders.actions.markCompletedProxy', 'Complete on Behalf of Dr. {{name}}', {
+          name: proxyDoc.name,
+        }),
+      };
+    }
+
+    return null;
   })();
 
-  const hasAnyActionableOcc = scheduleResult.occurrences.some((o) => canActorCompleteOcc(o));
+  const canShowCompletionControls = Boolean(footerCompletionAction);
 
   const handleStatusChange = async (
-    targetStatus: 'PENDING' | 'COMPLETED',
     occurrenceKey?: string,
     proxyForAssigneeId?: string,
   ) => {
-    const keyToken = `${targetStatus}:${occurrenceKey || 'main'}:${proxyForAssigneeId || ''}`;
+    const keyToken = `COMPLETED:${occurrenceKey || 'main'}:${proxyForAssigneeId || ''}`;
     setUpdatingKey(keyToken);
     try {
       const updated = await reminderService.updateStatus(activeReminder.id, {
-        status: targetStatus,
-        occurrenceKey: occurrenceKey || activeReminder.myActiveOccurrenceKey || activeReminder.activeOccurrenceKey || undefined,
+        status: 'COMPLETED',
+        occurrenceKey:
+          occurrenceKey ||
+          activeReminder.myActiveOccurrenceKey ||
+          activeReminder.activeOccurrenceKey ||
+          undefined,
         completionNote: completionNote.trim() || undefined,
         proxyForAssigneeId,
       });
@@ -225,11 +294,7 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
       if (onStatusUpdated) {
         onStatusUpdated(updated);
       }
-      if (targetStatus === 'COMPLETED') {
-        toast.success(t('reminders.completion.completedSuccess', 'Reminder marked as completed.'));
-      } else {
-        toast.success(t('reminders.completion.reopenSuccess', 'Reminder reopened to Pending.'));
-      }
+      toast.success(t('reminders.completion.completedSuccess', 'Reminder marked as completed.'));
     } catch (err: any) {
       toast.error(
         err?.response?.data?.message || t('reminders.notifications.actionFailed', 'Operation failed.'),
@@ -930,7 +995,7 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
           </div>
 
           {/* Optional Completion Note Input when Actor Can Complete */}
-          {canAct && hasAnyActionableOcc && !isCompletedSeries && !isCancelledSeries && (
+          {canShowCompletionControls && !isCompletedSeries && !isCancelledSeries && (
             <div
               style={{
                 padding: '12px 14px',
@@ -1004,11 +1069,6 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
             >
               {scheduleResult.occurrences.map((occ) => {
                 const isFocused = Boolean(focusOccurrenceKey && occ.occurrenceKey === focusOccurrenceKey);
-                const canCompleteThis = canActorCompleteOcc(occ);
-                const isUpdatingThis = updatingKey?.includes(occ.occurrenceKey);
-                const pendingLocalDocForOcc = occ.assigneeStatuses.find(
-                  (a) => a.isLocalDoctor && !a.completed,
-                );
 
                 return (
                   <div
@@ -1182,9 +1242,8 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
                       </div>
                     )}
 
-                    {/* Per-occurrence completion controls (Mark as Complete only — no Start option) */}
-                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                      {isAssignedUser && occ.myCompleted && occ.status !== 'COMPLETED' && (
+                    {isAssignedUser && occ.myCompleted && occ.status !== 'COMPLETED' && (
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
                         <span
                           style={{
                             fontSize: '11px',
@@ -1198,95 +1257,8 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
                           <CheckCircle size={12} />
                           <span>{t('reminders.completion.youCompleted', 'Completed by you')}</span>
                         </span>
-                      )}
-
-                      {canCompleteThis && (
-                        <button
-                          type="button"
-                          className="btn btn-primary btn-sm"
-                          disabled={Boolean(updatingKey)}
-                          onClick={() =>
-                            handleStatusChange(
-                              'COMPLETED',
-                              occ.occurrenceKey,
-                              !isAssignedUser && primaryProxyDoctor && occ.totalAssigneeCount === 1
-                                ? primaryProxyDoctor.id
-                                : undefined,
-                            )
-                          }
-                          style={{
-                            minHeight: '38px',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '5px',
-                            fontSize: '12px',
-                          }}
-                        >
-                          <CheckCircle size={14} />
-                          <span>
-                            {isUpdatingThis
-                              ? t('common.loading', 'Processing...')
-                              : t('reminders.actions.markCompleted', 'Mark as Complete')}
-                          </span>
-                        </button>
-                      )}
-
-                      {isTargetModuleAdmin &&
-                        !isCancelledSeries &&
-                        occ.status !== 'COMPLETED' &&
-                        occ.status !== 'CANCELLED' &&
-                        isOccurrenceInActionableWindow(occ) &&
-                        pendingLocalDocForOcc &&
-                        (occ.totalAssigneeCount > 1 || (isAssignedUser && occ.myCompleted)) && (
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            disabled={Boolean(updatingKey)}
-                            onClick={() =>
-                              handleStatusChange(
-                                'COMPLETED',
-                                occ.occurrenceKey,
-                                pendingLocalDocForOcc.assigneeId,
-                              )
-                            }
-                            style={{
-                              minHeight: '38px',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '5px',
-                              fontSize: '11.5px',
-                            }}
-                          >
-                            <CheckCircle size={13} />
-                            <span>
-                              {t(
-                                'reminders.actions.markCompletedProxy',
-                                'Complete on Behalf of Dr. {{name}}',
-                                { name: pendingLocalDocForOcc.name },
-                              )}
-                            </span>
-                          </button>
-                        )}
-
-                      {occ.status === 'COMPLETED' && isTargetModuleAdmin && !isCancelledSeries && (
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          disabled={Boolean(updatingKey)}
-                          onClick={() => handleStatusChange('PENDING', occ.occurrenceKey)}
-                          style={{
-                            minHeight: '36px',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            fontSize: '11px',
-                          }}
-                        >
-                          <RotateCcw size={12} />
-                          <span>{t('reminders.actions.reopen', 'Reopen Reminder')}</span>
-                        </button>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -1439,7 +1411,7 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            {canCancel && activeReminder.canCancel && onCancelReminder && (
+            {canCancel && isReminderCancellable(activeReminder) && onCancelReminder && (
               <button
                 type="button"
                 className="btn btn-secondary"
@@ -1478,47 +1450,26 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            {footerTargetOcc && (
-              <>
-                {primaryProxyDoctor &&
-                isTargetModuleAdmin &&
-                !isAssignedUser &&
-                activeReminder.assignees.length === 1 ? (
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={Boolean(updatingKey)}
-                    onClick={() =>
-                      handleStatusChange(
-                        'COMPLETED',
-                        footerTargetOcc.occurrenceKey,
-                        primaryProxyDoctor.id,
-                      )
-                    }
-                    style={{ minHeight: '42px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                  >
-                    <CheckCircle size={16} />
-                    <span>
-                      {t('reminders.actions.markCompletedProxy', 'Complete on Behalf of Dr. {{name}}', {
-                        name: primaryProxyDoctor.name,
-                      })}
-                    </span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={Boolean(updatingKey)}
-                    onClick={() =>
-                      handleStatusChange('COMPLETED', footerTargetOcc.occurrenceKey)
-                    }
-                    style={{ minHeight: '42px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                  >
-                    <CheckCircle size={16} />
-                    <span>{t('reminders.actions.markCompleted', 'Mark as Complete')}</span>
-                  </button>
-                )}
-              </>
+            {footerCompletionAction && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={Boolean(updatingKey)}
+                onClick={() =>
+                  handleStatusChange(
+                    footerCompletionAction.occurrenceKey,
+                    footerCompletionAction.proxyForAssigneeId,
+                  )
+                }
+                style={{ minHeight: '42px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+              >
+                <CheckCircle size={16} />
+                <span>
+                  {updatingKey
+                    ? t('common.loading', 'Processing...')
+                    : footerCompletionAction.label}
+                </span>
+              </button>
             )}
 
             <button

@@ -266,6 +266,8 @@ export interface OccurrenceLike {
   status: ReminderExecutionStatus | string;
   completedAt?: Date | string | null;
   startedAt?: Date | string | null;
+  notified2hAt?: Date | string | null;
+  overdueNotifiedAt?: Date | string | null;
   completions?: Array<{
     assigneeId: string;
     completedById?: string | null;
@@ -498,7 +500,7 @@ export function computeReminderStatus(
       nextOccurrenceKey: occKey,
       nextScheduledAtUtc: scheduledAtUtc,
       sentCount,
-      canCancel: true,
+      canCancel: !isOverdue && now.getTime() < scheduledAtUtc.getTime(),
       isStarted: effectiveState === 'IN_PROGRESS' || sentCount > 0 || isOverdue,
       scheduledAtUtc,
       targetOccurrences: 1,
@@ -681,7 +683,7 @@ export function computeReminderStatus(
     nextScheduledAtUtc: nextUpcomingPoint?.scheduledAtUtc || earliestOverdueDate || null,
     scheduledAtUtc: nextUpcomingPoint?.scheduledAtUtc || earliestOverdueDate || undefined,
     sentCount,
-    canCancel: true,
+    canCancel: !isOverdue && points.length > 0,
     isStarted: inProgressCount > 0 || sentCount > 0 || completedCount > 0 || isOverdue,
     targetOccurrences: reminder.endOccurrences || null,
     myAssigneeId: actorAssignee?.id || null,
@@ -694,4 +696,268 @@ export function computeReminderStatus(
     myDueTodayCount,
     myActiveStatus,
   };
+}
+
+export interface AssigneeOccurrenceItem {
+  id: string;
+  reminderId: string;
+  occurrenceKey: string;
+  occurrenceDateKey: string;
+  title: string;
+  description: string | null;
+  priority: string;
+  recurrence: string;
+  reminderTime: string;
+  scheduledAtUtc: Date;
+  startDate: Date | string;
+  moduleKey: string;
+  isActive: boolean;
+  status: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'WAITING_OTHERS' | 'CANCELLED';
+  overallStatus: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+  isOverdue: boolean;
+  overdueMinutes: number;
+  myCompleted: boolean;
+  myCompletedAt: Date | string | null;
+  isDueToday: boolean;
+  canComplete: boolean;
+}
+
+/**
+ * Expands a single reminder into individual per-occurrence task records
+ * from the perspective of a specific assigned user (`actorId`).
+ * Only occurrences whose respective notification has been sent (`PRE_2H` or `OVERDUE`)
+ * or that the assignee has already completed are returned.
+ */
+export function buildAssigneeOccurrences(
+  reminder: {
+    id: string;
+    title: string;
+    description?: string | null;
+    priority: string;
+    moduleKey: string;
+    isActive: boolean;
+    status?: ReminderExecutionStatus | string | null;
+    recurrence: ReminderRecurrence | string;
+    startDate: Date | string;
+    reminderTime: string;
+    recurrenceConfig?: any;
+    endType?: ReminderEndType | string | null;
+    endDate?: Date | string | null;
+    endOccurrences?: number | null;
+    completedAt?: Date | string | null;
+    assignees?: AssigneeLike[];
+    occurrences?: OccurrenceLike[];
+    notificationLogs?: Array<{ occurrenceKey: string; alertType?: string | null }>;
+  },
+  tz: string = DEFAULT_TIMEZONE,
+  now: Date = new Date(),
+  actorId?: string,
+): AssigneeOccurrenceItem[] {
+  const assignees = reminder.assignees || [];
+  const actorAssignee = actorId ? assignees.find((a) => a.userId === actorId) : undefined;
+  const normTime = normalizeReminderTime(reminder.reminderTime);
+  const todayKey = getDateKeyInTz(now, tz);
+  const isSeriesCancelled =
+    !reminder.isActive ||
+    reminder.status === ReminderExecutionStatus.CANCELLED ||
+    reminder.status === 'CANCELLED';
+
+  const occMap = new Map<string, OccurrenceLike>();
+  for (const occ of reminder.occurrences || []) {
+    occMap.set(occ.occurrenceKey, occ);
+  }
+
+  const notifiedLogKeys = new Set<string>(
+    (reminder.notificationLogs || [])
+      .filter((log) => !log.alertType || log.alertType === 'PRE_2H' || log.alertType === 'OVERDUE')
+      .map((log) => log.occurrenceKey),
+  );
+
+  let selectedPoints: GeneratedOccurrencePoint[] = [];
+
+  if (reminder.recurrence === ReminderRecurrence.ONE_TIME || reminder.recurrence === 'ONE_TIME') {
+    const startDateKey = getDateKeyInTz(reminder.startDate, tz);
+    selectedPoints = [
+      {
+        dateKey: startDateKey,
+        occurrenceKey: buildOccurrenceKey(startDateKey, normTime),
+        scheduledAtUtc: computeScheduledUtcForDateKey(startDateKey, normTime, tz),
+      },
+    ];
+  } else if (
+    (reminder.endType === ReminderEndType.AFTER_OCCURRENCES ||
+      reminder.endType === 'AFTER_OCCURRENCES') &&
+    typeof reminder.endOccurrences === 'number' &&
+    reminder.endOccurrences > 0
+  ) {
+    selectedPoints = generateSchedulePoints(
+      reminder,
+      tz,
+      undefined,
+      Math.min(reminder.endOccurrences, 365),
+    ).points;
+  } else if (
+    (reminder.endType === ReminderEndType.ON_DATE || reminder.endType === 'ON_DATE') &&
+    reminder.endDate
+  ) {
+    selectedPoints = generateSchedulePoints(reminder, tz, undefined, 365).points;
+  } else {
+    // NEVER-ending series: show past/today occurrences + a rolling 12-occurrence upcoming window
+    const { points } = generateSchedulePoints(reminder, tz, addDaysToDateKey(todayKey, 1095), 365);
+    const pastOrToday = points.filter((p) => p.dateKey <= todayKey);
+    const future = points.filter((p) => p.dateKey > todayKey);
+    const todayCount = pastOrToday.filter((p) => p.dateKey === todayKey).length;
+    const futureWindow = Math.max(0, 12 - todayCount);
+
+    let trimmedPastOrToday = pastOrToday;
+    if (pastOrToday.length > 30) {
+      const completedPast: GeneratedOccurrencePoint[] = [];
+      const actionableOrToday: GeneratedOccurrencePoint[] = [];
+      for (const pt of pastOrToday) {
+        const persisted = occMap.get(pt.occurrenceKey);
+        const eff = resolveOccurrenceEffectiveStatus(
+          persisted,
+          pt.scheduledAtUtc,
+          assignees,
+          now,
+          isSeriesCancelled,
+        );
+        const actorDone =
+          eff === 'COMPLETED' ||
+          Boolean(
+            actorAssignee &&
+              (persisted?.completions || []).some((c) => c.assigneeId === actorAssignee.id),
+          );
+        if (pt.dateKey === todayKey || !actorDone) {
+          actionableOrToday.push(pt);
+        } else {
+          completedPast.push(pt);
+        }
+      }
+      const recentCompleted = completedPast.slice(-30);
+      const allowedKeys = new Set([
+        ...recentCompleted.map((p) => p.occurrenceKey),
+        ...actionableOrToday.map((p) => p.occurrenceKey),
+      ]);
+      trimmedPastOrToday = pastOrToday.filter((p) => allowedKeys.has(p.occurrenceKey));
+    }
+
+    selectedPoints = [...trimmedPastOrToday, ...future.slice(0, futureWindow)];
+  }
+
+  // Include any persisted notified or completed occurrences not covered above (e.g. post-edit history)
+  const pointKeySet = new Set(selectedPoints.map((p) => p.occurrenceKey));
+  for (const persisted of reminder.occurrences || []) {
+    if (pointKeySet.has(persisted.occurrenceKey)) continue;
+    const wasNotified = Boolean(
+      persisted.notified2hAt ||
+        persisted.overdueNotifiedAt ||
+        notifiedLogKeys.has(persisted.occurrenceKey),
+    );
+    const hasActorCompletion = Boolean(
+      actorAssignee && (persisted.completions || []).some((c) => c.assigneeId === actorAssignee.id),
+    );
+    if (wasNotified || hasActorCompletion) {
+      const dateKey = getDateKeyInTz(persisted.scheduledAt, tz);
+      selectedPoints.push({
+        dateKey,
+        occurrenceKey: persisted.occurrenceKey,
+        scheduledAtUtc: new Date(persisted.scheduledAt),
+      });
+      pointKeySet.add(persisted.occurrenceKey);
+    }
+  }
+
+  const results: AssigneeOccurrenceItem[] = [];
+
+  for (const pt of selectedPoints) {
+    const persisted = occMap.get(pt.occurrenceKey);
+    const overallStatus = resolveOccurrenceEffectiveStatus(
+      persisted,
+      pt.scheduledAtUtc,
+      assignees,
+      now,
+      isSeriesCancelled,
+    );
+
+    const actorCompletion = actorAssignee
+      ? (persisted?.completions || []).find((c) => c.assigneeId === actorAssignee.id)
+      : undefined;
+
+    const legacyCompleted =
+      !actorCompletion &&
+      persisted?.status === 'COMPLETED' &&
+      (persisted?.completions?.length ?? 0) === 0;
+
+    const legacyOneTimeCompleted =
+      (reminder.recurrence === ReminderRecurrence.ONE_TIME || reminder.recurrence === 'ONE_TIME') &&
+      !persisted &&
+      (reminder.status === ReminderExecutionStatus.COMPLETED || reminder.status === 'COMPLETED');
+
+    const myCompleted = Boolean(
+      actorCompletion || legacyCompleted || legacyOneTimeCompleted || overallStatus === 'COMPLETED',
+    );
+
+    const isNotified = Boolean(
+      persisted?.notified2hAt ||
+        persisted?.overdueNotifiedAt ||
+        notifiedLogKeys.has(pt.occurrenceKey),
+    );
+
+    // Only expose occurrences to the assignee once their notification has been sent (or already completed)
+    if (!isNotified && !myCompleted) {
+      continue;
+    }
+
+    let status: AssigneeOccurrenceItem['status'];
+    if (isSeriesCancelled || overallStatus === 'CANCELLED') {
+      status = 'CANCELLED';
+    } else if (overallStatus === 'COMPLETED') {
+      status = 'COMPLETED';
+    } else if (myCompleted) {
+      status = 'WAITING_OTHERS';
+    } else if (overallStatus === 'IN_PROGRESS') {
+      status = 'IN_PROGRESS';
+    } else {
+      status = 'PENDING';
+    }
+
+    const isOverdue = Boolean(
+      !isSeriesCancelled && !myCompleted && now.getTime() > pt.scheduledAtUtc.getTime(),
+    );
+    const overdueMinutes = isOverdue
+      ? Math.max(1, Math.floor((now.getTime() - pt.scheduledAtUtc.getTime()) / 60000))
+      : 0;
+
+    const isDueToday = pt.dateKey === todayKey;
+    const canComplete = Boolean(!isSeriesCancelled && !myCompleted);
+
+    results.push({
+      id: `${reminder.id}__${pt.occurrenceKey}`,
+      reminderId: reminder.id,
+      occurrenceKey: pt.occurrenceKey,
+      occurrenceDateKey: pt.dateKey,
+      title: reminder.title,
+      description: reminder.description || null,
+      priority: reminder.priority,
+      recurrence: String(reminder.recurrence),
+      reminderTime: normTime,
+      scheduledAtUtc: pt.scheduledAtUtc,
+      startDate: reminder.startDate,
+      moduleKey: reminder.moduleKey,
+      isActive: reminder.isActive,
+      status,
+      overallStatus,
+      isOverdue,
+      overdueMinutes,
+      myCompleted,
+      myCompletedAt:
+        actorCompletion?.completedAt ||
+        (myCompleted ? persisted?.completedAt || reminder.completedAt || null : null),
+      isDueToday,
+      canComplete,
+    });
+  }
+
+  return results;
 }

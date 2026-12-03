@@ -19,6 +19,7 @@ import {
   DEFAULT_TIMEZONE,
 } from '../../shared/common/utils/timezone.util';
 import {
+  ReminderAlertType,
   ReminderPriority,
   ReminderRecurrence,
   ReminderEndType,
@@ -34,6 +35,8 @@ import {
   isOccurrenceOnDate,
   generateSchedulePoints,
   resolveOccurrenceEffectiveStatus,
+  buildAssigneeOccurrences,
+  AssigneeOccurrenceItem,
 } from './utils/reminder-status.util';
 
 export interface CandidateAssignee {
@@ -49,12 +52,17 @@ export interface CandidateAssignee {
 @Injectable()
 export class RemindersService {
   private readonly logger = new Logger(RemindersService.name);
+  private immediateAlertEvaluator?: (reminderId: string) => Promise<void>;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly notificationsService: NotificationsService,
     private readonly auditService: AuditService,
   ) {}
+
+  registerImmediateAlertEvaluator(evaluator: (reminderId: string) => Promise<void>) {
+    this.immediateAlertEvaluator = evaluator;
+  }
 
   /**
    * Helper to verify if the actor is a Tenant Administrator or Super Admin
@@ -357,7 +365,7 @@ export class RemindersService {
     return 'Staff';
   }
 
-  private buildReminderInclude(includeNotificationLogs = false) {
+  private buildReminderInclude(includeNotificationLogs = false, alertLogsOnly = false) {
     return {
       assignees: {
         include: {
@@ -395,12 +403,19 @@ export class RemindersService {
       },
       _count: { select: { notificationLogs: true } },
       ...(includeNotificationLogs
-        ? {
-            notificationLogs: {
-              orderBy: { scheduledAt: 'desc' as const },
-              take: 50,
-            },
-          }
+        ? alertLogsOnly
+          ? {
+              notificationLogs: {
+                where: { alertType: { in: [ReminderAlertType.PRE_2H, ReminderAlertType.OVERDUE] } },
+                select: { occurrenceKey: true, alertType: true, notifiedAt: true },
+              },
+            }
+          : {
+              notificationLogs: {
+                orderBy: { scheduledAt: 'desc' as const },
+                take: 50,
+              },
+            }
         : {}),
     };
   }
@@ -623,15 +638,23 @@ export class RemindersService {
         ...baseWhere,
         assignees: { some: { userId: actor.id } },
       },
-      include: this.buildReminderInclude(false),
+      include: this.buildReminderInclude(true, true),
     });
 
-    const assignedEnriched = assignedRaw.map((item) => this.enrichReminder(item, tz, now, actor.id));
-    const actionable = assignedEnriched.filter(
-      (r) =>
-        r.myPendingActionable &&
-        (r.computedStatus === 'PENDING' || r.computedStatus === 'IN_PROGRESS'),
-    );
+    const actionableOccurrences: AssigneeOccurrenceItem[] = [];
+    for (const item of assignedRaw) {
+      const occs = buildAssigneeOccurrences(item, tz, now, actor.id);
+      for (const occ of occs) {
+        if (!occ.myCompleted && occ.status !== 'CANCELLED') {
+          actionableOccurrences.push(occ);
+        }
+      }
+    }
+
+    actionableOccurrences.sort((a, b) => {
+      if (a.isOverdue !== b.isOverdue) return a.isOverdue ? -1 : 1;
+      return new Date(a.scheduledAtUtc).getTime() - new Date(b.scheduledAtUtc).getTime();
+    });
 
     const sortActionable = (list: any[]) =>
       list.sort((a, b) => {
@@ -645,26 +668,21 @@ export class RemindersService {
         return aTime - bTime;
       });
 
-    sortActionable(actionable);
-
     let pendingCount = 0;
     let inProgressCount = 0;
     let overdueCount = 0;
     let dueTodayCount = 0;
 
-    for (const r of actionable) {
-      if (r.myActiveStatus === 'IN_PROGRESS') {
+    for (const occ of actionableOccurrences) {
+      if (occ.status === 'IN_PROGRESS') {
         inProgressCount++;
       } else {
         pendingCount++;
       }
-      if ((r.myOverdueCount || 0) > 0) {
+      if (occ.isOverdue) {
         overdueCount++;
       }
-      if (
-        (r.myDueTodayCount || 0) > 0 ||
-        (r.myNextScheduledAtUtc && getDateKeyInTz(r.myNextScheduledAtUtc, tz) === todayKey)
-      ) {
+      if (occ.isDueToday || getDateKeyInTz(occ.scheduledAtUtc, tz) === todayKey) {
         dueTodayCount++;
       }
     }
@@ -711,8 +729,8 @@ export class RemindersService {
       inProgressCount,
       overdueCount,
       dueTodayCount,
-      totalActionable: actionable.length,
-      items: actionable.slice(0, 5),
+      totalActionable: actionableOccurrences.length,
+      items: actionableOccurrences.slice(0, 5),
       proxyPendingCount,
       proxyOverdueCount,
       proxyItems,
@@ -773,18 +791,24 @@ export class RemindersService {
       where.category = { contains: category.trim(), mode: 'insensitive' };
     }
 
-    if (search && search.trim()) {
-      where.OR = [
-        { title: { contains: search.trim(), mode: 'insensitive' } },
-        { category: { contains: search.trim(), mode: 'insensitive' } },
-        { description: { contains: search.trim(), mode: 'insensitive' } },
-        { assignees: { some: { name: { contains: search.trim(), mode: 'insensitive' } } } },
-      ];
-    }
-
     // Strict visibility scope: Non-admin roles (Lab Technician, Clinic Staff, Clinic Doctor)
     // ONLY see reminders assigned to them. Managers may toggle "assigned_to_me" or filter by assignee.
     const forceAssignedToMe = !isManager || scope === 'assigned_to_me';
+
+    if (search && search.trim()) {
+      where.OR = forceAssignedToMe
+        ? [
+            { title: { contains: search.trim(), mode: 'insensitive' } },
+            { description: { contains: search.trim(), mode: 'insensitive' } },
+          ]
+        : [
+            { title: { contains: search.trim(), mode: 'insensitive' } },
+            { category: { contains: search.trim(), mode: 'insensitive' } },
+            { description: { contains: search.trim(), mode: 'insensitive' } },
+            { assignees: { some: { name: { contains: search.trim(), mode: 'insensitive' } } } },
+          ];
+    }
+
     if (forceAssignedToMe) {
       where.assignees = { some: { userId: actor.id } };
     } else if (assigneeId && assigneeId !== 'all') {
@@ -803,11 +827,72 @@ export class RemindersService {
       where.isActive = false;
     }
 
+    // Assignee view ("Assigned to Me" & non-manager roles): return each scheduled occurrence as its own task row
+    if (forceAssignedToMe) {
+      if (isOverdueFilter || ['pending', 'in_progress', 'active'].includes(normStatus)) {
+        where.isActive = true;
+      }
+
+      const candidates = await this.prisma.reminder.findMany({
+        where,
+        orderBy: [{ startDate: 'asc' }, { reminderTime: 'asc' }],
+        include: this.buildReminderInclude(true, true),
+      });
+
+      let occurrences: AssigneeOccurrenceItem[] = [];
+      for (const candidate of candidates) {
+        occurrences.push(...buildAssigneeOccurrences(candidate, tz, now, actor.id));
+      }
+
+      if (isOverdueFilter) {
+        occurrences = occurrences.filter((o) => o.isOverdue);
+      } else if (normStatus === 'pending') {
+        occurrences = occurrences.filter((o) => o.status === 'PENDING');
+      } else if (normStatus === 'in_progress') {
+        occurrences = occurrences.filter((o) => o.status === 'IN_PROGRESS');
+      } else if (normStatus === 'completed') {
+        occurrences = occurrences.filter(
+          (o) => o.status === 'COMPLETED' || o.status === 'WAITING_OTHERS',
+        );
+      } else if (normStatus === 'active') {
+        occurrences = occurrences.filter(
+          (o) => o.status === 'PENDING' || o.status === 'IN_PROGRESS',
+        );
+      } else if (normStatus === 'cancelled' || normStatus === 'inactive') {
+        occurrences = occurrences.filter((o) => o.status === 'CANCELLED');
+      }
+
+      occurrences.sort((a, b) => {
+        const aDone = a.myCompleted || a.status === 'CANCELLED';
+        const bDone = b.myCompleted || b.status === 'CANCELLED';
+        if (aDone !== bDone) return aDone ? 1 : -1;
+
+        if (!aDone) {
+          if (a.isOverdue !== b.isOverdue) return a.isOverdue ? -1 : 1;
+          return new Date(a.scheduledAtUtc).getTime() - new Date(b.scheduledAtUtc).getTime();
+        }
+
+        return new Date(b.scheduledAtUtc).getTime() - new Date(a.scheduledAtUtc).getTime();
+      });
+
+      const total = occurrences.length;
+      const paginated = occurrences.slice(skip, skip + take);
+
+      return {
+        data: paginated,
+        meta: {
+          page: Number(page),
+          limit: Number(limit),
+          total,
+          totalPages: Math.ceil(total / take) || 1,
+        },
+      };
+    }
+
     // Filters that depend on dynamic occurrence/overdue computation evaluate candidates cleanly
     if (
       isOverdueFilter ||
-      ['pending', 'in_progress', 'completed', 'active'].includes(normStatus) ||
-      forceAssignedToMe
+      ['pending', 'in_progress', 'completed', 'active'].includes(normStatus)
     ) {
       if (isOverdueFilter || ['pending', 'in_progress', 'active'].includes(normStatus)) {
         where.isActive = true;
@@ -822,53 +907,29 @@ export class RemindersService {
       let enriched = candidates.map((item) => this.enrichReminder(item, tz, now, actor.id));
 
       if (isOverdueFilter) {
-        enriched = enriched.filter((r) =>
-          forceAssignedToMe
-            ? (r.myOverdueCount || 0) > 0 && r.myPendingActionable
-            : r.isOverdue && (r.computedStatus === 'PENDING' || r.computedStatus === 'IN_PROGRESS'),
+        enriched = enriched.filter(
+          (r) => r.isOverdue && (r.computedStatus === 'PENDING' || r.computedStatus === 'IN_PROGRESS'),
         );
       } else if (normStatus === 'pending') {
-        enriched = enriched.filter((r) =>
-          forceAssignedToMe ? r.myActiveStatus === 'PENDING' : r.computedStatus === 'PENDING',
-        );
+        enriched = enriched.filter((r) => r.computedStatus === 'PENDING');
       } else if (normStatus === 'in_progress') {
-        enriched = enriched.filter((r) =>
-          forceAssignedToMe
-            ? r.myActiveStatus === 'IN_PROGRESS' || r.computedStatus === 'IN_PROGRESS'
-            : r.computedStatus === 'IN_PROGRESS',
-        );
+        enriched = enriched.filter((r) => r.computedStatus === 'IN_PROGRESS');
       } else if (normStatus === 'completed') {
-        enriched = enriched.filter((r) =>
-          forceAssignedToMe
-            ? r.computedStatus === 'COMPLETED' ||
-              r.myActiveStatus === 'COMPLETED' ||
-              r.myActiveStatus === 'WAITING_OTHERS'
-            : r.computedStatus === 'COMPLETED',
-        );
+        enriched = enriched.filter((r) => r.computedStatus === 'COMPLETED');
       } else if (normStatus === 'active') {
         enriched = enriched.filter(
           (r) => r.computedStatus === 'PENDING' || r.computedStatus === 'IN_PROGRESS',
         );
       }
 
-      if (forceAssignedToMe || isOverdueFilter) {
+      if (isOverdueFilter) {
         enriched.sort((a, b) => {
-          const aDone = forceAssignedToMe
-            ? !a.myPendingActionable || a.computedStatus === 'COMPLETED' || a.computedStatus === 'CANCELLED'
-            : a.computedStatus === 'COMPLETED' || a.computedStatus === 'CANCELLED';
-          const bDone = forceAssignedToMe
-            ? !b.myPendingActionable || b.computedStatus === 'COMPLETED' || b.computedStatus === 'CANCELLED'
-            : b.computedStatus === 'COMPLETED' || b.computedStatus === 'CANCELLED';
+          const aDone = a.computedStatus === 'COMPLETED' || a.computedStatus === 'CANCELLED';
+          const bDone = b.computedStatus === 'COMPLETED' || b.computedStatus === 'CANCELLED';
           if (aDone !== bDone) return aDone ? 1 : -1;
-          const aOverdue = forceAssignedToMe ? (a.myOverdueCount || 0) > 0 : a.isOverdue;
-          const bOverdue = forceAssignedToMe ? (b.myOverdueCount || 0) > 0 : b.isOverdue;
-          if (aOverdue !== bOverdue) return aOverdue ? -1 : 1;
-          const aTimeRaw = forceAssignedToMe
-            ? a.myNextScheduledAtUtc || a.nextScheduledAtUtc
-            : a.nextScheduledAtUtc;
-          const bTimeRaw = forceAssignedToMe
-            ? b.myNextScheduledAtUtc || b.nextScheduledAtUtc
-            : b.nextScheduledAtUtc;
+          if (a.isOverdue !== b.isOverdue) return a.isOverdue ? -1 : 1;
+          const aTimeRaw = a.nextScheduledAtUtc;
+          const bTimeRaw = b.nextScheduledAtUtc;
           const aTime = aTimeRaw ? new Date(aTimeRaw).getTime() : new Date(a.startDate).getTime();
           const bTime = bTimeRaw ? new Date(bTimeRaw).getTime() : new Date(b.startDate).getTime();
           return aTime - bTime;
@@ -1243,6 +1304,14 @@ export class RemindersService {
         resourceId: reminder.id,
         newValues: { title: reminder.title, recurrence: reminder.recurrence, priority: reminder.priority },
       });
+
+      if (this.immediateAlertEvaluator) {
+        try {
+          await this.immediateAlertEvaluator(reminder.id);
+        } catch (evalErr: any) {
+          this.logger.warn(`Immediate alert evaluation failed for ${reminder.id}: ${evalErr.message}`);
+        }
+      }
     }
 
     this.logger.log(`✅ Reminder created: "${dto.title}" by ${actor.email} for tenant ${tenantId}`);
@@ -1521,6 +1590,19 @@ export class RemindersService {
       );
       if (newlyAddedUserIds.size > 0) {
         await this.notifyAssignedRecipients(updated, updated.assignees, tz, actor.id, newlyAddedUserIds);
+      }
+    }
+
+    if (
+      updated &&
+      updated.isActive &&
+      updated.status !== ReminderExecutionStatus.CANCELLED &&
+      this.immediateAlertEvaluator
+    ) {
+      try {
+        await this.immediateAlertEvaluator(updated.id);
+      } catch (evalErr: any) {
+        this.logger.warn(`Immediate alert evaluation failed after update for ${updated.id}: ${evalErr.message}`);
       }
     }
 
@@ -1906,6 +1988,9 @@ export class RemindersService {
       }
       if (existing.computedStatus === 'CANCELLED') {
         throw new BadRequestException('This reminder is already cancelled.');
+      }
+      if (existing.isOverdue) {
+        throw new BadRequestException('Overdue reminders cannot be cancelled.');
       }
       throw new BadRequestException('This reminder cannot be cancelled in its current state.');
     }

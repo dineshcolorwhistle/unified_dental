@@ -29,6 +29,7 @@ export class RemindersScheduler implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RemindersScheduler.name);
   private checkInterval: NodeJS.Timeout | null = null;
   private isProcessing = false;
+  private readonly processingReminderIds = new Set<string>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -38,6 +39,9 @@ export class RemindersScheduler implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit() {
     this.logger.log('⏰ Starting Reminders 2-Hour, Auto-In-Progress & Overdue Scheduler...');
+    this.remindersService.registerImmediateAlertEvaluator((reminderId) =>
+      this.processSingleReminderById(reminderId),
+    );
     setTimeout(() => {
       this.processPendingReminders();
     }, 10000);
@@ -52,6 +56,67 @@ export class RemindersScheduler implements OnModuleInit, OnModuleDestroy {
       clearInterval(this.checkInterval);
       this.checkInterval = null;
       this.logger.log('🛑 Reminders Scheduler stopped.');
+    }
+  }
+
+  private getReminderSchedulerInclude() {
+    return {
+      assignees: {
+        include: {
+          doctor: {
+            select: {
+              id: true,
+              name: true,
+              phone: true,
+              clinicName: true,
+              type: true,
+            },
+          },
+        },
+      },
+      tenant: { select: { id: true, name: true, slug: true, settings: true } },
+      occurrences: {
+        include: {
+          completions: true,
+        },
+      },
+      _count: { select: { notificationLogs: true } },
+    };
+  }
+
+  /**
+   * Immediately evaluates due/2-hour/overdue alerts for a single reminder (e.g. upon creation or edit).
+   */
+  async processSingleReminderById(reminderId: string) {
+    const reminder = await this.prisma.reminder.findFirst({
+      where: {
+        id: reminderId,
+        isActive: true,
+        status: { not: ReminderExecutionStatus.CANCELLED },
+      },
+      include: this.getReminderSchedulerInclude(),
+    });
+    if (!reminder) return;
+    await this.processSingleReminder(reminder, new Date());
+  }
+
+  private async processSingleReminder(reminder: any, now: Date) {
+    if (this.processingReminderIds.has(reminder.id)) return;
+    this.processingReminderIds.add(reminder.id);
+    try {
+      const tz = (reminder.tenant?.settings as any)?.timezone || DEFAULT_TIMEZONE;
+      const statusResult = computeReminderStatus(reminder, tz, now);
+      if (statusResult.computedStatus === 'CANCELLED' || statusResult.computedStatus === 'COMPLETED') {
+        return;
+      }
+
+      await this.activateDueOccurrences(reminder, tz, now);
+      await this.evaluateReminderFor2HourAlert(reminder, tz, now);
+      await this.evaluateOverdueOccurrences(reminder, tz, now);
+    } catch (err: any) {
+      this.logger.error(`Error processing reminder ${reminder.id}: ${err.message}`);
+    } finally {
+      this.processingReminderIds.delete(reminder.id);
     }
   }
 
@@ -71,46 +136,13 @@ export class RemindersScheduler implements OnModuleInit, OnModuleDestroy {
           isActive: true,
           status: { not: ReminderExecutionStatus.CANCELLED },
         },
-        include: {
-          assignees: {
-            include: {
-              doctor: {
-                select: {
-                  id: true,
-                  name: true,
-                  phone: true,
-                  clinicName: true,
-                  type: true,
-                },
-              },
-            },
-          },
-          tenant: { select: { id: true, name: true, slug: true, settings: true } },
-          occurrences: {
-            include: {
-              completions: true,
-            },
-          },
-          _count: { select: { notificationLogs: true } },
-        },
+        include: this.getReminderSchedulerInclude(),
       });
 
       const now = new Date();
 
       for (const reminder of activeReminders) {
-        try {
-          const tz = (reminder.tenant?.settings as any)?.timezone || DEFAULT_TIMEZONE;
-          const statusResult = computeReminderStatus(reminder, tz, now);
-          if (statusResult.computedStatus === 'CANCELLED' || statusResult.computedStatus === 'COMPLETED') {
-            continue;
-          }
-
-          await this.activateDueOccurrences(reminder, tz, now);
-          await this.evaluateReminderFor2HourAlert(reminder, tz, now);
-          await this.evaluateOverdueOccurrences(reminder, tz, now);
-        } catch (err: any) {
-          this.logger.error(`Error processing reminder ${reminder.id}: ${err.message}`);
-        }
+        await this.processSingleReminder(reminder, now);
       }
     } catch (error: any) {
       this.logger.error(`Failed to process reminders: ${error.message}`);

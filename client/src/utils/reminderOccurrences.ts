@@ -209,6 +209,49 @@ export function formatOverdueDuration(overdueMinutes: number, isSpanish = false)
 }
 
 /**
+ * Determines whether an active reminder can be cancelled.
+ * Overdue, completed, cancelled, or past-scheduled reminders cannot be cancelled.
+ */
+export function isReminderCancellable(
+  item: ReminderItem | null | undefined,
+  now: Date = new Date(),
+): boolean {
+  if (!item) return false;
+  if (item.isActive === false) return false;
+  if (item.computedStatus === 'COMPLETED' || item.computedStatus === 'CANCELLED') {
+    return false;
+  }
+  if (item.isOverdue) return false;
+  if (!item.canCancel) return false;
+
+  const nextScheduled = item.nextScheduledAtUtc || item.scheduledAtUtc;
+  if (nextScheduled) {
+    const scheduledMs = new Date(nextScheduled).getTime();
+    if (!Number.isNaN(scheduledMs) && now.getTime() >= scheduledMs) {
+      return false;
+    }
+  } else if (item.recurrence === 'ONE_TIME' && item.startDate) {
+    const { year, month, day } = parseDateParts(item.startDate);
+    const timeStr = normalizeTime(item.reminderTime);
+    const [hStr, mStr] = timeStr.split(':');
+    const tz = getActiveTimezone();
+    const scheduledUtc = createUtcDateFromTzParts(
+      year,
+      month + 1,
+      day,
+      parseInt(hStr, 10) || 0,
+      parseInt(mStr, 10) || 0,
+      tz,
+    );
+    if (now.getTime() >= scheduledUtc.getTime()) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+/**
  * Generate full schedule breakdown merging persisted execution records and per-assignee completions.
  * Occurrences automatically move to IN_PROGRESS once their scheduled time in tenant timezone is reached,
  * remain IN_PROGRESS until all assignees complete, and transition to COMPLETED once every assignee completes.

@@ -148,13 +148,37 @@ export interface ReminderItem {
   myActiveStatus?: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'WAITING_OTHERS' | 'CANCELLED';
 }
 
+export interface AssignedOccurrenceItem {
+  id: string;
+  reminderId: string;
+  occurrenceKey: string;
+  occurrenceDateKey: string;
+  title: string;
+  description?: string | null;
+  priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+  recurrence: 'ONE_TIME' | 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
+  reminderTime: string;
+  scheduledAtUtc: string;
+  startDate: string;
+  moduleKey?: string;
+  isActive?: boolean;
+  status: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'WAITING_OTHERS' | 'CANCELLED';
+  overallStatus: ReminderExecutionStatus;
+  isOverdue: boolean;
+  overdueMinutes: number;
+  myCompleted: boolean;
+  myCompletedAt?: string | null;
+  isDueToday: boolean;
+  canComplete: boolean;
+}
+
 export interface ReminderSummaryResponse {
   pendingCount: number;
   inProgressCount: number;
   overdueCount: number;
   dueTodayCount: number;
   totalActionable: number;
-  items: ReminderItem[];
+  items: AssignedOccurrenceItem[];
   proxyPendingCount: number;
   proxyOverdueCount: number;
   proxyItems: ReminderItem[];
