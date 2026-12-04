@@ -17,12 +17,16 @@ import {
   CreateInventoryIncomeDto,
 } from './dto';
 import { Prisma } from '@prisma/client';
+import { NotificationsGateway } from '../../../core/notifications/notifications.gateway';
 
 @Injectable()
 export class IncomeService {
   private readonly logger = new Logger(IncomeService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notificationsGateway: NotificationsGateway,
+  ) {}
 
   /**
    * Helper to ensure record is active/editable before mutating service/product lines.
@@ -1577,6 +1581,11 @@ export class IncomeService {
       `Added service ${service.name} (Qty: ${qty})`,
     );
 
+    this.notificationsGateway.sendToTenant(tenantId, 'clinic:dashboard_updated', {
+      type: 'income_service_added',
+      incomeRecordId,
+    });
+
     return this.findOne(incomeRecordId, tenantId);
   }
 
@@ -1686,6 +1695,11 @@ export class IncomeService {
       { isCompleted: true },
       `Marked service '${line.serviceName}' as Completed`,
     );
+
+    this.notificationsGateway.sendToTenant(tenantId, 'clinic:dashboard_updated', {
+      type: 'income_service_completed',
+      incomeRecordId,
+    });
 
     return this.findOne(incomeRecordId, tenantId);
   }
@@ -1817,6 +1831,11 @@ export class IncomeService {
       `Added product '${item.name}' (Qty: ${qty}, Stock deducted: ${qty})`,
     );
 
+    this.notificationsGateway.sendToTenant(tenantId, 'clinic:dashboard_updated', {
+      type: 'income_product_added',
+      incomeRecordId,
+    });
+
     return this.findOne(incomeRecordId, tenantId);
   }
 
@@ -1921,6 +1940,11 @@ export class IncomeService {
       `Updated product '${line.productName}' quantity from ${oldQty} to ${newQty}`,
     );
 
+    this.notificationsGateway.sendToTenant(tenantId, 'clinic:dashboard_updated', {
+      type: 'income_product_updated',
+      incomeRecordId,
+    });
+
     return this.findOne(incomeRecordId, tenantId);
   }
 
@@ -1991,6 +2015,11 @@ export class IncomeService {
       null,
       `Removed product '${line.productName}' and restored ${qtyToRestore} units to inventory stock`,
     );
+
+    this.notificationsGateway.sendToTenant(tenantId, 'clinic:dashboard_updated', {
+      type: 'income_product_deleted',
+      incomeRecordId,
+    });
 
     return this.findOne(incomeRecordId, tenantId);
   }
@@ -2149,6 +2178,11 @@ export class IncomeService {
       });
     });
 
+    this.notificationsGateway.sendToTenant(tenantId, 'clinic:dashboard_updated', {
+      type: 'income_payment_added',
+      incomeRecordId,
+    });
+
     return this.findOne(incomeRecordId, tenantId);
   }
 
@@ -2273,6 +2307,11 @@ export class IncomeService {
       { status: 'FINALIZED' },
       'Finalized income record',
     );
+
+    this.notificationsGateway.sendToTenant(tenantId, 'clinic:dashboard_updated', {
+      type: 'income_finalized',
+      incomeRecordId,
+    });
 
     return updated;
   }

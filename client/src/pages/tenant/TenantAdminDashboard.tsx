@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { RefreshCw, LayoutDashboard, Stethoscope, Info } from 'lucide-react';
+import { RefreshCw, LayoutDashboard } from 'lucide-react';
 import { useAuth } from '../../core/context/AuthContext';
 import { useModule } from '../../core/context/ModuleContext';
 import { useToast } from '../../core/context/ToastContext';
@@ -11,6 +11,7 @@ import {
 } from '../../services/tenantDashboardService';
 import { SubscriptionPlanCard } from '../../components/dashboard/SubscriptionPlanCard';
 import { TenantAdminLabSection } from '../../components/dashboard/TenantAdminLabSection';
+import { ClinicComingSoonView } from '../../components/clinic/ClinicComingSoonView';
 import { Tooltip } from '../../components/common/Tooltip';
 
 export const TenantAdminDashboard: React.FC = () => {
@@ -156,33 +157,7 @@ export const TenantAdminDashboard: React.FC = () => {
         <TenantAdminLabSection data={data.module as LabModuleSectionData} />
       )}
 
-      {isClinicMode && (
-        <div>
-          <div
-            className="card"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '12px',
-              padding: '20px 24px',
-              borderRadius: '14px',
-              border: '1px solid var(--border-color)',
-              backgroundColor: 'var(--bg-card)',
-              borderLeft: '4px solid var(--primary-600)',
-            }}
-          >
-            <Stethoscope size={22} style={{ color: 'var(--primary-600)', flexShrink: 0 }} />
-            <div>
-              <div style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                {t('common.moduleDentalClinic')}
-              </div>
-              <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '2px 0 0 0' }}>
-                {t('dashboard.clinicDashboardSubtitle')}
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
+      {isClinicMode && <ClinicComingSoonView compact />}
     </div>
   );
 };

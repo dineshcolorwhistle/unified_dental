@@ -333,14 +333,18 @@ export class AppointmentsService {
   async getStats(tenantId: string, branchId?: string, doctorId?: string) {
     if (!tenantId) throw new BadRequestException('Tenant ID is required');
 
-    const now = new Date();
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const todayEnd = new Date(todayStart);
-    todayEnd.setDate(todayEnd.getDate() + 1);
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { settings: true },
+    });
+    const tz = (tenant?.settings as any)?.timezone || DEFAULT_TIMEZONE;
+    const todayKey = getDateKeyInTz(new Date(), tz);
+    const todayStart = new Date(`${todayKey}T00:00:00.000Z`);
+    const todayEnd = new Date(`${todayKey}T23:59:59.999Z`);
 
     const baseWhere: Prisma.AppointmentWhereInput = {
       tenantId,
-      date: { gte: todayStart, lt: todayEnd },
+      date: { gte: todayStart, lte: todayEnd },
     };
     if (branchId) baseWhere.branchId = branchId;
     if (doctorId) baseWhere.doctorId = doctorId;
@@ -349,16 +353,17 @@ export class AppointmentsService {
     if (branchId) allWhere.branchId = branchId;
     if (doctorId) allWhere.doctorId = doctorId;
 
-    const [totalAppointments, scheduled, inProgress, completed, cancelled] =
+    const [totalAppointments, todayTotal, scheduled, inProgress, completed, cancelled] =
       await Promise.all([
         this.prisma.appointment.count({ where: allWhere }),
+        this.prisma.appointment.count({ where: baseWhere }),
         this.prisma.appointment.count({ where: { ...allWhere, status: 'SCHEDULED' } }),
         this.prisma.appointment.count({ where: { ...allWhere, status: 'IN_PROGRESS' } }),
         this.prisma.appointment.count({ where: { ...allWhere, status: 'COMPLETED' } }),
         this.prisma.appointment.count({ where: { ...allWhere, status: 'CANCELLED' } }),
       ]);
 
-    return { total: totalAppointments, todayTotal: totalAppointments, scheduled, inProgress, completed, cancelled };
+    return { total: totalAppointments, todayTotal, scheduled, inProgress, completed, cancelled };
   }
 
   /**
@@ -963,6 +968,11 @@ export class AppointmentsService {
       });
     }
 
+    this.notificationsGateway.sendToTenant(tenantId, 'clinic:dashboard_updated', {
+      type: 'appointment_created',
+      appointmentId: appointment.id,
+    });
+
     this.logger.log(
       `📅 Appointment ${appointmentNumber} created by ${actor.id} for patient ${dto.patientId} with Dr. ${doctorUser.name}`,
     );
@@ -1398,6 +1408,11 @@ export class AppointmentsService {
       });
     }
 
+    this.notificationsGateway.sendToTenant(tenantId, 'clinic:dashboard_updated', {
+      type: 'appointment_updated',
+      appointmentId: existing.id,
+    });
+
     this.logger.log(`📝 Appointment ${existing.appointmentNumber} updated by ${actor.id}`);
     return updated;
   }
@@ -1545,6 +1560,12 @@ export class AppointmentsService {
       });
     }
 
+    this.notificationsGateway.sendToTenant(tenantId, 'clinic:dashboard_updated', {
+      type: 'appointment_status_changed',
+      appointmentId: existing.id,
+      status,
+    });
+
     this.logger.log(`🔄 Appointment ${existing.appointmentNumber} status → ${status} by ${actor.id}`);
     return { ...updated, incomeRecordId };
   }
@@ -1604,6 +1625,11 @@ export class AppointmentsService {
         groupId: existing.treatmentPlanGroupId,
       });
     }
+
+    this.notificationsGateway.sendToTenant(tenantId, 'clinic:dashboard_updated', {
+      type: 'appointment_deleted',
+      appointmentId: existing.id,
+    });
 
     this.logger.log(`🗑️ Appointment ${existing.appointmentNumber} deleted by Tenant Admin ${actor.id}`);
 

@@ -12,6 +12,7 @@ import { ClinicTypesModule } from './types/clinic-types.module';
 import { PatientsModule } from './patients/patients.module';
 import { AppointmentsModule } from './appointments/appointments.module';
 import { IncomeModule } from './income/income.module';
+import { ClinicDashboardModule } from './dashboard/clinic-dashboard.module';
 import { ClinicPaymentMethodsController } from './payment-methods/clinic-payment-methods.controller';
 import { ClinicPaymentMethodsService } from './payment-methods/clinic-payment-methods.service';
 import { SpecializationsController } from './specializations/specializations.controller';
@@ -34,6 +35,7 @@ import { ClinicOdontogramService } from './odontogram/clinic-odontogram.service'
     PatientsModule,
     AppointmentsModule,
     IncomeModule,
+    ClinicDashboardModule,
   ],
   controllers: [
     ClinicAdminController,
@@ -64,6 +66,7 @@ import { ClinicOdontogramService } from './odontogram/clinic-odontogram.service'
     PatientsModule,
     AppointmentsModule,
     IncomeModule,
+    ClinicDashboardModule,
   ],
 })
 export class ClinicModule {}

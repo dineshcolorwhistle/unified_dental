@@ -733,6 +733,7 @@ export const ClinicAppointmentsPage: React.FC = () => {
         email: quickPatientData.email.trim() || undefined,
         gender: quickPatientData.gender || undefined,
         notes: quickPatientData.notes.trim() || undefined,
+        branchId: user?.activeBranchId && user.activeBranchId !== 'all' ? user.activeBranchId : undefined,
       });
       const newPatient = res.data;
       if (newPatient && newPatient.id) {

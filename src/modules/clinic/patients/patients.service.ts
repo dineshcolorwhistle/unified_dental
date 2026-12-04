@@ -15,12 +15,16 @@ import { QueryPatientNoteDto } from './dto/query-patient-note.dto';
 import { CreatePatientAdvancePaymentDto } from './dto/create-patient-advance-payment.dto';
 import { QueryPatientAdvancePaymentDto } from './dto/query-patient-advance-payment.dto';
 import { PatientStatus, Prisma, AdvancePaymentStatus } from '@prisma/client';
+import { NotificationsGateway } from '../../../core/notifications/notifications.gateway';
 
 @Injectable()
 export class PatientsService {
   private readonly logger = new Logger(PatientsService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notificationsGateway: NotificationsGateway,
+  ) {}
 
   /**
    * Generate an automated clinical record number (e.g. PAT-2026-0001)
@@ -329,6 +333,11 @@ export class PatientsService {
       },
     });
 
+    this.notificationsGateway.sendToTenant(tenantId, 'clinic:dashboard_updated', {
+      type: 'patient_created',
+      patientId: patient.id,
+    });
+
     return patient;
   }
 
@@ -403,6 +412,11 @@ export class PatientsService {
       },
     });
 
+    this.notificationsGateway.sendToTenant(tenantId, 'clinic:dashboard_updated', {
+      type: 'patient_updated',
+      patientId: updated.id,
+    });
+
     return updated;
   }
 
@@ -454,6 +468,11 @@ export class PatientsService {
 
     await this.prisma.patient.delete({
       where: { id },
+    });
+
+    this.notificationsGateway.sendToTenant(tenantId, 'clinic:dashboard_updated', {
+      type: 'patient_deleted',
+      patientId: id,
     });
 
     return { success: true, message: 'Patient removed successfully' };
