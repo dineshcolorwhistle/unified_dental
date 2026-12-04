@@ -147,6 +147,33 @@ const LabAdminProtectedRoute: React.FC<{
   return <>{children}</>;
 };
 
+const FinanceProtectedRoute: React.FC<{
+  children: React.ReactNode;
+}> = ({ children }) => {
+  const { isTenantAdmin, isLabAdmin, isLabTechnician, isClinicAdmin, isClinicDoctor, loading } = useAuth();
+  const { activeModuleMode } = useModule();
+
+  if (loading) {
+    return null;
+  }
+
+  if (activeModuleMode === 'CLINIC') {
+    if (isClinicDoctor) {
+      return <Navigate to="/clinic/appointments" replace />;
+    }
+    if (!isTenantAdmin && !isClinicAdmin) {
+      return <Navigate to="/" replace />;
+    }
+    return <>{children}</>;
+  }
+
+  if (isLabTechnician || (!isTenantAdmin && !isLabAdmin)) {
+    return <Navigate to="/" replace />;
+  }
+
+  return <>{children}</>;
+};
+
 export const App: React.FC = () => {
   return (
     <ThemeProvider>
@@ -192,7 +219,9 @@ export const App: React.FC = () => {
                       element={
                         <ProtectedRoute>
                           <FeatureProtectedRoute feature="finance">
-                            <FinancePage />
+                            <FinanceProtectedRoute>
+                              <FinancePage />
+                            </FinanceProtectedRoute>
                           </FeatureProtectedRoute>
                         </ProtectedRoute>
                       }

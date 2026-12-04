@@ -8,12 +8,15 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { FinanceService } from './finance.service';
+import { ClinicFinanceService } from './clinic-finance.service';
 import {
   QueryFinanceOverviewDto,
   QueryDoctorBalancesDto,
   QueryDoctorListsDto,
   QueryDoctorOrdersDto,
   QueryPendingOrdersDto,
+  QueryClinicFinanceOverviewDto,
+  QueryClinicPendingPaymentsDto,
 } from './dto';
 import { CurrentUser, AuthenticatedUser } from '../../shared/common/decorators/current-user.decorator';
 
@@ -21,7 +24,30 @@ import { CurrentUser, AuthenticatedUser } from '../../shared/common/decorators/c
 @ApiBearerAuth()
 @Controller('finance')
 export class FinanceController {
-  constructor(private readonly financeService: FinanceService) {}
+  constructor(
+    private readonly financeService: FinanceService,
+    private readonly clinicFinanceService: ClinicFinanceService,
+  ) {}
+
+  // ──────────────── CLINIC FINANCE ENDPOINTS ────────────────
+
+  @Get('clinic/overview')
+  @ApiOperation({ summary: 'Get clinic finance overview with appointment, inventory, expense KPIs, and charts' })
+  getClinicOverview(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: QueryClinicFinanceOverviewDto,
+  ) {
+    return this.clinicFinanceService.getOverview(query, user.activeTenantId, user);
+  }
+
+  @Get('clinic/pending-payments')
+  @ApiOperation({ summary: 'Get completed appointments with unpaid or partially paid balances' })
+  getClinicPendingPayments(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: QueryClinicPendingPaymentsDto,
+  ) {
+    return this.clinicFinanceService.getPendingPayments(query, user.activeTenantId, user);
+  }
 
   @Get('overview')
   @ApiOperation({ summary: 'Get finance overview with KPIs, charts, and branch performance' })

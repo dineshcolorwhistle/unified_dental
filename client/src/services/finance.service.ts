@@ -352,3 +352,237 @@ export const financeService = {
     return data;
   },
 };
+
+// ──────────────── Clinic Finance Types & Service ────────────────
+
+export type ClinicAppointmentPaymentState =
+  | 'PAID'
+  | 'PARTIAL'
+  | 'PENDING'
+  | 'NOT_STARTED'
+  | 'IN_PROGRESS';
+
+export interface ClinicFinanceScope {
+  isTenantAdmin: boolean;
+  isClinicAdmin: boolean;
+  isAllBranches: boolean;
+  branchId: string | null;
+  branchCode: string | null;
+  branchName: string | null;
+  currency: string;
+  timezone: string;
+}
+
+export interface ClinicAppointmentSummary {
+  totalAppointments: number;
+  totalQuoted: number;
+  plannedExpectedTotal: number;
+  actualBilledTotal: number;
+  totalCollected: number;
+  directCollected: number;
+  advanceCollected: number;
+  directInventorySalesCollected: number;
+  totalPending: number;
+  billedPendingAmount: number;
+  unbilledPendingAmount: number;
+  completedPendingAmount: number;
+  completedPendingCount: number;
+  collectionRate: number;
+  pendingRate: number;
+  paidCount: number;
+  partialCount: number;
+  pendingUnpaidCount: number;
+  scheduledOrActiveCount: number;
+}
+
+export interface ClinicInventoryExpenseSummary {
+  periodInventoryStockInCost: number;
+  periodUnitsAdded: number;
+  periodInventoryConsumedCost: number;
+  periodUnitsConsumed: number;
+  currentStockValue: number;
+  totalUnitsOnHand: number;
+  totalItemsCount: number;
+  lowStockCount: number;
+  outOfStockCount: number;
+  totalExpenses: number;
+  expenseCount: number;
+  avgExpense: number;
+  totalOutflows: number;
+  totalRevenueCollected: number;
+  netClinicBalance: number;
+}
+
+export interface ClinicMonthlyTrendPoint {
+  month: string;
+  quoted: number;
+  collected: number;
+  appointmentCollected: number;
+  inventorySalesCollected: number;
+  expenses: number;
+  inventoryCost: number;
+  outflows: number;
+}
+
+export interface ClinicPaymentDistribution {
+  totalAppointments: number;
+  paidCount: number;
+  partialCount: number;
+  pendingUnpaidCount: number;
+  scheduledOrActiveCount: number;
+  paidPercentage: number;
+  partialPercentage: number;
+  pendingUnpaidPercentage: number;
+  scheduledPercentage: number;
+}
+
+export interface ClinicExpenseCategoryBreakdown {
+  categoryId: string;
+  categoryName: string;
+  amount: number;
+  count: number;
+  percentage: number;
+}
+
+export interface ClinicInventoryTypeBreakdown {
+  productType: string;
+  stockInCost: number;
+  consumedCost: number;
+  currentStockValue: number;
+  unitsAdded: number;
+  unitsConsumed: number;
+  percentage: number;
+}
+
+export interface ClinicPaymentMethodBreakdown {
+  method: string;
+  amount: number;
+  count: number;
+  percentage: number;
+}
+
+export interface ClinicBranchPerformanceItem {
+  branchId: string;
+  branchName: string;
+  branchCode: string | null;
+  appointmentsCount: number;
+  quoted: number;
+  collected: number;
+  pending: number;
+  completedPending: number;
+  inventoryCost: number;
+  expenses: number;
+  outflows: number;
+  netBalance: number;
+  collectionRate: number;
+}
+
+export interface ClinicBranchCharts {
+  revenueVsOutflowsByBranch: Array<{
+    branchName: string;
+    collected: number;
+    outflows: number;
+  }>;
+  collectionsVsPendingByBranch: Array<{
+    branchName: string;
+    collected: number;
+    pending: number;
+  }>;
+}
+
+export interface ClinicDoctorOption {
+  id: string;
+  name: string;
+  email: string;
+  colorCode?: string | null;
+}
+
+export interface ClinicFinanceOverviewResponse {
+  scope: ClinicFinanceScope;
+  appointmentSummary: ClinicAppointmentSummary;
+  inventoryExpenseSummary: ClinicInventoryExpenseSummary;
+  monthlyTrend: ClinicMonthlyTrendPoint[];
+  paymentDistribution: ClinicPaymentDistribution;
+  expensesByCategory: ClinicExpenseCategoryBreakdown[];
+  inventoryByProductType: ClinicInventoryTypeBreakdown[];
+  paymentMethodBreakdown: ClinicPaymentMethodBreakdown[];
+  branchPerformance: ClinicBranchPerformanceItem[];
+  branchCharts: ClinicBranchCharts | null;
+  doctors: ClinicDoctorOption[];
+}
+
+export interface ClinicPendingPaymentItem {
+  id: string;
+  appointmentId: string;
+  appointmentNumber: string;
+  incomeRecordId: string | null;
+  incomeNumber: string | null;
+  date: string;
+  startTime: string;
+  endTime: string;
+  patientId: string;
+  patientName: string;
+  patientRecordNumber: string;
+  patientPhone: string | null;
+  doctorId: string;
+  doctorName: string;
+  doctorColor: string | null;
+  branchId: string | null;
+  branchName: string | null;
+  branchCode: string | null;
+  quoted: number;
+  totalServices: number;
+  totalProducts: number;
+  totalDiscount: number;
+  collected: number;
+  directPaid: number;
+  advanceUsed: number;
+  pending: number;
+  paymentState: ClinicAppointmentPaymentState;
+  paymentMethods: string[];
+}
+
+export interface ClinicPendingPaymentsResponse {
+  summary: {
+    totalPendingCount: number;
+    unpaidCount: number;
+    partialCount: number;
+    totalBilledAmount: number;
+    totalCollectedAmount: number;
+    totalPendingAmount: number;
+    filteredPendingAmount: number;
+  };
+  items: ClinicPendingPaymentItem[];
+  pagination: {
+    page: number;
+    pageSize: number;
+    totalItems: number;
+    totalPages: number;
+  };
+}
+
+export const clinicFinanceService = {
+  getOverview: async (params: {
+    branchId?: string;
+    startDate?: string;
+    endDate?: string;
+    trendRange?: TrendRange;
+  }): Promise<ClinicFinanceOverviewResponse> => {
+    const { data } = await api.get('/finance/clinic/overview', { params });
+    return data;
+  },
+
+  getPendingPayments: async (params: {
+    branchId?: string;
+    startDate?: string;
+    endDate?: string;
+    paymentState?: 'ALL' | 'UNPAID' | 'PARTIAL';
+    doctorId?: string;
+    search?: string;
+    page?: number;
+    pageSize?: number;
+  }): Promise<ClinicPendingPaymentsResponse> => {
+    const { data } = await api.get('/finance/clinic/pending-payments', { params });
+    return data;
+  },
+};

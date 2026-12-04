@@ -258,7 +258,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const { t } = useTranslation();
   const location = useLocation();
-  const { user, isTenantAdmin, isLabAdmin, isClinicDoctor, logout } = useAuth();
+  const { user, isTenantAdmin, isLabAdmin, isClinicAdmin, isClinicDoctor, logout } = useAuth();
   const { isClinicEnabled, isLabEnabled, clinicType, hasClinicFeature } = useModule();
   const { reminderSyncTick } = useNotifications();
   const [reminderBadgeCount, setReminderBadgeCount] = useState(0);
@@ -1058,7 +1058,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   />
                 )}
 
-                {!isClinicDoctor && hasClinicFeature('finance') && (
+                {(isTenantAdmin || isClinicAdmin) && hasClinicFeature('finance') && (
                   <SidebarNavItem
                     to="/finance"
                     icon={<CreditCard size={17} />}

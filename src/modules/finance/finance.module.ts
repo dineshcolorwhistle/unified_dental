@@ -4,6 +4,7 @@ import { AuthModule } from '../../core/auth/auth.module';
 import { NotificationsModule } from '../../core/notifications/notifications.module';
 import { FinanceController } from './finance.controller';
 import { FinanceService } from './finance.service';
+import { ClinicFinanceService } from './clinic-finance.service';
 
 @Module({
   imports: [
@@ -12,7 +13,7 @@ import { FinanceService } from './finance.service';
     NotificationsModule,
   ],
   controllers: [FinanceController],
-  providers: [FinanceService],
-  exports: [FinanceService],
+  providers: [FinanceService, ClinicFinanceService],
+  exports: [FinanceService, ClinicFinanceService],
 })
 export class FinanceModule {}
