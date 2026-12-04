@@ -11,6 +11,7 @@ import { SearchableSelect, SearchableSelectOption } from '../../components/commo
 import { DateRangePicker, DateRange } from '../../components/common/DateRangePicker';
 import { Tooltip } from '../../components/common/Tooltip';
 import { clinicServiceService, ClinicServiceItem } from '../../services/clinicServiceService';
+import { getTodayDateString, formatDate } from '../../core/utils/dateUtils';
 import {
   CalendarCheck,
   Calendar as CalendarIcon,
@@ -187,13 +188,14 @@ const STATUS_CONFIG: Record<
   },
 };
 
-const getTodayString = () => {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-};
+const getTodayString = () => getTodayDateString();
+
+interface StartDateAlertState {
+  appointment: AppointmentItem;
+  reason: 'EARLY' | 'LATE';
+  scheduledDate: string;
+  currentDate: string;
+}
 
 const COUNTRY_DIALING_CODES: SearchableSelectOption[] = [
   { value: '+52', label: '+52' },
@@ -299,6 +301,7 @@ export const ClinicAppointmentsPage: React.FC = () => {
   const [deletingAppointment, setDeletingAppointment] = useState<AppointmentItem | null>(null);
   const [cancellingAppointment, setCancellingAppointment] = useState<AppointmentItem | null>(null);
   const [endingAppointment, setEndingAppointment] = useState<AppointmentItem | null>(null);
+  const [startDateAlert, setStartDateAlert] = useState<StartDateAlertState | null>(null);
   const [isEndingAppointment, setIsEndingAppointment] = useState<boolean>(false);
   const [cancellationReasonInput, setCancellationReasonInput] = useState<string>('');
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
@@ -861,10 +864,60 @@ export const ClinicAppointmentsPage: React.FC = () => {
       }
       return true;
     } catch (err: any) {
-      const msg = err.response?.data?.message || 'Failed to update status';
+      const errData = err?.response?.data;
+      const errCode = errData?.error?.code;
+      const errDetails = errData?.error?.details;
+      if (
+        newStatus === 'IN_PROGRESS' &&
+        (errCode === 'APPOINTMENT_START_TOO_EARLY' || errCode === 'APPOINTMENT_START_TOO_LATE')
+      ) {
+        const targetApt =
+          appointments.find((a) => a.id === appointmentId) ||
+          calendarAppointments.find((a) => a.id === appointmentId) ||
+          (viewingAppointment?.id === appointmentId ? viewingAppointment : null);
+        if (targetApt) {
+          setStartDateAlert({
+            appointment: targetApt,
+            reason: errCode === 'APPOINTMENT_START_TOO_EARLY' ? 'EARLY' : 'LATE',
+            scheduledDate: errDetails?.scheduledDate || (targetApt.date ? targetApt.date.substring(0, 10) : ''),
+            currentDate: errDetails?.currentDate || getTodayDateString(),
+          });
+          return false;
+        }
+      }
+      const msg = errData?.error?.message || errData?.message || 'Failed to update status';
       error(msg);
       return false;
     }
+  };
+
+  // Validate same-day start before transitioning appointment to IN_PROGRESS
+  const handleAttemptStartAppointment = (apt: AppointmentItem) => {
+    if (!canAddOrUpdate) return;
+    const scheduledDate = apt.date ? apt.date.substring(0, 10) : '';
+    const currentDate = getTodayDateString();
+
+    if (scheduledDate && currentDate < scheduledDate) {
+      setStartDateAlert({
+        appointment: apt,
+        reason: 'EARLY',
+        scheduledDate,
+        currentDate,
+      });
+      return;
+    }
+
+    if (scheduledDate && currentDate > scheduledDate) {
+      setStartDateAlert({
+        appointment: apt,
+        reason: 'LATE',
+        scheduledDate,
+        currentDate,
+      });
+      return;
+    }
+
+    handleStatusChange(apt.id, 'IN_PROGRESS');
   };
 
   const handleConfirmEndAppointment = async () => {
@@ -1604,7 +1657,7 @@ export const ClinicAppointmentsPage: React.FC = () => {
                               <Tooltip content={isSpanish ? 'Iniciar cita' : 'Start appointment'}>
                                 <button
                                   type="button"
-                                  onClick={() => handleStatusChange(apt.id, 'IN_PROGRESS')}
+                                  onClick={() => handleAttemptStartAppointment(apt)}
                                   className="btn btn-sm"
                                 style={{
                                   display: 'inline-flex',
@@ -3543,7 +3596,7 @@ export const ClinicAppointmentsPage: React.FC = () => {
                       <>
                         <button
                           type="button"
-                          onClick={() => handleStatusChange(viewingAppointment.id, 'IN_PROGRESS')}
+                          onClick={() => handleAttemptStartAppointment(viewingAppointment)}
                           className="btn btn-sm"
                           style={{
                             display: 'inline-flex',
@@ -4368,6 +4421,400 @@ export const ClinicAppointmentsPage: React.FC = () => {
                     : t('appointments.confirmEndAppointment', 'Confirm & End Appointment')}
                 </span>
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 6: START RESTRICTION ALERT POPUP (EARLY / LATE DATE GUARD) */}
+      {startDateAlert && (
+        <div
+          className="modal-backdrop"
+          style={{ zIndex: 1090, padding: isMobileScreen ? '10px' : '16px' }}
+          onClick={() => setStartDateAlert(null)}
+        >
+          <div
+            className="modal-content"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              maxWidth: '500px',
+              width: isMobileScreen ? '100%' : '95%',
+              maxHeight: isMobileScreen ? 'calc(100dvh - 24px)' : '90dvh',
+              borderRadius: '14px',
+              overflow: 'hidden',
+              display: 'flex',
+              flexDirection: 'column',
+            }}
+          >
+            {/* Header */}
+            <div
+              className="modal-header"
+              style={{
+                padding: isMobileScreen ? '14px 16px' : '16px 20px',
+                borderBottom: '1px solid var(--border-color)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                flexShrink: 0,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                <div
+                  style={{
+                    width: '38px',
+                    height: '38px',
+                    borderRadius: '10px',
+                    backgroundColor:
+                      startDateAlert.reason === 'EARLY'
+                        ? 'rgba(245, 158, 11, 0.14)'
+                        : 'rgba(239, 68, 68, 0.12)',
+                    color: startDateAlert.reason === 'EARLY' ? '#d97706' : '#dc2626',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  {startDateAlert.reason === 'EARLY' ? (
+                    <AlertTriangle size={20} />
+                  ) : (
+                    <AlertCircle size={20} />
+                  )}
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <h3
+                    style={{
+                      margin: 0,
+                      fontSize: isMobileScreen ? '15px' : '16px',
+                      fontWeight: 700,
+                      color: startDateAlert.reason === 'EARLY' ? '#b45309' : '#dc2626',
+                      lineHeight: 1.25,
+                    }}
+                  >
+                    {startDateAlert.reason === 'EARLY'
+                      ? t('appointments.startRestrictionEarlyTitle', 'Cannot Start Future Appointment')
+                      : t('appointments.startRestrictionLateTitle', 'Cannot Start Past-Dated Appointment')}
+                  </h3>
+                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                    {startDateAlert.reason === 'EARLY'
+                      ? t('appointments.startRestrictionEarlySubtitle', 'Scheduled for a future date')
+                      : t('appointments.startRestrictionLateSubtitle', 'Scheduled date has already passed')}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStartDateAlert(null)}
+                className="btn-icon"
+                style={{
+                  border: 'none',
+                  background: 'none',
+                  cursor: 'pointer',
+                  minWidth: '40px',
+                  minHeight: '40px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  borderRadius: '8px',
+                  color: 'var(--text-muted)',
+                  flexShrink: 0,
+                }}
+                aria-label={isSpanish ? 'Cerrar' : 'Close'}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Scrollable Body */}
+            <div
+              className="modal-body"
+              style={{
+                padding: isMobileScreen ? '16px' : '20px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '14px',
+                overflowY: 'auto',
+              }}
+            >
+              {/* Primary Alert Notice */}
+              <div
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: '10px',
+                  backgroundColor:
+                    startDateAlert.reason === 'EARLY'
+                      ? 'rgba(245, 158, 11, 0.1)'
+                      : 'rgba(239, 68, 68, 0.08)',
+                  border:
+                    startDateAlert.reason === 'EARLY'
+                      ? '1px solid rgba(245, 158, 11, 0.35)'
+                      : '1px solid rgba(239, 68, 68, 0.25)',
+                  color: startDateAlert.reason === 'EARLY' ? '#92400e' : '#991b1b',
+                  fontSize: '13px',
+                  lineHeight: 1.5,
+                  fontWeight: 500,
+                }}
+              >
+                {startDateAlert.reason === 'EARLY'
+                  ? t(
+                      'appointments.startRestrictionEarlyMessage',
+                      'This appointment is scheduled for {{scheduledDate}}, so it cannot be started today ({{currentDate}}).',
+                      {
+                        scheduledDate: formatDate(startDateAlert.scheduledDate, { format: 'medium' }),
+                        currentDate: formatDate(startDateAlert.currentDate, { format: 'medium' }),
+                      },
+                    )
+                  : t(
+                      'appointments.startRestrictionLateMessage',
+                      'This appointment was scheduled for {{scheduledDate}}, which has already passed (today is {{currentDate}}). Past-dated appointments cannot be started directly.',
+                      {
+                        scheduledDate: formatDate(startDateAlert.scheduledDate, { format: 'medium' }),
+                        currentDate: formatDate(startDateAlert.currentDate, { format: 'medium' }),
+                      },
+                    )}
+              </div>
+
+              {/* Appointment Summary Box */}
+              <div
+                style={{
+                  backgroundColor: 'var(--bg-secondary, #f8fafc)',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: '10px',
+                  padding: '12px 14px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '8px',
+                  fontSize: '12.5px',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: '6px',
+                    borderBottom: '1px solid var(--border-color)',
+                    paddingBottom: '6px',
+                  }}
+                >
+                  <span style={{ color: 'var(--text-muted)' }}>
+                    {t('appointments.patientLabel', 'Patient')}:
+                  </span>
+                  <span style={{ fontWeight: 700, color: 'var(--text-heading)' }}>
+                    {startDateAlert.appointment.patient?.firstName}{' '}
+                    {startDateAlert.appointment.patient?.fatherLastName || ''}{' '}
+                    <span style={{ fontFamily: 'monospace', fontSize: '11.5px', color: 'var(--primary-600)' }}>
+                      (#{startDateAlert.appointment.appointmentNumber})
+                    </span>
+                  </span>
+                </div>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: '6px',
+                    borderBottom: '1px solid var(--border-color)',
+                    paddingBottom: '6px',
+                  }}
+                >
+                  <span style={{ color: 'var(--text-muted)' }}>
+                    {t('appointments.assignedDoctor', 'Assigned Doctor')}:
+                  </span>
+                  <span style={{ fontWeight: 600, color: 'var(--text-heading)' }}>
+                    Dr. {startDateAlert.appointment.doctor?.name || 'Assigned Doctor'}
+                  </span>
+                </div>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: '6px',
+                    borderBottom: '1px solid var(--border-color)',
+                    paddingBottom: '6px',
+                  }}
+                >
+                  <span style={{ color: 'var(--text-muted)' }}>
+                    {t('appointments.scheduledDateLabel', 'Scheduled Date & Time')}:
+                  </span>
+                  <span style={{ fontWeight: 700, color: startDateAlert.reason === 'EARLY' ? '#b45309' : '#dc2626' }}>
+                    {formatDate(startDateAlert.scheduledDate, { format: 'medium' })} ({startDateAlert.scheduledDate}) ·{' '}
+                    {startDateAlert.appointment.startTime} - {startDateAlert.appointment.endTime}
+                  </span>
+                </div>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: '6px',
+                  }}
+                >
+                  <span style={{ color: 'var(--text-muted)' }}>
+                    {t('appointments.todayClinicDateLabel', 'Current Clinic Date (Today)')}:
+                  </span>
+                  <span style={{ fontWeight: 700, color: '#047857' }}>
+                    {formatDate(startDateAlert.currentDate, { format: 'medium' })} ({startDateAlert.currentDate})
+                  </span>
+                </div>
+              </div>
+
+              {/* Instructional Guidance Box */}
+              <div
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: '10px',
+                  backgroundColor: 'rgba(13, 148, 136, 0.06)',
+                  border: '1px solid rgba(13, 148, 136, 0.25)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '8px',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    fontSize: '12.5px',
+                    fontWeight: 700,
+                    color: 'var(--primary-700, #0f766e)',
+                  }}
+                >
+                  <Info size={15} style={{ flexShrink: 0 }} />
+                  <span>
+                    {t('appointments.startRestrictionInstructionsTitle', 'What you can do next:')}
+                  </span>
+                </div>
+
+                <ol
+                  style={{
+                    margin: 0,
+                    paddingLeft: '18px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '6px',
+                    fontSize: '12.5px',
+                    color: 'var(--text-body)',
+                    lineHeight: 1.45,
+                  }}
+                >
+                  {startDateAlert.reason === 'EARLY' ? (
+                    <>
+                      <li>
+                        {t(
+                          'appointments.startRestrictionEarlyStep1',
+                          'Wait until the scheduled date ({{scheduledDate}}) to start the appointment.',
+                          { scheduledDate: formatDate(startDateAlert.scheduledDate, { format: 'medium' }) },
+                        )}
+                      </li>
+                      <li>
+                        {t(
+                          'appointments.startRestrictionEarlyStep2',
+                          'If the patient arrived early and will be attended today ({{currentDate}}), click "Reschedule / Edit" below to change the date to today and select an available slot.',
+                          { currentDate: formatDate(startDateAlert.currentDate, { format: 'medium' }) },
+                        )}
+                      </li>
+                    </>
+                  ) : (
+                    <>
+                      <li>
+                        {t(
+                          'appointments.startRestrictionLateStep1',
+                          'If the patient is attending today ({{currentDate}}), click "Reschedule / Edit" below to move this appointment to today and select an available slot, then start it.',
+                          { currentDate: formatDate(startDateAlert.currentDate, { format: 'medium' }) },
+                        )}
+                      </li>
+                      <li>
+                        {t(
+                          'appointments.startRestrictionLateStep2',
+                          'If the patient missed this visit, click "Cancel Appointment" to cancel it properly.',
+                        )}
+                      </li>
+                    </>
+                  )}
+                </ol>
+              </div>
+            </div>
+
+            {/* Responsive Footer Actions */}
+            <div
+              className="modal-footer"
+              style={{
+                padding: isMobileScreen ? '12px 16px' : '14px 20px',
+                borderTop: '1px solid var(--border-color)',
+                display: 'flex',
+                flexDirection: isMobileScreen ? 'column-reverse' : 'row',
+                justifyContent: 'flex-end',
+                alignItems: isMobileScreen ? 'stretch' : 'center',
+                gap: '8px',
+                flexWrap: 'wrap',
+                flexShrink: 0,
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setStartDateAlert(null)}
+                className="btn btn-secondary"
+                style={{ minHeight: '42px' }}
+              >
+                {t('appointments.understoodClose', 'Understood')}
+              </button>
+
+              {canAddOrUpdate && startDateAlert.reason === 'LATE' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = startDateAlert.appointment;
+                    setStartDateAlert(null);
+                    setViewingAppointment(null);
+                    handlePromptCancel(target);
+                  }}
+                  className="btn btn-danger"
+                  style={{
+                    minHeight: '42px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  <XCircle size={15} />
+                  <span>{t('appointments.cancelAppointmentAction', 'Cancel Appointment')}</span>
+                </button>
+              )}
+
+              {canAddOrUpdate && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = startDateAlert.appointment;
+                    setStartDateAlert(null);
+                    setViewingAppointment(null);
+                    openEditModal(target);
+                  }}
+                  className="btn btn-primary"
+                  style={{
+                    minHeight: '42px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  <Edit2 size={15} />
+                  <span>{t('appointments.rescheduleOrEdit', 'Reschedule / Edit')}</span>
+                </button>
+              )}
             </div>
           </div>
         </div>

@@ -24,6 +24,7 @@ import { useToast } from '../../core/context/ToastContext';
 import { SearchableSelect, SearchableSelectOption } from '../../components/common/SearchableSelect';
 import { Tooltip } from '../../components/common/Tooltip';
 import { clinicServiceService, ClinicServiceItem } from '../../services/clinicServiceService';
+import { getTodayDateString } from '../../core/utils/dateUtils';
 
 interface SiblingPlanAppointment {
   id: string;
@@ -145,13 +146,7 @@ const STATUS_BADGE_MAP: Record<string, { labelEn: string; labelEs: string; bg: s
   },
 };
 
-const getTodayString = () => {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-};
+const getTodayString = () => getTodayDateString();
 
 const calculateEndTimeString = (start: string, durationMins: number = 30): string => {
   if (!start) return '';

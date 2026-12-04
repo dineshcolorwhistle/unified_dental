@@ -18,6 +18,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { IncomeService } from '../income/income.service';
 import { NotificationsGateway } from '../../../core/notifications/notifications.gateway';
+import { DEFAULT_TIMEZONE, getDateKeyInTz } from '../../../shared/common/utils/timezone.util';
 
 const VALID_STATUSES = [
   'SCHEDULED',
@@ -1002,6 +1003,52 @@ export class AppointmentsService {
   }
 
   /**
+   * Enforce strict same-day start validation in the tenant's configured timezone.
+   * Appointments cannot be started earlier (future date) or later (past date) than their scheduled date.
+   */
+  private async assertSameDayStartAllowed(
+    tenantId: string,
+    appointmentDate: Date | string,
+  ): Promise<void> {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { settings: true },
+    });
+    const tz = (tenant?.settings as any)?.timezone || DEFAULT_TIMEZONE;
+    const todayKey = getDateKeyInTz(new Date(), tz);
+    const scheduledDateKey =
+      appointmentDate instanceof Date
+        ? appointmentDate.toISOString().substring(0, 10)
+        : String(appointmentDate).substring(0, 10);
+
+    if (todayKey < scheduledDateKey) {
+      throw new BadRequestException({
+        error: 'APPOINTMENT_START_TOO_EARLY',
+        message: `This appointment is scheduled for ${scheduledDateKey} and cannot be started early (today is ${todayKey}). Please wait until the scheduled date or reschedule the appointment to today first.`,
+        details: {
+          reason: 'APPOINTMENT_START_TOO_EARLY',
+          scheduledDate: scheduledDateKey,
+          currentDate: todayKey,
+          timezone: tz,
+        },
+      });
+    }
+
+    if (todayKey > scheduledDateKey) {
+      throw new BadRequestException({
+        error: 'APPOINTMENT_START_TOO_LATE',
+        message: `This appointment was scheduled for ${scheduledDateKey}, which has already passed (today is ${todayKey}). Please reschedule it to today's date to start, or cancel the missed appointment.`,
+        details: {
+          reason: 'APPOINTMENT_START_TOO_LATE',
+          scheduledDate: scheduledDateKey,
+          currentDate: todayKey,
+          timezone: tz,
+        },
+      });
+    }
+  }
+
+  /**
    * Update appointment — CLINIC ADMIN ONLY.
    */
   async update(id: string, dto: UpdateAppointmentDto, tenantId: string, actor: AuthenticatedUser) {
@@ -1031,6 +1078,10 @@ export class AppointmentsService {
 
     if (dto.status && dto.status !== existing.status) {
       this.assertStatusTransition(existing.status, dto.status, 'update');
+      if (dto.status === 'IN_PROGRESS') {
+        const effectiveDate = dto.date ? new Date(dto.date + 'T12:00:00Z') : existing.date;
+        await this.assertSameDayStartAllowed(tenantId, effectiveDate);
+      }
     }
 
     const oldDateStr = existing.date ? existing.date.toISOString().substring(0, 10) : '';
@@ -1380,6 +1431,10 @@ export class AppointmentsService {
     }
 
     this.assertStatusTransition(existing.status, status, 'status');
+
+    if (status === 'IN_PROGRESS' && existing.status !== 'IN_PROGRESS') {
+      await this.assertSameDayStartAllowed(tenantId, existing.date);
+    }
 
     const updateData: any = { status };
     if (status === 'CANCELLED' && cancellationReason) {
