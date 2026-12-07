@@ -1,36 +1,28 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  Package,
-  Layers,
-  Plus,
-  Search,
-  RotateCcw,
-  Edit2,
-  Trash2,
-  AlertTriangle,
-  CheckCircle2,
-  Eye,
-  DollarSign,
-  AlertCircle,
-  TrendingDown,
-  RefreshCw,
-  Clock,
-  History,
-  X,
-} from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../core/context/AuthContext';
 import { useModule } from '../core/context/ModuleContext';
 import { useToast } from '../core/context/ToastContext';
 import { SearchableSelect } from '../components/common/SearchableSelect';
 import { Tooltip } from '../components/common/Tooltip';
-import { Pagination } from '../components/common/Pagination';
 import { DeleteConfirmationModal } from '../components/common/DeleteConfirmationModal';
-import { formatDate, formatCurrency } from '../core/utils/dateUtils';
+import { formatCurrency } from '../core/utils/dateUtils';
 import { ViewInventoryItemModal, InventoryItem } from '../components/inventory/ViewInventoryItemModal';
 import { AddStockModal } from '../components/inventory/AddStockModal';
 import { InventoryActivityModal } from '../components/inventory/InventoryActivityModal';
+import {
+  AppIcon,
+  PageHeader,
+  KpiStatCard,
+  SegmentedTabs,
+  TableFilterBar,
+  DataTableShell,
+  StageBadge,
+  ModalShell,
+} from '../components/ui';
+import type { StageVariant } from '../components/ui/StageBadge';
+import type { StageFilterOption } from '../components/ui/TableFilterBar';
 
 interface InventoryCategory {
   id: string;
@@ -51,13 +43,14 @@ interface InventoryMetrics {
   outOfStockCount: number;
 }
 
+type InventoryTab = 'items' | 'categories';
+type InventoryStatusFilter = 'all' | 'IN_STOCK' | 'LOW_STOCK' | 'OUT_OF_STOCK' | 'DISCONTINUED';
+
 export const InventoryPage: React.FC = () => {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { user, isTenantAdmin } = useAuth();
   const { activeModuleMode, enabledModules } = useModule();
   const toast = useToast();
-
-  const locale = i18n.language === 'es' ? 'es-MX' : 'en-US';
 
   // Dynamic Module Resolution (Rule 16)
   const currentModuleKey = useMemo(() => {
@@ -75,12 +68,12 @@ export const InventoryPage: React.FC = () => {
   }, [activeModuleMode, isTenantAdmin, user?.allowedModules, enabledModules]);
 
   // Tab State
-  const [activeTab, setActiveTab] = useState<'items' | 'categories'>('items');
+  const [activeTab, setActiveTab] = useState<InventoryTab>('items');
 
   // Filter States
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
-  const [selectedStatus, setSelectedStatus] = useState<string>('all');
+  const [selectedStatus, setSelectedStatus] = useState<InventoryStatusFilter>('all');
   const [selectedBranch, setSelectedBranch] = useState<string>('all');
   const [lowStockOnly, setLowStockOnly] = useState<boolean>(false);
 
@@ -96,13 +89,13 @@ export const InventoryPage: React.FC = () => {
 
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(15);
+  const [pageSize, setPageSize] = useState(10);
   const [totalPages, setTotalPages] = useState(1);
   const [totalItems, setTotalItems] = useState(0);
 
   // Category Pagination State
   const [categoryPage, setCategoryPage] = useState(1);
-  const [categoryPageSize, setCategoryPageSize] = useState(15);
+  const [categoryPageSize, setCategoryPageSize] = useState(10);
 
   // Modal States
   const [viewingItem, setViewingItem] = useState<InventoryItem | null>(null);
@@ -160,7 +153,6 @@ export const InventoryPage: React.FC = () => {
     setCategoryPage(1);
   }, [currentModuleKey]);
 
-  // Generate Suggested SKU Helper
   const generateNewSku = useCallback(async () => {
     try {
       const res = await api.get('/inventory/items/sku/generate');
@@ -178,7 +170,6 @@ export const InventoryPage: React.FC = () => {
     return `INV-${y}${m}${d}-${rnd}`;
   }, []);
 
-  // Fetch Categories
   const fetchCategories = useCallback(async () => {
     try {
       const params: any = { moduleKey: currentModuleKey };
@@ -192,7 +183,6 @@ export const InventoryPage: React.FC = () => {
     }
   }, [currentModuleKey, selectedBranch]);
 
-  // Fetch Items & Metrics
   const fetchItems = useCallback(async () => {
     setLoading(true);
     try {
@@ -221,7 +211,16 @@ export const InventoryPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [currentModuleKey, page, pageSize, search, selectedCategory, selectedStatus, selectedBranch, lowStockOnly]);
+  }, [
+    currentModuleKey,
+    page,
+    pageSize,
+    search,
+    selectedCategory,
+    selectedStatus,
+    selectedBranch,
+    lowStockOnly,
+  ]);
 
   useEffect(() => {
     fetchCategories();
@@ -231,13 +230,11 @@ export const InventoryPage: React.FC = () => {
     fetchItems();
   }, [fetchItems]);
 
-  // Paginated Categories Slice
   const paginatedCategories = useMemo(() => {
     const start = (categoryPage - 1) * categoryPageSize;
     return categories.slice(start, start + categoryPageSize);
   }, [categories, categoryPage, categoryPageSize]);
 
-  // Reset Filters Handler
   const handleResetFilters = () => {
     setSearch('');
     setSelectedCategory('all');
@@ -247,14 +244,12 @@ export const InventoryPage: React.FC = () => {
     setPage(1);
   };
 
-  // Helper to calculate auto status from stock quantity and minimum quantity
   const calculateItemAutoStatus = (qty: number, minQty: number): string => {
     if (qty <= 0) return 'OUT_OF_STOCK';
     if (qty <= minQty) return 'LOW_STOCK';
     return 'IN_STOCK';
   };
 
-  // Open Add Item Modal
   const handleOpenAddItem = async () => {
     const defaultBranchId = user?.activeBranchId || availableBranches[0]?.id || '';
     const suggestedSku = await generateNewSku();
@@ -282,7 +277,6 @@ export const InventoryPage: React.FC = () => {
     setIsItemModalOpen(true);
   };
 
-  // Open Edit Item Modal
   const handleOpenEditItem = (item: InventoryItem) => {
     const currentQty = item.quantity ?? 0;
     const currentMinQty = item.minQuantity ?? 5;
@@ -310,7 +304,6 @@ export const InventoryPage: React.FC = () => {
     setIsItemModalOpen(true);
   };
 
-  // Submit Item Form
   const handleSubmitItem = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!itemForm.name.trim() || !itemForm.categoryId) {
@@ -344,7 +337,8 @@ export const InventoryPage: React.FC = () => {
         const isPriceChanged =
           parseFloat(itemForm.unitPrice) !== parseFloat(String(editingItem.unitPrice || 0));
         if (isQtyChanged || isPriceChanged) {
-          payload.adjustmentReason = itemForm.adjustmentReason?.trim() || 'Manual adjustment via item edit';
+          payload.adjustmentReason =
+            itemForm.adjustmentReason?.trim() || 'Manual adjustment via item edit';
         }
         const res = await api.patch(`/inventory/items/${editingItem.id}`, payload);
         toast.success(t('inventory.toast.updatedItem'));
@@ -367,7 +361,6 @@ export const InventoryPage: React.FC = () => {
     }
   };
 
-  // Delete Item Handler
   const handleConfirmDeleteItem = async () => {
     if (!deletingItem) return;
     setSubmitting(true);
@@ -382,7 +375,6 @@ export const InventoryPage: React.FC = () => {
     }
   };
 
-  // Open Add Category Modal
   const handleOpenAddCategory = () => {
     setEditingCategory(null);
     setCategoryForm({
@@ -395,7 +387,6 @@ export const InventoryPage: React.FC = () => {
     setIsCategoryModalOpen(true);
   };
 
-  // Open Edit Category Modal
   const handleOpenEditCategory = (cat: InventoryCategory) => {
     setEditingCategory(cat);
     setCategoryForm({
@@ -408,7 +399,6 @@ export const InventoryPage: React.FC = () => {
     setIsCategoryModalOpen(true);
   };
 
-  // Submit Category Form
   const handleSubmitCategory = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!categoryForm.name.trim()) return;
@@ -445,7 +435,6 @@ export const InventoryPage: React.FC = () => {
     }
   };
 
-  // Delete Category Handler (Tenant Admin only)
   const handleConfirmDeleteCategory = async () => {
     if (!deletingCategory) return;
     setSubmitting(true);
@@ -460,26 +449,37 @@ export const InventoryPage: React.FC = () => {
     }
   };
 
-  // Select Options
-  const categoryFilterOptions = [
-    { value: 'all', label: t('inventory.filters.categoryAll') },
-    ...categories.map((c) => ({ value: c.id, label: c.name })),
-  ];
+  const categoryFilterOptions = useMemo(
+    () => [
+      { value: 'all', label: t('inventory.filters.categoryAll') },
+      ...categories.map((c) => ({ value: c.id, label: c.name })),
+    ],
+    [categories, t],
+  );
 
-  const statusFilterOptions = [
-    { value: 'all', label: t('inventory.filters.statusAll') },
-    { value: 'IN_STOCK', label: t('inventory.statusOptions.IN_STOCK') },
-    { value: 'LOW_STOCK', label: t('inventory.statusOptions.LOW_STOCK') },
-    { value: 'OUT_OF_STOCK', label: t('inventory.statusOptions.OUT_OF_STOCK') },
-    { value: 'DISCONTINUED', label: t('inventory.statusOptions.DISCONTINUED') },
-  ];
+  const statusStageFilters: StageFilterOption<InventoryStatusFilter>[] = useMemo(
+    () => [
+      { key: 'all', label: t('inventory.filters.statusAll'), variant: 'slate' },
+      { key: 'IN_STOCK', label: t('inventory.statusOptions.IN_STOCK'), variant: 'emerald' },
+      { key: 'LOW_STOCK', label: t('inventory.statusOptions.LOW_STOCK'), variant: 'amber' },
+      { key: 'OUT_OF_STOCK', label: t('inventory.statusOptions.OUT_OF_STOCK'), variant: 'rose' },
+      { key: 'DISCONTINUED', label: t('inventory.statusOptions.DISCONTINUED'), variant: 'slate' },
+    ],
+    [t],
+  );
 
-  const branchFilterOptions = [
-    { value: 'all', label: t('inventory.filters.branchAll') },
-    ...availableBranches.map((b) => ({ value: b.id, label: b.name })),
-  ];
+  const branchFilterOptions = useMemo(
+    () => [
+      { value: 'all', label: t('inventory.filters.branchAll') },
+      ...availableBranches.map((b) => ({ value: b.id, label: b.name })),
+    ],
+    [availableBranches, t],
+  );
 
-  const categoryFormOptions = categories.map((c) => ({ value: c.id, label: c.name }));
+  const categoryFormOptions = useMemo(
+    () => categories.map((c) => ({ value: c.id, label: c.name })),
+    [categories],
+  );
 
   const currentFormQty = parseInt(itemForm.quantity, 10) || 0;
   const currentFormMinQty = parseInt(itemForm.minQuantity, 10) || 0;
@@ -513,1652 +513,1103 @@ export const InventoryPage: React.FC = () => {
     label: b.name,
   }));
 
-  // Status Badge Renderer Helper
-  const renderStatusBadge = (status: string) => {
+  const getStatusMeta = (
+    status: string,
+  ): { variant: StageVariant; label: string; showDot?: boolean } => {
     switch (status) {
       case 'IN_STOCK':
-        return (
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '4px',
-              padding: '3px 8px',
-              borderRadius: '6px',
-              fontSize: '11.5px',
-              fontWeight: 700,
-              backgroundColor: 'var(--badge-success-bg)',
-              color: 'var(--badge-success-text)',
-            }}
-          >
-            <CheckCircle2 size={12} />
-            {t('inventory.statusOptions.IN_STOCK')}
-          </span>
-        );
+        return { variant: 'emerald', label: t('inventory.statusOptions.IN_STOCK'), showDot: true };
       case 'LOW_STOCK':
-        return (
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '4px',
-              padding: '3px 8px',
-              borderRadius: '6px',
-              fontSize: '11.5px',
-              fontWeight: 700,
-              backgroundColor: 'var(--badge-warning-bg)',
-              color: 'var(--badge-warning-text)',
-            }}
-          >
-            <AlertTriangle size={12} />
-            {t('inventory.statusOptions.LOW_STOCK')}
-          </span>
-        );
+        return { variant: 'amber', label: t('inventory.statusOptions.LOW_STOCK'), showDot: true };
       case 'OUT_OF_STOCK':
-        return (
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '4px',
-              padding: '3px 8px',
-              borderRadius: '6px',
-              fontSize: '11.5px',
-              fontWeight: 700,
-              backgroundColor: 'var(--badge-danger-bg)',
-              color: 'var(--badge-danger-text)',
-            }}
-          >
-            <AlertCircle size={12} />
-            {t('inventory.statusOptions.OUT_OF_STOCK')}
-          </span>
-        );
+        return { variant: 'rose', label: t('inventory.statusOptions.OUT_OF_STOCK'), showDot: true };
       case 'DISCONTINUED':
       default:
-        return (
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              padding: '3px 8px',
-              borderRadius: '6px',
-              fontSize: '11.5px',
-              fontWeight: 600,
-              backgroundColor: 'var(--bg-surface-muted)',
-              color: 'var(--text-muted)',
-            }}
-          >
-            {t('inventory.statusOptions.DISCONTINUED')}
-          </span>
-        );
+        return { variant: 'slate', label: t('inventory.statusOptions.DISCONTINUED') };
     }
   };
 
+  const showBranchColumn = isTenantAdmin || availableBranches.length > 1;
+  const hasQtyOrPriceChanged =
+    Boolean(editingItem) &&
+    (parseInt(itemForm.quantity, 10) !== editingItem!.quantity ||
+      parseFloat(itemForm.unitPrice) !== parseFloat(String(editingItem!.unitPrice || 0)));
+
   return (
-    <div style={{ paddingBottom: '60px' }}>
-      {/* Page Header */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          marginBottom: '24px',
-          flexWrap: 'wrap',
-          gap: '16px',
+    <div className="flex flex-col gap-5 pb-12">
+      <PageHeader
+        title={t('inventory.managementTitle')}
+        subtitle={t('inventory.subtitle')}
+        leadingIcon={<AppIcon name="inventory_2" size="lg" />}
+        onRefresh={() => {
+          fetchItems();
+          fetchCategories();
         }}
-      >
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
-            <div
-              style={{
-                width: '38px',
-                height: '38px',
-                borderRadius: '10px',
-                backgroundColor: 'var(--badge-primary-bg)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--primary-600)',
-              }}
-            >
-              <Package size={20} />
-            </div>
-            <h1 style={{ fontSize: '24px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
-              {t('inventory.managementTitle')}
-            </h1>
+        refreshing={loading}
+        actions={
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full sm:w-auto">
+            <SegmentedTabs<InventoryTab>
+              value={activeTab}
+              onChange={setActiveTab}
+              items={[
+                {
+                  key: 'items',
+                  label: t('inventory.tabs.items'),
+                  icon: <AppIcon name="inventory_2" size="sm" />,
+                  count: totalItems,
+                },
+                {
+                  key: 'categories',
+                  label: t('inventory.tabs.categories'),
+                  icon: <AppIcon name="layers" size="sm" />,
+                  count: categories.length,
+                },
+              ]}
+            />
+
+            {!isTenantAdmin && (
+              <button
+                type="button"
+                onClick={activeTab === 'items' ? handleOpenAddItem : handleOpenAddCategory}
+                className="ui-btn-primary w-full sm:w-auto justify-center min-h-[42px]"
+              >
+                <AppIcon name="add" size="md" />
+                <span>
+                  {activeTab === 'items' ? t('inventory.addItem') : t('inventory.addCategory')}
+                </span>
+              </button>
+            )}
           </div>
-          <p style={{ fontSize: '14px', color: 'var(--text-muted)', margin: 0 }}>
-            {t('inventory.subtitle')}
-          </p>
-        </div>
-
-        {/* Tab Switcher */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            backgroundColor: 'var(--bg-surface)',
-            padding: '4px',
-            borderRadius: '10px',
-            border: '1px solid var(--border-color)',
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => setActiveTab('items')}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '7px 16px',
-              borderRadius: '8px',
-              fontSize: '13px',
-              fontWeight: 600,
-              cursor: 'pointer',
-              backgroundColor: activeTab === 'items' ? 'var(--primary-600)' : 'transparent',
-              color: activeTab === 'items' ? '#ffffff' : 'var(--text-muted)',
-              border: 'none',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            <Package size={15} />
-            <span>{t('inventory.tabs.items')}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('categories')}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '7px 16px',
-              borderRadius: '8px',
-              fontSize: '13px',
-              fontWeight: 600,
-              cursor: 'pointer',
-              backgroundColor: activeTab === 'categories' ? 'var(--primary-600)' : 'transparent',
-              color: activeTab === 'categories' ? '#ffffff' : 'var(--text-muted)',
-              border: 'none',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            <Layers size={15} />
-            <span>{t('inventory.tabs.categories')}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Primary Action Button (Branch Operator only; Tenant Admin can only view and delete) */}
-      {!isTenantAdmin && (
-        <div style={{ marginBottom: '20px' }}>
-          {activeTab === 'items' ? (
-            <button
-              type="button"
-              onClick={handleOpenAddItem}
-              className="btn btn-primary"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '9px 18px',
-                fontWeight: 600,
-                fontSize: '13.5px',
-              }}
-            >
-              <Plus size={16} />
-              <span>{t('inventory.addItem')}</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={handleOpenAddCategory}
-              className="btn btn-primary"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '9px 18px',
-                fontWeight: 600,
-                fontSize: '13.5px',
-              }}
-            >
-              <Plus size={16} />
-              <span>{t('inventory.addCategory')}</span>
-            </button>
-          )}
-        </div>
-      )}
+        }
+      />
 
       {activeTab === 'items' ? (
         <>
-          {/* Filters Bar (Moved to top above KPI cards) */}
-          <div
-            className="card"
-            style={{
-              padding: '16px 20px',
-              marginBottom: '20px',
-              borderRadius: '14px',
-              display: 'flex',
-              alignItems: 'center',
-              flexWrap: 'wrap',
-              gap: '12px',
+          {/* 4 Summary KPI Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <KpiStatCard
+              label={t('inventory.metrics.totalItems')}
+              value={metrics.totalItems}
+              icon={<AppIcon name="inventory_2" size="md" />}
+              variant="blue"
+            />
+            <KpiStatCard
+              label={t('inventory.metrics.totalStockValue')}
+              value={formatCurrency(metrics.totalStockValue)}
+              icon={<AppIcon name="payments" size="md" />}
+              variant="emerald"
+            />
+            <KpiStatCard
+              label={t('inventory.metrics.lowStockItems')}
+              value={metrics.lowStockCount}
+              icon={<AppIcon name="warning" size="md" />}
+              variant="amber"
+              className={metrics.lowStockCount > 0 ? 'border-stage-amber-border' : ''}
+            />
+            <KpiStatCard
+              label={t('inventory.metrics.outOfStockItems')}
+              value={metrics.outOfStockCount}
+              icon={<AppIcon name="trending_down" size="md" />}
+              variant="rose"
+              className={metrics.outOfStockCount > 0 ? 'border-stage-rose-border' : ''}
+            />
+          </div>
+
+          {/* Filter Bar */}
+          <TableFilterBar<InventoryStatusFilter>
+            searchValue={search}
+            onSearchChange={(val) => {
+              setSearch(val);
+              setPage(1);
             }}
-          >
-            {/* Search */}
-            <div className="filter-search-fluid">
-              <Search
-                size={16}
-                style={{
-                  position: 'absolute',
-                  left: '12px',
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                  color: 'var(--text-muted)',
-                }}
-              />
-              <input
-                type="text"
-                className="input"
-                placeholder={t('inventory.filters.searchPlaceholder')}
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setPage(1);
-                }}
-                style={{ paddingLeft: '36px', width: '100%' }}
-              />
-            </div>
-
-            {/* Category Filter */}
-            <div className="filter-select-fluid">
-              <SearchableSelect
-                options={categoryFilterOptions}
-                value={selectedCategory}
-                onChange={(val) => {
-                  setSelectedCategory(val);
-                  setPage(1);
-                }}
-                placeholder={t('inventory.filters.categoryAll')}
-              />
-            </div>
-
-            {/* Status Filter */}
-            <div className="filter-select-fluid">
-              <SearchableSelect
-                options={statusFilterOptions}
-                value={selectedStatus}
-                onChange={(val) => {
-                  setSelectedStatus(val);
-                  setPage(1);
-                }}
-                placeholder={t('inventory.filters.statusAll')}
-              />
-            </div>
-
-            {/* Branch Filter (if applicable) */}
-            {(isTenantAdmin || availableBranches.length > 1) && (
-              <div className="filter-select-fluid">
-                <SearchableSelect
-                  options={branchFilterOptions}
-                  value={selectedBranch}
-                  onChange={(val) => {
-                    setSelectedBranch(val);
+            searchPlaceholder={t('inventory.filters.searchPlaceholder')}
+            stageFilters={statusStageFilters}
+            activeStage={selectedStatus}
+            onStageChange={(st) => {
+              setSelectedStatus(st);
+              setPage(1);
+            }}
+            topRightActions={
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLowStockOnly(!lowStockOnly);
                     setPage(1);
                   }}
-                  placeholder={t('inventory.filters.branchAll')}
+                  aria-pressed={lowStockOnly}
+                  className={`inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-md border font-label text-label-md font-semibold transition-colors ${
+                    lowStockOnly
+                      ? 'bg-stage-amber-bg border-stage-amber-border text-stage-amber-text'
+                      : 'bg-light-surface border-hairline-border text-light-on-surface hover:bg-slate-well'
+                  }`}
+                >
+                  <AppIcon name="warning" size="sm" />
+                  <span>{t('inventory.filters.lowStockOnly')}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleResetFilters}
+                  className="ui-btn-secondary min-h-[40px]"
+                >
+                  <AppIcon name="restart_alt" size="sm" />
+                  <span>{t('inventory.filters.reset')}</span>
+                </button>
+              </div>
+            }
+            dropdownFilters={
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 w-full">
+                <SearchableSelect
+                  options={categoryFilterOptions}
+                  value={selectedCategory}
+                  onChange={(val) => {
+                    setSelectedCategory(val);
+                    setPage(1);
+                  }}
+                  placeholder={t('inventory.filters.categoryAll')}
                 />
+
+                {showBranchColumn && (
+                  <SearchableSelect
+                    options={branchFilterOptions}
+                    value={selectedBranch}
+                    onChange={(val) => {
+                      setSelectedBranch(val);
+                      setPage(1);
+                    }}
+                    placeholder={t('inventory.filters.branchAll')}
+                  />
+                )}
               </div>
-            )}
+            }
+          />
 
-            {/* Low Stock Filter Button */}
-            <button
-              type="button"
-              onClick={() => {
-                setLowStockOnly(!lowStockOnly);
-                setPage(1);
-              }}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '8px 14px',
-                borderRadius: '8px',
-                fontSize: '13px',
-                fontWeight: 600,
-                cursor: 'pointer',
-                border: '1px solid var(--border-color)',
-                backgroundColor: lowStockOnly ? 'var(--badge-warning-bg)' : 'var(--bg-card)',
-                color: lowStockOnly ? 'var(--badge-warning-text)' : 'var(--text-main)',
-                transition: 'all 0.15s ease',
-              }}
-            >
-              <AlertTriangle size={14} />
-              <span>{t('inventory.filters.lowStockOnly')}</span>
-            </button>
-
-            {/* Reset Button */}
-            <button
-              type="button"
-              onClick={handleResetFilters}
-              className="btn btn-secondary"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '8px 14px',
-                fontSize: '13px',
-              }}
-            >
-              <RotateCcw size={14} />
-              <span>{t('inventory.filters.reset')}</span>
-            </button>
-          </div>
-
-          {/* 4 Summary Metric Cards */}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-              gap: '16px',
-              marginBottom: '24px',
+          {/* Items DataTableShell */}
+          <DataTableShell
+            loading={loading}
+            isEmpty={items.length === 0}
+            emptyState={{
+              icon: 'inventory_2',
+              title: t('inventory.emptyState.noItems'),
+              description: t('inventory.emptyState.noItemsDesc'),
+              action: !isTenantAdmin ? (
+                <button type="button" onClick={handleOpenAddItem} className="ui-btn-primary">
+                  <AppIcon name="add" size="sm" />
+                  <span>{t('inventory.addItem')}</span>
+                </button>
+              ) : undefined,
             }}
-          >
-            {/* Total Items */}
-            <div
-              className="card"
-              style={{
-                padding: '20px',
-                borderRadius: '14px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '16px',
-              }}
-            >
-              <div
-                style={{
-                  width: '46px',
-                  height: '46px',
-                  borderRadius: '12px',
-                  backgroundColor: 'var(--badge-primary-bg)',
-                  color: 'var(--primary-600)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <Package size={24} />
-              </div>
-              <div>
-                <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', letterSpacing: '0.04em' }}>
-                  {t('inventory.metrics.totalItems')}
-                </span>
-                <div style={{ fontSize: '24px', fontWeight: 800, color: 'var(--text-heading)', marginTop: '2px' }}>
-                  {metrics.totalItems}
-                </div>
-              </div>
-            </div>
+            pagination={{
+              currentPage: page,
+              totalPages,
+              pageSize,
+              pageSizeOptions: [10, 25, 50, 100],
+              totalItems,
+              onPageChange: setPage,
+              onPageSizeChange: (newSize) => {
+                setPageSize(newSize);
+                setPage(1);
+              },
+            }}
+            mobileCards={items.map((it) => {
+              const itemQty = Number(it.quantity) || 0;
+              const itemMinQty = Number(it.minQuantity) || 0;
+              const itemPrice = Number(it.unitPrice) || 0;
+              const itemTotalVal = itemQty * itemPrice;
+              const statusMeta = getStatusMeta(it.status);
 
-            {/* Total Stock Value */}
-            <div
-              className="card"
-              style={{
-                padding: '20px',
-                borderRadius: '14px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '16px',
-              }}
-            >
-              <div
-                style={{
-                  width: '46px',
-                  height: '46px',
-                  borderRadius: '12px',
-                  backgroundColor: 'rgba(16, 185, 129, 0.12)',
-                  color: '#10b981',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <DollarSign size={24} />
-              </div>
-              <div>
-                <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', letterSpacing: '0.04em' }}>
-                  {t('inventory.metrics.totalStockValue')}
-                </span>
-                <div style={{ fontSize: '24px', fontWeight: 800, color: 'var(--text-heading)', marginTop: '2px' }}>
-                  {formatCurrency(metrics.totalStockValue)}
-                </div>
-              </div>
-            </div>
+              return (
+                <div key={it.id} className="p-4 flex flex-col gap-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setViewingItem(it);
+                          setViewingInitialTab('overview');
+                        }}
+                        className="text-left font-headline font-bold text-title-md text-light-on-surface hover:text-light-primary transition-colors break-words"
+                      >
+                        {it.name}
+                      </button>
+                      <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                        <StageBadge variant="slate" size="sm" mono>
+                          {it.sku}
+                        </StageBadge>
+                        {it.category?.name && (
+                          <StageBadge variant="blue" size="sm">
+                            {it.category.name}
+                          </StageBadge>
+                        )}
+                      </div>
+                    </div>
 
-            {/* Low Stock Items */}
-            <div
-              className="card"
-              style={{
-                padding: '20px',
-                borderRadius: '14px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '16px',
-                border: metrics.lowStockCount > 0 ? '1px solid rgba(245, 158, 11, 0.4)' : undefined,
-              }}
-            >
-              <div
-                style={{
-                  width: '46px',
-                  height: '46px',
-                  borderRadius: '12px',
-                  backgroundColor: 'var(--badge-warning-bg)',
-                  color: 'var(--badge-warning-text)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <AlertTriangle size={24} />
-              </div>
-              <div>
-                <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', letterSpacing: '0.04em' }}>
-                  {t('inventory.metrics.lowStockItems')}
-                </span>
-                <div
-                  style={{
-                    fontSize: '24px',
-                    fontWeight: 800,
-                    color: metrics.lowStockCount > 0 ? 'var(--badge-warning-text)' : 'var(--text-heading)',
-                    marginTop: '2px',
-                  }}
-                >
-                  {metrics.lowStockCount}
-                </div>
-              </div>
-            </div>
+                    <StageBadge variant={statusMeta.variant} showDot={statusMeta.showDot} size="sm">
+                      {statusMeta.label}
+                    </StageBadge>
+                  </div>
 
-            {/* Out of Stock Items */}
-            <div
-              className="card"
-              style={{
-                padding: '20px',
-                borderRadius: '14px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '16px',
-                border: metrics.outOfStockCount > 0 ? '1px solid rgba(239, 68, 68, 0.4)' : undefined,
-              }}
-            >
-              <div
-                style={{
-                  width: '46px',
-                  height: '46px',
-                  borderRadius: '12px',
-                  backgroundColor: 'var(--badge-danger-bg)',
-                  color: 'var(--badge-danger-text)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <TrendingDown size={24} />
-              </div>
-              <div>
-                <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', letterSpacing: '0.04em' }}>
-                  {t('inventory.metrics.outOfStockItems')}
-                </span>
-                <div
-                  style={{
-                    fontSize: '24px',
-                    fontWeight: 800,
-                    color: metrics.outOfStockCount > 0 ? 'var(--badge-danger-text)' : 'var(--text-heading)',
-                    marginTop: '2px',
-                  }}
-                >
-                  {metrics.outOfStockCount}
-                </div>
-              </div>
-            </div>
-          </div>
+                  <div className="grid grid-cols-2 gap-3 p-3 rounded-lg bg-light-surface-container-low border border-hairline-border">
+                    <div>
+                      <div className="font-label text-label-sm text-light-on-surface-variant">
+                        {t('inventory.fields.stockLevel')}
+                      </div>
+                      <div
+                        className={`font-mono text-title-md font-bold tabular-nums mt-0.5 ${
+                          itemQty === 0
+                            ? 'text-stage-rose-text'
+                            : itemQty <= itemMinQty
+                              ? 'text-stage-amber-text'
+                              : 'text-light-on-surface'
+                        }`}
+                      >
+                        {itemQty}{' '}
+                        <span className="text-label-sm font-normal text-light-on-surface-variant">
+                          / min {itemMinQty}
+                        </span>
+                      </div>
+                    </div>
 
-          {/* Items Data Table (Rule 13) */}
-          <div className="card" style={{ padding: 0, overflow: 'hidden', borderRadius: '14px' }}>
-            <div className="table-responsive">
-              <table className="table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-                <thead>
-                  <tr style={{ backgroundColor: 'var(--table-th-bg)', borderBottom: '1px solid var(--border-color)' }}>
-                    <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                      {t('inventory.fields.itemName')} / {t('inventory.fields.sku')}
-                    </th>
-                    <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                      {t('inventory.fields.category')}
-                    </th>
-                    <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                      {t('inventory.fields.brand')} & {t('inventory.fields.supplier')}
-                    </th>
-                    <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em', textAlign: 'center' }}>
-                      {t('inventory.fields.stockLevel')}
-                    </th>
-                    <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em', textAlign: 'right' }}>
-                      {t('inventory.fields.unitPrice')} & {t('inventory.fields.totalValue')}
-                    </th>
-                    <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em', textAlign: 'center' }}>
-                      {t('inventory.fields.status')}
-                    </th>
-                    {(isTenantAdmin || availableBranches.length > 1) && (
-                      <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                        {t('inventory.fields.branch')}
-                      </th>
+                    <div className="text-right">
+                      <div className="font-label text-label-sm text-light-on-surface-variant">
+                        {t('inventory.fields.totalValue')}
+                      </div>
+                      <div className="font-mono text-title-md font-bold text-light-on-surface tabular-nums mt-0.5">
+                        {formatCurrency(itemTotalVal)}
+                      </div>
+                      <div className="font-mono text-label-sm text-light-on-surface-variant">
+                        {formatCurrency(itemPrice)} / {t('inventory.fields.unitLabel', 'unit')}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-body-sm text-light-on-surface-variant">
+                    <div className="truncate">
+                      {it.brand || it.supplier ? (
+                        <span>
+                          {it.brand || '—'}
+                          {it.supplier ? ` • ${it.supplier}` : ''}
+                        </span>
+                      ) : (
+                        <span>—</span>
+                      )}
+                    </div>
+                    {showBranchColumn && it.branch?.name && (
+                      <span className="font-label text-label-sm">{it.branch.name}</span>
                     )}
-                    <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em', textAlign: 'right' }}>
-                      {t('inventory.fields.actions')}
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2 pt-2.5 border-t border-hairline-border">
+                    {!isTenantAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStockItem(it);
+                          setIsStockModalOpen(true);
+                        }}
+                        aria-label={t('inventory.buttons.addStock', 'Add Stock')}
+                        className="ui-action-well-emerald !w-10 !h-10 rounded-md flex items-center justify-center border border-stage-emerald-border"
+                      >
+                        <AppIcon name="add" size="md" />
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setViewingItem(it);
+                        setViewingInitialTab('history');
+                      }}
+                      aria-label={t('inventory.buttons.viewAuditHistory', 'Activity History')}
+                      className="ui-btn-icon !w-10 !h-10 text-light-primary"
+                    >
+                      <AppIcon name="history" size="md" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setViewingItem(it);
+                        setViewingInitialTab('overview');
+                      }}
+                      aria-label={t('inventory.buttons.viewDetails')}
+                      className="ui-btn-icon !w-10 !h-10"
+                    >
+                      <AppIcon name="visibility" size="md" />
+                    </button>
+
+                    {!isTenantAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditItem(it)}
+                        aria-label={t('inventory.buttons.edit')}
+                        className="ui-btn-icon !w-10 !h-10"
+                      >
+                        <AppIcon name="edit" size="md" />
+                      </button>
+                    )}
+
+                    {isTenantAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => setDeletingItem(it)}
+                        aria-label={t('inventory.buttons.delete')}
+                        className="ui-btn-icon !w-10 !h-10 text-light-error hover:bg-stage-rose-bg hover:border-stage-rose-border"
+                      >
+                        <AppIcon name="delete" size="md" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          >
+            <table className="w-full min-w-[920px] border-collapse text-left text-body-sm">
+              <thead>
+                <tr className="bg-slate-well border-b border-hairline-border">
+                  <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                    {t('inventory.fields.itemName')} / {t('inventory.fields.sku')}
+                  </th>
+                  <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                    {t('inventory.fields.category')}
+                  </th>
+                  <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                    {t('inventory.fields.brand')} &amp; {t('inventory.fields.supplier')}
+                  </th>
+                  <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant text-center">
+                    {t('inventory.fields.stockLevel')}
+                  </th>
+                  <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant text-right">
+                    {t('inventory.fields.unitPrice')} &amp; {t('inventory.fields.totalValue')}
+                  </th>
+                  <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant text-center">
+                    {t('inventory.fields.status')}
+                  </th>
+                  {showBranchColumn && (
+                    <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                      {t('inventory.fields.branch')}
                     </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {loading ? (
-                    <tr>
-                      <td colSpan={8} style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px' }}>
-                          <RefreshCw size={18} className="animate-spin" />
-                          <span>{t('common.loading')}</span>
+                  )}
+                  <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant text-right">
+                    {t('inventory.fields.actions')}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-hairline-border">
+                {items.map((it) => {
+                  const itemQty = Number(it.quantity) || 0;
+                  const itemMinQty = Number(it.minQuantity) || 0;
+                  const itemPrice = Number(it.unitPrice) || 0;
+                  const itemTotalVal = itemQty * itemPrice;
+                  const statusMeta = getStatusMeta(it.status);
+
+                  return (
+                    <tr key={it.id} className="hover:bg-light-surface-container-low/70 transition-colors">
+                      {/* Item & SKU */}
+                      <td className="px-4 py-3.5 align-middle">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setViewingItem(it);
+                            setViewingInitialTab('overview');
+                          }}
+                          className="text-left font-semibold text-body-md text-light-on-surface hover:text-light-primary transition-colors"
+                        >
+                          {it.name}
+                        </button>
+                        <div className="font-mono text-label-sm text-light-on-surface-variant mt-0.5">
+                          {it.sku}
                         </div>
                       </td>
-                    </tr>
-                  ) : items.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} style={{ padding: '50px 20px', textAlign: 'center' }}>
-                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
-                          <div
-                            style={{
-                              width: '48px',
-                              height: '48px',
-                              borderRadius: '12px',
-                              backgroundColor: 'var(--bg-surface)',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              color: 'var(--text-muted)',
-                              marginBottom: '8px',
-                            }}
-                          >
-                            <Package size={24} />
+
+                      {/* Category */}
+                      <td className="px-4 py-3.5 align-middle">
+                        <StageBadge variant="slate" size="sm">
+                          {it.category?.name || '—'}
+                        </StageBadge>
+                      </td>
+
+                      {/* Brand & Supplier */}
+                      <td className="px-4 py-3.5 align-middle">
+                        <div className="font-semibold text-light-on-surface">{it.brand || '—'}</div>
+                        {it.supplier && (
+                          <div className="text-label-sm text-light-on-surface-variant mt-0.5">
+                            {it.supplier}
                           </div>
-                          <span style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                            {t('inventory.emptyState.noItems')}
+                        )}
+                      </td>
+
+                      {/* Stock Level */}
+                      <td className="px-4 py-3.5 align-middle text-center">
+                        <div
+                          className={`font-mono text-body-md font-bold tabular-nums ${
+                            itemQty === 0
+                              ? 'text-stage-rose-text'
+                              : itemQty <= itemMinQty
+                                ? 'text-stage-amber-text'
+                                : 'text-light-on-surface'
+                          }`}
+                        >
+                          {itemQty}{' '}
+                          <span className="font-body text-label-sm font-normal text-light-on-surface-variant">
+                            / min {itemMinQty}
                           </span>
-                          <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
-                            {t('inventory.emptyState.noItemsDesc')}
-                          </span>
+                        </div>
+                      </td>
+
+                      {/* Unit Price & Total Value */}
+                      <td className="px-4 py-3.5 align-middle text-right">
+                        <div className="font-mono font-bold text-light-on-surface tabular-nums">
+                          {formatCurrency(itemTotalVal)}
+                        </div>
+                        <div className="font-mono text-label-sm text-light-on-surface-variant mt-0.5 tabular-nums">
+                          {formatCurrency(itemPrice)} / {t('inventory.fields.unitLabel', 'unit')}
+                        </div>
+                      </td>
+
+                      {/* Status */}
+                      <td className="px-4 py-3.5 align-middle text-center">
+                        <StageBadge variant={statusMeta.variant} showDot={statusMeta.showDot} size="sm">
+                          {statusMeta.label}
+                        </StageBadge>
+                      </td>
+
+                      {/* Branch */}
+                      {showBranchColumn && (
+                        <td className="px-4 py-3.5 align-middle text-light-on-surface-variant">
+                          {it.branch?.name || '—'}
+                        </td>
+                      )}
+
+                      {/* Actions */}
+                      <td className="px-4 py-3.5 align-middle text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1.5">
                           {!isTenantAdmin && (
+                            <Tooltip content={t('inventory.buttons.addStock', 'Add Stock')}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setStockItem(it);
+                                  setIsStockModalOpen(true);
+                                }}
+                                aria-label={t('inventory.buttons.addStock', 'Add Stock')}
+                                className="ui-action-well-emerald !w-9 !h-9 rounded-md flex items-center justify-center border border-stage-emerald-border hover:opacity-90 transition-opacity"
+                              >
+                                <AppIcon name="add" size="sm" />
+                              </button>
+                            </Tooltip>
+                          )}
+
+                          <Tooltip content={t('inventory.buttons.viewAuditHistory', 'Activity History')}>
                             <button
                               type="button"
-                              onClick={handleOpenAddItem}
-                              className="btn btn-primary"
-                              style={{ marginTop: '12px' }}
+                              onClick={() => {
+                                setViewingItem(it);
+                                setViewingInitialTab('history');
+                              }}
+                              aria-label={t('inventory.buttons.viewAuditHistory', 'Activity History')}
+                              className="ui-btn-icon !w-9 !h-9 text-light-primary"
                             >
-                              <Plus size={15} />
-                              <span>{t('inventory.addItem')}</span>
+                              <AppIcon name="history" size="sm" />
                             </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ) : (
-                    items.map((it) => {
-                      const itemQty = Number(it.quantity) || 0;
-                      const itemMinQty = Number(it.minQuantity) || 0;
-                      const itemPrice = Number(it.unitPrice) || 0;
-                      const itemTotalVal = itemQty * itemPrice;
+                          </Tooltip>
 
-                      return (
-                        <tr
-                          key={it.id}
-                          style={{
-                            borderBottom: '1px solid var(--border-color)',
-                            transition: 'background-color 0.15s ease',
-                          }}
-                        >
-                          {/* Item & SKU */}
-                          <td style={{ padding: '10px 14px', verticalAlign: 'middle' }}>
-                            <div
+                          <Tooltip content={t('inventory.buttons.viewDetails')}>
+                            <button
+                              type="button"
                               onClick={() => {
                                 setViewingItem(it);
                                 setViewingInitialTab('overview');
                               }}
-                              style={{
-                                fontWeight: 700,
-                                color: 'var(--text-heading)',
-                                fontSize: '13.5px',
-                                cursor: 'pointer',
-                                transition: 'color 0.15s ease',
-                              }}
-                              onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--primary-600)')}
-                              onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-heading)')}
+                              aria-label={t('inventory.buttons.viewDetails')}
+                              className="ui-btn-icon !w-9 !h-9"
                             >
-                              {it.name}
-                            </div>
-                            <div style={{ fontFamily: 'monospace', fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                              {it.sku}
-                            </div>
-                          </td>
+                              <AppIcon name="visibility" size="sm" />
+                            </button>
+                          </Tooltip>
 
-                          {/* Category */}
-                          <td style={{ padding: '10px 14px', verticalAlign: 'middle' }}>
-                            <span
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                padding: '3px 8px',
-                                borderRadius: '6px',
-                                fontSize: '12px',
-                                fontWeight: 600,
-                                backgroundColor: 'var(--bg-surface)',
-                                color: 'var(--text-main)',
-                                border: '1px solid var(--border-color)',
-                              }}
-                            >
-                              {it.category?.name || '—'}
-                            </span>
-                          </td>
-
-                          {/* Brand & Supplier */}
-                          <td style={{ padding: '10px 14px', verticalAlign: 'middle' }}>
-                            <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)' }}>
-                              {it.brand || '—'}
-                            </div>
-                            {it.supplier && (
-                              <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                                {it.supplier}
-                              </div>
-                            )}
-                          </td>
-
-                          {/* Stock Level */}
-                          <td style={{ padding: '10px 14px', verticalAlign: 'middle', textAlign: 'center' }}>
-                            <div
-                              style={{
-                                fontSize: '14px',
-                                fontWeight: 800,
-                                color:
-                                  itemQty === 0
-                                    ? 'var(--badge-danger-text)'
-                                    : itemQty <= itemMinQty
-                                    ? 'var(--badge-warning-text)'
-                                    : 'var(--text-heading)',
-                              }}
-                            >
-                              {itemQty}{' '}
-                              <span style={{ fontSize: '12px', fontWeight: 500, color: 'var(--text-muted)' }}>
-                                / min {itemMinQty}
-                              </span>
-                            </div>
-                          </td>
-
-                          {/* Unit Price & Total Value */}
-                          <td style={{ padding: '10px 14px', verticalAlign: 'middle', textAlign: 'right' }}>
-                            <div style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                              {formatCurrency(itemTotalVal)}
-                            </div>
-                            <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                              {formatCurrency(itemPrice)} / unit
-                            </div>
-                          </td>
-
-                          {/* Status */}
-                          <td style={{ padding: '10px 14px', verticalAlign: 'middle', textAlign: 'center' }}>
-                            {renderStatusBadge(it.status)}
-                          </td>
-
-                          {/* Branch (if visible) */}
-                          {(isTenantAdmin || availableBranches.length > 1) && (
-                            <td style={{ padding: '10px 14px', verticalAlign: 'middle' }}>
-                              <span style={{ fontSize: '12.5px', color: 'var(--text-muted)' }}>
-                                {it.branch?.name || '—'}
-                              </span>
-                            </td>
+                          {!isTenantAdmin && (
+                            <Tooltip content={t('inventory.buttons.edit')}>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditItem(it)}
+                                aria-label={t('inventory.buttons.edit')}
+                                className="ui-btn-icon !w-9 !h-9"
+                              >
+                                <AppIcon name="edit" size="sm" />
+                              </button>
+                            </Tooltip>
                           )}
 
-                          {/* Action Buttons */}
-                          <td style={{ padding: '10px 14px', verticalAlign: 'middle', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px' }}>
-                              {/* Add Stock Button (Always accessible for Branch Operator) */}
-                              {!isTenantAdmin && (
-                                <Tooltip content={t('inventory.buttons.addStock', 'Add Stock')}>
-                                  <button
-                                    type="button"
-                                    className="btn-icon"
-                                    onClick={() => {
-                                      setStockItem(it);
-                                      setIsStockModalOpen(true);
-                                    }}
-                                    style={{
-                                      width: '32px',
-                                      height: '32px',
-                                      borderRadius: '8px',
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      justifyContent: 'center',
-                                      border: '1px solid var(--badge-success-border, #a7f3d0)',
-                                      backgroundColor: 'var(--badge-success-bg, #ecfdf5)',
-                                      color: 'var(--badge-success-text, #059669)',
-                                      cursor: 'pointer',
-                                    }}
-                                  >
-                                    <Plus size={15} />
-                                  </button>
-                                </Tooltip>
-                              )}
-
-                              {/* Activity History / Audit Log Button */}
-                              <Tooltip content={t('inventory.buttons.viewAuditHistory', 'Activity History')}>
-                                <button
-                                  type="button"
-                                  className="btn-icon"
-                                  onClick={() => {
-                                    setViewingItem(it);
-                                    setViewingInitialTab('history');
-                                  }}
-                                  style={{
-                                    width: '32px',
-                                    height: '32px',
-                                    borderRadius: '8px',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    border: '1px solid var(--border-color)',
-                                    backgroundColor: 'var(--bg-card)',
-                                    color: 'var(--primary-600, #2563eb)',
-                                    cursor: 'pointer',
-                                  }}
-                                >
-                                  <History size={15} />
-                                </button>
-                              </Tooltip>
-
-                              {/* View Item Button */}
-                              <Tooltip content={t('inventory.buttons.viewDetails')}>
-                                <button
-                                  type="button"
-                                  className="btn-icon"
-                                  onClick={() => {
-                                    setViewingItem(it);
-                                    setViewingInitialTab('overview');
-                                  }}
-                                  style={{
-                                    width: '32px',
-                                    height: '32px',
-                                    borderRadius: '8px',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    border: '1px solid var(--border-color)',
-                                    backgroundColor: 'var(--bg-card)',
-                                    color: 'var(--text-main)',
-                                    cursor: 'pointer',
-                                  }}
-                                >
-                                  <Eye size={15} />
-                                </button>
-                              </Tooltip>
-
-                              {/* Edit Item Button */}
-                              {!isTenantAdmin && (
-                                <Tooltip content={t('inventory.buttons.edit')}>
-                                  <button
-                                    type="button"
-                                    className="btn-icon"
-                                    onClick={() => handleOpenEditItem(it)}
-                                    style={{
-                                      width: '32px',
-                                      height: '32px',
-                                      borderRadius: '8px',
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      justifyContent: 'center',
-                                      border: '1px solid var(--border-color)',
-                                      backgroundColor: 'var(--bg-card)',
-                                      color: 'var(--text-main)',
-                                      cursor: 'pointer',
-                                    }}
-                                  >
-                                    <Edit2 size={15} />
-                                  </button>
-                                </Tooltip>
-                              )}
-
-                              {/* Delete Item Button */}
-                              {isTenantAdmin && (
-                                <Tooltip content={t('inventory.buttons.delete')}>
-                                  <button
-                                    type="button"
-                                    className="btn-icon"
-                                    onClick={() => setDeletingItem(it)}
-                                    style={{
-                                      width: '32px',
-                                      height: '32px',
-                                      borderRadius: '8px',
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      justifyContent: 'center',
-                                      border: '1px solid var(--badge-danger-border, #fecdd3)',
-                                      backgroundColor: 'var(--badge-danger-bg)',
-                                      color: 'var(--badge-danger-text, var(--rose-600))',
-                                      cursor: 'pointer',
-                                    }}
-                                  >
-                                    <Trash2 size={15} />
-                                  </button>
-                                </Tooltip>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Table Pagination */}
-            <Pagination
-              currentPage={page}
-              totalPages={totalPages}
-              pageSize={pageSize}
-              totalItems={totalItems}
-              onPageChange={setPage}
-              onPageSizeChange={(newSize) => {
-                setPageSize(newSize);
-                setPage(1);
-              }}
-            />
-          </div>
-        </>
-      ) : (
-        <>
-          {/* Categories Tab (Rule 13) */}
-          <div className="card" style={{ padding: 0, overflow: 'hidden', borderRadius: '14px' }}>
-            <div className="table-responsive">
-              <table className="table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-                <thead>
-                  <tr style={{ backgroundColor: 'var(--table-th-bg)', borderBottom: '1px solid var(--border-color)' }}>
-                    <th style={{ padding: '12px 16px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                      {t('inventory.fields.categoryName')}
-                    </th>
-                    <th style={{ padding: '12px 16px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                      {t('inventory.fields.productType')}
-                    </th>
-                    <th style={{ padding: '12px 16px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                      {t('inventory.fields.categoryStatus')}
-                    </th>
-                    <th style={{ padding: '12px 16px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                      {t('inventory.fields.categoryDescription')}
-                    </th>
-                    <th style={{ padding: '12px 16px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', textAlign: 'center' }}>
-                      {t('inventory.fields.itemsCount')}
-                    </th>
-                    {(isTenantAdmin || availableBranches.length > 1) && (
-                      <th style={{ padding: '12px 16px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                        {t('inventory.fields.branch')}
-                      </th>
-                    )}
-                    <th style={{ padding: '12px 16px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', textAlign: 'right' }}>
-                      {t('inventory.fields.actions')}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {categories.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} style={{ padding: '50px 20px', textAlign: 'center' }}>
-                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
-                          <div
-                            style={{
-                              width: '48px',
-                              height: '48px',
-                              borderRadius: '12px',
-                              backgroundColor: 'var(--bg-surface)',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              color: 'var(--text-muted)',
-                              marginBottom: '8px',
-                            }}
-                          >
-                            <Layers size={24} />
-                          </div>
-                          <span style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                            {t('inventory.emptyState.noCategories')}
-                          </span>
-                          <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
-                            {t('inventory.emptyState.noCategoriesDesc')}
-                          </span>
-                          {!isTenantAdmin && (
-                            <button
-                              type="button"
-                              onClick={handleOpenAddCategory}
-                              className="btn btn-primary"
-                              style={{ marginTop: '12px' }}
-                            >
-                              <Plus size={15} />
-                              <span>{t('inventory.addCategory')}</span>
-                            </button>
+                          {isTenantAdmin && (
+                            <Tooltip content={t('inventory.buttons.delete')}>
+                              <button
+                                type="button"
+                                onClick={() => setDeletingItem(it)}
+                                aria-label={t('inventory.buttons.delete')}
+                                className="ui-btn-icon !w-9 !h-9 text-light-error hover:bg-stage-rose-bg hover:border-stage-rose-border"
+                              >
+                                <AppIcon name="delete" size="sm" />
+                              </button>
+                            </Tooltip>
                           )}
                         </div>
                       </td>
                     </tr>
-                  ) : (
-                    paginatedCategories.map((cat) => (
-                      <tr
-                        key={cat.id}
-                        style={{
-                          borderBottom: '1px solid var(--border-color)',
-                          transition: 'background-color 0.15s ease',
-                        }}
-                      >
-                        {/* Category Name */}
-                        <td style={{ padding: '10px 14px', verticalAlign: 'middle', fontWeight: 700, color: 'var(--text-heading)', fontSize: '13.5px' }}>
-                          {cat.name}
-                        </td>
-
-                        {/* Product Type */}
-                        <td style={{ padding: '10px 14px', verticalAlign: 'middle' }}>
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              padding: '3px 8px',
-                              borderRadius: '6px',
-                              fontSize: '11.5px',
-                              fontWeight: 600,
-                              backgroundColor: 'var(--bg-surface)',
-                              border: '1px solid var(--border-color)',
-                              color: 'var(--text-main)',
-                            }}
-                          >
-                            {t(`inventory.productTypeOptions.${cat.productType || 'FOR_USE'}`)}
-                          </span>
-                        </td>
-
-                        {/* Category Status */}
-                        <td style={{ padding: '10px 14px', verticalAlign: 'middle' }}>
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              padding: '3px 8px',
-                              borderRadius: '6px',
-                              fontSize: '11.5px',
-                              fontWeight: 700,
-                              backgroundColor: cat.status === 'ACTIVE' ? 'var(--badge-success-bg)' : 'var(--bg-surface-muted)',
-                              color: cat.status === 'ACTIVE' ? 'var(--badge-success-text)' : 'var(--text-muted)',
-                            }}
-                          >
-                            {t(`inventory.categoryStatusOptions.${cat.status || 'ACTIVE'}`)}
-                          </span>
-                        </td>
-
-                        {/* Description */}
-                        <td style={{ padding: '10px 14px', verticalAlign: 'middle', fontSize: '13px', color: 'var(--text-muted)', maxWidth: '280px' }}>
-                          {cat.description || '—'}
-                        </td>
-
-                        {/* Items Count */}
-                        <td style={{ padding: '10px 14px', verticalAlign: 'middle', textAlign: 'center' }}>
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              minWidth: '24px',
-                              height: '24px',
-                              padding: '0 6px',
-                              borderRadius: '12px',
-                              backgroundColor: 'var(--badge-primary-bg)',
-                              color: 'var(--primary-600)',
-                              fontSize: '12px',
-                              fontWeight: 700,
-                            }}
-                          >
-                            {cat._count?.items ?? 0}
-                          </span>
-                        </td>
-
-                        {/* Branch */}
-                        {(isTenantAdmin || availableBranches.length > 1) && (
-                          <td style={{ padding: '10px 14px', verticalAlign: 'middle', fontSize: '12.5px', color: 'var(--text-muted)' }}>
-                            {cat.branch?.name || t('inventory.filters.branchAll')}
-                          </td>
-                        )}
-
-                        {/* Actions */}
-                        <td style={{ padding: '10px 14px', verticalAlign: 'middle', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px' }}>
-                            {!isTenantAdmin && (
-                              <Tooltip content={t('inventory.buttons.edit')}>
-                                <button
-                                  type="button"
-                                  className="btn-icon"
-                                  onClick={() => handleOpenEditCategory(cat)}
-                                  style={{
-                                    width: '32px',
-                                    height: '32px',
-                                    borderRadius: '8px',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    border: '1px solid var(--border-color)',
-                                    backgroundColor: 'var(--bg-card)',
-                                    color: 'var(--text-main)',
-                                    cursor: 'pointer',
-                                  }}
-                                >
-                                  <Edit2 size={14} />
-                                </button>
-                              </Tooltip>
-                            )}
-
-                            {isTenantAdmin && (
-                              <Tooltip content={t('inventory.buttons.delete')}>
-                                <button
-                                  type="button"
-                                  className="btn-icon"
-                                  onClick={() => setDeletingCategory(cat)}
-                                  style={{
-                                    width: '32px',
-                                    height: '32px',
-                                    borderRadius: '8px',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    border: '1px solid var(--badge-danger-border, #fecdd3)',
-                                    backgroundColor: 'var(--badge-danger-bg)',
-                                    color: 'var(--badge-danger-text, var(--rose-600))',
-                                    cursor: 'pointer',
-                                  }}
-                                >
-                                  <Trash2 size={14} />
-                                </button>
-                              </Tooltip>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            <Pagination
-              currentPage={categoryPage}
-              totalPages={Math.ceil(categories.length / categoryPageSize) || 1}
-              pageSize={categoryPageSize}
-              totalItems={categories.length}
-              onPageChange={setCategoryPage}
-              onPageSizeChange={(newSize) => {
-                setCategoryPageSize(newSize);
-                setCategoryPage(1);
-              }}
-            />
-          </div>
+                  );
+                })}
+              </tbody>
+            </table>
+          </DataTableShell>
         </>
+      ) : (
+        <DataTableShell
+          loading={loading}
+          isEmpty={categories.length === 0}
+          emptyState={{
+            icon: 'layers',
+            title: t('inventory.emptyState.noCategories'),
+            description: t('inventory.emptyState.noCategoriesDesc'),
+            action: !isTenantAdmin ? (
+              <button type="button" onClick={handleOpenAddCategory} className="ui-btn-primary">
+                <AppIcon name="add" size="sm" />
+                <span>{t('inventory.addCategory')}</span>
+              </button>
+            ) : undefined,
+          }}
+          pagination={{
+            currentPage: categoryPage,
+            totalPages: Math.ceil(categories.length / categoryPageSize) || 1,
+            pageSize: categoryPageSize,
+            pageSizeOptions: [10, 25, 50, 100],
+            totalItems: categories.length,
+            onPageChange: setCategoryPage,
+            onPageSizeChange: (newSize) => {
+              setCategoryPageSize(newSize);
+              setCategoryPage(1);
+            },
+          }}
+          mobileCards={paginatedCategories.map((cat) => (
+            <div key={cat.id} className="p-4 flex flex-col gap-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="font-headline font-bold text-title-md text-light-on-surface">
+                    {cat.name}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                    <StageBadge variant="slate" size="sm">
+                      {t(`inventory.productTypeOptions.${cat.productType || 'FOR_USE'}`)}
+                    </StageBadge>
+                    <StageBadge variant="blue" size="sm" mono>
+                      {cat._count?.items ?? 0} {t('inventory.fields.itemsCount')}
+                    </StageBadge>
+                  </div>
+                </div>
+
+                <StageBadge variant={cat.status === 'ACTIVE' ? 'emerald' : 'slate'} size="sm" showDot>
+                  {t(`inventory.categoryStatusOptions.${cat.status || 'ACTIVE'}`)}
+                </StageBadge>
+              </div>
+
+              {cat.description && (
+                <p className="font-body text-body-sm text-light-on-surface-variant m-0">
+                  {cat.description}
+                </p>
+              )}
+
+              <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-hairline-border">
+                <span className="font-label text-label-sm text-light-on-surface-variant">
+                  {showBranchColumn ? cat.branch?.name || t('inventory.filters.branchAll') : ''}
+                </span>
+                <div className="flex items-center gap-2">
+                  {!isTenantAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEditCategory(cat)}
+                      aria-label={t('inventory.buttons.edit')}
+                      className="ui-btn-icon !w-10 !h-10"
+                    >
+                      <AppIcon name="edit" size="md" />
+                    </button>
+                  )}
+                  {isTenantAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => setDeletingCategory(cat)}
+                      aria-label={t('inventory.buttons.delete')}
+                      className="ui-btn-icon !w-10 !h-10 text-light-error hover:bg-stage-rose-bg hover:border-stage-rose-border"
+                    >
+                      <AppIcon name="delete" size="md" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          ))}
+        >
+          <table className="w-full min-w-[780px] border-collapse text-left text-body-sm">
+            <thead>
+              <tr className="bg-slate-well border-b border-hairline-border">
+                <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                  {t('inventory.fields.categoryName')}
+                </th>
+                <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                  {t('inventory.fields.productType')}
+                </th>
+                <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                  {t('inventory.fields.categoryStatus')}
+                </th>
+                <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                  {t('inventory.fields.categoryDescription')}
+                </th>
+                <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant text-center">
+                  {t('inventory.fields.itemsCount')}
+                </th>
+                {showBranchColumn && (
+                  <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                    {t('inventory.fields.branch')}
+                  </th>
+                )}
+                <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant text-right">
+                  {t('inventory.fields.actions')}
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-hairline-border">
+              {paginatedCategories.map((cat) => (
+                <tr key={cat.id} className="hover:bg-light-surface-container-low/70 transition-colors">
+                  <td className="px-4 py-3.5 align-middle font-semibold text-body-md text-light-on-surface">
+                    {cat.name}
+                  </td>
+                  <td className="px-4 py-3.5 align-middle">
+                    <StageBadge variant="slate" size="sm">
+                      {t(`inventory.productTypeOptions.${cat.productType || 'FOR_USE'}`)}
+                    </StageBadge>
+                  </td>
+                  <td className="px-4 py-3.5 align-middle">
+                    <StageBadge variant={cat.status === 'ACTIVE' ? 'emerald' : 'slate'} size="sm" showDot>
+                      {t(`inventory.categoryStatusOptions.${cat.status || 'ACTIVE'}`)}
+                    </StageBadge>
+                  </td>
+                  <td className="px-4 py-3.5 align-middle text-light-on-surface-variant max-w-[280px] truncate">
+                    {cat.description || '—'}
+                  </td>
+                  <td className="px-4 py-3.5 align-middle text-center">
+                    <StageBadge variant="blue" size="sm" mono>
+                      {cat._count?.items ?? 0}
+                    </StageBadge>
+                  </td>
+                  {showBranchColumn && (
+                    <td className="px-4 py-3.5 align-middle text-light-on-surface-variant">
+                      {cat.branch?.name || t('inventory.filters.branchAll')}
+                    </td>
+                  )}
+                  <td className="px-4 py-3.5 align-middle text-right whitespace-nowrap">
+                    <div className="inline-flex items-center justify-end gap-1.5">
+                      {!isTenantAdmin && (
+                        <Tooltip content={t('inventory.buttons.edit')}>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditCategory(cat)}
+                            aria-label={t('inventory.buttons.edit')}
+                            className="ui-btn-icon !w-9 !h-9"
+                          >
+                            <AppIcon name="edit" size="sm" />
+                          </button>
+                        </Tooltip>
+                      )}
+                      {isTenantAdmin && (
+                        <Tooltip content={t('inventory.buttons.delete')}>
+                          <button
+                            type="button"
+                            onClick={() => setDeletingCategory(cat)}
+                            aria-label={t('inventory.buttons.delete')}
+                            className="ui-btn-icon !w-9 !h-9 text-light-error hover:bg-stage-rose-bg hover:border-stage-rose-border"
+                          >
+                            <AppIcon name="delete" size="sm" />
+                          </button>
+                        </Tooltip>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </DataTableShell>
       )}
 
-      {/* ─── ADD / EDIT ITEM MODAL (Rule 14 & Matches User Screenshot 1) ─── */}
-      {isItemModalOpen && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.55)',
-            backdropFilter: 'blur(2px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1050,
-            padding: '16px',
-          }}
-          onClick={() => setIsItemModalOpen(false)}
-        >
-          <div
-            className="card"
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              width: '100%',
-              maxWidth: '560px',
-              maxHeight: '92vh',
-              display: 'flex',
-              flexDirection: 'column',
-              padding: 0,
-              overflow: 'hidden',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-              backgroundColor: 'var(--bg-modal, var(--bg-card))',
-              boxShadow: '0 20px 40px rgba(0, 0, 0, 0.25)',
-            }}
-          >
-            {/* Modal Header */}
-            <div
-              style={{
-                padding: '18px 24px',
-                borderBottom: '1px solid var(--border-color)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-              }}
+      {/* ─── ADD / EDIT ITEM MODAL ─── */}
+      <ModalShell
+        isOpen={isItemModalOpen}
+        onClose={() => !submitting && setIsItemModalOpen(false)}
+        title={editingItem ? t('inventory.modals.editItemTitle') : t('inventory.modals.addItemTitle')}
+        icon={<AppIcon name="inventory_2" size="md" />}
+        iconVariant="blue"
+        size="lg"
+        disableClose={submitting}
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 w-full">
+            <button
+              type="button"
+              onClick={() => setIsItemModalOpen(false)}
+              disabled={submitting}
+              className="ui-btn-secondary w-full sm:w-auto justify-center min-h-[42px]"
             >
-              <div>
-                <h2 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-heading)', margin: 0 }}>
-                  {editingItem ? t('inventory.modals.editItemTitle') : t('inventory.modals.addItemTitle')}
-                </h2>
-              </div>
-              <Tooltip content={t('common.close', 'Close')}>
-                <button
-                  type="button"
-                  className="btn-icon"
-                  onClick={() => setIsItemModalOpen(false)}
-                  style={{
-                    width: '32px',
-                    height: '32px',
-                    borderRadius: '8px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    border: '1px solid var(--border-color)',
-                    backgroundColor: 'var(--bg-card)',
-                    color: 'var(--text-muted)',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <X size={18} />
-                </button>
-              </Tooltip>
+              {t('inventory.buttons.cancel')}
+            </button>
+            <button
+              type="submit"
+              form="inventory-item-form"
+              disabled={submitting}
+              className="ui-btn-primary w-full sm:w-auto justify-center min-h-[42px]"
+            >
+              {submitting
+                ? t('common.loading')
+                : editingItem
+                  ? t('inventory.buttons.saveChanges')
+                  : t('inventory.buttons.createItem')}
+            </button>
+          </div>
+        }
+      >
+        <form id="inventory-item-form" onSubmit={handleSubmitItem} className="flex flex-col gap-4">
+          {/* Row 1: Item Name & SKU */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-md font-semibold text-light-on-surface">
+                {t('inventory.fields.itemName')} <span className="text-light-error">*</span>
+              </label>
+              <input
+                type="text"
+                className="ui-input min-h-[42px]"
+                placeholder={t('inventory.placeholders.itemName')}
+                value={itemForm.name}
+                onChange={(e) => setItemForm({ ...itemForm, name: e.target.value })}
+                required
+              />
             </div>
 
-            {/* Modal Form */}
-            <form onSubmit={handleSubmitItem} style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-              <div
-                style={{
-                  padding: '24px',
-                  overflowY: 'auto',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '16px',
-                  maxHeight: 'calc(92vh - 140px)',
-                }}
-              >
-                {/* Row 1: Item Name & SKU */}
-                <div className="rg-2" style={{ gap: '16px' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
-                      {t('inventory.fields.itemName')} <span style={{ color: 'var(--rose-500, #ef4444)' }}>*</span>
-                    </label>
-                    <input
-                      type="text"
-                      className="input"
-                      placeholder={t('inventory.placeholders.itemName')}
-                      value={itemForm.name}
-                      onChange={(e) => setItemForm({ ...itemForm, name: e.target.value })}
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
-                      <span>
-                        {t('inventory.fields.sku')} <span style={{ color: 'var(--rose-500, #ef4444)' }}>*</span>
-                      </span>
-                      {!editingItem && (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const newSku = await generateNewSku();
-                            setItemForm((f) => ({ ...f, sku: newSku }));
-                          }}
-                          style={{
-                            background: 'none',
-                            border: 'none',
-                            color: 'var(--primary-600)',
-                            fontSize: '11.5px',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            fontWeight: 600,
-                            padding: 0,
-                          }}
-                        >
-                          <RefreshCw size={11} />
-                          <span>Generate</span>
-                        </button>
-                      )}
-                    </label>
-                    <input
-                      type="text"
-                      className="input"
-                      placeholder="INV-YYYYMMDD-XXXX"
-                      value={itemForm.sku}
-                      onChange={(e) => setItemForm({ ...itemForm, sku: e.target.value })}
-                      required
-                    />
-                  </div>
-                </div>
-
-                {/* Row 2: Category & Status */}
-                <div className="rg-2" style={{ gap: '16px' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
-                      {t('inventory.fields.category')} <span style={{ color: 'var(--rose-500, #ef4444)' }}>*</span>
-                    </label>
-                    <SearchableSelect
-                      options={categoryFormOptions}
-                      value={itemForm.categoryId}
-                      onChange={(val) => setItemForm({ ...itemForm, categoryId: val })}
-                      placeholder={t('inventory.placeholders.selectCategory')}
-                    />
-                  </div>
-
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
-                      {t('inventory.fields.status')} <span style={{ color: 'var(--rose-500, #ef4444)' }}>*</span>
-                    </label>
-                    <SearchableSelect
-                      options={statusFormOptions}
-                      value={itemForm.status === 'DISCONTINUED' ? 'DISCONTINUED' : currentCalculatedStatus}
-                      onChange={(val) => {
-                        if (val === 'DISCONTINUED') {
-                          setItemForm({ ...itemForm, status: 'DISCONTINUED' });
-                        } else {
-                          const numQ = parseInt(itemForm.quantity, 10) || 0;
-                          const numMin = parseInt(itemForm.minQuantity, 10) || 0;
-                          setItemForm({ ...itemForm, status: calculateItemAutoStatus(numQ, numMin) });
-                        }
-                      }}
-                      placeholder={t('inventory.placeholders.selectStatus')}
-                    />
-                    <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px', lineHeight: 1.3 }}>
-                      {t('inventory.statusAutoHelper')}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Row 3: Current Quantity, Minimum Quantity, Unit Price */}
-                <div className="rg-3" style={{ gap: '12px' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
-                      {t('inventory.fields.currentQuantity')} <span style={{ color: 'var(--rose-500, #ef4444)' }}>*</span>
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      className="input"
-                      value={itemForm.quantity}
-                      onChange={(e) => {
-                        const newQ = e.target.value;
-                        const numQ = parseInt(newQ, 10) || 0;
-                        const numMin = parseInt(itemForm.minQuantity, 10) || 0;
-                        const nextStatus = itemForm.status === 'DISCONTINUED'
-                          ? 'DISCONTINUED'
-                          : calculateItemAutoStatus(numQ, numMin);
-                        setItemForm({ ...itemForm, quantity: newQ, status: nextStatus });
-                      }}
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
-                      {t('inventory.fields.minimumQuantity')} <span style={{ color: 'var(--rose-500, #ef4444)' }}>*</span>
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      className="input"
-                      value={itemForm.minQuantity}
-                      onChange={(e) => {
-                        const newMin = e.target.value;
-                        const numMin = parseInt(newMin, 10) || 0;
-                        const numQ = parseInt(itemForm.quantity, 10) || 0;
-                        const nextStatus = itemForm.status === 'DISCONTINUED'
-                          ? 'DISCONTINUED'
-                          : calculateItemAutoStatus(numQ, numMin);
-                        setItemForm({ ...itemForm, minQuantity: newMin, status: nextStatus });
-                      }}
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
-                      {t('inventory.fields.unitPrice')} <span style={{ color: 'var(--rose-500, #ef4444)' }}>*</span>
-                    </label>
-                    <div style={{ position: 'relative' }}>
-                      <span
-                        style={{
-                          position: 'absolute',
-                          left: '12px',
-                          top: '50%',
-                          transform: 'translateY(-50%)',
-                          fontSize: '12px',
-                          fontWeight: 700,
-                          color: 'var(--text-muted)',
-                        }}
-                      >
-                        MXN
-                      </span>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        className="input"
-                        style={{ paddingLeft: '44px' }}
-                        value={itemForm.unitPrice}
-                        onChange={(e) => setItemForm({ ...itemForm, unitPrice: e.target.value })}
-                        required
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Row 4: Brand, Supplier, Expiry Date */}
-                <div className="rg-3" style={{ gap: '12px' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
-                      {t('inventory.fields.brand')}
-                    </label>
-                    <input
-                      type="text"
-                      className="input"
-                      placeholder={t('inventory.placeholders.brand')}
-                      value={itemForm.brand}
-                      onChange={(e) => setItemForm({ ...itemForm, brand: e.target.value })}
-                    />
-                  </div>
-
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
-                      {t('inventory.fields.supplier')}
-                    </label>
-                    <input
-                      type="text"
-                      className="input"
-                      placeholder={t('inventory.placeholders.supplier')}
-                      value={itemForm.supplier}
-                      onChange={(e) => setItemForm({ ...itemForm, supplier: e.target.value })}
-                    />
-                  </div>
-
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
-                      {t('inventory.fields.expiryDate')}
-                    </label>
-                    <input
-                      type="date"
-                      className="input"
-                      value={itemForm.expiryDate}
-                      onChange={(e) => setItemForm({ ...itemForm, expiryDate: e.target.value })}
-                    />
-                  </div>
-                </div>
-
-                {/* Conditional Adjustment Reason When Editing Quantity or Price */}
-                {editingItem &&
-                  (parseInt(itemForm.quantity, 10) !== editingItem.quantity ||
-                    parseFloat(itemForm.unitPrice) !== parseFloat(String(editingItem.unitPrice || 0))) && (
-                    <div
-                      style={{
-                        padding: '12px 14px',
-                        borderRadius: '10px',
-                        backgroundColor: 'var(--badge-warning-bg, #fffbeb)',
-                        border: '1px solid var(--badge-warning-border, #fde68a)',
-                      }}
-                    >
-                      <label
-                        style={{
-                          display: 'block',
-                          fontSize: '12.5px',
-                          fontWeight: 700,
-                          color: 'var(--badge-warning-text, #d97706)',
-                          marginBottom: '6px',
-                        }}
-                      >
-                        {t('inventory.fields.adjustmentReason', 'Reason for Stock / Price Adjustment')} <span style={{ color: 'var(--rose-500, #ef4444)' }}>*</span>
-                      </label>
-                      <input
-                        type="text"
-                        className="input"
-                        value={itemForm.adjustmentReason}
-                        onChange={(e) => setItemForm({ ...itemForm, adjustmentReason: e.target.value })}
-                        placeholder={t('inventory.placeholders.adjustmentReason', 'e.g. Physical inventory count discrepancy, supplier price change, damaged material')}
-                        required
-                        style={{ backgroundColor: 'var(--bg-card)' }}
-                      />
-                    </div>
-                  )}
-
-                {/* Description */}
-                <div>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
-                    {t('inventory.fields.description')}
-                  </label>
-                  <textarea
-                    rows={3}
-                    className="input"
-                    placeholder={t('inventory.placeholders.description')}
-                    value={itemForm.description}
-                    onChange={(e) => setItemForm({ ...itemForm, description: e.target.value })}
-                  />
-                </div>
-
-                {/* Branch Selection (for Tenant Admin) */}
-                {isTenantAdmin && (
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
-                      {t('inventory.fields.branch')}
-                    </label>
-                    <SearchableSelect
-                      options={branchFormOptions}
-                      value={itemForm.branchId}
-                      onChange={(val) => setItemForm({ ...itemForm, branchId: val })}
-                      placeholder="Select branch"
-                    />
-                  </div>
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between">
+                <label className="font-label text-label-md font-semibold text-light-on-surface">
+                  {t('inventory.fields.sku')} <span className="text-light-error">*</span>
+                </label>
+                {!editingItem && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const newSku = await generateNewSku();
+                      setItemForm((f) => ({ ...f, sku: newSku }));
+                    }}
+                    className="inline-flex items-center gap-1 font-label text-label-sm font-semibold text-light-primary hover:underline"
+                  >
+                    <AppIcon name="refresh" size="xs" />
+                    <span>{t('inventory.buttons.generateSku', 'Generate')}</span>
+                  </button>
                 )}
               </div>
-
-              {/* Form Footer Action Row */}
-              <div
-                style={{
-                  padding: '16px 24px',
-                  borderTop: '1px solid var(--border-color)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'flex-end',
-                  gap: '12px',
-                  backgroundColor: 'var(--bg-modal, var(--bg-card))',
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setIsItemModalOpen(false)}
-                  className="btn btn-secondary"
-                  disabled={submitting}
-                >
-                  {t('inventory.buttons.cancel')}
-                </button>
-                <button type="submit" className="btn btn-primary" disabled={submitting}>
-                  {submitting
-                    ? t('common.loading')
-                    : editingItem
-                    ? t('inventory.buttons.saveChanges')
-                    : t('inventory.buttons.createItem')}
-                </button>
-              </div>
-            </form>
+              <input
+                type="text"
+                className="ui-input min-h-[42px] font-mono"
+                placeholder="INV-YYYYMMDD-XXXX"
+                value={itemForm.sku}
+                onChange={(e) => setItemForm({ ...itemForm, sku: e.target.value })}
+                required
+              />
+            </div>
           </div>
-        </div>
-      )}
 
-      {/* ─── ADD / EDIT CATEGORY MODAL (Rule 14 & Matches User Screenshot 2) ─── */}
-      {isCategoryModalOpen && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.55)',
-            backdropFilter: 'blur(2px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1050,
-            padding: '16px',
-          }}
-          onClick={() => setIsCategoryModalOpen(false)}
-        >
-          <div
-            className="card"
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              width: '100%',
-              maxWidth: '460px',
-              padding: 0,
-              overflow: 'hidden',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-              backgroundColor: 'var(--bg-modal, var(--bg-card))',
-              boxShadow: '0 20px 40px rgba(0, 0, 0, 0.25)',
-            }}
-          >
-            {/* Header */}
-            <div
-              style={{
-                padding: '18px 24px',
-                borderBottom: '1px solid var(--border-color)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-              }}
-            >
-              <h2 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-heading)', margin: 0 }}>
-                {editingCategory ? t('inventory.modals.editCategoryTitle') : t('inventory.modals.addCategoryTitle')}
-              </h2>
-              <Tooltip content={t('common.close', 'Close')}>
-                <button
-                  type="button"
-                  className="btn-icon"
-                  onClick={() => setIsCategoryModalOpen(false)}
-                  style={{
-                    width: '32px',
-                    height: '32px',
-                    borderRadius: '8px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: 'var(--bg-card)',
-                    border: '1px solid var(--border-color)',
-                    color: 'var(--text-main)',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <X size={18} />
-                </button>
-              </Tooltip>
+          {/* Row 2: Category & Status */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-md font-semibold text-light-on-surface">
+                {t('inventory.fields.category')} <span className="text-light-error">*</span>
+              </label>
+              <SearchableSelect
+                options={categoryFormOptions}
+                value={itemForm.categoryId}
+                onChange={(val) => setItemForm({ ...itemForm, categoryId: val })}
+                placeholder={t('inventory.placeholders.selectCategory')}
+              />
             </div>
 
-            {/* Form */}
-            <form onSubmit={handleSubmitCategory}>
-              <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                {/* Category Name */}
-                <div>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
-                    {t('inventory.fields.categoryName')} <span style={{ color: 'var(--rose-500, #ef4444)' }}>*</span>
-                  </label>
-                  <input
-                    type="text"
-                    className="input"
-                    placeholder={t('inventory.placeholders.categoryName')}
-                    value={categoryForm.name}
-                    onChange={(e) => setCategoryForm({ ...categoryForm, name: e.target.value })}
-                    required
-                  />
-                </div>
-
-                {/* Product Type & Status */}
-                <div className="rg-2" style={{ gap: '16px' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
-                      {t('inventory.fields.productType')} <span style={{ color: 'var(--rose-500, #ef4444)' }}>*</span>
-                    </label>
-                    <SearchableSelect
-                      options={productTypeOptions}
-                      value={categoryForm.productType}
-                      onChange={(val) => setCategoryForm({ ...categoryForm, productType: val })}
-                      placeholder={t('inventory.placeholders.selectProductType')}
-                    />
-                  </div>
-
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
-                      {t('inventory.fields.categoryStatus')} <span style={{ color: 'var(--rose-500, #ef4444)' }}>*</span>
-                    </label>
-                    <SearchableSelect
-                      options={categoryStatusOptions}
-                      value={categoryForm.status}
-                      onChange={(val) => setCategoryForm({ ...categoryForm, status: val })}
-                      placeholder={t('inventory.placeholders.selectCategoryStatus')}
-                    />
-                  </div>
-                </div>
-
-                {/* Description */}
-                <div>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
-                    {t('inventory.fields.categoryDescription')}
-                  </label>
-                  <textarea
-                    rows={3}
-                    className="input"
-                    placeholder={t('inventory.placeholders.categoryDescription')}
-                    value={categoryForm.description}
-                    onChange={(e) => setCategoryForm({ ...categoryForm, description: e.target.value })}
-                  />
-                </div>
-              </div>
-
-              {/* Action Buttons */}
-              <div
-                style={{
-                  padding: '16px 24px',
-                  borderTop: '1px solid var(--border-color)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'flex-end',
-                  gap: '12px',
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-md font-semibold text-light-on-surface">
+                {t('inventory.fields.status')} <span className="text-light-error">*</span>
+              </label>
+              <SearchableSelect
+                options={statusFormOptions}
+                value={itemForm.status === 'DISCONTINUED' ? 'DISCONTINUED' : currentCalculatedStatus}
+                onChange={(val) => {
+                  if (val === 'DISCONTINUED') {
+                    setItemForm({ ...itemForm, status: 'DISCONTINUED' });
+                  } else {
+                    const numQ = parseInt(itemForm.quantity, 10) || 0;
+                    const numMin = parseInt(itemForm.minQuantity, 10) || 0;
+                    setItemForm({ ...itemForm, status: calculateItemAutoStatus(numQ, numMin) });
+                  }
                 }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setIsCategoryModalOpen(false)}
-                  className="btn btn-secondary"
-                  disabled={submitting}
-                >
-                  {t('inventory.buttons.cancel')}
-                </button>
-                <button type="submit" className="btn btn-primary" disabled={submitting}>
-                  {submitting ? t('common.loading') : t('inventory.buttons.save')}
-                </button>
-              </div>
-            </form>
+                placeholder={t('inventory.placeholders.selectStatus')}
+              />
+              <p className="font-body text-label-sm text-light-on-surface-variant m-0 leading-snug">
+                {t('inventory.statusAutoHelper')}
+              </p>
+            </div>
           </div>
-        </div>
-      )}
+
+          {/* Row 3: Quantity, Min Quantity, Unit Price */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-md font-semibold text-light-on-surface">
+                {t('inventory.fields.currentQuantity')} <span className="text-light-error">*</span>
+              </label>
+              <input
+                type="number"
+                min="0"
+                className="ui-input min-h-[42px] font-mono"
+                value={itemForm.quantity}
+                onChange={(e) => {
+                  const newQ = e.target.value;
+                  const numQ = parseInt(newQ, 10) || 0;
+                  const numMin = parseInt(itemForm.minQuantity, 10) || 0;
+                  const nextStatus =
+                    itemForm.status === 'DISCONTINUED'
+                      ? 'DISCONTINUED'
+                      : calculateItemAutoStatus(numQ, numMin);
+                  setItemForm({ ...itemForm, quantity: newQ, status: nextStatus });
+                }}
+                required
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-md font-semibold text-light-on-surface">
+                {t('inventory.fields.minimumQuantity')} <span className="text-light-error">*</span>
+              </label>
+              <input
+                type="number"
+                min="0"
+                className="ui-input min-h-[42px] font-mono"
+                value={itemForm.minQuantity}
+                onChange={(e) => {
+                  const newMin = e.target.value;
+                  const numMin = parseInt(newMin, 10) || 0;
+                  const numQ = parseInt(itemForm.quantity, 10) || 0;
+                  const nextStatus =
+                    itemForm.status === 'DISCONTINUED'
+                      ? 'DISCONTINUED'
+                      : calculateItemAutoStatus(numQ, numMin);
+                  setItemForm({ ...itemForm, minQuantity: newMin, status: nextStatus });
+                }}
+                required
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-md font-semibold text-light-on-surface">
+                {t('inventory.fields.unitPrice')} <span className="text-light-error">*</span>
+              </label>
+              <div className="relative">
+                <span className="font-mono text-label-sm font-bold text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">
+                  MXN
+                </span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  className="ui-input min-h-[42px] pl-12 font-mono"
+                  value={itemForm.unitPrice}
+                  onChange={(e) => setItemForm({ ...itemForm, unitPrice: e.target.value })}
+                  required
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Row 4: Brand, Supplier, Expiry Date */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-md font-semibold text-light-on-surface">
+                {t('inventory.fields.brand')}
+              </label>
+              <input
+                type="text"
+                className="ui-input min-h-[42px]"
+                placeholder={t('inventory.placeholders.brand')}
+                value={itemForm.brand}
+                onChange={(e) => setItemForm({ ...itemForm, brand: e.target.value })}
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-md font-semibold text-light-on-surface">
+                {t('inventory.fields.supplier')}
+              </label>
+              <input
+                type="text"
+                className="ui-input min-h-[42px]"
+                placeholder={t('inventory.placeholders.supplier')}
+                value={itemForm.supplier}
+                onChange={(e) => setItemForm({ ...itemForm, supplier: e.target.value })}
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-md font-semibold text-light-on-surface">
+                {t('inventory.fields.expiryDate')}
+              </label>
+              <input
+                type="date"
+                className="ui-input min-h-[42px]"
+                value={itemForm.expiryDate}
+                onChange={(e) => setItemForm({ ...itemForm, expiryDate: e.target.value })}
+              />
+            </div>
+          </div>
+
+          {/* Conditional Adjustment Reason */}
+          {hasQtyOrPriceChanged && (
+            <div className="p-3.5 rounded-lg bg-stage-amber-bg border border-stage-amber-border flex flex-col gap-2">
+              <label className="font-label text-label-md font-bold text-stage-amber-text">
+                {t('inventory.fields.adjustmentReason', 'Reason for Stock / Price Adjustment')}{' '}
+                <span className="text-light-error">*</span>
+              </label>
+              <input
+                type="text"
+                className="ui-input min-h-[42px] bg-light-surface"
+                value={itemForm.adjustmentReason}
+                onChange={(e) => setItemForm({ ...itemForm, adjustmentReason: e.target.value })}
+                placeholder={t(
+                  'inventory.placeholders.adjustmentReason',
+                  'e.g. Physical inventory count discrepancy, supplier price change, damaged material',
+                )}
+                required
+              />
+            </div>
+          )}
+
+          {/* Description */}
+          <div className="flex flex-col gap-1.5">
+            <label className="font-label text-label-md font-semibold text-light-on-surface">
+              {t('inventory.fields.description')}
+            </label>
+            <textarea
+              rows={3}
+              className="ui-textarea"
+              placeholder={t('inventory.placeholders.description')}
+              value={itemForm.description}
+              onChange={(e) => setItemForm({ ...itemForm, description: e.target.value })}
+            />
+          </div>
+
+          {/* Branch Selection (for Tenant Admin) */}
+          {isTenantAdmin && (
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-md font-semibold text-light-on-surface">
+                {t('inventory.fields.branch')}
+              </label>
+              <SearchableSelect
+                options={branchFormOptions}
+                value={itemForm.branchId}
+                onChange={(val) => setItemForm({ ...itemForm, branchId: val })}
+                placeholder={t('inventory.placeholders.selectBranch', 'Select branch')}
+              />
+            </div>
+          )}
+        </form>
+      </ModalShell>
+
+      {/* ─── ADD / EDIT CATEGORY MODAL ─── */}
+      <ModalShell
+        isOpen={isCategoryModalOpen}
+        onClose={() => !submitting && setIsCategoryModalOpen(false)}
+        title={
+          editingCategory
+            ? t('inventory.modals.editCategoryTitle')
+            : t('inventory.modals.addCategoryTitle')
+        }
+        icon={<AppIcon name="layers" size="md" />}
+        iconVariant="blue"
+        size="md"
+        disableClose={submitting}
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 w-full">
+            <button
+              type="button"
+              onClick={() => setIsCategoryModalOpen(false)}
+              disabled={submitting}
+              className="ui-btn-secondary w-full sm:w-auto justify-center min-h-[42px]"
+            >
+              {t('inventory.buttons.cancel')}
+            </button>
+            <button
+              type="submit"
+              form="inventory-category-form"
+              disabled={submitting}
+              className="ui-btn-primary w-full sm:w-auto justify-center min-h-[42px]"
+            >
+              {submitting ? t('common.loading') : t('inventory.buttons.save')}
+            </button>
+          </div>
+        }
+      >
+        <form id="inventory-category-form" onSubmit={handleSubmitCategory} className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <label className="font-label text-label-md font-semibold text-light-on-surface">
+              {t('inventory.fields.categoryName')} <span className="text-light-error">*</span>
+            </label>
+            <input
+              type="text"
+              className="ui-input min-h-[42px]"
+              placeholder={t('inventory.placeholders.categoryName')}
+              value={categoryForm.name}
+              onChange={(e) => setCategoryForm({ ...categoryForm, name: e.target.value })}
+              required
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-md font-semibold text-light-on-surface">
+                {t('inventory.fields.productType')} <span className="text-light-error">*</span>
+              </label>
+              <SearchableSelect
+                options={productTypeOptions}
+                value={categoryForm.productType}
+                onChange={(val) => setCategoryForm({ ...categoryForm, productType: val })}
+                placeholder={t('inventory.placeholders.selectProductType')}
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-md font-semibold text-light-on-surface">
+                {t('inventory.fields.categoryStatus')} <span className="text-light-error">*</span>
+              </label>
+              <SearchableSelect
+                options={categoryStatusOptions}
+                value={categoryForm.status}
+                onChange={(val) => setCategoryForm({ ...categoryForm, status: val })}
+                placeholder={t('inventory.placeholders.selectCategoryStatus')}
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label className="font-label text-label-md font-semibold text-light-on-surface">
+              {t('inventory.fields.categoryDescription')}
+            </label>
+            <textarea
+              rows={3}
+              className="ui-textarea"
+              placeholder={t('inventory.placeholders.categoryDescription')}
+              value={categoryForm.description}
+              onChange={(e) => setCategoryForm({ ...categoryForm, description: e.target.value })}
+            />
+          </div>
+        </form>
+      </ModalShell>
 
       {/* ─── VIEW ITEM MODAL ─── */}
       <ViewInventoryItemModal

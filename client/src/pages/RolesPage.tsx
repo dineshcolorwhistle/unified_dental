@@ -1,7 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import api from '../services/api';
 import { useTranslation } from 'react-i18next';
-import { ShieldCheck, Key, CheckCircle2 } from 'lucide-react';
+import {
+  AppIcon,
+  PageHeader,
+  BentoCard,
+  StageBadge,
+  EmptyState,
+} from '../components/ui';
 
 export const RolesPage: React.FC = () => {
   const { t } = useTranslation();
@@ -9,107 +15,166 @@ export const RolesPage: React.FC = () => {
   const [permissionsGrouped, setPermissionsGrouped] = useState<Record<string, any[]>>({});
   const [loading, setLoading] = useState(true);
 
+  const fetchRbac = async () => {
+    try {
+      setLoading(true);
+      const [rolesRes, permsRes] = await Promise.allSettled([
+        api.get('/rbac/roles'),
+        api.get('/rbac/permissions'),
+      ]);
+
+      if (rolesRes.status === 'fulfilled') setRoles(rolesRes.value.data || []);
+      if (permsRes.status === 'fulfilled') setPermissionsGrouped(permsRes.value.data?.grouped || {});
+    } catch (e) {
+      console.error('Failed to load RBAC data:', e);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    const fetchRbac = async () => {
-      try {
-        setLoading(true);
-        const [rolesRes, permsRes] = await Promise.allSettled([
-          api.get('/rbac/roles'),
-          api.get('/rbac/permissions'),
-        ]);
-
-        if (rolesRes.status === 'fulfilled') setRoles(rolesRes.value.data || []);
-        if (permsRes.status === 'fulfilled') setPermissionsGrouped(permsRes.value.data?.grouped || {});
-      } catch (e) {
-        console.error('Failed to load RBAC data:', e);
-      } finally {
-        setLoading(false);
-      }
-    };
-
     fetchRbac();
   }, []);
 
+  const groupEntries = Object.entries(permissionsGrouped);
+
   return (
-    <div>
-      <div style={{ marginBottom: '24px' }}>
-        <h1 style={{ fontSize: '24px', color: 'var(--text-heading)' }}>{t('roles.title')}</h1>
-        <p style={{ color: 'var(--text-muted)', fontSize: '13px', marginTop: '2px' }}>{t('roles.subtitle')}</p>
-      </div>
-
-      {/* System Roles Grid */}
-      <h2 style={{ fontSize: '18px', color: 'var(--text-heading)', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-        <ShieldCheck size={20} style={{ color: 'var(--primary-600)' }} /> {t('roles.systemRoles')}
-      </h2>
-
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-          gap: '18px',
-          marginBottom: '36px',
+    <div className="flex flex-col gap-6 pb-8">
+      <PageHeader
+        title={t('roles.title')}
+        subtitle={t('roles.subtitle')}
+        leadingIcon={<AppIcon name="admin_panel_settings" size="lg" />}
+        badge={{
+          label: t('roles.rolesCountBadge', {
+            count: roles.length,
+            defaultValue: `${roles.length} roles`,
+          }),
+          variant: 'blue',
         }}
-      >
+        onRefresh={fetchRbac}
+        refreshing={loading}
+      />
+
+      {/* System Roles Section */}
+      <section className="flex flex-col gap-3.5">
+        <div className="flex items-center gap-2">
+          <AppIcon name="verified_user" size="lg" className="text-light-primary" />
+          <h2 className="font-headline text-headline-md font-bold text-light-on-surface m-0">
+            {t('roles.systemRoles')}
+          </h2>
+        </div>
+
         {loading ? (
-          <div style={{ textAlign: 'center', padding: '30px', gridColumn: '1 / -1', color: 'var(--primary-600)' }}>
-            {t('common.loading')}
-          </div>
+          <BentoCard padding="lg">
+            <div className="py-10 flex items-center justify-center gap-2.5 font-body text-body-md text-light-primary">
+              <AppIcon name="progress_activity" size="lg" className="animate-spin" />
+              <span>{t('common.loading')}</span>
+            </div>
+          </BentoCard>
+        ) : roles.length === 0 ? (
+          <BentoCard padding="lg">
+            <EmptyState
+              icon="verified_user"
+              title={t('roles.noRolesTitle', 'No roles configured')}
+            />
+          </BentoCard>
         ) : (
-          roles.map((r) => (
-            <div key={r.id} className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
-                  <h3 style={{ fontSize: '16px', color: 'var(--text-main)' }}>{r.name}</h3>
-                  <span className="badge badge-primary" style={{ fontSize: '10px' }}>
-                    {r.isSystem ? 'System' : 'Custom'}
-                  </span>
-                </div>
-                <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '12px', minHeight: '36px' }}>
-                  {r.description || 'Standard role permissions.'}
-                </div>
-                {r.moduleKey && (
-                  <span className="badge badge-info" style={{ fontSize: '10px', marginBottom: '8px' }}>
-                    Module: {r.moduleKey}
-                  </span>
-                )}
-              </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {roles.map((r) => (
+              <BentoCard
+                key={r.id}
+                padding="md"
+                className="flex flex-col justify-between gap-3.5"
+              >
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="font-headline text-title-md font-bold text-light-on-surface m-0">
+                      {r.name}
+                    </h3>
+                    <StageBadge variant={r.isSystem ? 'blue' : 'slate'} size="sm">
+                      {r.isSystem
+                        ? t('common.system', 'System')
+                        : t('common.custom', 'Custom')}
+                    </StageBadge>
+                  </div>
 
-              <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '10px', fontSize: '12px', color: 'var(--text-muted)', display: 'flex', justifyContent: 'space-between' }}>
-                <span>Permissions: <strong>{r.rolePermissions?.length || 0}</strong></span>
-                <span>Assigned Users: <strong>{r._count?.userRoles || 0}</strong></span>
-              </div>
-            </div>
-          ))
+                  <p className="font-body text-body-sm text-light-on-surface-variant m-0 min-h-[36px] leading-relaxed">
+                    {r.description || t('roles.defaultDesc', 'Standard role permissions.')}
+                  </p>
+
+                  {r.moduleKey && (
+                    <div>
+                      <StageBadge variant="violet" size="sm">
+                        {t('roles.moduleLabel', 'Module')}: {r.moduleKey}
+                      </StageBadge>
+                    </div>
+                  )}
+                </div>
+
+                <div className="pt-3 border-t border-hairline-border flex items-center justify-between gap-2 font-label text-label-md text-light-on-surface-variant">
+                  <span>
+                    {t('roles.permissionsLabel', 'Permissions')}:{' '}
+                    <strong className="font-mono text-light-on-surface">
+                      {r.rolePermissions?.length || 0}
+                    </strong>
+                  </span>
+                  <span>
+                    {t('roles.assignedUsersLabel', 'Assigned Users')}:{' '}
+                    <strong className="font-mono text-light-on-surface">
+                      {r._count?.userRoles || 0}
+                    </strong>
+                  </span>
+                </div>
+              </BentoCard>
+            ))}
+          </div>
         )}
-      </div>
+      </section>
 
-      {/* Permissions Matrix */}
-      <h2 style={{ fontSize: '18px', color: 'var(--text-heading)', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-        <Key size={20} style={{ color: 'var(--sky-500)' }} /> {t('roles.permissionGroups')}
-      </h2>
+      {/* Permissions Matrix Section */}
+      <section className="flex flex-col gap-3.5">
+        <div className="flex items-center gap-2">
+          <AppIcon name="key" size="lg" className="text-light-primary" />
+          <h2 className="font-headline text-headline-md font-bold text-light-on-surface m-0">
+            {t('roles.permissionGroups')}
+          </h2>
+        </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: '20px' }}>
-        {Object.entries(permissionsGrouped).map(([group, perms]) => (
-          <div key={group} className="card">
-            <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-main)', marginBottom: '12px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '8px' }}>
-              {group} ({perms.length})
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {perms.map((p: any) => (
-                <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px' }}>
-                  <CheckCircle2 size={13} style={{ color: 'var(--emerald-500)', flexShrink: 0 }} />
-                  <div>
-                    <strong style={{ color: 'var(--text-main)' }}>{p.name}</strong>
-                    <div style={{ fontSize: '10px', color: 'var(--text-subtle)', fontFamily: 'monospace' }}>
-                      {p.key}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {groupEntries.map(([group, perms]) => (
+            <BentoCard key={group} padding="none" className="overflow-hidden flex flex-col">
+              <div className="px-4 py-3 border-b border-hairline-border bg-light-surface-container-low flex items-center justify-between gap-2">
+                <span className="font-headline text-body-md font-bold text-light-on-surface truncate">
+                  {group}
+                </span>
+                <StageBadge variant="slate" size="sm" mono>
+                  {perms.length}
+                </StageBadge>
+              </div>
+
+              <div className="p-4 flex flex-col gap-2.5">
+                {perms.map((p: any) => (
+                  <div key={p.id} className="flex items-start gap-2.5 text-body-sm">
+                    <AppIcon
+                      name="check_circle"
+                      size="sm"
+                      className="text-stage-emerald-text shrink-0 mt-0.5"
+                    />
+                    <div className="min-w-0">
+                      <div className="font-semibold text-light-on-surface leading-snug">
+                        {p.name}
+                      </div>
+                      <div className="font-mono text-[11px] text-light-on-surface-variant truncate mt-0.5">
+                        {p.key}
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
+                ))}
+              </div>
+            </BentoCard>
+          ))}
+        </div>
+      </section>
     </div>
   );
 };

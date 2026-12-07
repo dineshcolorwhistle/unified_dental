@@ -4,25 +4,6 @@ import { useAuth } from '../core/context/AuthContext';
 import { useToast } from '../core/context/ToastContext';
 import api from '../services/api';
 import {
-  Building2,
-  Globe,
-  Lock,
-  UploadCloud,
-  Trash2,
-  Copy,
-  Check,
-  Image as ImageIcon,
-  Sparkles,
-  AlertCircle,
-  ShieldCheck,
-  Info,
-  Clock,
-  Coins,
-  Calendar,
-  Save,
-  CheckCircle2,
-} from 'lucide-react';
-import {
   SUPPORTED_TIMEZONES,
   SUPPORTED_CURRENCIES,
   SUPPORTED_DATE_FORMATS,
@@ -35,6 +16,14 @@ import {
 } from '../core/utils/dateUtils';
 import { SearchableSelect } from '../components/common/SearchableSelect';
 import { Tooltip } from '../components/common/Tooltip';
+import {
+  AppIcon,
+  PageHeader,
+  BentoCard,
+  StageBadge,
+  AlertBanner,
+  ModalShell,
+} from '../components/ui';
 
 export const TenantSettingsPage: React.FC = () => {
   const { t, i18n } = useTranslation();
@@ -93,10 +82,10 @@ export const TenantSettingsPage: React.FC = () => {
           tz.region === 'Mexico'
             ? '🇲🇽 Mexico (Standard & Regional)'
             : tz.region === 'Latin America'
-            ? '🌎 Latin America'
-            : tz.region === 'North America'
-            ? '🇺🇸 North America / US'
-            : '🌐 Global Standard',
+              ? '🌎 Latin America'
+              : tz.region === 'North America'
+                ? '🇺🇸 North America / US'
+                : '🌐 Global Standard',
       })),
     [],
   );
@@ -167,7 +156,7 @@ export const TenantSettingsPage: React.FC = () => {
       toast.success(t('tenantSettings.urlCopied'));
       setTimeout(() => setCopied(false), 2500);
     } catch {
-      toast.error('Failed to copy to clipboard');
+      toast.error(t('tenantSettings.copyError', 'Failed to copy to clipboard'));
     }
   };
 
@@ -221,7 +210,6 @@ export const TenantSettingsPage: React.FC = () => {
 
     setUploading(true);
     try {
-      // 1. Upload the file to files storage
       const formData = new FormData();
       formData.append('file', selectedFile);
       formData.append('resourceType', 'TENANT_LOGO');
@@ -234,7 +222,6 @@ export const TenantSettingsPage: React.FC = () => {
       const fileRecord = uploadRes.data;
       const logoUrl = `/api/files/${fileRecord.id}/download`;
 
-      // 2. Update tenant settings
       await api.patch(`/tenants/${tenant.id}/settings`, {
         settings: {
           logoUrl,
@@ -242,7 +229,6 @@ export const TenantSettingsPage: React.FC = () => {
         },
       });
 
-      // 3. Refresh user context so sidebar immediately reflects the logo
       await refreshProfile();
 
       setSelectedFile(null);
@@ -250,9 +236,7 @@ export const TenantSettingsPage: React.FC = () => {
       toast.success(t('tenantSettings.uploadSuccess'));
     } catch (err: any) {
       console.error('Failed to upload logo:', err);
-      toast.error(
-        err.response?.data?.message || t('tenantSettings.uploadError'),
-      );
+      toast.error(err.response?.data?.message || t('tenantSettings.uploadError'));
     } finally {
       setUploading(false);
     }
@@ -277,7 +261,9 @@ export const TenantSettingsPage: React.FC = () => {
       toast.success(t('tenantSettings.removeSuccess'));
     } catch (err: any) {
       console.error('Failed to remove logo:', err);
-      toast.error(err.response?.data?.message || 'Failed to remove logo');
+      toast.error(
+        err.response?.data?.message || t('tenantSettings.removeError', 'Failed to remove logo'),
+      );
     } finally {
       setRemoving(false);
     }
@@ -286,912 +272,421 @@ export const TenantSettingsPage: React.FC = () => {
   const displayLogo = previewUrl || currentLogoUrl;
 
   return (
-    <div style={{ width: '100%', paddingBottom: '24px' }}>
-      {/* Page Header */}
-      <div style={{ marginBottom: '28px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
-          <div
-            style={{
-              width: '38px',
-              height: '38px',
-              borderRadius: '10px',
-              backgroundColor: 'rgba(15, 118, 110, 0.12)',
-              color: 'var(--primary-600)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Building2 size={22} />
-          </div>
+    <div className="flex flex-col gap-5 pb-6">
+      <PageHeader
+        title={t('tenantSettings.title')}
+        subtitle={t('tenantSettings.subtitle')}
+        leadingIcon={<AppIcon name="domain" size="lg" />}
+        badge={{
+          label: tenantSlug || tenantName,
+          variant: 'blue',
+        }}
+      />
+
+      {/* 1. Organization Branding & Logo Management Card */}
+      <BentoCard padding="none">
+        <div className="px-5 py-4 border-b border-hairline-border flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1
-              style={{
-                fontSize: '22px',
-                fontWeight: 800,
-                color: 'var(--text-main)',
-                margin: 0,
-                letterSpacing: '-0.02em',
-              }}
-            >
-              {t('tenantSettings.title')}
-            </h1>
-            <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '2px 0 0 0' }}>
-              {t('tenantSettings.subtitle')}
+            <h2 className="font-headline text-title-md font-bold text-light-on-surface m-0">
+              {t('tenantSettings.brandingCardTitle')}
+            </h2>
+            <p className="font-body text-body-sm text-light-on-surface-variant m-0 mt-0.5">
+              {t('tenantSettings.brandingCardDesc')}
             </p>
           </div>
-        </div>
-      </div>
-
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-        {/* 1. Organization Branding & Logo Management Card (FIRST) */}
-        <div
-          style={{
-            backgroundColor: 'var(--bg-card)',
-            borderRadius: '16px',
-            border: '1px solid var(--border-color)',
-            boxShadow: 'var(--shadow-sm)',
-            overflow: 'hidden',
-          }}
-        >
-          <div
-            style={{
-              padding: '20px 24px',
-              borderBottom: '1px solid var(--border-color)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-            }}
-          >
-            <div>
-              <h2 style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text-main)', margin: 0 }}>
-                {t('tenantSettings.brandingCardTitle')}
-              </h2>
-              <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '2px 0 0 0' }}>
-                {t('tenantSettings.brandingCardDesc')}
-              </p>
-            </div>
-            <Tooltip content="Organization Branding & Logo Controls" position="bottom">
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '4px 10px',
-                  borderRadius: '20px',
-                  backgroundColor: 'rgba(15, 118, 110, 0.1)',
-                  color: 'var(--primary-600)',
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  cursor: 'default',
-                }}
-              >
-                <Sparkles size={13} />
-                <span>Branding</span>
-              </div>
-            </Tooltip>
-          </div>
-
-          <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '24px' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '24px' }}>
-              {/* Current / Preview Logo Box */}
-              <div>
-                <label
-                  style={{
-                    display: 'block',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    color: 'var(--text-muted)',
-                    marginBottom: '10px',
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.04em',
-                  }}
-                >
-                  {t('tenantSettings.currentLogo')}
-                </label>
-
-                <div
-                  style={{
-                    width: '100%',
-                    height: '180px',
-                    borderRadius: '14px',
-                    border: '1px solid var(--border-color)',
-                    backgroundColor: 'var(--bg-surface)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    padding: '16px',
-                    position: 'relative',
-                    overflow: 'hidden',
-                  }}
-                >
-                  {displayLogo ? (
-                    <div
-                      style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '12px',
-                        width: '100%',
-                        height: '100%',
-                      }}
-                    >
-                      <img
-                        src={displayLogo}
-                        alt="Tenant Logo"
-                        style={{
-                          maxWidth: '160px',
-                          maxHeight: '100px',
-                          objectFit: 'contain',
-                          borderRadius: '8px',
-                          filter: 'drop-shadow(0 2px 8px rgba(0,0,0,0.08))',
-                        }}
-                      />
-                      {previewUrl && (
-                        <span
-                          style={{
-                            fontSize: '11px',
-                            fontWeight: 700,
-                            color: 'var(--primary-600)',
-                            backgroundColor: 'rgba(15, 118, 110, 0.12)',
-                            padding: '2px 8px',
-                            borderRadius: '12px',
-                          }}
-                        >
-                          New Preview (Unsaved)
-                        </span>
-                      )}
-                    </div>
-                  ) : (
-                    <div
-                      style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        gap: '10px',
-                        textAlign: 'center',
-                      }}
-                    >
-                      <div
-                        style={{
-                          width: '56px',
-                          height: '56px',
-                          borderRadius: '14px',
-                          background: 'linear-gradient(135deg, #0f766e, #0d9488)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          color: '#ffffff',
-                          fontSize: '22px',
-                          fontWeight: 800,
-                          boxShadow: '0 4px 12px rgba(15, 118, 110, 0.3)',
-                        }}
-                      >
-                        {tenantName.charAt(0).toUpperCase()}
-                      </div>
-                      <span style={{ fontSize: '12px', color: 'var(--text-muted)', maxWidth: '200px' }}>
-                        {t('tenantSettings.noLogo')}
-                      </span>
-                    </div>
-                  )}
-                </div>
-
-                {/* Actions under preview if logo exists */}
-                {currentLogoUrl && !previewUrl && (
-                  <div style={{ marginTop: '12px', display: 'flex', gap: '8px' }}>
-                    <button
-                      onClick={() => fileInputRef.current?.click()}
-                      style={{
-                        flex: 1,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                        padding: '8px 14px',
-                        borderRadius: '8px',
-                        border: '1px solid var(--border-color)',
-                        backgroundColor: 'var(--bg-card)',
-                        color: 'var(--text-main)',
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <UploadCloud size={15} />
-                      <span>{t('tenantSettings.changeBtn')}</span>
-                    </button>
-                    <button
-                      onClick={() => setShowRemoveModal(true)}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                        padding: '8px 14px',
-                        borderRadius: '8px',
-                        border: '1px solid rgba(244, 63, 94, 0.3)',
-                        backgroundColor: 'rgba(244, 63, 94, 0.08)',
-                        color: 'var(--rose-500)',
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <Trash2 size={15} />
-                      <span>{t('tenantSettings.removeBtn')}</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* Upload Drag and Drop Zone */}
-              <div>
-                <label
-                  style={{
-                    display: 'block',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    color: 'var(--text-muted)',
-                    marginBottom: '10px',
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.04em',
-                  }}
-                >
-                  {t('tenantSettings.uploadLogoTitle')}
-                </label>
-
-                <input
-                  type="file"
-                  ref={fileInputRef}
-                  onChange={handleFileChange}
-                  accept="image/png,image/jpeg,image/jpg,image/svg+xml,image/webp"
-                  style={{ display: 'none' }}
-                />
-
-                <div
-                  onDragOver={handleDragOver}
-                  onDragLeave={handleDragLeave}
-                  onDrop={handleDrop}
-                  onClick={() => fileInputRef.current?.click()}
-                  style={{
-                    width: '100%',
-                    height: '180px',
-                    borderRadius: '14px',
-                    border: `2px dashed ${dragOver ? 'var(--primary-600)' : 'var(--border-color)'}`,
-                    backgroundColor: dragOver ? 'rgba(15, 118, 110, 0.06)' : 'var(--bg-surface)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    padding: '20px',
-                    cursor: 'pointer',
-                    transition: 'all 0.2s ease',
-                    textAlign: 'center',
-                    gap: '10px',
-                  }}
-                >
-                  <div
-                    style={{
-                      width: '42px',
-                      height: '42px',
-                      borderRadius: '50%',
-                      backgroundColor: 'rgba(15, 118, 110, 0.12)',
-                      color: 'var(--primary-600)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    <UploadCloud size={22} />
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)' }}>
-                      {selectedFile ? selectedFile.name : t('tenantSettings.dropzoneText')}
-                    </div>
-                    <div style={{ fontSize: '11px', color: 'var(--text-subtle)', marginTop: '4px' }}>
-                      {t('tenantSettings.supportedFormats', { maxSize: 10 })}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Confirm Upload Button if File Selected */}
-                {selectedFile && (
-                  <div style={{ marginTop: '12px', display: 'flex', gap: '8px' }}>
-                    <button
-                      onClick={handleUploadLogo}
-                      disabled={uploading}
-                      style={{
-                        flex: 1,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                        padding: '10px 16px',
-                        borderRadius: '8px',
-                        border: 'none',
-                        backgroundColor: 'var(--primary-600)',
-                        color: '#ffffff',
-                        fontSize: '13px',
-                        fontWeight: 700,
-                        cursor: uploading ? 'not-allowed' : 'pointer',
-                        opacity: uploading ? 0.7 : 1,
-                        boxShadow: '0 2px 6px rgba(15, 118, 110, 0.3)',
-                      }}
-                    >
-                      <Check size={16} />
-                      <span>{uploading ? t('tenantSettings.saving') : t('tenantSettings.uploadBtn')}</span>
-                    </button>
-                    <button
-                      onClick={() => {
-                        setSelectedFile(null);
-                        setPreviewUrl(null);
-                      }}
-                      disabled={uploading}
-                      style={{
-                        padding: '10px 14px',
-                        borderRadius: '8px',
-                        border: '1px solid var(--border-color)',
-                        backgroundColor: 'var(--bg-card)',
-                        color: 'var(--text-muted)',
-                        fontSize: '13px',
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {t('common.cancel')}
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
+          <Tooltip content={t('tenantSettings.brandingTooltip', 'Organization Branding & Logo Controls')} position="bottom">
+            <span>
+              <StageBadge variant="blue" size="md">
+                <AppIcon name="auto_awesome" size="xs" />
+                <span>{t('tenantSettings.brandingBadge', 'Branding')}</span>
+              </StageBadge>
+            </span>
+          </Tooltip>
         </div>
 
-        {/* 2. Regional & Localization Preferences Card (SECOND) */}
-        <div
-          style={{
-            backgroundColor: 'var(--bg-card)',
-            borderRadius: '16px',
-            border: '1px solid var(--border-color)',
-            boxShadow: 'var(--shadow-sm)',
-            overflow: 'hidden',
-          }}
-        >
-          <div
-            style={{
-              padding: '20px 24px',
-              borderBottom: '1px solid var(--border-color)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-            }}
-          >
-            <div>
-              <h2 style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text-main)', margin: 0 }}>
-                {t('tenantSettings.regionalCardTitle')}
-              </h2>
-              <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '2px 0 0 0' }}>
-                {t('tenantSettings.regionalCardDesc')}
-              </p>
-            </div>
-            <Tooltip content="Operational Timezone & Billing Currency" position="bottom">
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '4px 10px',
-                  borderRadius: '20px',
-                  backgroundColor: 'rgba(59, 130, 246, 0.1)',
-                  color: '#3b82f6',
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  cursor: 'default',
-                }}
-              >
-                <Clock size={13} />
-                <span>Timezone & Currency</span>
-              </div>
-            </Tooltip>
-          </div>
-
-          <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '22px' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '20px' }}>
-              {/* Organization Timezone */}
-              <div>
-                <label
-                  style={{
-                    display: 'block',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    color: 'var(--text-muted)',
-                    marginBottom: '6px',
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.04em',
-                  }}
-                >
-                  {t('tenantSettings.timezoneLabel')}
-                </label>
-                <SearchableSelect
-                  value={selectedTimezone}
-                  onChange={setSelectedTimezone}
-                  options={timezoneOptions}
-                  placeholder={t('tenantSettings.timezoneLabel')}
-                  searchPlaceholder={t('common.search')}
-                />
-                <p style={{ fontSize: '11px', color: 'var(--text-subtle)', margin: '4px 0 0 0' }}>
-                  {t('tenantSettings.timezoneHelp')}
-                </p>
-              </div>
-
-              {/* Default Currency */}
-              <div>
-                <label
-                  style={{
-                    display: 'block',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    color: 'var(--text-muted)',
-                    marginBottom: '6px',
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.04em',
-                  }}
-                >
-                  {t('tenantSettings.currencyLabel')}
-                </label>
-                <SearchableSelect
-                  value={selectedCurrency}
-                  onChange={setSelectedCurrency}
-                  options={currencyOptions}
-                  placeholder={t('tenantSettings.currencyLabel')}
-                  searchPlaceholder={t('common.search')}
-                />
-                <p style={{ fontSize: '11px', color: 'var(--text-subtle)', margin: '4px 0 0 0' }}>
-                  {t('tenantSettings.currencyHelp')}
-                </p>
-              </div>
-
-              {/* Calendar Date Format */}
-              <div>
-                <label
-                  style={{
-                    display: 'block',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    color: 'var(--text-muted)',
-                    marginBottom: '6px',
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.04em',
-                  }}
-                >
-                  {t('tenantSettings.dateFormatLabel')}
-                </label>
-                <SearchableSelect
-                  value={selectedDateFormat}
-                  onChange={setSelectedDateFormat}
-                  options={dateFormatOptions}
-                  placeholder={t('tenantSettings.dateFormatLabel')}
-                  searchPlaceholder={t('common.search')}
-                />
-                <p style={{ fontSize: '11px', color: 'var(--text-subtle)', margin: '4px 0 0 0' }}>
-                  {t('tenantSettings.dateFormatHelp')}
-                </p>
-              </div>
-            </div>
-
-            {/* Live Localization Preview Box */}
-            <div
-              style={{
-                backgroundColor: 'var(--bg-surface)',
-                borderRadius: '12px',
-                border: '1px solid var(--border-color)',
-                padding: '16px 20px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '12px',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <Sparkles size={15} style={{ color: 'var(--primary-600)' }} />
-                  <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-main)' }}>
-                    {t('tenantSettings.previewBadge')}
-                  </span>
-                </div>
-                <span style={{ fontSize: '11px', color: 'var(--text-subtle)', fontFamily: 'monospace' }}>
-                  {selectedTimezone}
-                </span>
-              </div>
-
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-                  gap: '12px',
-                }}
-              >
-                <div
-                  style={{
-                    padding: '10px 14px',
-                    borderRadius: '8px',
-                    backgroundColor: 'var(--bg-card)',
-                    border: '1px solid var(--border-subtle)',
-                  }}
-                >
-                  <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '2px' }}>
-                    {t('tenantSettings.previewTime')}
-                  </div>
-                  <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--primary-600)' }}>
-                    {formatTime(currentTime, { timeZone: selectedTimezone, locale: i18n.language })}
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    padding: '10px 14px',
-                    borderRadius: '8px',
-                    backgroundColor: 'var(--bg-card)',
-                    border: '1px solid var(--border-subtle)',
-                  }}
-                >
-                  <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '2px' }}>
-                    {t('tenantSettings.previewDate')}
-                  </div>
-                  <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-main)' }}>
-                    {formatDate(currentTime, { timeZone: selectedTimezone, locale: i18n.language, format: 'medium' })}
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    padding: '10px 14px',
-                    borderRadius: '8px',
-                    backgroundColor: 'var(--bg-card)',
-                    border: '1px solid var(--border-subtle)',
-                  }}
-                >
-                  <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '2px' }}>
-                    {t('tenantSettings.previewCurrency')}
-                  </div>
-                  <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--emerald-600, #059669)' }}>
-                    {formatCurrency(1250.5, selectedCurrency, i18n.language)}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Save Localization Preferences Button */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button
-                onClick={handleSaveRegional}
-                disabled={savingRegional}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  padding: '10px 20px',
-                  borderRadius: '10px',
-                  border: 'none',
-                  backgroundColor: 'var(--primary-600)',
-                  color: '#ffffff',
-                  fontSize: '13px',
-                  fontWeight: 700,
-                  cursor: savingRegional ? 'not-allowed' : 'pointer',
-                  opacity: savingRegional ? 0.7 : 1,
-                  boxShadow: '0 2px 8px rgba(15, 118, 110, 0.3)',
-                  transition: 'all 0.2s ease',
-                }}
-              >
-                <Save size={16} />
-                <span>{savingRegional ? t('common.loading') : t('tenantSettings.saveRegionalBtn')}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* 3. Organization Identity Card (Read-Only) (THIRD) */}
-        <div
-          style={{
-            backgroundColor: 'var(--bg-card)',
-            borderRadius: '16px',
-            border: '1px solid var(--border-color)',
-            boxShadow: 'var(--shadow-sm)',
-            overflow: 'hidden',
-          }}
-        >
-          <div
-            style={{
-              padding: '20px 24px',
-              borderBottom: '1px solid var(--border-color)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-            }}
-          >
-            <div>
-              <h2 style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text-main)', margin: 0 }}>
-                {t('tenantSettings.identityCardTitle')}
-              </h2>
-              <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '2px 0 0 0' }}>
-                {t('tenantSettings.identityCardDesc')}
-              </p>
-            </div>
-            <Tooltip content={t('tenantSettings.readOnlyNotice')} position="left">
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '4px 10px',
-                  borderRadius: '20px',
-                  backgroundColor: 'var(--bg-surface-muted)',
-                  color: 'var(--text-muted)',
-                  fontSize: '11px',
-                  fontWeight: 600,
-                  cursor: 'default',
-                }}
-              >
-                <Lock size={12} />
-                <span>Read-Only</span>
-              </div>
-            </Tooltip>
-          </div>
-
-          <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '20px' }}>
-              {/* Organization Name (Read-Only) */}
-              <div>
-                <label
-                  style={{
-                    display: 'block',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    color: 'var(--text-muted)',
-                    marginBottom: '6px',
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.04em',
-                  }}
-                >
-                  {t('tenantSettings.tenantName')}
-                </label>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    backgroundColor: 'var(--bg-input)',
-                    borderRadius: '10px',
-                    border: '1px solid var(--border-color)',
-                    padding: '10px 14px',
-                    gap: '10px',
-                    opacity: 0.9,
-                  }}
-                >
-                  <Building2 size={16} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
-                  <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-main)', flex: 1 }}>
-                    {tenantName}
-                  </span>
-                  <Lock size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
-                </div>
-                <p style={{ fontSize: '11px', color: 'var(--text-subtle)', marginTop: '4px', margin: '4px 0 0 0' }}>
-                  {t('tenantSettings.tenantNameHelp')}
-                </p>
-              </div>
-
-              {/* Subdomain Slug (Read-Only) */}
-              <div>
-                <label
-                  style={{
-                    display: 'block',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    color: 'var(--text-muted)',
-                    marginBottom: '6px',
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.04em',
-                  }}
-                >
-                  {t('tenantSettings.subdomain')}
-                </label>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    backgroundColor: 'var(--bg-input)',
-                    borderRadius: '10px',
-                    border: '1px solid var(--border-color)',
-                    padding: '10px 14px',
-                    gap: '10px',
-                    opacity: 0.9,
-                  }}
-                >
-                  <Globe size={16} style={{ color: 'var(--primary-600)', flexShrink: 0 }} />
-                  <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--primary-600)', flex: 1 }}>
-                    {tenantSlug}
-                  </span>
-                  <Lock size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
-                </div>
-                <p style={{ fontSize: '11px', color: 'var(--text-subtle)', marginTop: '4px', margin: '4px 0 0 0' }}>
-                  {t('tenantSettings.subdomainHelp')}
-                </p>
-              </div>
-            </div>
-
-            {/* Access URL */}
-            <div>
-              <label
-                style={{
-                  display: 'block',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  color: 'var(--text-muted)',
-                  marginBottom: '6px',
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.04em',
-                }}
-              >
-                {t('tenantSettings.accessUrl')}
+        <div className="p-5 sm:p-6 flex flex-col gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Current / Preview Logo Box */}
+            <div className="flex flex-col gap-2.5">
+              <label className="font-label text-label-sm font-semibold text-light-on-surface-variant uppercase tracking-wider">
+                {t('tenantSettings.currentLogo')}
               </label>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  backgroundColor: 'var(--bg-input)',
-                  borderRadius: '10px',
-                  border: '1px solid var(--border-color)',
-                  padding: '8px 12px 8px 14px',
-                  gap: '10px',
-                }}
-              >
-                <span
-                  style={{
-                    fontSize: '13px',
-                    fontFamily: 'monospace',
-                    color: 'var(--text-main)',
-                    flex: 1,
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {accessUrl}
-                </span>
-                <Tooltip content={copied ? t('tenantSettings.urlCopied') : t('tenantSettings.copyUrl')} position="top">
-                  <button
-                    onClick={handleCopyUrl}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '6px 12px',
-                      borderRadius: '8px',
-                      border: '1px solid var(--border-color)',
-                      backgroundColor: copied ? 'var(--badge-success-bg)' : 'var(--bg-card)',
-                      color: copied ? 'var(--badge-success-text)' : 'var(--text-main)',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      transition: 'all 0.2s ease',
-                    }}
-                  >
-                    {copied ? <Check size={14} /> : <Copy size={14} />}
-                    <span>{copied ? 'Copied' : t('tenantSettings.copyUrl')}</span>
-                  </button>
-                </Tooltip>
+
+              <div className="w-full h-[188px] rounded-xl border border-hairline-border bg-light-surface-container-low flex flex-col items-center justify-center p-4 relative overflow-hidden">
+                {displayLogo ? (
+                  <div className="flex flex-col items-center justify-center gap-3 w-full h-full">
+                    <img
+                      src={displayLogo}
+                      alt={tenantName}
+                      className="max-w-[160px] max-h-[104px] object-contain rounded-lg drop-shadow-sm"
+                    />
+                    {previewUrl && (
+                      <StageBadge variant="blue" size="sm">
+                        {t('tenantSettings.newPreviewBadge', 'New Preview (Unsaved)')}
+                      </StageBadge>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center gap-2.5 text-center">
+                    <div className="w-14 h-14 rounded-xl bg-light-primary text-light-on-primary shadow-bento flex items-center justify-center font-headline text-headline-md font-bold">
+                      {tenantName.charAt(0).toUpperCase()}
+                    </div>
+                    <span className="font-body text-body-sm text-light-on-surface-variant max-w-[220px]">
+                      {t('tenantSettings.noLogo')}
+                    </span>
+                  </div>
+                )}
               </div>
+
+              {currentLogoUrl && !previewUrl && (
+                <div className="flex flex-col sm:flex-row gap-2.5 mt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="ui-btn-secondary flex-1 justify-center min-h-[40px]"
+                  >
+                    <AppIcon name="cloud_upload" size="sm" />
+                    <span>{t('tenantSettings.changeBtn')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowRemoveModal(true)}
+                    className="ui-btn-secondary justify-center min-h-[40px] border-stage-rose-border bg-stage-rose-bg text-stage-rose-text hover:bg-stage-rose-bg/80"
+                  >
+                    <AppIcon name="delete" size="sm" />
+                    <span>{t('tenantSettings.removeBtn')}</span>
+                  </button>
+                </div>
+              )}
             </div>
 
-            {/* Read-Only Notice Box */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'flex-start',
-                gap: '10px',
-                padding: '12px 16px',
-                borderRadius: '10px',
-                backgroundColor: 'rgba(6, 182, 212, 0.08)',
-                border: '1px solid rgba(6, 182, 212, 0.2)',
-                color: 'var(--text-main)',
-                fontSize: '12px',
-                lineHeight: 1.45,
-              }}
-            >
-              <Info size={16} style={{ color: '#06b6d4', flexShrink: 0, marginTop: '2px' }} />
-              <span>{t('tenantSettings.readOnlyNotice')}</span>
+            {/* Upload Drag and Drop Zone */}
+            <div className="flex flex-col gap-2.5">
+              <label className="font-label text-label-sm font-semibold text-light-on-surface-variant uppercase tracking-wider">
+                {t('tenantSettings.uploadLogoTitle')}
+              </label>
+
+              <input
+                type="file"
+                ref={fileInputRef}
+                onChange={handleFileChange}
+                accept="image/png,image/jpeg,image/jpg,image/svg+xml,image/webp"
+                className="hidden"
+              />
+
+              <button
+                type="button"
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+                onClick={() => fileInputRef.current?.click()}
+                className={`w-full h-[188px] rounded-xl border-2 border-dashed flex flex-col items-center justify-center p-5 text-center gap-2.5 transition-all duration-state-change ease-state-change cursor-pointer ${
+                  dragOver
+                    ? 'border-light-primary bg-stage-blue-bg/60'
+                    : 'border-hairline-border bg-light-surface-container-low hover:border-light-primary/50 hover:bg-slate-well'
+                }`}
+              >
+                <div className="ui-action-well-blue w-11 h-11 rounded-full flex items-center justify-center shrink-0">
+                  <AppIcon name="cloud_upload" size="lg" />
+                </div>
+                <div className="min-w-0 max-w-full">
+                  <div className="font-body text-body-md font-semibold text-light-on-surface truncate px-2">
+                    {selectedFile ? selectedFile.name : t('tenantSettings.dropzoneText')}
+                  </div>
+                  <div className="font-label text-label-sm text-light-on-surface-variant mt-1">
+                    {t('tenantSettings.supportedFormats', { maxSize: 10 })}
+                  </div>
+                </div>
+              </button>
+
+              {selectedFile && (
+                <div className="flex flex-col sm:flex-row gap-2.5 mt-0.5">
+                  <button
+                    type="button"
+                    onClick={handleUploadLogo}
+                    disabled={uploading}
+                    className="ui-btn-primary flex-1 justify-center min-h-[42px]"
+                  >
+                    <AppIcon name="check" size="sm" />
+                    <span>{uploading ? t('tenantSettings.saving') : t('tenantSettings.uploadBtn')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedFile(null);
+                      setPreviewUrl(null);
+                    }}
+                    disabled={uploading}
+                    className="ui-btn-secondary justify-center min-h-[42px]"
+                  >
+                    {t('common.cancel')}
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>
-      </div>
+      </BentoCard>
+
+      {/* 2. Regional & Localization Preferences Card */}
+      <BentoCard padding="none">
+        <div className="px-5 py-4 border-b border-hairline-border flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-headline text-title-md font-bold text-light-on-surface m-0">
+              {t('tenantSettings.regionalCardTitle')}
+            </h2>
+            <p className="font-body text-body-sm text-light-on-surface-variant m-0 mt-0.5">
+              {t('tenantSettings.regionalCardDesc')}
+            </p>
+          </div>
+          <Tooltip content={t('tenantSettings.regionalTooltip', 'Operational Timezone & Billing Currency')} position="bottom">
+            <span>
+              <StageBadge variant="blue" size="md">
+                <AppIcon name="schedule" size="xs" />
+                <span>{t('tenantSettings.regionalBadge', 'Timezone & Currency')}</span>
+              </StageBadge>
+            </span>
+          </Tooltip>
+        </div>
+
+        <div className="p-5 sm:p-6 flex flex-col gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {/* Organization Timezone */}
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-sm font-semibold text-light-on-surface-variant uppercase tracking-wider">
+                {t('tenantSettings.timezoneLabel')}
+              </label>
+              <SearchableSelect
+                value={selectedTimezone}
+                onChange={setSelectedTimezone}
+                options={timezoneOptions}
+                placeholder={t('tenantSettings.timezoneLabel')}
+                searchPlaceholder={t('common.search')}
+              />
+              <p className="font-body text-label-sm text-light-on-surface-variant m-0">
+                {t('tenantSettings.timezoneHelp')}
+              </p>
+            </div>
+
+            {/* Default Currency */}
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-sm font-semibold text-light-on-surface-variant uppercase tracking-wider">
+                {t('tenantSettings.currencyLabel')}
+              </label>
+              <SearchableSelect
+                value={selectedCurrency}
+                onChange={setSelectedCurrency}
+                options={currencyOptions}
+                placeholder={t('tenantSettings.currencyLabel')}
+                searchPlaceholder={t('common.search')}
+              />
+              <p className="font-body text-label-sm text-light-on-surface-variant m-0">
+                {t('tenantSettings.currencyHelp')}
+              </p>
+            </div>
+
+            {/* Calendar Date Format */}
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-sm font-semibold text-light-on-surface-variant uppercase tracking-wider">
+                {t('tenantSettings.dateFormatLabel')}
+              </label>
+              <SearchableSelect
+                value={selectedDateFormat}
+                onChange={setSelectedDateFormat}
+                options={dateFormatOptions}
+                placeholder={t('tenantSettings.dateFormatLabel')}
+                searchPlaceholder={t('common.search')}
+              />
+              <p className="font-body text-label-sm text-light-on-surface-variant m-0">
+                {t('tenantSettings.dateFormatHelp')}
+              </p>
+            </div>
+          </div>
+
+          {/* Live Localization Preview Box */}
+          <div className="rounded-xl border border-hairline-border bg-light-surface-container-low p-4 flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <AppIcon name="auto_awesome" size="sm" className="text-light-primary" />
+                <span className="font-label text-label-md font-bold text-light-on-surface">
+                  {t('tenantSettings.previewBadge')}
+                </span>
+              </div>
+              <span className="font-mono text-label-sm text-light-on-surface-variant">
+                {selectedTimezone}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="p-3 rounded-lg bg-light-surface border border-hairline-border">
+                <div className="font-label text-label-sm text-light-on-surface-variant mb-0.5">
+                  {t('tenantSettings.previewTime')}
+                </div>
+                <div className="font-mono text-title-md font-bold text-light-primary tabular-nums">
+                  {formatTime(currentTime, { timeZone: selectedTimezone, locale: i18n.language })}
+                </div>
+              </div>
+
+              <div className="p-3 rounded-lg bg-light-surface border border-hairline-border">
+                <div className="font-label text-label-sm text-light-on-surface-variant mb-0.5">
+                  {t('tenantSettings.previewDate')}
+                </div>
+                <div className="font-mono text-title-md font-bold text-light-on-surface tabular-nums">
+                  {formatDate(currentTime, {
+                    timeZone: selectedTimezone,
+                    locale: i18n.language,
+                    format: 'medium',
+                  })}
+                </div>
+              </div>
+
+              <div className="p-3 rounded-lg bg-light-surface border border-hairline-border">
+                <div className="font-label text-label-sm text-light-on-surface-variant mb-0.5">
+                  {t('tenantSettings.previewCurrency')}
+                </div>
+                <div className="font-mono text-title-md font-bold text-stage-emerald-text tabular-nums">
+                  {formatCurrency(1250.5, selectedCurrency, i18n.language)}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={handleSaveRegional}
+              disabled={savingRegional}
+              className="ui-btn-primary w-full sm:w-auto justify-center min-h-[42px]"
+            >
+              <AppIcon name="save" size="md" />
+              <span>{savingRegional ? t('common.loading') : t('tenantSettings.saveRegionalBtn')}</span>
+            </button>
+          </div>
+        </div>
+      </BentoCard>
+
+      {/* 3. Organization Identity Card (Read-Only) */}
+      <BentoCard padding="none">
+        <div className="px-5 py-4 border-b border-hairline-border flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-headline text-title-md font-bold text-light-on-surface m-0">
+              {t('tenantSettings.identityCardTitle')}
+            </h2>
+            <p className="font-body text-body-sm text-light-on-surface-variant m-0 mt-0.5">
+              {t('tenantSettings.identityCardDesc')}
+            </p>
+          </div>
+          <Tooltip content={t('tenantSettings.readOnlyNotice')} position="left">
+            <span>
+              <StageBadge variant="slate" size="md">
+                <AppIcon name="lock" size="xs" />
+                <span>{t('tenantSettings.readOnlyBadge', 'Read-Only')}</span>
+              </StageBadge>
+            </span>
+          </Tooltip>
+        </div>
+
+        <div className="p-5 sm:p-6 flex flex-col gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Organization Name (Read-Only) */}
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-sm font-semibold text-light-on-surface-variant uppercase tracking-wider">
+                {t('tenantSettings.tenantName')}
+              </label>
+              <div className="flex items-center gap-2.5 bg-light-surface-container-low rounded-lg border border-hairline-border px-3.5 py-2.5 min-h-[44px]">
+                <AppIcon name="apartment" size="md" className="text-light-on-surface-variant shrink-0" />
+                <span className="font-body text-body-md font-semibold text-light-on-surface flex-1 truncate">
+                  {tenantName}
+                </span>
+                <AppIcon name="lock" size="sm" className="text-light-on-surface-variant shrink-0" />
+              </div>
+              <p className="font-body text-label-sm text-light-on-surface-variant m-0">
+                {t('tenantSettings.tenantNameHelp')}
+              </p>
+            </div>
+
+            {/* Subdomain Slug (Read-Only) */}
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-sm font-semibold text-light-on-surface-variant uppercase tracking-wider">
+                {t('tenantSettings.subdomain')}
+              </label>
+              <div className="flex items-center gap-2.5 bg-light-surface-container-low rounded-lg border border-hairline-border px-3.5 py-2.5 min-h-[44px]">
+                <AppIcon name="language" size="md" className="text-light-primary shrink-0" />
+                <span className="font-mono text-body-md font-bold text-light-primary flex-1 truncate">
+                  {tenantSlug}
+                </span>
+                <AppIcon name="lock" size="sm" className="text-light-on-surface-variant shrink-0" />
+              </div>
+              <p className="font-body text-label-sm text-light-on-surface-variant m-0">
+                {t('tenantSettings.subdomainHelp')}
+              </p>
+            </div>
+          </div>
+
+          {/* Access URL */}
+          <div className="flex flex-col gap-1.5">
+            <label className="font-label text-label-sm font-semibold text-light-on-surface-variant uppercase tracking-wider">
+              {t('tenantSettings.accessUrl')}
+            </label>
+            <div className="flex items-center gap-2.5 bg-light-surface-container-low rounded-lg border border-hairline-border pl-3.5 pr-2 py-1.5 min-h-[46px]">
+              <span className="font-mono text-body-sm text-light-on-surface flex-1 truncate">
+                {accessUrl}
+              </span>
+              <Tooltip content={copied ? t('tenantSettings.urlCopied') : t('tenantSettings.copyUrl')} position="top">
+                <button
+                  type="button"
+                  onClick={handleCopyUrl}
+                  className={`ui-btn-secondary !min-h-[36px] !px-3 !py-1.5 shrink-0 ${
+                    copied
+                      ? '!bg-stage-emerald-bg !border-stage-emerald-border !text-stage-emerald-text'
+                      : ''
+                  }`}
+                >
+                  <AppIcon name={copied ? 'check' : 'content_copy'} size="sm" />
+                  <span>{copied ? t('common.copied', 'Copied') : t('tenantSettings.copyUrl')}</span>
+                </button>
+              </Tooltip>
+            </div>
+          </div>
+
+          <AlertBanner variant="info" message={t('tenantSettings.readOnlyNotice')} />
+        </div>
+      </BentoCard>
 
       {/* Remove Logo Confirmation Modal */}
-      {showRemoveModal && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.5)',
-            backdropFilter: 'blur(4px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000,
-            padding: '16px',
-          }}
-        >
-          <div
-            style={{
-              backgroundColor: 'var(--bg-card)',
-              borderRadius: '16px',
-              maxWidth: '440px',
-              width: '100%',
-              padding: '24px',
-              boxShadow: 'var(--shadow-xl)',
-              border: '1px solid var(--border-color)',
-              animation: 'modalSlideIn 0.2s ease-out forwards',
-            }}
-          >
-            <div
-              style={{
-                width: '44px',
-                height: '44px',
-                borderRadius: '12px',
-                backgroundColor: 'rgba(244, 63, 94, 0.12)',
-                color: 'var(--rose-500)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginBottom: '16px',
-              }}
+      <ModalShell
+        isOpen={showRemoveModal}
+        onClose={() => !removing && setShowRemoveModal(false)}
+        title={t('tenantSettings.removeConfirmTitle')}
+        icon={<AppIcon name="warning" size="md" />}
+        iconVariant="danger"
+        size="sm"
+        disableClose={removing}
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 w-full">
+            <button
+              type="button"
+              onClick={() => setShowRemoveModal(false)}
+              disabled={removing}
+              className="ui-btn-secondary w-full sm:w-auto justify-center min-h-[42px]"
             >
-              <AlertCircle size={24} />
-            </div>
-
-            <h3 style={{ fontSize: '17px', fontWeight: 800, color: 'var(--text-main)', margin: '0 0 8px 0' }}>
-              {t('tenantSettings.removeConfirmTitle')}
-            </h3>
-            <p style={{ fontSize: '13px', color: 'var(--text-muted)', lineHeight: 1.5, margin: '0 0 20px 0' }}>
-              {t('tenantSettings.removeConfirmMsg')}
-            </p>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button
-                onClick={() => setShowRemoveModal(false)}
-                disabled={removing}
-                style={{
-                  padding: '9px 16px',
-                  borderRadius: '8px',
-                  border: '1px solid var(--border-color)',
-                  backgroundColor: 'var(--bg-card)',
-                  color: 'var(--text-main)',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                {t('common.cancel')}
-              </button>
-              <button
-                onClick={handleRemoveLogo}
-                disabled={removing}
-                style={{
-                  padding: '9px 16px',
-                  borderRadius: '8px',
-                  border: 'none',
-                  backgroundColor: 'var(--rose-500)',
-                  color: '#ffffff',
-                  fontSize: '13px',
-                  fontWeight: 700,
-                  cursor: removing ? 'not-allowed' : 'pointer',
-                  opacity: removing ? 0.7 : 1,
-                }}
-              >
-                {removing ? t('common.loading') : t('tenantSettings.removeConfirmBtn')}
-              </button>
-            </div>
+              {t('common.cancel')}
+            </button>
+            <button
+              type="button"
+              onClick={handleRemoveLogo}
+              disabled={removing}
+              className="ui-btn-danger w-full sm:w-auto justify-center min-h-[42px]"
+            >
+              {removing ? t('common.loading') : t('tenantSettings.removeConfirmBtn')}
+            </button>
           </div>
-        </div>
-      )}
+        }
+      >
+        <p className="font-body text-body-md text-light-on-surface-variant m-0 leading-relaxed">
+          {t('tenantSettings.removeConfirmMsg')}
+        </p>
+      </ModalShell>
     </div>
   );
 };

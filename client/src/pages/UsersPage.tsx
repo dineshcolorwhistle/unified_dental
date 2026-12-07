@@ -1,23 +1,20 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import api from '../services/api';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../core/context/AuthContext';
 import { useToast } from '../core/context/ToastContext';
-import { Pagination } from '../components/common/Pagination';
 import { Tooltip } from '../components/common/Tooltip';
 import { DeleteConfirmationModal } from '../components/common/DeleteConfirmationModal';
+import { SearchableSelect, SearchableSelectOption } from '../components/common/SearchableSelect';
 import { getApiErrorMessage } from '../core/utils/apiError';
 import {
-  Users,
-  Plus,
-  Search,
-  Mail,
-  Phone,
-  Shield,
-  Building,
-  CheckCircle2,
-  Trash2,
-} from 'lucide-react';
+  AppIcon,
+  PageHeader,
+  TableFilterBar,
+  DataTableShell,
+  StageBadge,
+  ModalShell,
+} from '../components/ui';
 
 const PROTECTED_DELETE_ROLES = new Set([
   'lab-admin',
@@ -26,16 +23,29 @@ const PROTECTED_DELETE_ROLES = new Set([
   'clinic-staff',
 ]);
 
+const COUNTRY_DIALING_CODES: SearchableSelectOption[] = [
+  { value: '+52', label: '+52' },
+  { value: '+1', label: '+1' },
+  { value: '+51', label: '+51' },
+  { value: '+34', label: '+34' },
+  { value: '+57', label: '+57' },
+  { value: '+54', label: '+54' },
+  { value: '+56', label: '+56' },
+  { value: '+44', label: '+44' },
+];
+
 export const UsersPage: React.FC = () => {
   const { t } = useTranslation();
   const { user, isTenantAdmin } = useAuth();
   const { toast } = useToast();
+
   const [users, setUsers] = useState<any[]>([]);
   const [roles, setRoles] = useState<any[]>([]);
   const [branches, setBranches] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [showModal, setShowModal] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [deletingUser, setDeletingUser] = useState<any | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
 
@@ -48,14 +58,15 @@ export const UsersPage: React.FC = () => {
   const [formData, setFormData] = useState({
     name: '',
     email: '',
-    phone: '',
+    phoneCountryCode: '+52',
+    phoneNumber: '',
     password: '',
     roleId: '',
     branchId: '',
     moduleKeys: ['CLINIC', 'LAB'],
   });
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     try {
       setLoading(true);
       const [usersRes, rolesRes, branchesRes] = await Promise.allSettled([
@@ -72,32 +83,74 @@ export const UsersPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [search]);
 
   useEffect(() => {
     loadData();
-  }, [user?.activeTenant?.id, search]);
+  }, [user?.activeTenant?.id, loadData]);
 
   const totalPages = Math.max(1, Math.ceil(users.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
   const paginatedUsers = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
+    const start = (safePage - 1) * pageSize;
     return users.slice(start, start + pageSize);
-  }, [users, currentPage, pageSize]);
+  }, [users, safePage, pageSize]);
 
   useEffect(() => {
     setCurrentPage(1);
   }, [search]);
 
+  const roleOptions: SearchableSelectOption[] = useMemo(
+    () => [
+      { value: '', label: t('users.selectRoleDefault', 'Select Role (Default: Staff)') },
+      ...roles.map((r) => ({
+        value: r.id,
+        label: r.moduleKey ? `${r.name} (${r.moduleKey})` : r.name,
+      })),
+    ],
+    [roles, t],
+  );
+
+  const branchOptions: SearchableSelectOption[] = useMemo(
+    () => [
+      { value: '', label: t('common.defaultBranch', 'Default Branch') },
+      ...branches.map((b) => ({
+        value: b.id,
+        label: b.name,
+      })),
+    ],
+    [branches, t],
+  );
+
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await api.post('/users', formData);
-      toast.success(`User "${formData.name}" created and invited successfully`, 'User Created');
+      setSubmitting(true);
+      const phone = formData.phoneNumber.trim()
+        ? `${formData.phoneCountryCode} ${formData.phoneNumber.trim()}`
+        : '';
+      await api.post('/users', {
+        name: formData.name,
+        email: formData.email,
+        phone,
+        password: formData.password,
+        roleId: formData.roleId,
+        branchId: formData.branchId,
+        moduleKeys: formData.moduleKeys,
+      });
+      toast.success(
+        t('users.toastCreated', {
+          name: formData.name,
+          defaultValue: `User "${formData.name}" created and invited successfully`,
+        }),
+        t('users.toastCreatedTitle', 'User Created'),
+      );
       setShowModal(false);
       setFormData({
         name: '',
         email: '',
-        phone: '',
+        phoneCountryCode: '+52',
+        phoneNumber: '',
         password: '',
         roleId: '',
         branchId: '',
@@ -105,7 +158,12 @@ export const UsersPage: React.FC = () => {
       });
       loadData();
     } catch (err: any) {
-      toast.error(getApiErrorMessage(err, 'Failed to create/invite user'), 'User Creation Failed');
+      toast.error(
+        getApiErrorMessage(err, t('users.toastCreateFailed', 'Failed to create/invite user')),
+        t('users.toastCreateFailedTitle', 'User Creation Failed'),
+      );
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -119,7 +177,7 @@ export const UsersPage: React.FC = () => {
           name: deletingUser.name || deletingUser.email,
           defaultValue: `User "${deletingUser.name || deletingUser.email}" removed from organization`,
         }),
-        'User Removed'
+        t('users.toastRemovedTitle', 'User Removed'),
       );
       setDeletingUser(null);
       loadData();
@@ -128,335 +186,452 @@ export const UsersPage: React.FC = () => {
     }
   };
 
+  const isProtectedRole = (u: any) =>
+    Boolean(
+      u.userRoles?.some(
+        (ur: any) =>
+          ur.role?.slug && PROTECTED_DELETE_ROLES.has(String(ur.role.slug).toLowerCase()),
+      ),
+    );
+
   return (
-    <div>
-      {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
-        <div>
-          <h1 style={{ fontSize: '24px', color: 'var(--text-heading)' }}>{t('users.title')}</h1>
-          <p style={{ color: 'var(--text-muted)', fontSize: '13px', marginTop: '2px' }}>{t('users.subtitle')}</p>
-        </div>
-        <button onClick={() => setShowModal(true)} className="btn btn-primary">
-          <Plus size={16} /> {t('users.createBtn')}
-        </button>
-      </div>
+    <div className="flex flex-col gap-5 pb-8">
+      <PageHeader
+        title={t('users.title')}
+        subtitle={t('users.subtitle')}
+        leadingIcon={<AppIcon name="group" size="lg" />}
+        badge={{
+          label: String(users.length),
+          variant: 'blue',
+        }}
+        onRefresh={loadData}
+        refreshing={loading}
+        actions={
+          <button
+            type="button"
+            onClick={() => setShowModal(true)}
+            className="ui-btn-primary w-full sm:w-auto justify-center min-h-[42px]"
+          >
+            <AppIcon name="add" size="md" />
+            <span>{t('users.createBtn')}</span>
+          </button>
+        }
+      />
 
-      {/* Search Bar */}
-      <div className="card" style={{ padding: '14px 20px', marginBottom: '20px', display: 'flex', gap: '12px', alignItems: 'center' }}>
-        <Search size={16} style={{ color: 'var(--text-subtle)' }} />
-        <input
-          type="text"
-          className="form-input"
-          placeholder={t('common.search')}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          style={{ border: 'none', boxShadow: 'none', padding: '4px' }}
-        />
-      </div>
+      <TableFilterBar
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder={t('common.search')}
+      />
 
-      {/* Users Table */}
-      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-        <div className="table-responsive">
-          <table className="ud-table" style={{ width: '100%', textAlign: 'left', borderCollapse: 'collapse', tableLayout: 'auto' }}>
-            <thead>
-              <tr style={{ borderBottom: '1px solid var(--border-color)', backgroundColor: 'var(--bg-surface-hover)' }}>
-                <th style={{ padding: '10px 12px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('users.name')}</th>
-                <th style={{ padding: '10px 12px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('users.email')}</th>
-                <th style={{ padding: '10px 12px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('users.roles')}</th>
-                <th style={{ padding: '10px 12px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('users.branch')}</th>
-                <th style={{ padding: '10px 12px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('users.modules')}</th>
-                <th style={{ padding: '10px 12px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('users.status')}</th>
-                {canDeleteUser && (
-                  <th style={{ padding: '10px 12px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', textAlign: 'right' }}>
-                    {t('common.actions', { defaultValue: 'Actions' })}
-                  </th>
-                )}
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={canDeleteUser ? 7 : 6} style={{ textAlign: 'center', padding: '40px', color: 'var(--primary-600)' }}>
-                    {t('common.loading')}
-                  </td>
-                </tr>
-              ) : paginatedUsers.length === 0 ? (
-                <tr>
-                  <td colSpan={canDeleteUser ? 7 : 6} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-                    No users found in this organization.
-                  </td>
-                </tr>
-              ) : (
-                paginatedUsers.map((u) => {
-                  const assignedRoles = u.userRoles?.map((ur: any) => ur.role?.name).join(', ') || 'Staff';
-                  const assignedBranches = u.userBranches?.map((ub: any) => ub.branch?.name).join(', ') || 'All';
-                  const modules = u.moduleAccess?.filter((ma: any) => ma.isActive).map((ma: any) => ma.moduleKey) || [];
+      <DataTableShell
+        loading={loading}
+        isEmpty={paginatedUsers.length === 0}
+        emptyState={{
+          icon: 'group',
+          title: t('users.emptyTitle', 'No users found in this organization.'),
+        }}
+        pagination={{
+          currentPage: safePage,
+          totalPages,
+          totalItems: users.length,
+          pageSize,
+          pageSizeOptions: [10, 25, 50, 100],
+          onPageChange: setCurrentPage,
+          onPageSizeChange: (sz) => {
+            setPageSize(sz);
+            setCurrentPage(1);
+          },
+        }}
+        mobileCards={paginatedUsers.map((u) => {
+          const assignedRoles = u.userRoles?.map((ur: any) => ur.role?.name).join(', ') || 'Staff';
+          const assignedBranches =
+            u.userBranches?.map((ub: any) => ub.branch?.name).join(', ') ||
+            t('common.all', 'All');
+          const modules =
+            u.moduleAccess?.filter((ma: any) => ma.isActive).map((ma: any) => ma.moduleKey) || [];
 
-                  return (
-                    <tr key={u.id} style={{ borderBottom: '1px solid var(--border-subtle)' }} className="table-row-hover">
-                      <td style={{ padding: '10px 12px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                          <div
-                            style={{
-                              width: '32px',
-                              height: '32px',
-                              borderRadius: '50%',
-                              backgroundColor: 'var(--primary-700)',
-                              color: '#ffffff',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              fontSize: '13px',
-                              fontWeight: 700,
-                            }}
-                          >
-                            {u.name?.charAt(0).toUpperCase()}
-                          </div>
-                          <div>
-                            <div style={{ fontWeight: 600, color: 'var(--text-main)', fontSize: '13.5px' }}>{u.name}</div>
-                            {u.phone && <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{u.phone}</div>}
-                          </div>
-                        </div>
-                      </td>
-                      <td style={{ padding: '10px 12px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: 'var(--text-main)' }}>
-                          <Mail size={13} style={{ color: 'var(--text-subtle)' }} /> {u.email}
-                        </div>
-                      </td>
-                      <td style={{ padding: '10px 12px' }}>
-                        <span className="badge badge-primary" style={{ fontSize: '11px' }}>
-                          <Shield size={11} /> {assignedRoles}
-                        </span>
-                      </td>
-                      <td style={{ padding: '10px 12px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: 'var(--text-main)' }}>
-                          <Building size={13} style={{ color: 'var(--text-subtle)' }} /> {assignedBranches}
-                        </div>
-                      </td>
-                      <td style={{ padding: '10px 12px' }}>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                          {modules.map((m: string) => (
-                            <span key={m} className="badge badge-info" style={{ fontSize: '10px' }}>
-                              {m}
-                            </span>
-                          ))}
-                        </div>
-                      </td>
-                      <td style={{ padding: '10px 12px' }}>
-                        <span className={`badge ${u.status === 'ACTIVE' ? 'badge-success' : 'badge-warning'}`}>
-                          {u.status}
-                        </span>
-                      </td>
-                      {canDeleteUser && (
-                        <td style={{ padding: '10px 12px', textAlign: 'right' }}>
-                          {u.memberships?.[0]?.isOwner ? (
-                            <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>
-                              {t('users.ownerBadge', { defaultValue: 'Owner' })}
-                            </span>
-                          ) : u.id === user?.id ? (
-                            <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>
-                              {t('users.youBadge', { defaultValue: 'You' })}
-                            </span>
-                          ) : u.userRoles?.some(
-                              (ur: any) =>
-                                ur.role?.slug &&
-                                PROTECTED_DELETE_ROLES.has(String(ur.role.slug).toLowerCase()),
-                            ) ? (
-                            <Tooltip
-                              content={t('users.protectedRoleDeleteTooltip')}
-                              style={{ cursor: 'not-allowed' }}
-                            >
-                              <button
-                                type="button"
-                                disabled
-                                aria-disabled="true"
-                                className="btn btn-secondary btn-sm"
-                                aria-label={t('users.protectedRoleDeleteTooltip')}
-                                style={{
-                                  padding: '5px 8px',
-                                  color: 'var(--text-subtle)',
-                                  borderColor: 'var(--border-color)',
-                                  opacity: 0.45,
-                                  pointerEvents: 'none',
-                                }}
-                              >
-                                <Trash2 size={13} />
-                              </button>
-                            </Tooltip>
-                          ) : (
-                            <Tooltip content={t('users.removeBtn')}>
-                              <button
-                                type="button"
-                                onClick={() => setDeletingUser(u)}
-                                className="btn btn-secondary btn-sm"
-                                aria-label={t('users.removeBtn')}
-                                style={{
-                                  padding: '5px 8px',
-                                  color: '#ef4444',
-                                  borderColor: 'rgba(239, 68, 68, 0.25)',
-                                }}
-                              >
-                                <Trash2 size={13} />
-                              </button>
-                            </Tooltip>
-                          )}
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })
+          return (
+            <div key={u.id} className="p-4 flex flex-col gap-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center font-headline font-bold text-body-md shrink-0">
+                    {u.name?.charAt(0).toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-headline font-bold text-title-md text-light-on-surface truncate">
+                      {u.name}
+                    </div>
+                    {u.phone && (
+                      <div className="font-mono text-label-sm text-light-on-surface-variant">
+                        {u.phone}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <StageBadge variant={u.status === 'ACTIVE' ? 'emerald' : 'amber'} showDot size="sm">
+                  {String(u.status || 'ACTIVE')}
+                </StageBadge>
+              </div>
+
+              <div className="flex flex-col gap-1.5 text-body-sm text-light-on-surface-variant">
+                <div className="flex items-center gap-2">
+                  <AppIcon name="mail" size="sm" className="shrink-0" />
+                  <span className="truncate">{u.email}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <AppIcon name="apartment" size="sm" className="shrink-0" />
+                  <span className="truncate">{assignedBranches}</span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <StageBadge variant="blue" size="sm">
+                  <AppIcon name="shield" size="xs" />
+                  <span>{assignedRoles}</span>
+                </StageBadge>
+                {modules.map((m: string) => (
+                  <StageBadge key={m} variant="violet" size="sm" mono>
+                    {m}
+                  </StageBadge>
+                ))}
+              </div>
+
+              {canDeleteUser && (
+                <div className="pt-2.5 border-t border-hairline-border flex items-center justify-end">
+                  {u.memberships?.[0]?.isOwner ? (
+                    <StageBadge variant="slate" size="sm">
+                      {t('users.ownerBadge', { defaultValue: 'Owner' })}
+                    </StageBadge>
+                  ) : u.id === user?.id ? (
+                    <StageBadge variant="slate" size="sm">
+                      {t('users.youBadge', { defaultValue: 'You' })}
+                    </StageBadge>
+                  ) : isProtectedRole(u) ? (
+                    <Tooltip content={t('users.protectedRoleDeleteTooltip')}>
+                      <button
+                        type="button"
+                        disabled
+                        aria-disabled="true"
+                        aria-label={t('users.protectedRoleDeleteTooltip')}
+                        className="ui-btn-icon !w-10 !h-10 opacity-45 cursor-not-allowed"
+                      >
+                        <AppIcon name="delete" size="md" />
+                      </button>
+                    </Tooltip>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setDeletingUser(u)}
+                      aria-label={t('users.removeBtn')}
+                      className="ui-btn-secondary !min-h-[38px] !px-3 !py-1.5 text-light-error border-stage-rose-border hover:bg-stage-rose-bg"
+                    >
+                      <AppIcon name="delete" size="sm" />
+                      <span>{t('common.remove', 'Remove')}</span>
+                    </button>
+                  )}
+                </div>
               )}
-            </tbody>
-          </table>
-        </div>
+            </div>
+          );
+        })}
+      >
+        <table className="w-full min-w-[860px] border-collapse text-left text-body-sm">
+          <thead>
+            <tr className="bg-slate-well border-b border-hairline-border">
+              <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                {t('users.name')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                {t('users.email')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                {t('users.roles')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                {t('users.branch')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                {t('users.modules')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                {t('users.status')}
+              </th>
+              {canDeleteUser && (
+                <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant text-right">
+                  {t('common.actions', { defaultValue: 'Actions' })}
+                </th>
+              )}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-hairline-border">
+            {paginatedUsers.map((u) => {
+              const assignedRoles = u.userRoles?.map((ur: any) => ur.role?.name).join(', ') || 'Staff';
+              const assignedBranches =
+                u.userBranches?.map((ub: any) => ub.branch?.name).join(', ') ||
+                t('common.all', 'All');
+              const modules =
+                u.moduleAccess?.filter((ma: any) => ma.isActive).map((ma: any) => ma.moduleKey) || [];
 
-        {/* Global Pagination */}
-        <Pagination
-          currentPage={currentPage}
-          totalPages={totalPages}
-          totalItems={users.length}
-          pageSize={pageSize}
-          pageSizeOptions={[5, 10, 20, 50]}
-          onPageChange={setCurrentPage}
-          onPageSizeChange={setPageSize}
-        />
-      </div>
+              return (
+                <tr key={u.id} className="hover:bg-light-surface-container-low transition-colors">
+                  <td className="px-4 py-3.5 align-middle">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center font-headline text-label-md font-bold shrink-0">
+                        {u.name?.charAt(0).toUpperCase()}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-semibold text-body-md text-light-on-surface">
+                          {u.name}
+                        </div>
+                        {u.phone && (
+                          <div className="font-mono text-label-sm text-light-on-surface-variant">
+                            {u.phone}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </td>
+
+                  <td className="px-4 py-3.5 align-middle">
+                    <div className="flex items-center gap-1.5 text-light-on-surface">
+                      <AppIcon name="mail" size="xs" className="text-light-on-surface-variant shrink-0" />
+                      <span>{u.email}</span>
+                    </div>
+                  </td>
+
+                  <td className="px-4 py-3.5 align-middle">
+                    <StageBadge variant="blue" size="sm">
+                      <AppIcon name="shield" size="xs" />
+                      <span>{assignedRoles}</span>
+                    </StageBadge>
+                  </td>
+
+                  <td className="px-4 py-3.5 align-middle">
+                    <div className="flex items-center gap-1.5 text-light-on-surface">
+                      <AppIcon name="apartment" size="xs" className="text-light-on-surface-variant shrink-0" />
+                      <span>{assignedBranches}</span>
+                    </div>
+                  </td>
+
+                  <td className="px-4 py-3.5 align-middle">
+                    <div className="flex flex-wrap gap-1">
+                      {modules.map((m: string) => (
+                        <StageBadge key={m} variant="violet" size="sm" mono>
+                          {m}
+                        </StageBadge>
+                      ))}
+                    </div>
+                  </td>
+
+                  <td className="px-4 py-3.5 align-middle">
+                    <StageBadge variant={u.status === 'ACTIVE' ? 'emerald' : 'amber'} showDot size="sm">
+                      {String(u.status || 'ACTIVE')}
+                    </StageBadge>
+                  </td>
+
+                  {canDeleteUser && (
+                    <td className="px-4 py-3.5 align-middle text-right">
+                      {u.memberships?.[0]?.isOwner ? (
+                        <span className="font-label text-label-sm font-semibold text-light-on-surface-variant">
+                          {t('users.ownerBadge', { defaultValue: 'Owner' })}
+                        </span>
+                      ) : u.id === user?.id ? (
+                        <span className="font-label text-label-sm font-semibold text-light-on-surface-variant">
+                          {t('users.youBadge', { defaultValue: 'You' })}
+                        </span>
+                      ) : isProtectedRole(u) ? (
+                        <Tooltip content={t('users.protectedRoleDeleteTooltip')}>
+                          <button
+                            type="button"
+                            disabled
+                            aria-disabled="true"
+                            aria-label={t('users.protectedRoleDeleteTooltip')}
+                            className="ui-btn-icon !w-9 !h-9 opacity-45 cursor-not-allowed"
+                          >
+                            <AppIcon name="delete" size="sm" />
+                          </button>
+                        </Tooltip>
+                      ) : (
+                        <Tooltip content={t('users.removeBtn')}>
+                          <button
+                            type="button"
+                            onClick={() => setDeletingUser(u)}
+                            aria-label={t('users.removeBtn')}
+                            className="ui-btn-icon !w-9 !h-9 text-light-error hover:bg-stage-rose-bg hover:border-stage-rose-border"
+                          >
+                            <AppIcon name="delete" size="sm" />
+                          </button>
+                        </Tooltip>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </DataTableShell>
 
       {/* Invite User Modal */}
-      {showModal && (
-        <div className="modal-overlay">
-          <div className="modal-content">
-            <div className="modal-header">
-              <h3 style={{ fontSize: '16px' }}>{t('users.modalTitle')}</h3>
-              <button onClick={() => setShowModal(false)} className="btn-secondary btn-sm">✕</button>
-            </div>
-            <form onSubmit={handleCreateUser}>
-              <div className="modal-body">
-                <div className="form-group">
-                  <label className="form-label">{t('users.name')}</label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    required
-                    placeholder="e.g. Dr. Sarah Jenkins"
-                    value={formData.name}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">{t('users.email')}</label>
-                  <input
-                    type="email"
-                    className="form-input"
-                    required
-                    placeholder="sarah@organization.com"
-                    value={formData.email}
-                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  />
-                </div>
-
-                <div className="rg-2" style={{ gap: '12px' }}>
-                  <div className="form-group">
-                    <label className="form-label">{t('users.phone')}</label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      placeholder="+1-555-0155"
-                      value={formData.phone}
-                      onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label">Initial Password</label>
-                    <input
-                      type="password"
-                      className="form-input"
-                      placeholder="Welcome@123456"
-                      value={formData.password}
-                      onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                    />
-                  </div>
-                </div>
-
-                <div className="rg-2" style={{ gap: '12px' }}>
-                  <div className="form-group">
-                    <label className="form-label">Assign Role</label>
-                    <select
-                      className="form-select"
-                      value={formData.roleId}
-                      onChange={(e) => setFormData({ ...formData, roleId: e.target.value })}
-                    >
-                      <option value="">Select Role (Default: Staff)</option>
-                      {roles.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.name} {r.moduleKey ? `(${r.moduleKey})` : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label">Assign Branch</label>
-                    <select
-                      className="form-select"
-                      value={formData.branchId}
-                      onChange={(e) => setFormData({ ...formData, branchId: e.target.value })}
-                    >
-                      <option value="">Default Branch</option>
-                      {branches.map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {b.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Module Access</label>
-                  <div style={{ display: 'flex', gap: '16px', marginTop: '4px' }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
-                      <input
-                        type="checkbox"
-                        checked={formData.moduleKeys.includes('CLINIC')}
-                        onChange={(e) => {
-                          const next = e.target.checked
-                            ? [...formData.moduleKeys, 'CLINIC']
-                            : formData.moduleKeys.filter((m) => m !== 'CLINIC');
-                          setFormData({ ...formData, moduleKeys: next });
-                        }}
-                      />
-                      Clinic Access
-                    </label>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
-                      <input
-                        type="checkbox"
-                        checked={formData.moduleKeys.includes('LAB')}
-                        onChange={(e) => {
-                          const next = e.target.checked
-                            ? [...formData.moduleKeys, 'LAB']
-                            : formData.moduleKeys.filter((m) => m !== 'LAB');
-                          setFormData({ ...formData, moduleKeys: next });
-                        }}
-                      />
-                      Lab Access
-                    </label>
-                  </div>
-                </div>
-              </div>
-              <div className="modal-footer">
-                <button type="button" onClick={() => setShowModal(false)} className="btn btn-secondary">
-                  {t('common.cancel')}
-                </button>
-                <button type="submit" className="btn btn-primary">
-                  {t('users.createBtn')}
-                </button>
-              </div>
-            </form>
+      <ModalShell
+        isOpen={showModal}
+        onClose={() => !submitting && setShowModal(false)}
+        title={t('users.modalTitle')}
+        icon={<AppIcon name="person_add" size="md" />}
+        iconVariant="blue"
+        size="lg"
+        disableClose={submitting}
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 w-full">
+            <button
+              type="button"
+              onClick={() => setShowModal(false)}
+              disabled={submitting}
+              className="ui-btn-secondary w-full sm:w-auto justify-center min-h-[42px]"
+            >
+              {t('common.cancel')}
+            </button>
+            <button
+              type="submit"
+              form="invite-user-form"
+              disabled={submitting}
+              className="ui-btn-primary w-full sm:w-auto justify-center min-h-[42px]"
+            >
+              {submitting ? t('common.loading') : t('users.createBtn')}
+            </button>
           </div>
-        </div>
-      )}
+        }
+      >
+        <form id="invite-user-form" onSubmit={handleCreateUser} className="flex flex-col gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-md font-semibold text-light-on-surface">
+                {t('users.name')} <span className="text-light-error">*</span>
+              </label>
+              <input
+                type="text"
+                className="ui-input min-h-[42px]"
+                required
+                placeholder="e.g. Dr. Sarah Jenkins"
+                value={formData.name}
+                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-md font-semibold text-light-on-surface">
+                {t('users.email')} <span className="text-light-error">*</span>
+              </label>
+              <input
+                type="email"
+                className="ui-input min-h-[42px]"
+                required
+                placeholder="sarah@organization.com"
+                value={formData.email}
+                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-md font-semibold text-light-on-surface">
+                {t('users.phone')}
+              </label>
+              <div className="grid grid-cols-[90px_1fr] gap-2">
+                <SearchableSelect
+                  compact
+                  options={COUNTRY_DIALING_CODES}
+                  value={formData.phoneCountryCode}
+                  onChange={(val) => setFormData({ ...formData, phoneCountryCode: val })}
+                />
+                <input
+                  type="tel"
+                  className="ui-input min-h-[42px] font-mono"
+                  placeholder="55 1234 5678"
+                  value={formData.phoneNumber}
+                  onChange={(e) => setFormData({ ...formData, phoneNumber: e.target.value })}
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-md font-semibold text-light-on-surface">
+                {t('users.initialPassword', 'Initial Password')}
+              </label>
+              <input
+                type="password"
+                className="ui-input min-h-[42px]"
+                placeholder="Welcome@123456"
+                value={formData.password}
+                onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-md font-semibold text-light-on-surface">
+                {t('users.assignRoleLabel', 'Assign Role')}
+              </label>
+              <SearchableSelect
+                options={roleOptions}
+                value={formData.roleId}
+                onChange={(val) => setFormData({ ...formData, roleId: val })}
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-md font-semibold text-light-on-surface">
+                {t('users.assignBranchLabel', 'Assign Branch')}
+              </label>
+              <SearchableSelect
+                options={branchOptions}
+                value={formData.branchId}
+                onChange={(val) => setFormData({ ...formData, branchId: val })}
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <label className="font-label text-label-md font-semibold text-light-on-surface">
+              {t('users.modules')}
+            </label>
+            <div className="flex flex-wrap gap-4 p-3 rounded-lg bg-light-surface-container-low border border-hairline-border">
+              <label className="inline-flex items-center gap-2 font-body text-body-sm text-light-on-surface cursor-pointer min-h-[36px]">
+                <input
+                  type="checkbox"
+                  className="ui-checkbox"
+                  checked={formData.moduleKeys.includes('CLINIC')}
+                  onChange={(e) => {
+                    const next = e.target.checked
+                      ? [...formData.moduleKeys, 'CLINIC']
+                      : formData.moduleKeys.filter((m) => m !== 'CLINIC');
+                    setFormData({ ...formData, moduleKeys: next });
+                  }}
+                />
+                <span>{t('users.clinicAccessLabel', 'Clinic Access')}</span>
+              </label>
+
+              <label className="inline-flex items-center gap-2 font-body text-body-sm text-light-on-surface cursor-pointer min-h-[36px]">
+                <input
+                  type="checkbox"
+                  className="ui-checkbox"
+                  checked={formData.moduleKeys.includes('LAB')}
+                  onChange={(e) => {
+                    const next = e.target.checked
+                      ? [...formData.moduleKeys, 'LAB']
+                      : formData.moduleKeys.filter((m) => m !== 'LAB');
+                    setFormData({ ...formData, moduleKeys: next });
+                  }}
+                />
+                <span>{t('users.labAccessLabel', 'Lab Access')}</span>
+              </label>
+            </div>
+          </div>
+        </form>
+      </ModalShell>
 
       {/* Delete User Confirmation Modal */}
       <DeleteConfirmationModal

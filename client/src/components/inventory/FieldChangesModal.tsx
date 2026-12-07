@@ -1,8 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { X, History } from 'lucide-react';
-import { Tooltip } from '../common/Tooltip';
 import { formatDateTime } from '../../core/utils/dateUtils';
+import { AppIcon, ModalShell, StageBadge, EmptyState } from '../ui';
 import { InventoryItem } from './ViewInventoryItemModal';
 import { InventoryActivityRecord } from './InventoryActivityModal';
 
@@ -27,10 +26,10 @@ export const FieldChangesModal: React.FC<FieldChangesModalProps> = ({
   const userName = activity.user?.name || t('common.systemUser', 'System / Unknown');
   const changes = activity.changes || {};
   const changeEntries = Object.entries(changes).filter(
-    ([_, diff]) => diff && (diff.old !== undefined || diff.new !== undefined) && diff.old !== diff.new
+    ([, diff]) =>
+      diff && (diff.old !== undefined || diff.new !== undefined) && diff.old !== diff.new,
   );
 
-  // Stock movement value calculation
   const stockMovement =
     activity.quantityChanged !== null && activity.quantityChanged !== undefined
       ? Number(activity.quantityChanged) > 0
@@ -38,7 +37,6 @@ export const FieldChangesModal: React.FC<FieldChangesModalProps> = ({
         : `${activity.quantityChanged}`
       : null;
 
-  // Field label mapping
   const getFieldLabel = (field: string) => {
     switch (field) {
       case 'quantity':
@@ -79,325 +77,174 @@ export const FieldChangesModal: React.FC<FieldChangesModalProps> = ({
   };
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        backgroundColor: 'rgba(0, 0, 0, 0.55)',
-        backdropFilter: 'blur(2px)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        zIndex: 1070,
-        padding: '16px',
-      }}
-      onClick={onClose}
-    >
-      <div
-        className="card"
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          width: '100%',
-          maxWidth: '620px',
-          maxHeight: '90vh',
-          display: 'flex',
-          flexDirection: 'column',
-          padding: 0,
-          overflow: 'hidden',
-          borderRadius: '16px',
-          border: '1px solid var(--border-color)',
-          backgroundColor: 'var(--bg-modal, var(--bg-card))',
-          boxShadow: '0 20px 40px rgba(0, 0, 0, 0.25)',
-        }}
-      >
-        {/* Header */}
-        <div
-          style={{
-            padding: '18px 24px',
-            borderBottom: '1px solid var(--border-color)',
-            display: 'flex',
-            alignItems: 'flex-start',
-            justifyContent: 'space-between',
-            gap: '12px',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <div
-              style={{
-                width: '40px',
-                height: '40px',
-                borderRadius: '10px',
-                backgroundColor: 'var(--badge-primary-bg, #eff6ff)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--primary-600, #2563eb)',
-                flexShrink: 0,
-              }}
-            >
-              <History size={20} />
-            </div>
-            <div>
-              <h2 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-heading)', margin: 0 }}>
-                {t('inventory.modals.fieldChangesTitle', 'Field Changes & Details')}
-              </h2>
-              <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '3px 0 0 0' }}>
-                {item.name} ({item.sku})
-              </p>
-            </div>
-          </div>
-
-          <Tooltip content={t('common.close', 'Close')}>
-            <button
-              type="button"
-              onClick={onClose}
-              className="btn-icon"
-              style={{
-                width: '32px',
-                height: '32px',
-                borderRadius: '8px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                border: '1px solid var(--border-color)',
-                backgroundColor: 'var(--bg-card)',
-                color: 'var(--text-muted)',
-                cursor: 'pointer',
-              }}
-            >
-              <X size={18} />
-            </button>
-          </Tooltip>
-        </div>
-
-        {/* Content Body */}
-        <div
-          style={{
-            padding: '24px',
-            overflowY: 'auto',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '20px',
-          }}
-        >
-          {/* Activity Summary Info Card */}
-          <div
-            style={{
-              padding: '16px 20px',
-              borderRadius: '12px',
-              border: '1px solid var(--border-color)',
-              backgroundColor: 'var(--bg-surface, #f8fafc)',
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(125px, 1fr))',
-              gap: '16px',
-            }}
-          >
-            <div>
-              <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                {t('inventory.fields.action', 'Action')}
-              </div>
-              <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-heading)', marginTop: '4px' }}>
-                {activity.action}
-              </div>
-            </div>
-
-            <div>
-              <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                {t('inventory.fields.performedBy', 'Performed By')}
-              </div>
-              <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-heading)', marginTop: '4px' }}>
-                {userName}
-              </div>
-            </div>
-
-            <div>
-              <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                {t('inventory.fields.dateTime', 'Date & Time')}
-              </div>
-              <div style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--text-heading)', marginTop: '4px' }}>
-                {formatDateTime(activity.createdAt, { locale })}
-              </div>
-            </div>
-
-            <div>
-              <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                {t('inventory.fields.stockMovement', 'Stock Movement')}
-              </div>
-              <div
-                style={{
-                  fontSize: '14px',
-                  fontWeight: 700,
-                  marginTop: '4px',
-                  color: stockMovement
-                    ? Number(activity.quantityChanged) > 0
-                      ? 'var(--badge-success-text, #059669)'
-                      : 'var(--badge-danger-text, #dc2626)'
-                    : 'var(--text-muted)',
-                }}
-              >
-                {stockMovement || '—'}
-              </div>
-            </div>
-          </div>
-
-          {/* Adjustment Reason / Notes */}
-          {activity.reason && (
-            <div
-              style={{
-                padding: '12px 16px',
-                borderRadius: '10px',
-                border: '1px solid var(--border-color)',
-                backgroundColor: 'var(--bg-surface, #f8fafc)',
-                fontSize: '13px',
-                lineHeight: 1.45,
-              }}
-            >
-              <span style={{ fontWeight: 700, color: 'var(--text-heading)', marginRight: '6px' }}>
-                {t('inventory.fields.reasonOrNotes', 'Reason')}:
-              </span>
-              <span style={{ color: 'var(--text-main)' }}>{activity.reason}</span>
-            </div>
-          )}
-
-          {/* Modified Fields Section */}
-          <div>
-            <h3 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-heading)', margin: '0 0 12px 0' }}>
-              {t('inventory.modals.modifiedFields', 'Modified Fields')}
-            </h3>
-
-            {changeEntries.length === 0 ? (
-              <div
-                style={{
-                  padding: '24px',
-                  borderRadius: '10px',
-                  border: '1px solid var(--border-color)',
-                  backgroundColor: 'var(--bg-surface)',
-                  textAlign: 'center',
-                  color: 'var(--text-muted)',
-                  fontSize: '13px',
-                }}
-              >
-                {t('inventory.modals.noFieldChanges', 'No field modifications recorded for this activity.')}
-              </div>
-            ) : (
-              <div
-                style={{
-                  borderRadius: '10px',
-                  border: '1px solid var(--border-color)',
-                  overflow: 'hidden',
-                }}
-              >
-                <div style={{ overflowX: 'auto' }}>
-                  <table
-                    style={{
-                      width: '100%',
-                      borderCollapse: 'collapse',
-                      fontSize: '13px',
-                      textAlign: 'left',
-                    }}
-                  >
-                    <thead>
-                      <tr
-                        style={{
-                          backgroundColor: 'var(--bg-surface, #f8fafc)',
-                          borderBottom: '1px solid var(--border-color)',
-                        }}
-                      >
-                        <th
-                          style={{
-                            padding: '10px 16px',
-                            fontSize: '11.5px',
-                            fontWeight: 700,
-                            color: 'var(--text-muted)',
-                            textTransform: 'uppercase',
-                            letterSpacing: '0.04em',
-                            width: '40%',
-                          }}
-                        >
-                          {t('inventory.fields.field', 'Field')}
-                        </th>
-                        <th
-                          style={{
-                            padding: '10px 16px',
-                            fontSize: '11.5px',
-                            fontWeight: 700,
-                            color: 'var(--text-muted)',
-                            textTransform: 'uppercase',
-                            letterSpacing: '0.04em',
-                            width: '30%',
-                          }}
-                        >
-                          {t('inventory.fields.previousValue', 'Previous Value')}
-                        </th>
-                        <th
-                          style={{
-                            padding: '10px 16px',
-                            fontSize: '11.5px',
-                            fontWeight: 700,
-                            color: 'var(--text-muted)',
-                            textTransform: 'uppercase',
-                            letterSpacing: '0.04em',
-                            width: '30%',
-                          }}
-                        >
-                          {t('inventory.fields.updatedValue', 'Updated Value')}
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {changeEntries.map(([fieldKey, diff], idx) => (
-                        <tr
-                          key={fieldKey}
-                          style={{
-                            borderBottom: idx < changeEntries.length - 1 ? '1px solid var(--border-color)' : 'none',
-                            backgroundColor: 'var(--bg-card)',
-                          }}
-                        >
-                          <td style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--text-heading)' }}>
-                            {getFieldLabel(fieldKey)}
-                          </td>
-                          <td style={{ padding: '12px 16px', color: '#dc2626', fontWeight: 600 }}>
-                            {formatFieldValue(diff?.old)}
-                          </td>
-                          <td style={{ padding: '12px 16px', color: '#059669', fontWeight: 600 }}>
-                            {formatFieldValue(diff?.new)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Footer */}
-        <div
-          style={{
-            padding: '14px 24px',
-            borderTop: '1px solid var(--border-color)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'flex-end',
-            backgroundColor: 'var(--bg-modal, var(--bg-card))',
-          }}
-        >
+    <ModalShell
+      isOpen={Boolean(isOpen && activity && item)}
+      onClose={onClose}
+      title={t('inventory.modals.fieldChangesTitle', 'Field Changes & Details')}
+      subtitle={`${item.name} (${item.sku})`}
+      icon={<AppIcon name="history" size="md" />}
+      iconVariant="blue"
+      size="lg"
+      zIndex={1070}
+      footer={
+        <div className="flex justify-end w-full">
           <button
             type="button"
             onClick={onClose}
-            className="btn btn-secondary"
-            style={{
-              padding: '8px 24px',
-              fontSize: '13px',
-              fontWeight: 600,
-              borderRadius: '8px',
-            }}
+            className="ui-btn-secondary w-full sm:w-auto justify-center min-h-[42px]"
           >
             {t('common.close', 'Close')}
           </button>
         </div>
+      }
+    >
+      <div className="flex flex-col gap-5">
+        {/* Activity Summary Info Card */}
+        <div className="p-4 rounded-xl border border-hairline-border bg-light-surface-container-low grid grid-cols-2 sm:grid-cols-4 gap-4">
+          <div>
+            <div className="font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+              {t('inventory.fields.action', 'Action')}
+            </div>
+            <div className="mt-1.5">
+              <StageBadge variant="blue" size="sm">
+                {activity.action}
+              </StageBadge>
+            </div>
+          </div>
+
+          <div>
+            <div className="font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+              {t('inventory.fields.performedBy', 'Performed By')}
+            </div>
+            <div className="font-body text-body-md font-bold text-light-on-surface mt-1 truncate">
+              {userName}
+            </div>
+          </div>
+
+          <div>
+            <div className="font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+              {t('inventory.fields.dateTime', 'Date & Time')}
+            </div>
+            <div className="font-mono text-label-md font-semibold text-light-on-surface mt-1">
+              {formatDateTime(activity.createdAt, { locale })}
+            </div>
+          </div>
+
+          <div>
+            <div className="font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+              {t('inventory.fields.stockMovement', 'Stock Movement')}
+            </div>
+            <div
+              className={`font-mono text-title-md font-bold mt-1 tabular-nums ${
+                stockMovement
+                  ? Number(activity.quantityChanged) > 0
+                    ? 'text-stage-emerald-text'
+                    : 'text-stage-rose-text'
+                  : 'text-light-on-surface-variant'
+              }`}
+            >
+              {stockMovement || '—'}
+            </div>
+          </div>
+        </div>
+
+        {/* Adjustment Reason / Notes */}
+        {activity.reason && (
+          <div className="px-4 py-3 rounded-lg border border-hairline-border bg-light-surface-container-low text-body-sm leading-relaxed">
+            <span className="font-bold text-light-on-surface mr-1.5">
+              {t('inventory.fields.reasonOrNotes', 'Reason')}:
+            </span>
+            <span className="text-light-on-surface-variant">{activity.reason}</span>
+          </div>
+        )}
+
+        {/* Modified Fields Section */}
+        <div className="flex flex-col gap-3">
+          <h3 className="font-headline text-title-md font-bold text-light-on-surface m-0">
+            {t('inventory.modals.modifiedFields', 'Modified Fields')}
+          </h3>
+
+          {changeEntries.length === 0 ? (
+            <div className="rounded-lg border border-hairline-border bg-light-surface-container-low p-4">
+              <EmptyState
+                icon="history"
+                title={t(
+                  'inventory.modals.noFieldChanges',
+                  'No field modifications recorded for this activity.',
+                )}
+              />
+            </div>
+          ) : (
+            <>
+              {/* Mobile stacked change cards */}
+              <div className="flex flex-col gap-2.5 md:hidden">
+                {changeEntries.map(([fieldKey, diff]) => (
+                  <div
+                    key={fieldKey}
+                    className="p-3 rounded-lg border border-hairline-border bg-light-surface-container-low flex flex-col gap-2"
+                  >
+                    <div className="font-label text-label-md font-bold text-light-on-surface">
+                      {getFieldLabel(fieldKey)}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-body-sm">
+                      <div className="p-2 rounded bg-stage-rose-bg border border-stage-rose-border">
+                        <div className="font-label text-[10px] uppercase tracking-wider text-stage-rose-text/80 mb-0.5">
+                          {t('inventory.fields.previousValue', 'Previous Value')}
+                        </div>
+                        <div className="font-mono font-semibold text-stage-rose-text break-words">
+                          {formatFieldValue(diff?.old)}
+                        </div>
+                      </div>
+                      <div className="p-2 rounded bg-stage-emerald-bg border border-stage-emerald-border">
+                        <div className="font-label text-[10px] uppercase tracking-wider text-stage-emerald-text/80 mb-0.5">
+                          {t('inventory.fields.updatedValue', 'Updated Value')}
+                        </div>
+                        <div className="font-mono font-semibold text-stage-emerald-text break-words">
+                          {formatFieldValue(diff?.new)}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop table */}
+              <div className="hidden md:block rounded-lg border border-hairline-border overflow-x-auto">
+                <table className="w-full border-collapse text-left text-body-sm">
+                  <thead>
+                    <tr className="bg-slate-well border-b border-hairline-border">
+                      <th className="px-4 py-2.5 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant w-[40%]">
+                        {t('inventory.fields.field', 'Field')}
+                      </th>
+                      <th className="px-4 py-2.5 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant w-[30%]">
+                        {t('inventory.fields.previousValue', 'Previous Value')}
+                      </th>
+                      <th className="px-4 py-2.5 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant w-[30%]">
+                        {t('inventory.fields.updatedValue', 'Updated Value')}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-hairline-border">
+                    {changeEntries.map(([fieldKey, diff]) => (
+                      <tr key={fieldKey} className="bg-light-surface">
+                        <td className="px-4 py-3 font-semibold text-light-on-surface">
+                          {getFieldLabel(fieldKey)}
+                        </td>
+                        <td className="px-4 py-3 font-mono font-semibold text-stage-rose-text">
+                          {formatFieldValue(diff?.old)}
+                        </td>
+                        <td className="px-4 py-3 font-mono font-semibold text-stage-emerald-text">
+                          {formatFieldValue(diff?.new)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

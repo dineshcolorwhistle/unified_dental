@@ -4,29 +4,31 @@ import { useTranslation } from 'react-i18next';
 import { useToast } from '../core/context/ToastContext';
 import { formatDate, formatDateTime } from '../core/utils/dateUtils';
 import {
-  Layers,
   Plus,
-  Search,
-  CheckCircle2,
-  XCircle,
   Edit2,
   Trash2,
-  Check,
-  X,
-  Sparkles,
-  ToggleLeft,
-  ToggleRight,
-  ShieldCheck,
-  AlertCircle,
-  PackageCheck,
-  Zap,
   Eye,
   Building2,
   Stethoscope,
-  Sliders,
+  Save,
 } from 'lucide-react';
 import { ClinicTypesTab } from '../components/clinic/ClinicTypesTab';
 import { Tooltip } from '../components/common/Tooltip';
+import { DeleteConfirmationModal } from '../components/common/DeleteConfirmationModal';
+import { Pagination } from '../components/common/Pagination';
+import {
+  PageHeader,
+  SegmentedTabs,
+  KpiStatCard,
+  TableFilterBar,
+  BentoCard,
+  StageBadge,
+  ModalShell,
+  EmptyState,
+  AlertBanner,
+  AppIcon,
+} from '../components/ui';
+import type { StageFilterOption } from '../components/ui';
 
 export interface SystemModule {
   id: string;
@@ -40,6 +42,9 @@ export interface SystemModule {
   updatedAt: string;
 }
 
+type ModuleTab = 'system' | 'clinicTypes';
+type ModuleStatusFilter = 'ALL' | 'ENABLED' | 'DISABLED';
+
 function nameToCode(name: string): string {
   return name
     .toUpperCase()
@@ -52,10 +57,16 @@ function nameToCode(name: string): string {
 export const ModulesPage: React.FC = () => {
   const { t, i18n } = useTranslation();
   const { toast } = useToast();
-  const [activeTab, setActiveTab] = useState<'system' | 'clinicTypes'>('system');
+
+  const [activeTab, setActiveTab] = useState<ModuleTab>('system');
   const [modules, setModules] = useState<SystemModule[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<ModuleStatusFilter>('ALL');
+
+  // Pagination State (Rule 11)
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // View Details Modal State
   const [viewingModule, setViewingModule] = useState<SystemModule | null>(null);
@@ -185,986 +196,648 @@ export const ModulesPage: React.FC = () => {
     }
   };
 
-  const filteredModules = useMemo(() => {
-    return modules.filter(
-      (m) =>
-        m.name.toLowerCase().includes(search.toLowerCase()) ||
-        m.code.toLowerCase().includes(search.toLowerCase()) ||
-        (m.description && m.description.toLowerCase().includes(search.toLowerCase())),
-    );
-  }, [modules, search]);
-
-  const activeCount = modules.filter((m) => m.isEnabled).length;
+  const activeCount = useMemo(() => modules.filter((m) => m.isEnabled).length, [modules]);
   const disabledCount = modules.length - activeCount;
 
+  const filteredModules = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return modules.filter((m) => {
+      if (statusFilter === 'ENABLED' && !m.isEnabled) return false;
+      if (statusFilter === 'DISABLED' && m.isEnabled) return false;
+      if (!q) return true;
+      return (
+        m.name.toLowerCase().includes(q) ||
+        m.code.toLowerCase().includes(q) ||
+        (m.description && m.description.toLowerCase().includes(q))
+      );
+    });
+  }, [modules, search, statusFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredModules.length / pageSize));
+  const paginatedModules = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredModules.slice(start, start + pageSize);
+  }, [filteredModules, currentPage, pageSize]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, statusFilter]);
+
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [currentPage, totalPages]);
+
+  const stageFilterOptions: StageFilterOption<ModuleStatusFilter>[] = [
+    { key: 'ALL', label: t('common.all', 'All'), count: modules.length },
+    { key: 'ENABLED', label: t('common.statusActive', 'Active'), count: activeCount },
+    { key: 'DISABLED', label: t('common.statusInactive', 'Inactive'), count: disabledCount },
+  ];
+
+  // Delete block computations
+  const hasTenants = (deletingModule?.tenantCount || 0) > 0;
+  const hasClinicTypes =
+    deletingModule?.code === 'CLINIC' && (deletingModule?.clinicTypesCount || 0) > 0;
+  const isDeleteBlocked = hasTenants || hasClinicTypes;
+
+  const deleteDependencies = useMemo(() => {
+    if (!deletingModule || !isDeleteBlocked) return undefined;
+    const deps: { label: string; count: number }[] = [];
+    if ((deletingModule.tenantCount || 0) > 0) {
+      deps.push({
+        label: t('tenants.title', 'Organizations'),
+        count: deletingModule.tenantCount || 0,
+      });
+    }
+    if (deletingModule.code === 'CLINIC' && (deletingModule.clinicTypesCount || 0) > 0) {
+      deps.push({
+        label: t('modules.clinicTypesTab', 'Clinic Types'),
+        count: deletingModule.clinicTypesCount || 0,
+      });
+    }
+    return deps.length > 0 ? deps : undefined;
+  }, [deletingModule, isDeleteBlocked, t]);
+
   return (
-    <div>
+    <div className="flex flex-col gap-5">
       {/* Page Header */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          marginBottom: '24px',
-          flexWrap: 'wrap',
-          gap: '16px',
-        }}
-      >
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-            <div
-              style={{
-                width: '32px',
-                height: '32px',
-                borderRadius: '8px',
-                backgroundColor: 'var(--badge-primary-bg)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--primary-600)',
-              }}
+      <PageHeader
+        leadingIcon={<AppIcon name="extension" size="xl" />}
+        title={t('modules.title')}
+        subtitle={t('modules.subtitle')}
+        actions={
+          activeTab === 'system' ? (
+            <button
+              type="button"
+              onClick={handleOpenCreateModal}
+              className="ui-btn-primary inline-flex items-center gap-2 min-h-[42px] px-4 text-sm font-semibold w-full sm:w-auto justify-center"
             >
-              <Layers size={18} />
-            </div>
-            <h1 style={{ fontSize: '24px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
-              {t('modules.title')}
-            </h1>
-          </div>
-          <p style={{ color: 'var(--text-muted)', fontSize: '14px', margin: '4px 0 0 0' }}>
-            {t('modules.subtitle')}
-          </p>
-        </div>
+              <Plus size={16} />
+              <span>{t('modules.createBtn')}</span>
+            </button>
+          ) : undefined
+        }
+      />
 
-        {activeTab === 'system' && (
-          <button
-            onClick={handleOpenCreateModal}
-            className="btn btn-primary"
-            style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 18px', borderRadius: '10px' }}
-          >
-            <Plus size={18} />
-            <span>{t('modules.createBtn')}</span>
-          </button>
-        )}
-      </div>
-
-      {/* Option A: Top Tabs (System Modules vs Clinic Specializations) */}
-      <div
-        style={{
-          display: 'flex',
-          gap: '8px',
-          borderBottom: '1px solid var(--border-color)',
-          marginBottom: '24px',
-        }}
-      >
-        <button
-          type="button"
-          onClick={() => setActiveTab('system')}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '10px 18px',
-            border: 'none',
-            background: 'none',
-            borderBottom: activeTab === 'system' ? '2px solid var(--primary-600)' : '2px solid transparent',
-            color: activeTab === 'system' ? 'var(--primary-600)' : 'var(--text-muted)',
-            fontWeight: activeTab === 'system' ? 800 : 500,
-            fontSize: '14px',
-            cursor: 'pointer',
-            transition: 'all 0.15s ease',
-          }}
-        >
-          <Layers size={17} />
-          <span>{t('modules.systemModulesTab', 'System Modules')}</span>
-          <span
-            style={{
-              fontSize: '11px',
-              padding: '1px 7px',
-              borderRadius: '10px',
-              backgroundColor: activeTab === 'system' ? 'var(--badge-primary-bg)' : 'var(--bg-surface-hover)',
-              color: activeTab === 'system' ? 'var(--primary-600)' : 'var(--text-muted)',
-              fontWeight: 700,
-            }}
-          >
-            {modules.length}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('clinicTypes')}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '10px 18px',
-            border: 'none',
-            background: 'none',
-            borderBottom: activeTab === 'clinicTypes' ? '2px solid var(--primary-600)' : '2px solid transparent',
-            color: activeTab === 'clinicTypes' ? 'var(--primary-600)' : 'var(--text-muted)',
-            fontWeight: activeTab === 'clinicTypes' ? 800 : 500,
-            fontSize: '14px',
-            cursor: 'pointer',
-            transition: 'all 0.15s ease',
-          }}
-        >
-          <Stethoscope size={17} />
-          <span>{t('modules.clinicTypesTab', 'Clinic Types & Configurable Menus')}</span>
-          <span
-            style={{
-              fontSize: '10px',
-              padding: '1px 7px',
-              borderRadius: '6px',
-              backgroundColor: 'var(--badge-success-bg)',
-              color: 'var(--badge-success-text)',
-              fontWeight: 800,
-              textTransform: 'uppercase',
-            }}
-          >
-            {t('modules.menusBadge', '{{count}} Menus', { count: 8 })}
-          </span>
-        </button>
+      {/* Top Segmented Tabs: System Modules vs Clinic Specializations */}
+      <div className="flex flex-wrap items-center gap-3">
+        <SegmentedTabs<ModuleTab>
+          value={activeTab}
+          onChange={setActiveTab}
+          items={[
+            {
+              key: 'system',
+              label: t('modules.systemModulesTab', 'System Modules'),
+              icon: <AppIcon name="extension" size="sm" />,
+              count: modules.length,
+              countVariant: 'blue',
+            },
+            {
+              key: 'clinicTypes',
+              label: t('modules.clinicTypesTab', 'Clinic Types & Configurable Menus'),
+              icon: <AppIcon name="stethoscope" size="sm" />,
+              count: 8,
+              countVariant: 'emerald',
+            },
+          ]}
+        />
       </div>
 
       {activeTab === 'clinicTypes' ? (
         <ClinicTypesTab />
       ) : (
         <>
-          {/* Stats Cards */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-          gap: '16px',
-          marginBottom: '24px',
-        }}
-      >
-        <div className="card" style={{ padding: '20px', display: 'flex', alignItems: 'center', gap: '16px' }}>
-          <div
-            style={{
-              width: '44px',
-              height: '44px',
-              borderRadius: '12px',
-              backgroundColor: 'var(--badge-success-bg)',
-              color: 'var(--badge-success-text)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <PackageCheck size={22} />
+          {/* KPI Stat Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <KpiStatCard
+              label={t('modules.totalModules')}
+              value={modules.length}
+              variant="blue"
+              icon={<AppIcon name="inventory_2" size={20} />}
+            />
+            <KpiStatCard
+              label={t('modules.activeModules')}
+              value={activeCount}
+              variant="emerald"
+              icon={<AppIcon name="bolt" size={20} />}
+            />
+            <KpiStatCard
+              label={t('modules.disabledModules')}
+              value={disabledCount}
+              variant="rose"
+              icon={<AppIcon name="cancel" size={20} />}
+            />
           </div>
-          <div>
-            <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-              {t('modules.totalModules')}
-            </div>
-            <div style={{ fontSize: '24px', fontWeight: 800, color: 'var(--text-main)', marginTop: '2px' }}>
-              {modules.length}
-            </div>
-          </div>
-        </div>
 
-        <div className="card" style={{ padding: '20px', display: 'flex', alignItems: 'center', gap: '16px' }}>
-          <div
-            style={{
-              width: '44px',
-              height: '44px',
-              borderRadius: '12px',
-              backgroundColor: 'var(--badge-info-bg)',
-              color: 'var(--badge-info-text)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Zap size={22} />
-          </div>
-          <div>
-            <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-              {t('modules.activeModules')}
-            </div>
-            <div style={{ fontSize: '24px', fontWeight: 800, color: 'var(--sky-500)', marginTop: '2px' }}>
-              {activeCount}
-            </div>
-          </div>
-        </div>
-
-        <div className="card" style={{ padding: '20px', display: 'flex', alignItems: 'center', gap: '16px' }}>
-          <div
-            style={{
-              width: '44px',
-              height: '44px',
-              borderRadius: '12px',
-              backgroundColor: 'var(--badge-danger-bg)',
-              color: 'var(--badge-danger-text)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <XCircle size={22} />
-          </div>
-          <div>
-            <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-              {t('modules.disabledModules')}
-            </div>
-            <div style={{ fontSize: '24px', fontWeight: 800, color: 'var(--text-muted)', marginTop: '2px' }}>
-              {disabledCount}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Filter and Search Bar */}
-      <div
-        className="card"
-        style={{
-          padding: '14px 20px',
-          marginBottom: '20px',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-        }}
-      >
-        <div style={{ position: 'relative', width: '100%', maxWidth: '360px' }}>
-          <Search
-            size={18}
-            style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-subtle)' }}
+          {/* Search & Status Filter Bar */}
+          <TableFilterBar<ModuleStatusFilter>
+            searchValue={search}
+            onSearchChange={setSearch}
+            searchPlaceholder={t('modules.searchPlaceholder')}
+            stageFilters={stageFilterOptions}
+            activeStage={statusFilter}
+            onStageChange={setStatusFilter}
+            topRightActions={
+              <StageBadge variant="slate" size="sm">
+                {t('modules.showingCount', { shown: filteredModules.length, total: modules.length })}
+              </StageBadge>
+            }
           />
-          <input
-            type="text"
-            className="input"
-            style={{ paddingLeft: '38px', borderRadius: '10px' }}
-            placeholder={t('modules.searchPlaceholder')}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-        <div style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 500 }}>
-          {t('modules.showingCount', { shown: filteredModules.length, total: modules.length })}
-        </div>
-      </div>
 
-      {/* Module Grid */}
-      {loading ? (
-        <div style={{ padding: '60px 0', textAlign: 'center', color: 'var(--primary-600)', fontWeight: 600 }}>
-          {t('common.loading')}
-        </div>
-      ) : filteredModules.length === 0 ? (
-        <div className="card" style={{ padding: '60px 20px', textAlign: 'center' }}>
-          <div
-            style={{
-              width: '64px',
-              height: '64px',
-              borderRadius: '20px',
-              backgroundColor: 'var(--badge-primary-bg)',
-              color: 'var(--primary-600)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              margin: '0 auto 16px',
-            }}
-          >
-            <Layers size={32} />
-          </div>
-          <h3 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-main)', marginBottom: '8px' }}>
-            {t('modules.noModulesFound')}
-          </h3>
-          <p style={{ fontSize: '14px', color: 'var(--text-muted)', maxWidth: '420px', margin: '0 auto 20px' }}>
-            {search
-              ? t('modules.noModulesSearch')
-              : t('modules.noModulesEmpty')}
-          </p>
-          {!search && (
-            <button onClick={handleOpenCreateModal} className="btn btn-primary" style={{ borderRadius: '10px' }}>
-              <Plus size={16} /> {t('modules.createFirst')}
-            </button>
+          {/* Module Grid / Loading / Empty State */}
+          {loading ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+              {[1, 2, 3].map((idx) => (
+                <BentoCard key={idx} padding="lg" className="animate-pulse">
+                  <div className="flex items-center justify-between mb-4">
+                    <div className="h-5 w-28 bg-slate-well rounded-full" />
+                    <div className="h-6 w-11 bg-slate-well rounded-full" />
+                  </div>
+                  <div className="h-5 w-40 bg-slate-well rounded mb-2" />
+                  <div className="h-10 bg-slate-well rounded mb-4" />
+                  <div className="h-8 bg-slate-well rounded" />
+                </BentoCard>
+              ))}
+            </div>
+          ) : filteredModules.length === 0 ? (
+            <BentoCard padding="lg">
+              <EmptyState
+                icon={<AppIcon name="extension" size={28} />}
+                title={t('modules.noModulesFound')}
+                description={
+                  search || statusFilter !== 'ALL'
+                    ? t('modules.noModulesSearch')
+                    : t('modules.noModulesEmpty')
+                }
+                action={
+                  !search && statusFilter === 'ALL' ? (
+                    <button
+                      type="button"
+                      onClick={handleOpenCreateModal}
+                      className="ui-btn-primary inline-flex items-center gap-2 min-h-[42px] px-4 text-sm font-semibold"
+                    >
+                      <Plus size={16} />
+                      <span>{t('modules.createFirst')}</span>
+                    </button>
+                  ) : undefined
+                }
+              />
+            </BentoCard>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+                {paginatedModules.map((mod) => {
+                  const cannotDelete =
+                    (mod.tenantCount || 0) > 0 ||
+                    (mod.code === 'CLINIC' && (mod.clinicTypesCount || 0) > 0);
+
+                  return (
+                    <BentoCard
+                      key={mod.id}
+                      padding="lg"
+                      className={`flex flex-col justify-between gap-4 transition-all hover:shadow-bento-lg ${
+                        !mod.isEnabled ? 'opacity-90 border-dashed bg-ice-canvas' : ''
+                      }`}
+                    >
+                      <div>
+                        {/* Card Top: Code badge, Status badge & Enable toggle */}
+                        <div className="flex items-center justify-between gap-2 mb-3.5">
+                          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                            <StageBadge variant="slate" mono size="sm">
+                              {mod.code}
+                            </StageBadge>
+                            <StageBadge
+                              variant={mod.isEnabled ? 'emerald' : 'rose'}
+                              showDot
+                              size="sm"
+                            >
+                              {mod.isEnabled
+                                ? t('common.statusActive')
+                                : t('common.statusInactive')}
+                            </StageBadge>
+                          </div>
+
+                          {/* Accessible Switch Toggle */}
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={mod.isEnabled}
+                            onClick={() => handleToggleStatus(mod)}
+                            title={
+                              mod.isEnabled
+                                ? t('modules.disableTooltip', 'Click to disable module')
+                                : t('modules.enableTooltip', 'Click to enable module')
+                            }
+                            className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] -mr-2 rounded-xl hover:bg-slate-well transition-colors cursor-pointer"
+                          >
+                            <span
+                              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                                mod.isEnabled ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'
+                              }`}
+                            >
+                              <span
+                                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                                  mod.isEnabled ? 'translate-x-6' : 'translate-x-1'
+                                }`}
+                              />
+                            </span>
+                          </button>
+                        </div>
+
+                        {/* Module Name & Description */}
+                        <button
+                          type="button"
+                          onClick={() => setViewingModule(mod)}
+                          className="text-left font-headline text-lg font-extrabold text-light-on-surface hover:text-light-primary transition-colors mb-1.5 block max-w-full truncate cursor-pointer"
+                          title={t('modules.viewModalTitle', 'View Module Details')}
+                        >
+                          {mod.name}
+                        </button>
+                        <p className="text-xs text-light-on-surface-variant leading-relaxed m-0 line-clamp-3">
+                          {mod.description || (
+                            <span className="italic">
+                              {t('common.noDescription', 'No description provided')}
+                            </span>
+                          )}
+                        </p>
+                      </div>
+
+                      {/* Bottom Footer: Audit & Actions */}
+                      <div className="pt-3.5 border-t border-hairline-border flex items-center justify-between gap-2">
+                        <div className="flex flex-col gap-1 min-w-0">
+                          <span className="text-[11px] font-medium text-light-on-surface-variant">
+                            {formatDate(mod.createdAt, { locale: i18n.language })}
+                          </span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {mod.tenantCount !== undefined && mod.tenantCount > 0 && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-light-primary">
+                                <Building2 size={11} />
+                                <span>{mod.tenantCount} org(s)</span>
+                              </span>
+                            )}
+                            {mod.code === 'CLINIC' && mod.clinicTypesCount !== undefined && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
+                                <Stethoscope size={11} />
+                                <span>{mod.clinicTypesCount} clinic types</span>
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <Tooltip content={t('common.view', 'View')}>
+                            <button
+                              type="button"
+                              onClick={() => setViewingModule(mod)}
+                              className="ui-btn-icon ui-action-well-blue w-10 h-10"
+                              aria-label={t('common.view', 'View')}
+                            >
+                              <Eye size={16} />
+                            </button>
+                          </Tooltip>
+                          <Tooltip content={t('modules.editBtn', 'Edit')}>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditModal(mod)}
+                              className="ui-btn-icon ui-action-well-slate w-10 h-10"
+                              aria-label={t('modules.editBtn', 'Edit')}
+                            >
+                              <Edit2 size={16} />
+                            </button>
+                          </Tooltip>
+                          <Tooltip
+                            content={
+                              (mod.tenantCount || 0) > 0
+                                ? `Cannot delete: Used by ${mod.tenantCount} organization(s)`
+                                : mod.code === 'CLINIC' && (mod.clinicTypesCount || 0) > 0
+                                ? `Cannot delete: ${mod.clinicTypesCount} clinic type(s) defined`
+                                : t('modules.deleteBtn', 'Delete')
+                            }
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setDeletingModule(mod)}
+                              disabled={cannotDelete}
+                              className="ui-btn-icon ui-action-well-rose w-10 h-10 disabled:opacity-40 disabled:cursor-not-allowed"
+                              aria-label={t('modules.deleteBtn', 'Delete')}
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </Tooltip>
+                        </div>
+                      </div>
+                    </BentoCard>
+                  );
+                })}
+              </div>
+
+              {/* Mandatory Rule 11 Pagination */}
+              <BentoCard padding="sm">
+                <Pagination
+                  currentPage={currentPage}
+                  totalPages={totalPages}
+                  totalItems={filteredModules.length}
+                  pageSize={pageSize}
+                  pageSizeOptions={[10, 25, 50, 100]}
+                  onPageChange={setCurrentPage}
+                  onPageSizeChange={(sz) => {
+                    setPageSize(sz);
+                    setCurrentPage(1);
+                  }}
+                />
+              </BentoCard>
+            </>
           )}
-        </div>
-      ) : (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 320px), 1fr))',
-            gap: '20px',
-          }}
-        >
-          {filteredModules.map((mod) => (
-            <div
-              key={mod.id}
-              className="card"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                padding: '24px',
-                borderRadius: '16px',
-                border: mod.isEnabled ? '1px solid var(--border-color)' : '1px dashed var(--border-hover)',
-                backgroundColor: mod.isEnabled ? 'var(--bg-card)' : 'var(--bg-surface-hover)',
-                transition: 'all 0.2s ease',
-              }}
-            >
-              <div>
-                {/* Card Top: Code badge & Status toggle */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span
-                      style={{
-                        padding: '4px 10px',
-                        backgroundColor: 'var(--bg-surface-hover)',
-                        color: 'var(--text-main)',
-                        fontSize: '11px',
-                        fontWeight: 800,
-                        fontFamily: 'monospace',
-                        borderRadius: '6px',
-                        letterSpacing: '0.05em',
-                        border: '1px solid var(--border-subtle)',
-                      }}
-                    >
-                      {mod.code}
-                    </span>
-                    <span
-                      className={`badge ${mod.isEnabled ? 'badge-success' : 'badge-danger'}`}
-                      style={{ fontSize: '11px' }}
-                    >
-                      {mod.isEnabled ? (
-                        <>
-                          <CheckCircle2 size={12} /> {t('common.statusActive')}
-                        </>
-                      ) : (
-                        <>
-                          <XCircle size={12} /> {t('common.statusInactive')}
-                        </>
-                      )}
-                    </span>
-                  </div>
-
-                  {/* Enable / Disable Toggle Switch */}
-                  <button
-                    onClick={() => handleToggleStatus(mod)}
-                    title={mod.isEnabled ? 'Click to disable module' : 'Click to enable module'}
-                    style={{
-                      border: 'none',
-                      background: 'transparent',
-                      cursor: 'pointer',
-                      color: mod.isEnabled ? '#10b981' : '#94a3b8',
-                      display: 'flex',
-                      alignItems: 'center',
-                      padding: 0,
-                    }}
-                  >
-                    {mod.isEnabled ? (
-                      <ToggleRight size={28} style={{ color: 'var(--emerald-500)' }} />
-                    ) : (
-                      <ToggleLeft size={28} style={{ color: 'var(--text-subtle)' }} />
-                    )}
-                  </button>
-                </div>
-
-                {/* Module Name & Description */}
-                <h3
-                  onClick={() => setViewingModule(mod)}
-                  style={{
-                    fontSize: '18px',
-                    fontWeight: 800,
-                    color: 'var(--text-main)',
-                    margin: '0 0 8px 0',
-                    cursor: 'pointer',
-                    transition: 'color 0.15s ease',
-                  }}
-                  onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--primary-600)')}
-                  onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-main)')}
-                  title={t('modules.viewModalTitle', 'View Module Details')}
-                >
-                  {mod.name}
-                </h3>
-                <p
-                  style={{
-                    fontSize: '13px',
-                    color: 'var(--text-muted)',
-                    lineHeight: 1.5,
-                    margin: 0,
-                  }}
-                >
-                  {mod.description || <span style={{ fontStyle: 'italic', color: 'var(--text-subtle)' }}>No description provided</span>}
-                </p>
-              </div>
-
-              {/* Bottom Actions */}
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  paddingTop: '16px',
-                  borderTop: '1px solid var(--border-subtle)',
-                }}
-              >
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                  <div style={{ fontSize: '11px', color: 'var(--text-subtle)' }}>
-                    {formatDate(mod.createdAt, { locale: i18n.language })}
-                  </div>
-                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                    {mod.tenantCount !== undefined && mod.tenantCount > 0 && (
-                      <span
-                        style={{
-                          fontSize: '11px',
-                          fontWeight: 600,
-                          color: 'var(--primary-600)',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '3px',
-                        }}
-                      >
-                        <Building2 size={11} /> {mod.tenantCount} org(s)
-                      </span>
-                    )}
-                    {mod.code === 'CLINIC' && mod.clinicTypesCount !== undefined && (
-                      <span
-                        style={{
-                          fontSize: '11px',
-                          fontWeight: 600,
-                          color: '#0d9488',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '3px',
-                        }}
-                      >
-                        <Stethoscope size={11} /> {mod.clinicTypesCount} clinic types
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <Tooltip content={t('common.view', 'View')}>
-                    <button
-                      type="button"
-                      onClick={() => setViewingModule(mod)}
-                      className="btn-icon btn-icon-primary"
-                      aria-label={t('common.view', 'View')}
-                    >
-                      <Eye size={15} />
-                    </button>
-                  </Tooltip>
-                  <Tooltip content={t('modules.editBtn', 'Edit')}>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEditModal(mod)}
-                      className="btn-icon"
-                      aria-label={t('modules.editBtn', 'Edit')}
-                    >
-                      <Edit2 size={15} />
-                    </button>
-                  </Tooltip>
-                  <Tooltip
-                    content={
-                      (mod.tenantCount || 0) > 0
-                        ? `Cannot delete: Used by ${mod.tenantCount} organization(s)`
-                        : mod.code === 'CLINIC' && (mod.clinicTypesCount || 0) > 0
-                        ? `Cannot delete: ${mod.clinicTypesCount} clinic type(s) defined`
-                        : t('modules.deleteBtn', 'Delete')
-                    }
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setDeletingModule(mod)}
-                      disabled={((mod.tenantCount || 0) > 0 || (mod.code === 'CLINIC' && (mod.clinicTypesCount || 0) > 0))}
-                      className="btn-icon btn-icon-danger"
-                      style={{
-                        cursor: ((mod.tenantCount || 0) > 0 || (mod.code === 'CLINIC' && (mod.clinicTypesCount || 0) > 0)) ? 'not-allowed' : 'pointer',
-                        opacity: ((mod.tenantCount || 0) > 0 || (mod.code === 'CLINIC' && (mod.clinicTypesCount || 0) > 0)) ? 0.4 : 1,
-                      }}
-                      aria-label={t('modules.deleteBtn', 'Delete')}
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </Tooltip>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
+        </>
       )}
 
-      {/* View Module Details Modal (AGENTS.md Rule 14 Compliant) */}
-      {viewingModule && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.55)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1050,
-            padding: '16px',
-          }}
-        >
-          <div
-            className="card"
-            style={{
-              width: '100%',
-              maxWidth: '540px',
-              padding: 0,
-              overflow: 'hidden',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-              backgroundColor: 'var(--bg-modal, var(--bg-card))',
-              boxShadow: '0 20px 40px rgba(0, 0, 0, 0.25)',
-            }}
-          >
-            {/* Modal Header */}
-            <div
-              style={{
-                padding: '18px 24px',
-                borderBottom: '1px solid var(--border-color)',
-                display: 'flex',
-                alignItems: 'flex-start',
-                justifyContent: 'space-between',
-              }}
-            >
-              <div>
-                <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                  {t('modules.viewModalTitle', 'System Module Details')}
-                </h3>
-                <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: 'var(--text-muted)' }}>
-                  {t('modules.viewModalSubtitle', 'Complete configuration and operational status for this system module')}
-                </p>
-              </div>
+      {/* View Module Details Modal */}
+      <ModalShell
+        isOpen={Boolean(viewingModule)}
+        onClose={() => setViewingModule(null)}
+        size="lg"
+        icon={<AppIcon name="extension" size={20} />}
+        iconVariant="blue"
+        title={t('modules.viewModalTitle', 'System Module Details')}
+        subtitle={t(
+          'modules.viewModalSubtitle',
+          'Complete configuration and operational status for this system module'
+        )}
+        headerBadge={
+          viewingModule ? (
+            <StageBadge variant={viewingModule.isEnabled ? 'emerald' : 'rose'} showDot>
+              {viewingModule.isEnabled
+                ? t('common.statusActive')
+                : t('common.statusInactive')}
+            </StageBadge>
+          ) : undefined
+        }
+        footer={
+          viewingModule ? (
+            <>
               <button
                 type="button"
                 onClick={() => setViewingModule(null)}
-                className="btn-icon"
-                style={{ width: '32px', height: '32px', border: 'none', background: 'transparent', cursor: 'pointer' }}
+                className="ui-btn-secondary min-h-[42px] px-4 text-sm font-semibold"
               >
-                <X size={18} />
+                {t('common.close', 'Close')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const mod = viewingModule;
+                  setViewingModule(null);
+                  handleOpenEditModal(mod);
+                }}
+                className="ui-btn-primary inline-flex items-center gap-2 min-h-[42px] px-4 text-sm font-semibold"
+              >
+                <Edit2 size={14} />
+                <span>{t('modules.editBtn', 'Edit Module')}</span>
+              </button>
+            </>
+          ) : undefined
+        }
+      >
+        {viewingModule && (
+          <div className="flex flex-col gap-5">
+            {/* Identity Header Card */}
+            <div className="rounded-2xl bg-ice-canvas border border-hairline-border p-4 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-11 h-11 rounded-2xl bg-stage-blue-bg text-stage-blue-text border border-stage-blue-border flex items-center justify-center shrink-0">
+                  <AppIcon name="extension" size={20} />
+                </div>
+                <div className="min-w-0">
+                  <h4 className="font-headline text-base font-extrabold text-light-on-surface m-0 truncate">
+                    {viewingModule.name}
+                  </h4>
+                  <div className="flex items-center gap-2 mt-1">
+                    <StageBadge variant="slate" mono size="sm">
+                      {viewingModule.code}
+                    </StageBadge>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={viewingModule.isEnabled}
+                onClick={async () => {
+                  await handleToggleStatus(viewingModule);
+                  setViewingModule((prev) =>
+                    prev ? { ...prev, isEnabled: !prev.isEnabled } : null
+                  );
+                }}
+                title={
+                  viewingModule.isEnabled
+                    ? t('modules.disableTooltip', 'Click to disable module')
+                    : t('modules.enableTooltip', 'Click to enable module')
+                }
+                className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-xl hover:bg-slate-well transition-colors cursor-pointer shrink-0"
+              >
+                <span
+                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                    viewingModule.isEnabled
+                      ? 'bg-emerald-500'
+                      : 'bg-slate-300 dark:bg-slate-600'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                      viewingModule.isEnabled ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </span>
               </button>
             </div>
 
-            {/* Modal Body */}
-            <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
-              {/* Identity Header Card */}
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '16px',
-                  borderRadius: '12px',
-                  backgroundColor: 'var(--bg-surface)',
-                  border: '1px solid var(--border-color)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <div
-                    style={{
-                      width: '44px',
-                      height: '44px',
-                      borderRadius: '12px',
-                      backgroundColor: 'var(--badge-primary-bg)',
-                      color: 'var(--primary-600)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    <Layers size={22} />
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '17px', fontWeight: 800, color: 'var(--text-heading)' }}>
-                      {viewingModule.name}
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
-                      <span
-                        style={{
-                          padding: '2px 8px',
-                          backgroundColor: 'var(--bg-surface-hover)',
-                          color: 'var(--text-main)',
-                          fontSize: '11px',
-                          fontWeight: 800,
-                          fontFamily: 'monospace',
-                          borderRadius: '6px',
-                          border: '1px solid var(--border-subtle)',
-                        }}
-                      >
-                        {viewingModule.code}
-                      </span>
-                      <span
-                        className={`badge ${viewingModule.isEnabled ? 'badge-success' : 'badge-danger'}`}
-                        style={{ fontSize: '11px' }}
-                      >
-                        {viewingModule.isEnabled ? (
-                          <>
-                            <CheckCircle2 size={12} /> {t('common.statusActive')}
-                          </>
-                        ) : (
-                          <>
-                            <XCircle size={12} /> {t('common.statusInactive')}
-                          </>
-                        )}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await handleToggleStatus(viewingModule);
-                    setViewingModule((prev) => prev ? { ...prev, isEnabled: !prev.isEnabled } : null);
-                  }}
-                  title={viewingModule.isEnabled ? 'Click to disable module' : 'Click to enable module'}
-                  style={{
-                    border: 'none',
-                    background: 'transparent',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    padding: 0,
-                  }}
-                >
-                  {viewingModule.isEnabled ? (
-                    <ToggleRight size={32} style={{ color: 'var(--emerald-500)' }} />
-                  ) : (
-                    <ToggleLeft size={32} style={{ color: 'var(--text-subtle)' }} />
-                  )}
-                </button>
+            {/* Description */}
+            <div>
+              <div className="text-[11px] font-bold uppercase tracking-wider text-light-on-surface-variant mb-1.5">
+                {t('modules.description', 'Description')}
               </div>
+              <div className="rounded-xl bg-slate-well border border-hairline-border px-4 py-3 text-sm text-light-on-surface leading-relaxed">
+                {viewingModule.description || (
+                  <span className="italic text-light-on-surface-variant">
+                    {t('common.noDescription', 'No description provided')}
+                  </span>
+                )}
+              </div>
+            </div>
 
-              {/* Description */}
+            {/* Provisioning Help Banner */}
+            <AlertBanner
+              variant="info"
+              message={t(
+                'modules.tenantProvisioningHelp',
+                'Active modules can be provisioned and activated by tenants according to their subscription plan.'
+              )}
+            />
+
+            {/* Timestamps Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl bg-slate-well border border-hairline-border px-4 py-3">
               <div>
-                <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                  {t('modules.description', 'Description')}
+                <div className="text-[11px] font-bold uppercase tracking-wider text-light-on-surface-variant">
+                  {t('modules.created', 'Created At')}
                 </div>
-                <div
-                  style={{
-                    padding: '14px 16px',
-                    borderRadius: '10px',
-                    backgroundColor: 'var(--bg-surface)',
-                    border: '1px solid var(--border-color)',
-                    fontSize: '13.5px',
-                    color: viewingModule.description ? 'var(--text-main)' : 'var(--text-muted)',
-                    lineHeight: 1.5,
-                  }}
-                >
-                  {viewingModule.description || <span style={{ fontStyle: 'italic' }}>No description provided</span>}
+                <div className="text-sm font-semibold text-light-on-surface mt-0.5">
+                  {formatDateTime(viewingModule.createdAt)}
                 </div>
               </div>
-
-              {/* Provisioning Help Note */}
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: '10px',
-                  padding: '12px 14px',
-                  borderRadius: '10px',
-                  backgroundColor: 'rgba(20, 184, 166, 0.08)',
-                  border: '1px solid rgba(20, 184, 166, 0.2)',
-                  fontSize: '12.5px',
-                  color: 'var(--text-main)',
-                }}
-              >
-                <ShieldCheck size={18} style={{ color: 'var(--primary-600)', flexShrink: 0, marginTop: '2px' }} />
-                <span>
-                  {t('modules.tenantProvisioningHelp', 'Active modules can be provisioned and activated by tenants according to their subscription plan.')}
-                </span>
-              </div>
-
-              {/* Timestamps & Audit Grid */}
-              <div
-                className="rg-2"
-                style={{
-                  gap: '12px',
-                  padding: '12px 16px',
-                  borderRadius: '10px',
-                  backgroundColor: 'var(--bg-surface)',
-                  border: '1px solid var(--border-color)',
-                }}
-              >
-                <div>
-                  <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                    {t('modules.created', 'Created At')}
-                  </div>
-                  <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginTop: '2px' }}>
-                    {formatDateTime(viewingModule.createdAt)}
-                  </div>
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-light-on-surface-variant">
+                  {t('modules.updated', 'Last Updated')}
                 </div>
-                <div>
-                  <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                    {t('modules.updated', 'Last Updated')}
-                  </div>
-                  <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginTop: '2px' }}>
-                    {formatDateTime(viewingModule.updatedAt)}
-                  </div>
+                <div className="text-sm font-semibold text-light-on-surface mt-0.5">
+                  {formatDateTime(viewingModule.updatedAt)}
                 </div>
-              </div>
-
-              {/* Modal Action Buttons */}
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'flex-end',
-                  gap: '12px',
-                  marginTop: '8px',
-                  paddingTop: '16px',
-                  borderTop: '1px solid var(--border-color)',
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setViewingModule(null)}
-                  className="btn btn-secondary"
-                >
-                  {t('common.close', 'Close')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const mod = viewingModule;
-                    setViewingModule(null);
-                    handleOpenEditModal(mod);
-                  }}
-                  className="btn btn-primary"
-                  style={{ gap: '6px' }}
-                >
-                  <Edit2 size={14} />
-                  <span>{t('modules.editBtn', 'Edit Module')}</span>
-                </button>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </ModalShell>
 
       {/* Create / Edit Module Modal */}
-      {showModal && (
-        <div className="modal-backdrop">
-          <div className="modal-dialog" style={{ maxWidth: '520px' }}>
-            <div className="modal-header">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Layers size={20} style={{ color: 'var(--primary-600)' }} />
-                <h3 style={{ fontSize: '18px', fontWeight: 800, margin: 0, color: 'var(--text-heading)' }}>
-                  {editingModule ? t('modules.modalTitleEdit') : t('modules.modalTitleCreate')}
-                </h3>
-              </div>
-              <button
-                onClick={() => setShowModal(false)}
-                style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--text-muted)' }}
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveModule}>
-              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                <div>
-                  <label className="label">
-                    {t('modules.name')} <span style={{ color: '#ef4444' }}>*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    className="input"
-                    placeholder={t('modules.namePlaceholder')}
-                    value={formData.name}
-                    onChange={(e) => handleNameChange(e.target.value)}
-                  />
-                </div>
-
-                <div>
-                  <label className="label">
-                    {t('modules.code')} <span style={{ color: '#ef4444' }}>*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    disabled={!!editingModule}
-                    className="input"
-                    style={{
-                      fontFamily: 'monospace',
-                      fontWeight: 700,
-                      backgroundColor: editingModule ? '#f1f5f9' : '#ffffff',
-                    }}
-                    placeholder={t('modules.codePlaceholder')}
-                    value={formData.code}
-                    onChange={(e) => handleCodeChange(e.target.value)}
-                  />
-                </div>
-
-                <div>
-                  <label className="label">{t('modules.description')}</label>
-                  <textarea
-                    rows={3}
-                    className="input"
-                    placeholder={t('modules.descriptionPlaceholder')}
-                    value={formData.description}
-                    onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  />
-                </div>
-
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    padding: '14px 16px',
-                    backgroundColor: 'var(--bg-surface-hover)',
-                    borderRadius: '10px',
-                    border: '1px solid var(--border-color)',
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-main)' }}>
-                      {t('modules.activeStatus')}
-                    </div>
-                    <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                      {t('modules.activeStatusHelp')}
-                    </div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={formData.isEnabled}
-                    onChange={(e) => setFormData({ ...formData, isEnabled: e.target.checked })}
-                    style={{ width: '18px', height: '18px', cursor: 'pointer', accentColor: 'var(--primary-600)' }}
-                  />
-                </div>
-              </div>
-
-              <div className="modal-footer">
-                <button
-                  type="button"
-                  onClick={() => setShowModal(false)}
-                  className="btn btn-secondary"
-                  disabled={saving}
-                >
-                  {t('common.cancel')}
-                </button>
-                <button type="submit" className="btn btn-primary" disabled={saving}>
-                  {saving ? t('modules.saving') : editingModule ? t('modules.modalTitleEdit') : t('modules.modalTitleCreate')}
-                </button>
-              </div>
-            </form>
+      <ModalShell
+        isOpen={showModal}
+        onClose={() => !saving && setShowModal(false)}
+        disableClose={saving}
+        size="md"
+        icon={<AppIcon name="extension" size={20} />}
+        iconVariant="blue"
+        title={editingModule ? t('modules.modalTitleEdit') : t('modules.modalTitleCreate')}
+        subtitle={t('modules.subtitle')}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setShowModal(false)}
+              className="ui-btn-secondary min-h-[42px] px-4 text-sm font-semibold"
+              disabled={saving}
+            >
+              {t('common.cancel')}
+            </button>
+            <button
+              type="submit"
+              form="module-form"
+              className="ui-btn-primary inline-flex items-center gap-2 min-h-[42px] px-5 text-sm font-semibold"
+              disabled={saving}
+            >
+              <Save size={15} />
+              <span>
+                {saving
+                  ? t('modules.saving')
+                  : editingModule
+                  ? t('modules.modalTitleEdit')
+                  : t('modules.modalTitleCreate')}
+              </span>
+            </button>
+          </>
+        }
+      >
+        <form id="module-form" onSubmit={handleSaveModule} className="flex flex-col gap-4">
+          <div>
+            <label className="block text-xs font-bold text-light-on-surface mb-1.5">
+              {t('modules.name')} <span className="text-light-error">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              className="ui-input min-h-[42px]"
+              placeholder={t('modules.namePlaceholder')}
+              value={formData.name}
+              onChange={(e) => handleNameChange(e.target.value)}
+            />
           </div>
-        </div>
-      )}
 
-      {/* Delete Confirmation Modal with Strict Cascade Safeguards */}
-      {deletingModule && (() => {
-        const hasTenants = (deletingModule.tenantCount || 0) > 0;
-        const hasClinicTypes = deletingModule.code === 'CLINIC' && (deletingModule.clinicTypesCount || 0) > 0;
-        const isBlocked = hasTenants || hasClinicTypes;
+          <div>
+            <label className="block text-xs font-bold text-light-on-surface mb-1.5">
+              {t('modules.code')} <span className="text-light-error">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              disabled={!!editingModule}
+              className="ui-input min-h-[42px] font-mono font-bold disabled:opacity-70"
+              placeholder={t('modules.codePlaceholder')}
+              value={formData.code}
+              onChange={(e) => handleCodeChange(e.target.value)}
+            />
+          </div>
 
-        return (
-          <div className="modal-backdrop">
-            <div className="modal-dialog" style={{ maxWidth: '480px' }}>
-              <div className="modal-header">
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: isBlocked ? 'var(--amber-500)' : 'var(--rose-500)' }}>
-                  {isBlocked ? <ShieldCheck size={22} /> : <AlertCircle size={20} />}
-                  <h3 style={{ fontSize: '18px', fontWeight: 800, margin: 0, color: isBlocked ? 'var(--text-heading)' : 'var(--rose-500)' }}>
-                    {isBlocked ? t('modules.deleteBlockedTitle', 'Deletion Blocked: Dependencies Exist') : t('modules.deleteModalTitle')}
-                  </h3>
-                </div>
-                <button
-                  onClick={() => setDeletingModule(null)}
-                  style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--text-muted)' }}
-                >
-                  <X size={20} />
-                </button>
+          <div>
+            <label className="block text-xs font-bold text-light-on-surface mb-1.5">
+              {t('modules.description')}
+            </label>
+            <textarea
+              rows={3}
+              className="ui-textarea"
+              placeholder={t('modules.descriptionPlaceholder')}
+              value={formData.description}
+              onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+            />
+          </div>
+
+          <label className="rounded-xl bg-slate-well border border-hairline-border px-4 py-3 flex items-center justify-between gap-4 cursor-pointer min-h-[52px]">
+            <div>
+              <div className="text-sm font-bold text-light-on-surface">
+                {t('modules.activeStatus')}
               </div>
-              <div className="modal-body">
-                {hasTenants ? (
-                  <div
-                    style={{
-                      padding: '12px 14px',
-                      backgroundColor: 'var(--badge-danger-bg, #fee2e2)',
-                      borderRadius: '8px',
-                      color: 'var(--badge-danger-text, #991b1b)',
-                      fontSize: '13px',
-                      lineHeight: '1.5',
-                      border: '1px solid var(--border-color)',
-                    }}
-                  >
-                    <AlertCircle size={16} style={{ display: 'inline', marginRight: '6px', verticalAlign: 'middle' }} />
-                    {t('modules.deleteBlockedTenants', {
-                      name: deletingModule.name,
-                      count: deletingModule.tenantCount || 0,
-                    })}
-                  </div>
-                ) : hasClinicTypes ? (
-                  <div
-                    style={{
-                      padding: '12px 14px',
-                      backgroundColor: 'var(--badge-danger-bg, #fee2e2)',
-                      borderRadius: '8px',
-                      color: 'var(--badge-danger-text, #991b1b)',
-                      fontSize: '13px',
-                      lineHeight: '1.5',
-                      border: '1px solid var(--border-color)',
-                    }}
-                  >
-                    <AlertCircle size={16} style={{ display: 'inline', marginRight: '6px', verticalAlign: 'middle' }} />
-                    {t('modules.deleteBlockedClinicTypes', {
-                      name: deletingModule.name,
-                      count: deletingModule.clinicTypesCount || 0,
-                    })}
-                  </div>
-                ) : (
-                  <>
-                    <p style={{ fontSize: '14px', color: 'var(--text-main)', lineHeight: '1.5' }}>
-                      {t('modules.deleteModalConfirm', { name: deletingModule.name, code: deletingModule.code })}
-                    </p>
-                    <div
-                      style={{
-                        marginTop: '12px',
-                        padding: '10px 14px',
-                        backgroundColor: 'var(--badge-danger-bg)',
-                        border: '1px solid var(--border-color)',
-                        borderRadius: '8px',
-                        fontSize: '12px',
-                        color: 'var(--badge-danger-text)',
-                      }}
-                    >
-                      {t('modules.deleteModalWarning')}
-                    </div>
-                  </>
-                )}
-              </div>
-              <div className="modal-footer">
-                <button
-                  type="button"
-                  onClick={() => setDeletingModule(null)}
-                  className="btn btn-secondary"
-                  disabled={deleting}
-                >
-                  {isBlocked ? t('common.close', 'Close') : t('common.cancel')}
-                </button>
-                {!isBlocked && (
-                  <button
-                    type="button"
-                    onClick={handleDeleteModule}
-                    style={{
-                      padding: '8px 16px',
-                      backgroundColor: '#dc2626',
-                      color: '#ffffff',
-                      border: 'none',
-                      borderRadius: '8px',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                    }}
-                    disabled={deleting}
-                  >
-                    {deleting ? t('modules.deleting') : t('modules.confirmDelete')}
-                  </button>
-                )}
+              <div className="text-xs text-light-on-surface-variant">
+                {t('modules.activeStatusHelp')}
               </div>
             </div>
-          </div>
-        );
-      })()}
-    </>
-  )}
+            <input
+              type="checkbox"
+              className="ui-checkbox shrink-0"
+              checked={formData.isEnabled}
+              onChange={(e) => setFormData({ ...formData, isEnabled: e.target.checked })}
+            />
+          </label>
+        </form>
+      </ModalShell>
+
+      {/* Delete Confirmation & Strict Cascade Safeguards Modal */}
+      <DeleteConfirmationModal
+        isOpen={Boolean(deletingModule)}
+        onClose={() => !deleting && setDeletingModule(null)}
+        onConfirm={handleDeleteModule}
+        title={
+          isDeleteBlocked
+            ? t('modules.deleteBlockedTitle', 'Deletion Blocked: Dependencies Exist')
+            : t('modules.deleteModalTitle')
+        }
+        entityName={
+          deletingModule ? `${deletingModule.name} (${deletingModule.code})` : undefined
+        }
+        message={
+          deletingModule
+            ? t('modules.deleteModalConfirm', {
+                name: deletingModule.name,
+                code: deletingModule.code,
+              })
+            : ''
+        }
+        warning={t('modules.deleteModalWarning')}
+        confirmText={t('modules.confirmDelete')}
+        loading={deleting}
+        isBlocked={isDeleteBlocked}
+        blockedMessage={
+          deletingModule && hasTenants
+            ? t('modules.deleteBlockedTenants', {
+                name: deletingModule.name,
+                count: deletingModule.tenantCount || 0,
+              })
+            : deletingModule && hasClinicTypes
+            ? t('modules.deleteBlockedClinicTypes', {
+                name: deletingModule.name,
+                count: deletingModule.clinicTypesCount || 0,
+              })
+            : undefined
+        }
+        dependencies={deleteDependencies}
+      />
     </div>
   );
 };

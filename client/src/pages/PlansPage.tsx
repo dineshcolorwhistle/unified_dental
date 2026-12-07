@@ -8,30 +8,27 @@ import {
   Plus,
   Edit2,
   Trash2,
-  CheckCircle2,
-  XCircle,
   Layers,
-  Sparkles,
-  Save,
-  X,
-  Search,
-  AlertCircle,
-  Package,
   MapPin,
   Users,
   HardDrive,
   Eye,
+  Save,
 } from 'lucide-react';
 import { Tooltip } from '../components/common/Tooltip';
 import { DeleteConfirmationModal } from '../components/common/DeleteConfirmationModal';
-
-interface SystemModule {
-  id: string;
-  name: string;
-  code: string;
-  description: string | null;
-  isEnabled: boolean;
-}
+import { Pagination } from '../components/common/Pagination';
+import {
+  PageHeader,
+  KpiStatCard,
+  TableFilterBar,
+  BentoCard,
+  StageBadge,
+  ModalShell,
+  EmptyState,
+  AppIcon,
+} from '../components/ui';
+import type { StageFilterOption } from '../components/ui';
 
 interface SubscriptionPlan {
   id: string;
@@ -52,6 +49,8 @@ interface SubscriptionPlan {
   };
 }
 
+type PlanStatusFilter = 'ALL' | 'ACTIVE' | 'INACTIVE';
+
 function nameToCode(name: string): string {
   return name
     .toUpperCase()
@@ -64,15 +63,20 @@ function nameToCode(name: string): string {
 export const PlansPage: React.FC = () => {
   const { t, i18n } = useTranslation();
   const { toast } = useToast();
+
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
-  const [availableModules, setAvailableModules] = useState<SystemModule[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<PlanStatusFilter>('ALL');
+
+  // Pagination State (Rule 11)
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // View Details Modal State
   const [viewingPlan, setViewingPlan] = useState<SubscriptionPlan | null>(null);
 
-  // Modal State
+  // Create / Edit Modal State
   const [showModal, setShowModal] = useState(false);
   const [editingPlan, setEditingPlan] = useState<SubscriptionPlan | null>(null);
   const [formData, setFormData] = useState({
@@ -96,19 +100,10 @@ export const PlansPage: React.FC = () => {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [plansRes, modulesRes] = await Promise.allSettled([
-        api.get('/plans'),
-        api.get('/modules?all=true'),
-      ]);
-
-      if (plansRes.status === 'fulfilled') {
-        setPlans(plansRes.value.data || []);
-      }
-      if (modulesRes.status === 'fulfilled') {
-        setAvailableModules(modulesRes.value.data || []);
-      }
+      const plansRes = await api.get('/plans');
+      setPlans(plansRes.data || []);
     } catch (e) {
-      console.error('Failed to load plans or modules:', e);
+      console.error('Failed to load plans:', e);
     } finally {
       setLoading(false);
     }
@@ -212,991 +207,741 @@ export const PlansPage: React.FC = () => {
       toast.success(`Plan deleted successfully`, 'Plan Deleted');
       setDeletingPlan(null);
       fetchData();
+    } catch (err: any) {
+      const msg = err.response?.data?.error?.message || err.response?.data?.message || t('common.error', 'Failed to delete plan');
+      toast.error(msg, 'Delete Failed');
     } finally {
       setDeleting(false);
     }
   };
 
-  const filteredPlans = useMemo(() => {
-    return plans.filter(
-      (p) =>
-        p.name.toLowerCase().includes(search.toLowerCase()) ||
-        p.code.toLowerCase().includes(search.toLowerCase()) ||
-        (p.description && p.description.toLowerCase().includes(search.toLowerCase())),
-    );
-  }, [plans, search]);
+  // KPI aggregates
+  const activeCount = useMemo(() => plans.filter((p) => p.isActive).length, [plans]);
+  const inactiveCount = plans.length - activeCount;
+  const totalSubscribedTenants = useMemo(
+    () => plans.reduce((sum, p) => sum + (p._count?.tenants || 0), 0),
+    [plans]
+  );
 
-  const getModuleName = (code: string) => {
-    const found = availableModules.find((m) => m.code === code);
-    return found ? found.name : code;
-  };
+  // Filtered plans
+  const filteredPlans = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return plans.filter((p) => {
+      if (statusFilter === 'ACTIVE' && !p.isActive) return false;
+      if (statusFilter === 'INACTIVE' && p.isActive) return false;
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.code.toLowerCase().includes(q) ||
+        (p.description && p.description.toLowerCase().includes(q))
+      );
+    });
+  }, [plans, search, statusFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredPlans.length / pageSize));
+  const paginatedPlans = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredPlans.slice(start, start + pageSize);
+  }, [filteredPlans, currentPage, pageSize]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, statusFilter]);
+
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [currentPage, totalPages]);
+
+  const stageFilterOptions: StageFilterOption<PlanStatusFilter>[] = [
+    { key: 'ALL', label: t('common.all', 'All'), count: plans.length },
+    { key: 'ACTIVE', label: t('common.statusActive', 'Active'), count: activeCount },
+    { key: 'INACTIVE', label: t('common.statusInactive', 'Inactive'), count: inactiveCount },
+  ];
 
   return (
-    <div>
-      {/* Header */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          marginBottom: '24px',
-          flexWrap: 'wrap',
-          gap: '16px',
-        }}
-      >
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-            <div
-              style={{
-                width: '32px',
-                height: '32px',
-                borderRadius: '8px',
-                backgroundColor: 'var(--badge-primary-bg)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--primary-600)',
-              }}
-            >
-              <CreditCard size={20} />
-            </div>
-            <h1 style={{ fontSize: '24px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
-              {t('plans.title')}
-            </h1>
-          </div>
-          <p style={{ fontSize: '14px', color: 'var(--text-muted)', margin: 0 }}>
-            {t('plans.subtitle')}
-          </p>
-        </div>
-
-        <button
-          onClick={handleOpenCreateModal}
-          className="btn btn-primary"
-          style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 18px', borderRadius: '10px' }}
-        >
-          <Plus size={18} />
-          <span>{t('plans.createBtn')}</span>
-        </button>
-      </div>
-
-      {/* Filter and Search Bar */}
-      <div
-        className="card"
-        style={{
-          padding: '14px 20px',
-          marginBottom: '20px',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-        }}
-      >
-        <div style={{ position: 'relative', width: '100%', maxWidth: '360px' }}>
-          <Search
-            size={18}
-            style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-subtle)' }}
-          />
-          <input
-            type="text"
-            className="input"
-            style={{ paddingLeft: '38px', borderRadius: '10px' }}
-            placeholder={t('plans.searchPlaceholder')}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-        <div style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 500 }}>
-          {t('plans.showingCount', { shown: filteredPlans.length, total: plans.length })}
-        </div>
-      </div>
-
-      {/* Plans List */}
-      {loading ? (
-        <div style={{ padding: '60px 0', textAlign: 'center', color: 'var(--primary-600)', fontWeight: 600 }}>
-          {t('common.loading')}
-        </div>
-      ) : filteredPlans.length === 0 ? (
-        <div className="card" style={{ padding: '60px 20px', textAlign: 'center' }}>
-          <div
-            style={{
-              width: '64px',
-              height: '64px',
-              borderRadius: '20px',
-              backgroundColor: 'var(--badge-primary-bg)',
-              color: 'var(--primary-600)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              margin: '0 auto 16px',
-            }}
+    <div className="flex flex-col gap-5">
+      {/* Page Header */}
+      <PageHeader
+        leadingIcon={<AppIcon name="credit_card" size="xl" />}
+        title={t('plans.title')}
+        subtitle={t('plans.subtitle')}
+        actions={
+          <button
+            type="button"
+            onClick={handleOpenCreateModal}
+            className="ui-btn-primary inline-flex items-center gap-2 min-h-[42px] px-4 text-sm font-semibold w-full sm:w-auto justify-center"
           >
-            <CreditCard size={32} />
-          </div>
-          <h3 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-main)', marginBottom: '8px' }}>
-            {t('plans.noPlansFound')}
-          </h3>
-          <p style={{ fontSize: '14px', color: 'var(--text-muted)', maxWidth: '420px', margin: '0 auto 20px' }}>
-            {search ? t('plans.noPlansSearch') : t('plans.noPlansEmpty')}
-          </p>
-          {!search && (
-            <button onClick={handleOpenCreateModal} className="btn btn-primary" style={{ borderRadius: '10px' }}>
-              <Plus size={16} /> {t('plans.createFirst')}
-            </button>
-          )}
-        </div>
-      ) : (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 340px), 1fr))',
-            gap: '24px',
-            marginBottom: '20px',
-          }}
-        >
-          {filteredPlans.map((plan) => (
-            <div
-              key={plan.id}
-              className="card"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                border: '1px solid var(--border-color)',
-                borderRadius: '16px',
-                padding: '24px',
-                backgroundColor: 'var(--bg-surface)',
-                boxShadow: 'var(--shadow-sm)',
-                transition: 'all 0.2s ease',
-              }}
-            >
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '16px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <div
-                      style={{
-                        width: '40px',
-                        height: '40px',
-                        borderRadius: '10px',
-                        backgroundColor: 'var(--badge-primary-bg)',
-                        color: 'var(--primary-600)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <CreditCard size={20} />
-                    </div>
-                    <div>
-                      <h4
-                        onClick={() => setViewingPlan(plan)}
-                        style={{
-                          fontSize: '18px',
-                          fontWeight: 800,
-                          margin: 0,
-                          color: 'var(--text-main)',
-                          cursor: 'pointer',
-                          transition: 'color 0.15s ease',
-                        }}
-                        onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--primary-600)')}
-                        onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-main)')}
-                        title={t('plans.viewModalTitle', 'View Subscription Plan Details')}
-                      >
-                        {plan.name}
-                      </h4>
-                      <div style={{ display: 'flex', gap: '6px', marginTop: '4px' }}>
-                        <span className="badge badge-info" style={{ fontSize: '10px', padding: '1px 6px' }}>
-                          {plan.code}
-                        </span>
-                        <span className={plan.isActive ? 'badge badge-success' : 'badge badge-danger'} style={{ fontSize: '10px', padding: '1px 6px' }}>
-                          {plan.isActive ? t('common.statusActive') : t('common.statusInactive')}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                  <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--primary-600)' }}>
-                    {(plan._count?.tenants || 0) === 1
-                      ? t('plans.tenantsCount', { count: plan._count?.tenants || 0 })
-                      : t('plans.tenantsCountPlural', { count: plan._count?.tenants || 0 })}
-                  </div>
-                </div>
+            <Plus size={16} />
+            <span>{t('plans.createBtn')}</span>
+          </button>
+        }
+      />
 
-                {plan.description && (
-                  <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '16px', lineHeight: 1.4 }}>
-                    {plan.description}
-                  </p>
-                )}
+      {/* KPI Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <KpiStatCard
+          label={t('plans.kpiTotalPlans', 'Total Plans')}
+          value={plans.length}
+          variant="blue"
+          icon={<AppIcon name="credit_card" size={20} />}
+        />
+        <KpiStatCard
+          label={t('plans.kpiActivePlans', 'Active Tiers')}
+          value={activeCount}
+          variant="emerald"
+          icon={<AppIcon name="check_circle" size={20} />}
+        />
+        <KpiStatCard
+          label={t('plans.kpiInactivePlans', 'Inactive Tiers')}
+          value={inactiveCount}
+          variant="rose"
+          icon={<AppIcon name="cancel" size={20} />}
+        />
+        <KpiStatCard
+          label={t('plans.kpiSubscribedTenants', 'Subscribed Orgs')}
+          value={totalSubscribedTenants}
+          variant="violet"
+          icon={<AppIcon name="apartment" size={20} />}
+        />
+      </div>
 
-                {/* Price Display */}
-                <div style={{ marginBottom: '16px', display: 'flex', alignItems: 'baseline', gap: '6px' }}>
-                  <span style={{ fontSize: '24px', fontWeight: 800, color: 'var(--text-heading)', letterSpacing: '-0.5px' }}>
-                    {formatCurrency(plan.price, undefined, i18n.language)}
-                  </span>
-                </div>
+      {/* Filter & Search Bar */}
+      <TableFilterBar<PlanStatusFilter>
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder={t('plans.searchPlaceholder')}
+        stageFilters={stageFilterOptions}
+        activeStage={statusFilter}
+        onStageChange={setStatusFilter}
+        topRightActions={
+          <StageBadge variant="slate" size="sm">
+            {t('plans.showingCount', { shown: filteredPlans.length, total: plans.length })}
+          </StageBadge>
+        }
+      />
 
-                {/* Plan Limits Grid */}
-                <div className="rg-2" style={{ gap: '10px', marginBottom: '16px' }}>
-                  <div
-                    style={{
-                      padding: '10px',
-                      borderRadius: '8px',
-                      backgroundColor: 'var(--bg-surface-hover)',
-                      fontSize: '12px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                    }}
-                  >
-                    <Layers size={15} style={{ color: 'var(--primary-600)' }} />
-                    <span>
-                      {plan.moduleCount === 1
-                        ? t('plans.modulesAllowed', { count: 1 })
-                        : t('plans.modulesAllowedPlural', { count: plan.moduleCount })}
-                    </span>
-                  </div>
-                  <div
-                    style={{
-                      padding: '10px',
-                      borderRadius: '8px',
-                      backgroundColor: 'var(--bg-surface-hover)',
-                      fontSize: '12px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                    }}
-                  >
-                    <MapPin size={15} style={{ color: 'var(--primary-600)' }} />
-                    <span>
-                      {plan.branchCount === 1
-                        ? t('plans.branchesAllowed', { count: 1 })
-                        : t('plans.branchesAllowedPlural', { count: plan.branchCount })}
-                    </span>
-                  </div>
-                  <div
-                    style={{
-                      padding: '10px',
-                      borderRadius: '8px',
-                      backgroundColor: 'var(--bg-surface-hover)',
-                      fontSize: '12px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                    }}
-                  >
-                    <Users size={15} style={{ color: 'var(--primary-600)' }} />
-                    <span>
-                      {plan.memberCount === 1
-                        ? t('plans.membersAllowed', { count: 1 })
-                        : t('plans.membersAllowedPlural', { count: plan.memberCount })}
-                    </span>
-                  </div>
-                  <div
-                    style={{
-                      padding: '10px',
-                      borderRadius: '8px',
-                      backgroundColor: 'var(--bg-surface-hover)',
-                      fontSize: '12px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                    }}
-                  >
-                    <HardDrive size={15} style={{ color: 'var(--primary-600)' }} />
-                    <span>{plan.maxUploadFileSizeMb} MB</span>
-                  </div>
+      {/* Plans Grid / States */}
+      {loading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+          {[1, 2, 3].map((idx) => (
+            <BentoCard key={idx} padding="lg" className="animate-pulse">
+              <div className="flex items-center gap-3 mb-4">
+                <div className="w-11 h-11 rounded-2xl bg-slate-well" />
+                <div className="flex-1 space-y-2">
+                  <div className="h-4 w-32 bg-slate-well rounded" />
+                  <div className="h-3 w-20 bg-slate-well rounded" />
                 </div>
               </div>
-
-              {/* Card Footer Actions */}
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  paddingTop: '14px',
-                  borderTop: '1px solid var(--border-subtle)',
-                }}
-              >
-                <span style={{ fontSize: '11px', color: 'var(--text-subtle)' }}>
-                  {formatDate(plan.createdAt, { locale: i18n.language })}
-                </span>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <Tooltip content={t('common.view', 'View')}>
-                    <button
-                      type="button"
-                      onClick={() => setViewingPlan(plan)}
-                      className="btn-icon btn-icon-primary"
-                      aria-label={t('common.view', 'View')}
-                    >
-                      <Eye size={15} />
-                    </button>
-                  </Tooltip>
-                  <Tooltip content={t('plans.editBtn', 'Edit')}>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEditModal(plan)}
-                      className="btn-icon"
-                      aria-label={t('plans.editBtn', 'Edit')}
-                    >
-                      <Edit2 size={15} />
-                    </button>
-                  </Tooltip>
-                  <Tooltip content={t('plans.deleteBtn', 'Delete')}>
-                    <button
-                      type="button"
-                      onClick={() => setDeletingPlan(plan)}
-                      className="btn-icon btn-icon-danger"
-                      aria-label={t('plans.deleteBtn', 'Delete')}
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </Tooltip>
-                </div>
+              <div className="h-12 bg-slate-well rounded-xl mb-4" />
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="h-10 bg-slate-well rounded-xl" />
+                <div className="h-10 bg-slate-well rounded-xl" />
+                <div className="h-10 bg-slate-well rounded-xl" />
+                <div className="h-10 bg-slate-well rounded-xl" />
               </div>
-            </div>
+            </BentoCard>
           ))}
         </div>
+      ) : filteredPlans.length === 0 ? (
+        <BentoCard padding="lg">
+          <EmptyState
+            icon={<AppIcon name="credit_card" size={28} />}
+            title={t('plans.noPlansFound')}
+            description={search || statusFilter !== 'ALL' ? t('plans.noPlansSearch') : t('plans.noPlansEmpty')}
+            action={
+              !search && statusFilter === 'ALL' ? (
+                <button
+                  type="button"
+                  onClick={handleOpenCreateModal}
+                  className="ui-btn-primary inline-flex items-center gap-2 min-h-[42px] px-4 text-sm font-semibold"
+                >
+                  <Plus size={16} />
+                  <span>{t('plans.createFirst')}</span>
+                </button>
+              ) : undefined
+            }
+          />
+        </BentoCard>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+            {paginatedPlans.map((plan) => (
+              <BentoCard
+                key={plan.id}
+                padding="lg"
+                className="flex flex-col justify-between gap-4 transition-all hover:shadow-bento-lg"
+              >
+                <div className="flex flex-col gap-4">
+                  {/* Card Top Identity */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-11 h-11 rounded-2xl bg-stage-blue-bg text-stage-blue-text flex items-center justify-center shrink-0 border border-stage-blue-border">
+                        <CreditCard size={20} />
+                      </div>
+                      <div className="min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => setViewingPlan(plan)}
+                          className="text-left font-headline text-base font-bold text-light-on-surface hover:text-light-primary transition-colors truncate block max-w-full cursor-pointer"
+                          title={t('plans.viewModalTitle', 'View Subscription Plan Details')}
+                        >
+                          {plan.name}
+                        </button>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                          <StageBadge variant="slate" mono size="sm">
+                            {plan.code}
+                          </StageBadge>
+                          <StageBadge
+                            variant={plan.isActive ? 'emerald' : 'rose'}
+                            showDot
+                            size="sm"
+                          >
+                            {plan.isActive ? t('common.statusActive') : t('common.statusInactive')}
+                          </StageBadge>
+                        </div>
+                      </div>
+                    </div>
+
+                    <StageBadge variant="blue" size="sm" className="shrink-0">
+                      {(plan._count?.tenants || 0) === 1
+                        ? t('plans.tenantsCount', { count: plan._count?.tenants || 0 })
+                        : t('plans.tenantsCountPlural', { count: plan._count?.tenants || 0 })}
+                    </StageBadge>
+                  </div>
+
+                  {/* Description */}
+                  {plan.description && (
+                    <p className="text-xs text-light-on-surface-variant leading-relaxed line-clamp-2 m-0">
+                      {plan.description}
+                    </p>
+                  )}
+
+                  {/* Pricing Strip */}
+                  <div className="rounded-2xl bg-ice-canvas border border-hairline-border px-4 py-3 flex items-baseline justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-light-on-surface-variant">
+                      {t('plans.price', 'Price')}
+                    </span>
+                    <span className="font-headline text-2xl font-extrabold text-light-on-surface tabular-nums tracking-tight">
+                      {formatCurrency(plan.price, undefined, i18n.language)}
+                    </span>
+                  </div>
+
+                  {/* Plan Limits 2x2 Grid */}
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="rounded-xl bg-slate-well border border-hairline-border px-3 py-2.5 flex items-center gap-2 min-w-0">
+                      <Layers size={15} className="text-light-primary shrink-0" />
+                      <span className="text-xs font-semibold text-light-on-surface truncate">
+                        {plan.moduleCount === 1
+                          ? t('plans.modulesAllowed', { count: 1 })
+                          : t('plans.modulesAllowedPlural', { count: plan.moduleCount })}
+                      </span>
+                    </div>
+                    <div className="rounded-xl bg-slate-well border border-hairline-border px-3 py-2.5 flex items-center gap-2 min-w-0">
+                      <MapPin size={15} className="text-light-primary shrink-0" />
+                      <span className="text-xs font-semibold text-light-on-surface truncate">
+                        {plan.branchCount === 1
+                          ? t('plans.branchesAllowed', { count: 1 })
+                          : t('plans.branchesAllowedPlural', { count: plan.branchCount })}
+                      </span>
+                    </div>
+                    <div className="rounded-xl bg-slate-well border border-hairline-border px-3 py-2.5 flex items-center gap-2 min-w-0">
+                      <Users size={15} className="text-light-primary shrink-0" />
+                      <span className="text-xs font-semibold text-light-on-surface truncate">
+                        {plan.memberCount === 1
+                          ? t('plans.membersAllowed', { count: 1 })
+                          : t('plans.membersAllowedPlural', { count: plan.memberCount })}
+                      </span>
+                    </div>
+                    <div className="rounded-xl bg-slate-well border border-hairline-border px-3 py-2.5 flex items-center gap-2 min-w-0">
+                      <HardDrive size={15} className="text-light-primary shrink-0" />
+                      <span className="text-xs font-semibold text-light-on-surface truncate">
+                        {plan.maxUploadFileSizeMb} MB
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Card Footer Actions */}
+                <div className="pt-3.5 border-t border-hairline-border flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium text-light-on-surface-variant">
+                    {formatDate(plan.createdAt, { locale: i18n.language })}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <Tooltip content={t('common.view', 'View')}>
+                      <button
+                        type="button"
+                        onClick={() => setViewingPlan(plan)}
+                        className="ui-btn-icon ui-action-well-blue w-10 h-10"
+                        aria-label={t('common.view', 'View')}
+                      >
+                        <Eye size={16} />
+                      </button>
+                    </Tooltip>
+                    <Tooltip content={t('plans.editBtn', 'Edit')}>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditModal(plan)}
+                        className="ui-btn-icon ui-action-well-slate w-10 h-10"
+                        aria-label={t('plans.editBtn', 'Edit')}
+                      >
+                        <Edit2 size={16} />
+                      </button>
+                    </Tooltip>
+                    <Tooltip content={t('plans.deleteBtn', 'Delete')}>
+                      <button
+                        type="button"
+                        onClick={() => setDeletingPlan(plan)}
+                        className="ui-btn-icon ui-action-well-rose w-10 h-10"
+                        aria-label={t('plans.deleteBtn', 'Delete')}
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </Tooltip>
+                  </div>
+                </div>
+              </BentoCard>
+            ))}
+          </div>
+
+          {/* Mandatory Rule 11 Pagination */}
+          <BentoCard padding="sm">
+            <Pagination
+              currentPage={currentPage}
+              totalPages={totalPages}
+              totalItems={filteredPlans.length}
+              pageSize={pageSize}
+              pageSizeOptions={[10, 25, 50, 100]}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={(sz) => {
+                setPageSize(sz);
+                setCurrentPage(1);
+              }}
+            />
+          </BentoCard>
+        </>
       )}
 
-      {/* View Subscription Plan Details Modal (AGENTS.md Rule 14 Compliant) */}
-      {viewingPlan && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.55)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1050,
-            padding: '16px',
-          }}
-        >
-          <div
-            className="card"
-            style={{
-              width: '100%',
-              maxWidth: '560px',
-              padding: 0,
-              overflow: 'hidden',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-              backgroundColor: 'var(--bg-modal, var(--bg-card))',
-              boxShadow: '0 20px 40px rgba(0, 0, 0, 0.25)',
-            }}
-          >
-            {/* Modal Header */}
-            <div
-              style={{
-                padding: '18px 24px',
-                borderBottom: '1px solid var(--border-color)',
-                display: 'flex',
-                alignItems: 'flex-start',
-                justifyContent: 'space-between',
-              }}
-            >
-              <div>
-                <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                  {t('plans.viewModalTitle', 'Subscription Plan Details')}
-                </h3>
-                <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: 'var(--text-muted)' }}>
-                  {t('plans.viewModalSubtitle', 'Comprehensive tier limits, pricing specifications, and tenant utilization')}
-                </p>
-              </div>
+      {/* View Subscription Plan Details Modal */}
+      <ModalShell
+        isOpen={Boolean(viewingPlan)}
+        onClose={() => setViewingPlan(null)}
+        size="lg"
+        icon={<AppIcon name="credit_card" size={20} />}
+        iconVariant="blue"
+        title={t('plans.viewModalTitle', 'Subscription Plan Details')}
+        subtitle={t('plans.viewModalSubtitle', 'Comprehensive tier limits, pricing specifications, and tenant utilization')}
+        headerBadge={
+          viewingPlan ? (
+            <StageBadge variant={viewingPlan.isActive ? 'emerald' : 'rose'} showDot>
+              {viewingPlan.isActive ? t('common.statusActive') : t('common.statusInactive')}
+            </StageBadge>
+          ) : undefined
+        }
+        footer={
+          viewingPlan ? (
+            <>
               <button
                 type="button"
                 onClick={() => setViewingPlan(null)}
-                className="btn-icon"
-                style={{ width: '32px', height: '32px', border: 'none', background: 'transparent', cursor: 'pointer' }}
+                className="ui-btn-secondary min-h-[42px] px-4 text-sm font-semibold"
               >
-                <X size={18} />
+                {t('common.close', 'Close')}
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const plan = viewingPlan;
+                  setViewingPlan(null);
+                  handleOpenEditModal(plan);
+                }}
+                className="ui-btn-primary inline-flex items-center gap-2 min-h-[42px] px-4 text-sm font-semibold"
+              >
+                <Edit2 size={14} />
+                <span>{t('plans.editBtn', 'Edit Plan')}</span>
+              </button>
+            </>
+          ) : undefined
+        }
+      >
+        {viewingPlan && (
+          <div className="flex flex-col gap-5">
+            {/* Identity & Pricing Card */}
+            <div className="rounded-2xl bg-ice-canvas border border-hairline-border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-12 h-12 rounded-2xl bg-stage-blue-bg text-stage-blue-text border border-stage-blue-border flex items-center justify-center shrink-0">
+                  <CreditCard size={22} />
+                </div>
+                <div className="min-w-0">
+                  <h4 className="font-headline text-lg font-extrabold text-light-on-surface m-0 truncate">
+                    {viewingPlan.name}
+                  </h4>
+                  <div className="flex flex-wrap items-center gap-2 mt-1">
+                    <StageBadge variant="slate" mono size="sm">
+                      {viewingPlan.code}
+                    </StageBadge>
+                    <StageBadge variant="blue" size="sm">
+                      {(viewingPlan._count?.tenants || 0) === 1
+                        ? t('plans.tenantsCount', { count: viewingPlan._count?.tenants || 0 })
+                        : t('plans.tenantsCountPlural', { count: viewingPlan._count?.tenants || 0 })}
+                    </StageBadge>
+                  </div>
+                </div>
+              </div>
+
+              <div className="sm:text-right border-t sm:border-t-0 pt-3 sm:pt-0 border-hairline-border">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-light-on-surface-variant">
+                  {t('plans.price', 'Price')}
+                </div>
+                <div className="font-headline text-2xl font-extrabold text-light-on-surface tabular-nums">
+                  {formatCurrency(viewingPlan.price, undefined, i18n.language)}
+                </div>
+              </div>
             </div>
 
-            {/* Modal Body */}
-            <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
-              {/* Identity & Pricing Header Card */}
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '16px',
-                  borderRadius: '12px',
-                  backgroundColor: 'var(--bg-surface)',
-                  border: '1px solid var(--border-color)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <div
-                    style={{
-                      width: '46px',
-                      height: '46px',
-                      borderRadius: '12px',
-                      backgroundColor: 'var(--badge-primary-bg)',
-                      color: 'var(--primary-600)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    <CreditCard size={24} />
+            {/* Description */}
+            <div>
+              <div className="text-[11px] font-bold uppercase tracking-wider text-light-on-surface-variant mb-1.5">
+                {t('plans.description', 'Description')}
+              </div>
+              <div className="rounded-xl bg-slate-well border border-hairline-border px-4 py-3 text-sm text-light-on-surface leading-relaxed">
+                {viewingPlan.description || (
+                  <span className="italic text-light-on-surface-variant">
+                    {t('common.noDescription', 'No description provided')}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Capacity & Limits Grid */}
+            <div>
+              <div className="text-[11px] font-bold uppercase tracking-wider text-light-on-surface-variant mb-2">
+                {t('plans.tierLimits', 'Capacity & Operational Limits')}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="rounded-xl bg-ice-canvas border border-hairline-border p-3 flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-stage-blue-bg text-stage-blue-text flex items-center justify-center shrink-0">
+                    <Layers size={16} />
                   </div>
                   <div>
-                    <div style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text-heading)' }}>
-                      {viewingPlan.name}
+                    <div className="text-[11px] font-medium text-light-on-surface-variant">
+                      {t('plans.moduleCount', 'Allowed Modules')}
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
-                      <span className="badge badge-info" style={{ fontSize: '10px', padding: '1px 6px' }}>
-                        {viewingPlan.code}
-                      </span>
-                      <span className={viewingPlan.isActive ? 'badge badge-success' : 'badge badge-danger'} style={{ fontSize: '10px', padding: '1px 6px' }}>
-                        {viewingPlan.isActive ? t('common.statusActive') : t('common.statusInactive')}
-                      </span>
-                      <span style={{ fontSize: '11px', color: 'var(--primary-600)', fontWeight: 600 }}>
-                        {(viewingPlan._count?.tenants || 0) === 1
-                          ? t('plans.tenantsCount', { count: viewingPlan._count?.tenants || 0 })
-                          : t('plans.tenantsCountPlural', { count: viewingPlan._count?.tenants || 0 })}
-                      </span>
+                    <div className="text-sm font-bold text-light-on-surface">
+                      {viewingPlan.moduleCount === 1
+                        ? t('plans.modulesAllowed', { count: 1 })
+                        : t('plans.modulesAllowedPlural', { count: viewingPlan.moduleCount })}
                     </div>
                   </div>
                 </div>
 
-                <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                    {t('plans.price', 'Price')}
+                <div className="rounded-xl bg-ice-canvas border border-hairline-border p-3 flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-stage-blue-bg text-stage-blue-text flex items-center justify-center shrink-0">
+                    <MapPin size={16} />
                   </div>
-                  <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-heading)', letterSpacing: '-0.5px' }}>
-                    {formatCurrency(viewingPlan.price, undefined, i18n.language)}
+                  <div>
+                    <div className="text-[11px] font-medium text-light-on-surface-variant">
+                      {t('plans.branchCount', 'Allowed Branches')}
+                    </div>
+                    <div className="text-sm font-bold text-light-on-surface">
+                      {viewingPlan.branchCount === 1
+                        ? t('plans.branchesAllowed', { count: 1 })
+                        : t('plans.branchesAllowedPlural', { count: viewingPlan.branchCount })}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-xl bg-ice-canvas border border-hairline-border p-3 flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-stage-blue-bg text-stage-blue-text flex items-center justify-center shrink-0">
+                    <Users size={16} />
+                  </div>
+                  <div>
+                    <div className="text-[11px] font-medium text-light-on-surface-variant">
+                      {t('plans.memberCount', 'Allowed Members')}
+                    </div>
+                    <div className="text-sm font-bold text-light-on-surface">
+                      {viewingPlan.memberCount === 1
+                        ? t('plans.membersAllowed', { count: 1 })
+                        : t('plans.membersAllowedPlural', { count: viewingPlan.memberCount })}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-xl bg-ice-canvas border border-hairline-border p-3 flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-stage-blue-bg text-stage-blue-text flex items-center justify-center shrink-0">
+                    <HardDrive size={16} />
+                  </div>
+                  <div>
+                    <div className="text-[11px] font-medium text-light-on-surface-variant">
+                      {t('plans.maxUploadFileSizeMb', 'Upload Size Limit')}
+                    </div>
+                    <div className="text-sm font-bold text-light-on-surface">
+                      {viewingPlan.maxUploadFileSizeMb} MB
+                    </div>
                   </div>
                 </div>
               </div>
+            </div>
 
-              {/* Description */}
+            {/* Timestamps & Audit Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl bg-slate-well border border-hairline-border px-4 py-3">
               <div>
-                <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                  {t('plans.description', 'Description')}
+                <div className="text-[11px] font-bold uppercase tracking-wider text-light-on-surface-variant">
+                  {t('plans.created', 'Created At')}
                 </div>
-                <div
-                  style={{
-                    padding: '12px 14px',
-                    borderRadius: '10px',
-                    backgroundColor: 'var(--bg-surface)',
-                    border: '1px solid var(--border-color)',
-                    fontSize: '13.5px',
-                    color: viewingPlan.description ? 'var(--text-main)' : 'var(--text-muted)',
-                    lineHeight: 1.5,
-                  }}
-                >
-                  {viewingPlan.description || <span style={{ fontStyle: 'italic' }}>No description provided</span>}
+                <div className="text-sm font-semibold text-light-on-surface mt-0.5">
+                  {formatDateTime(viewingPlan.createdAt)}
                 </div>
               </div>
-
-              {/* Capacity & Limits Grid */}
               <div>
-                <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                  {t('plans.tierLimits', 'Capacity & Operational Limits')}
+                <div className="text-[11px] font-bold uppercase tracking-wider text-light-on-surface-variant">
+                  {t('plans.activeTenants', 'Active Subscribed Tenants')}
                 </div>
-                <div className="rg-2" style={{ gap: '10px' }}>
-                  <div
-                    style={{
-                      padding: '12px',
-                      borderRadius: '10px',
-                      backgroundColor: 'var(--bg-surface)',
-                      border: '1px solid var(--border-color)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '10px',
-                    }}
-                  >
-                    <div
-                      style={{
-                        width: '32px',
-                        height: '32px',
-                        borderRadius: '8px',
-                        backgroundColor: 'rgba(20, 184, 166, 0.1)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: 'var(--primary-600)',
-                        flexShrink: 0,
-                      }}
-                    >
-                      <Layers size={16} />
-                    </div>
-                    <div>
-                      <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                        {t('plans.moduleCount', 'Allowed Modules')}
-                      </div>
-                      <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                        {viewingPlan.moduleCount === 1
-                          ? t('plans.modulesAllowed', { count: 1 })
-                          : t('plans.modulesAllowedPlural', { count: viewingPlan.moduleCount })}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div
-                    style={{
-                      padding: '12px',
-                      borderRadius: '10px',
-                      backgroundColor: 'var(--bg-surface)',
-                      border: '1px solid var(--border-color)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '10px',
-                    }}
-                  >
-                    <div
-                      style={{
-                        width: '32px',
-                        height: '32px',
-                        borderRadius: '8px',
-                        backgroundColor: 'rgba(20, 184, 166, 0.1)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: 'var(--primary-600)',
-                        flexShrink: 0,
-                      }}
-                    >
-                      <MapPin size={16} />
-                    </div>
-                    <div>
-                      <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                        {t('plans.branchCount', 'Allowed Branches')}
-                      </div>
-                      <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                        {viewingPlan.branchCount === 1
-                          ? t('plans.branchesAllowed', { count: 1 })
-                          : t('plans.branchesAllowedPlural', { count: viewingPlan.branchCount })}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div
-                    style={{
-                      padding: '12px',
-                      borderRadius: '10px',
-                      backgroundColor: 'var(--bg-surface)',
-                      border: '1px solid var(--border-color)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '10px',
-                    }}
-                  >
-                    <div
-                      style={{
-                        width: '32px',
-                        height: '32px',
-                        borderRadius: '8px',
-                        backgroundColor: 'rgba(20, 184, 166, 0.1)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: 'var(--primary-600)',
-                        flexShrink: 0,
-                      }}
-                    >
-                      <Users size={16} />
-                    </div>
-                    <div>
-                      <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                        {t('plans.memberCount', 'Allowed Members')}
-                      </div>
-                      <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                        {viewingPlan.memberCount === 1
-                          ? t('plans.membersAllowed', { count: 1 })
-                          : t('plans.membersAllowedPlural', { count: viewingPlan.memberCount })}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div
-                    style={{
-                      padding: '12px',
-                      borderRadius: '10px',
-                      backgroundColor: 'var(--bg-surface)',
-                      border: '1px solid var(--border-color)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '10px',
-                    }}
-                  >
-                    <div
-                      style={{
-                        width: '32px',
-                        height: '32px',
-                        borderRadius: '8px',
-                        backgroundColor: 'rgba(20, 184, 166, 0.1)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: 'var(--primary-600)',
-                        flexShrink: 0,
-                      }}
-                    >
-                      <HardDrive size={16} />
-                    </div>
-                    <div>
-                      <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                        {t('plans.maxUploadFileSizeMb', 'Upload Size Limit')}
-                      </div>
-                      <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                        {viewingPlan.maxUploadFileSizeMb} MB
-                      </div>
-                    </div>
-                  </div>
+                <div className="text-sm font-bold text-light-primary mt-0.5">
+                  {(viewingPlan._count?.tenants || 0) === 1
+                    ? t('plans.tenantsCount', { count: viewingPlan._count?.tenants || 0 })
+                    : t('plans.tenantsCountPlural', { count: viewingPlan._count?.tenants || 0 })}
                 </div>
-              </div>
-
-              {/* Timestamps & Audit Grid */}
-              <div
-                className="rg-2"
-                style={{
-                  gap: '12px',
-                  padding: '12px 16px',
-                  borderRadius: '10px',
-                  backgroundColor: 'var(--bg-surface)',
-                  border: '1px solid var(--border-color)',
-                }}
-              >
-                <div>
-                  <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                    {t('plans.created', 'Created At')}
-                  </div>
-                  <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginTop: '2px' }}>
-                    {formatDateTime(viewingPlan.createdAt)}
-                  </div>
-                </div>
-                <div>
-                  <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                    {t('plans.activeTenants', 'Active Subscribed Tenants')}
-                  </div>
-                  <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--primary-600)', marginTop: '2px' }}>
-                    {(viewingPlan._count?.tenants || 0) === 1
-                      ? t('plans.tenantsCount', { count: viewingPlan._count?.tenants || 0 })
-                      : t('plans.tenantsCountPlural', { count: viewingPlan._count?.tenants || 0 })}
-                  </div>
-                </div>
-              </div>
-
-              {/* Modal Action Buttons */}
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'flex-end',
-                  gap: '12px',
-                  marginTop: '8px',
-                  paddingTop: '16px',
-                  borderTop: '1px solid var(--border-color)',
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setViewingPlan(null)}
-                  className="btn btn-secondary"
-                >
-                  {t('common.close', 'Close')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const plan = viewingPlan;
-                    setViewingPlan(null);
-                    handleOpenEditModal(plan);
-                  }}
-                  className="btn btn-primary"
-                  style={{ gap: '6px' }}
-                >
-                  <Edit2 size={14} />
-                  <span>{t('plans.editBtn', 'Edit Plan')}</span>
-                </button>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </ModalShell>
 
       {/* Create / Edit Plan Modal */}
-      {showModal && (
-        <div className="modal-backdrop">
-          <div className="modal-dialog" style={{ maxWidth: '580px' }}>
-            <div className="modal-header">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <CreditCard size={20} style={{ color: 'var(--primary-600)' }} />
-                <h3 style={{ fontSize: '18px', fontWeight: 800, margin: 0, color: 'var(--text-heading)' }}>
-                  {editingPlan ? t('plans.modalTitleEdit') : t('plans.modalTitleCreate')}
-                </h3>
-              </div>
-              <button
-                onClick={() => setShowModal(false)}
-                style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--text-muted)' }}
-              >
-                <X size={20} />
-              </button>
+      <ModalShell
+        isOpen={showModal}
+        onClose={() => !saving && setShowModal(false)}
+        disableClose={saving}
+        size="lg"
+        icon={<AppIcon name="credit_card" size={20} />}
+        iconVariant="blue"
+        title={editingPlan ? t('plans.modalTitleEdit') : t('plans.modalTitleCreate')}
+        subtitle={t('plans.subtitle')}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setShowModal(false)}
+              className="ui-btn-secondary min-h-[42px] px-4 text-sm font-semibold"
+              disabled={saving}
+            >
+              {t('common.cancel')}
+            </button>
+            <button
+              type="submit"
+              form="plan-form"
+              className="ui-btn-primary inline-flex items-center gap-2 min-h-[42px] px-5 text-sm font-semibold"
+              disabled={saving}
+            >
+              <Save size={15} />
+              <span>
+                {saving
+                  ? t('plans.saving')
+                  : editingPlan
+                  ? t('plans.modalTitleEdit')
+                  : t('plans.modalTitleCreate')}
+              </span>
+            </button>
+          </>
+        }
+      >
+        <form id="plan-form" onSubmit={handleSavePlan} className="flex flex-col gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label className="block text-xs font-bold text-light-on-surface mb-1.5">
+                {t('plans.name')} <span className="text-light-error">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                className="ui-input min-h-[42px]"
+                placeholder={t('plans.namePlaceholder')}
+                value={formData.name}
+                onChange={(e) => handleNameChange(e.target.value)}
+              />
             </div>
 
-            <form onSubmit={handleSavePlan}>
-              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                <div className="rg-2" style={{ gap: '12px' }}>
-                  <div>
-                    <label className="label">
-                      {t('plans.name')} <span style={{ color: '#ef4444' }}>*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      className="input"
-                      placeholder={t('plans.namePlaceholder')}
-                      value={formData.name}
-                      onChange={(e) => handleNameChange(e.target.value)}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="label">
-                      {t('plans.code')} <span style={{ color: '#ef4444' }}>*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      disabled={!!editingPlan}
-                      className="input"
-                      style={{
-                        fontFamily: 'monospace',
-                        fontWeight: 700,
-                        backgroundColor: editingPlan ? '#f1f5f9' : '#ffffff',
-                      }}
-                      placeholder={t('plans.codePlaceholder')}
-                      value={formData.code}
-                      onChange={(e) => handleCodeChange(e.target.value)}
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="label">{t('plans.description')}</label>
-                  <textarea
-                    rows={2}
-                    className="input"
-                    placeholder={t('plans.descriptionPlaceholder')}
-                    value={formData.description}
-                    onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  />
-                </div>
-
-                <div>
-                  <label className="label">
-                    {t('plans.price')} <span style={{ color: '#ef4444' }}>*</span>
-                  </label>
-                  <div style={{ position: 'relative' }}>
-                    <span
-                      style={{
-                        position: 'absolute',
-                        left: '12px',
-                        top: '50%',
-                        transform: 'translateY(-50%)',
-                        color: 'var(--text-muted)',
-                        fontWeight: 700,
-                        fontSize: '14px',
-                      }}
-                    >
-                      $
-                    </span>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min={0}
-                      required
-                      className="input"
-                      style={{ paddingLeft: '28px', fontWeight: 700 }}
-                      placeholder={t('plans.pricePlaceholder')}
-                      value={formData.price}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          price: e.target.value === '' ? '' : parseFloat(e.target.value) || 0,
-                        })
-                      }
-                    />
-                  </div>
-                  <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '3px' }}>
-                    {t('plans.priceHelp')}
-                  </div>
-                </div>
-
-                {/* Limits Config Section */}
-                <div
-                  style={{
-                    padding: '14px',
-                    borderRadius: '10px',
-                    backgroundColor: 'var(--bg-surface-hover)',
-                    border: '1px solid var(--border-color)',
-                  }}
-                >
-                  <div
-                    style={{
-                      fontSize: '13px',
-                      fontWeight: 700,
-                      color: 'var(--text-heading)',
-                      marginBottom: '12px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                    }}
-                  >
-                    <Layers size={15} style={{ color: 'var(--primary-600)' }} />
-                    {t('plans.limitsTitle')}
-                  </div>
-
-                  <div className="rg-2" style={{ gap: '12px' }}>
-                    {/* Module Count */}
-                    <div>
-                      <label className="label" style={{ fontSize: '12px', marginBottom: '4px' }}>
-                        {t('plans.moduleCount')} <span style={{ color: '#ef4444' }}>*</span>
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={10}
-                        required
-                        className="input"
-                        style={{ fontWeight: 700 }}
-                        value={formData.moduleCount}
-                        onChange={(e) =>
-                          setFormData({
-                            ...formData,
-                            moduleCount: Math.max(1, parseInt(e.target.value) || 1),
-                          })
-                        }
-                      />
-                      <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '3px' }}>
-                        {t('plans.moduleCountHelp')}
-                      </div>
-                    </div>
-
-                    {/* Branch Count */}
-                    <div>
-                      <label className="label" style={{ fontSize: '12px', marginBottom: '4px' }}>
-                        {t('plans.branchCount')} <span style={{ color: '#ef4444' }}>*</span>
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={100}
-                        required
-                        className="input"
-                        style={{ fontWeight: 700 }}
-                        value={formData.branchCount}
-                        onChange={(e) =>
-                          setFormData({
-                            ...formData,
-                            branchCount: Math.max(1, parseInt(e.target.value) || 1),
-                          })
-                        }
-                      />
-                      <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '3px' }}>
-                        {t('plans.branchCountHelp')}
-                      </div>
-                    </div>
-
-                    {/* Member Count */}
-                    <div>
-                      <label className="label" style={{ fontSize: '12px', marginBottom: '4px' }}>
-                        {t('plans.memberCount')} <span style={{ color: '#ef4444' }}>*</span>
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={500}
-                        required
-                        className="input"
-                        style={{ fontWeight: 700 }}
-                        value={formData.memberCount}
-                        onChange={(e) =>
-                          setFormData({
-                            ...formData,
-                            memberCount: Math.max(1, parseInt(e.target.value) || 1),
-                          })
-                        }
-                      />
-                      <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '3px' }}>
-                        {t('plans.memberCountHelp')}
-                      </div>
-                    </div>
-
-                    {/* Upload File Size (MB) */}
-                    <div>
-                      <label className="label" style={{ fontSize: '12px', marginBottom: '4px' }}>
-                        {t('plans.maxUploadFileSizeMb')} <span style={{ color: '#ef4444' }}>*</span>
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={500}
-                        required
-                        className="input"
-                        style={{ fontWeight: 700 }}
-                        value={formData.maxUploadFileSizeMb}
-                        onChange={(e) =>
-                          setFormData({
-                            ...formData,
-                            maxUploadFileSizeMb: Math.max(1, parseInt(e.target.value) || 1),
-                          })
-                        }
-                      />
-                      <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '3px' }}>
-                        {t('plans.maxUploadFileSizeMbHelp')}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Active Status */}
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    padding: '12px 16px',
-                    backgroundColor: 'var(--bg-surface-hover)',
-                    borderRadius: '10px',
-                    border: '1px solid var(--border-color)',
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-main)' }}>
-                      {t('plans.activeStatus')}
-                    </div>
-                    <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                      {t('plans.activeStatusHelp')}
-                    </div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={formData.isActive}
-                    onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })}
-                    style={{ width: '18px', height: '18px', cursor: 'pointer', accentColor: 'var(--primary-600)' }}
-                  />
-                </div>
-              </div>
-
-              <div className="modal-footer">
-                <button
-                  type="button"
-                  onClick={() => setShowModal(false)}
-                  className="btn btn-secondary"
-                  disabled={saving}
-                >
-                  {t('common.cancel')}
-                </button>
-                <button type="submit" className="btn btn-primary" disabled={saving}>
-                  {saving ? t('plans.saving') : editingPlan ? t('plans.modalTitleEdit') : t('plans.modalTitleCreate')}
-                </button>
-              </div>
-            </form>
+            <div>
+              <label className="block text-xs font-bold text-light-on-surface mb-1.5">
+                {t('plans.code')} <span className="text-light-error">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                disabled={!!editingPlan}
+                className="ui-input min-h-[42px] font-mono font-bold disabled:opacity-70"
+                placeholder={t('plans.codePlaceholder')}
+                value={formData.code}
+                onChange={(e) => handleCodeChange(e.target.value)}
+              />
+            </div>
           </div>
-        </div>
-      )}
+
+          <div>
+            <label className="block text-xs font-bold text-light-on-surface mb-1.5">
+              {t('plans.description')}
+            </label>
+            <textarea
+              rows={2}
+              className="ui-textarea"
+              placeholder={t('plans.descriptionPlaceholder')}
+              value={formData.description}
+              onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-light-on-surface mb-1.5">
+              {t('plans.price')} <span className="text-light-error">*</span>
+            </label>
+            <div className="relative">
+              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-light-on-surface-variant font-bold text-sm pointer-events-none">
+                $
+              </span>
+              <input
+                type="number"
+                step="0.01"
+                min={0}
+                required
+                className="ui-input min-h-[42px] pl-8 font-bold tabular-nums"
+                placeholder={t('plans.pricePlaceholder')}
+                value={formData.price}
+                onChange={(e) =>
+                  setFormData({
+                    ...formData,
+                    price: e.target.value === '' ? '' : parseFloat(e.target.value) || 0,
+                  })
+                }
+              />
+            </div>
+            <p className="text-[11px] text-light-on-surface-variant mt-1 mb-0">
+              {t('plans.priceHelp')}
+            </p>
+          </div>
+
+          {/* Limits Config Section */}
+          <div className="rounded-2xl bg-slate-well border border-hairline-border p-4">
+            <div className="text-xs font-bold uppercase tracking-wider text-light-on-surface mb-3 flex items-center gap-2">
+              <Layers size={15} className="text-light-primary" />
+              <span>{t('plans.limitsTitle')}</span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className="block text-xs font-bold text-light-on-surface mb-1">
+                  {t('plans.moduleCount')} <span className="text-light-error">*</span>
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={10}
+                  required
+                  className="ui-input min-h-[42px] font-bold tabular-nums"
+                  value={formData.moduleCount}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      moduleCount: Math.max(1, parseInt(e.target.value) || 1),
+                    })
+                  }
+                />
+                <p className="text-[11px] text-light-on-surface-variant mt-1 mb-0">
+                  {t('plans.moduleCountHelp')}
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-light-on-surface mb-1">
+                  {t('plans.branchCount')} <span className="text-light-error">*</span>
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  required
+                  className="ui-input min-h-[42px] font-bold tabular-nums"
+                  value={formData.branchCount}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      branchCount: Math.max(1, parseInt(e.target.value) || 1),
+                    })
+                  }
+                />
+                <p className="text-[11px] text-light-on-surface-variant mt-1 mb-0">
+                  {t('plans.branchCountHelp')}
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-light-on-surface mb-1">
+                  {t('plans.memberCount')} <span className="text-light-error">*</span>
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={500}
+                  required
+                  className="ui-input min-h-[42px] font-bold tabular-nums"
+                  value={formData.memberCount}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      memberCount: Math.max(1, parseInt(e.target.value) || 1),
+                    })
+                  }
+                />
+                <p className="text-[11px] text-light-on-surface-variant mt-1 mb-0">
+                  {t('plans.memberCountHelp')}
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-light-on-surface mb-1">
+                  {t('plans.maxUploadFileSizeMb')} <span className="text-light-error">*</span>
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={500}
+                  required
+                  className="ui-input min-h-[42px] font-bold tabular-nums"
+                  value={formData.maxUploadFileSizeMb}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      maxUploadFileSizeMb: Math.max(1, parseInt(e.target.value) || 1),
+                    })
+                  }
+                />
+                <p className="text-[11px] text-light-on-surface-variant mt-1 mb-0">
+                  {t('plans.maxUploadFileSizeMbHelp')}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Active Status Toggle */}
+          <label className="rounded-xl bg-slate-well border border-hairline-border px-4 py-3 flex items-center justify-between gap-4 cursor-pointer min-h-[52px]">
+            <div>
+              <div className="text-sm font-bold text-light-on-surface">
+                {t('plans.activeStatus')}
+              </div>
+              <div className="text-xs text-light-on-surface-variant">
+                {t('plans.activeStatusHelp')}
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              className="ui-checkbox shrink-0"
+              checked={formData.isActive}
+              onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })}
+            />
+          </label>
+        </form>
+      </ModalShell>
 
       {/* Delete Confirmation & Restriction Modal */}
       <DeleteConfirmationModal

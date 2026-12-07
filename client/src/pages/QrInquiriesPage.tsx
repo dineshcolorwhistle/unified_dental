@@ -1,32 +1,23 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import api from '../services/api';
 import { useAuth } from '../core/context/AuthContext';
 import { useToast } from '../core/context/ToastContext';
-import { formatDate, formatDateTime } from '../core/utils/dateUtils';
+import { formatDateTime } from '../core/utils/dateUtils';
 import { SearchableSelect } from '../components/common/SearchableSelect';
 import { Tooltip } from '../components/common/Tooltip';
 import { DeleteConfirmationModal } from '../components/common/DeleteConfirmationModal';
 import {
-  Building2,
-  CheckCircle2,
-  Clock,
-  Eye,
-  FileText,
-  Filter,
-  Inbox,
-  Mail,
-  MessageSquare,
-  Phone,
-  QrCode,
-  RefreshCw,
-  Search,
-  Tag,
-  Trash2,
-  User,
-  X,
-  XCircle,
-} from 'lucide-react';
+  AppIcon,
+  PageHeader,
+  KpiStatCard,
+  TableFilterBar,
+  DataTableShell,
+  StageBadge,
+  ModalShell,
+} from '../components/ui';
+import type { StageVariant } from '../components/ui/StageBadge';
+import type { StageFilterOption } from '../components/ui/TableFilterBar';
 
 interface QrInquiryItem {
   id: string;
@@ -37,7 +28,7 @@ interface QrInquiryItem {
   email: string;
   phone: string;
   message?: string | null;
-  status: string; // NEW, CONTACTED, CLOSED
+  status: string;
   notes?: string | null;
   createdAt: string;
   updatedAt: string;
@@ -55,10 +46,12 @@ interface QrInquiryItem {
   } | null;
 }
 
+type InquiryStatusFilter = 'ALL' | 'NEW' | 'CONTACTED' | 'CLOSED';
+
 export const QrInquiriesPage: React.FC = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
-  const isSuperAdmin = !!user?.isSuperAdmin;
+  const isSuperAdmin = Boolean(user?.isSuperAdmin);
   const toast = useToast();
 
   const [inquiries, setInquiries] = useState<QrInquiryItem[]>([]);
@@ -66,11 +59,11 @@ export const QrInquiriesPage: React.FC = () => {
   const [totalCount, setTotalCount] = useState<number>(0);
   const [totalPages, setTotalPages] = useState<number>(1);
   const [currentPage, setCurrentPage] = useState<number>(1);
-  const [pageSize] = useState<number>(10);
+  const [pageSize, setPageSize] = useState<number>(10);
 
   // Filters
   const [search, setSearch] = useState<string>('');
-  const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
+  const [selectedStatus, setSelectedStatus] = useState<InquiryStatusFilter>('ALL');
   const [selectedTenant, setSelectedTenant] = useState<string>('ALL');
   const [tenantsList, setTenantsList] = useState<Array<{ value: string; label: string }>>([]);
 
@@ -80,7 +73,6 @@ export const QrInquiriesPage: React.FC = () => {
   const [updatingStatus, setUpdatingStatus] = useState<boolean>(false);
   const [deleting, setDeleting] = useState<boolean>(false);
 
-  // Fetch tenants for dropdown filter (Platform Super Admin only)
   useEffect(() => {
     if (!isSuperAdmin) return;
     api
@@ -89,16 +81,15 @@ export const QrInquiriesPage: React.FC = () => {
         const items = Array.isArray(res.data) ? res.data : res.data?.data || [];
         setTenantsList([
           { value: 'ALL', label: t('qrInquiries.filters.allTenants', 'All Tenants') },
-          ...items.map((t: any) => ({
-            value: t.id,
-            label: `${t.name} (${t.slug})`,
+          ...items.map((ten: any) => ({
+            value: ten.id,
+            label: `${ten.name} (${ten.slug})`,
           })),
         ]);
       })
       .catch(() => {});
   }, [isSuperAdmin, t]);
 
-  // Fetch Inquiries
   const fetchInquiries = useCallback(async () => {
     try {
       setLoading(true);
@@ -115,8 +106,8 @@ export const QrInquiriesPage: React.FC = () => {
       const data: QrInquiryItem[] = Array.isArray(raw)
         ? raw
         : Array.isArray(raw?.data)
-        ? raw.data
-        : [];
+          ? raw.data
+          : [];
       const meta = (res as any).meta || raw?.meta || {};
 
       setInquiries(data);
@@ -129,13 +120,12 @@ export const QrInquiriesPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [currentPage, isSuperAdmin, pageSize, search, selectedStatus, selectedTenant, t]);
+  }, [currentPage, isSuperAdmin, pageSize, search, selectedStatus, selectedTenant, t, toast]);
 
   useEffect(() => {
     fetchInquiries();
   }, [fetchInquiries]);
 
-  // Status Change Handler
   const handleUpdateStatus = async (id: string, newStatus: string) => {
     try {
       setUpdatingStatus(true);
@@ -147,13 +137,15 @@ export const QrInquiriesPage: React.FC = () => {
       fetchInquiries();
     } catch (err: any) {
       console.error('Failed to update status:', err);
-      toast.error(err?.response?.data?.message || t('qrInquiries.statusUpdateFailed', 'Failed to update status'));
+      toast.error(
+        err?.response?.data?.message ||
+          t('qrInquiries.statusUpdateFailed', 'Failed to update status'),
+      );
     } finally {
       setUpdatingStatus(false);
     }
   };
 
-  // Delete Handler
   const handleDeleteInquiry = async () => {
     if (!inquiryToDelete) return;
     try {
@@ -167,760 +159,524 @@ export const QrInquiriesPage: React.FC = () => {
     }
   };
 
-  // Status Badge UI
-  const getStatusBadge = (status: string) => {
+  const getStatusMeta = (status: string): { label: string; variant: StageVariant } => {
     switch (status) {
       case 'NEW':
-        return {
-          label: t('qrInquiries.statusNew', 'New Lead'),
-          bg: 'rgba(59, 130, 246, 0.12)',
-          color: '#3b82f6',
-          border: 'rgba(59, 130, 246, 0.3)',
-        };
+        return { label: t('qrInquiries.statusNew', 'New Lead'), variant: 'blue' };
       case 'CONTACTED':
-        return {
-          label: t('qrInquiries.statusContacted', 'Contacted'),
-          bg: 'rgba(234, 179, 8, 0.12)',
-          color: '#eab308',
-          border: 'rgba(234, 179, 8, 0.3)',
-        };
+        return { label: t('qrInquiries.statusContacted', 'Contacted'), variant: 'amber' };
       case 'CLOSED':
-        return {
-          label: t('qrInquiries.statusClosed', 'Closed'),
-          bg: 'rgba(34, 197, 94, 0.12)',
-          color: '#22c55e',
-          border: 'rgba(34, 197, 94, 0.3)',
-        };
+        return { label: t('qrInquiries.statusClosed', 'Closed'), variant: 'emerald' };
       default:
-        return {
-          label: status,
-          bg: 'rgba(100, 116, 139, 0.12)',
-          color: '#64748b',
-          border: 'rgba(100, 116, 139, 0.3)',
-        };
+        return { label: status, variant: 'slate' };
     }
   };
+
+  const statusStageFilters: StageFilterOption<InquiryStatusFilter>[] = useMemo(
+    () => [
+      { key: 'ALL', label: t('common.allStatuses', 'All Statuses'), variant: 'slate' },
+      { key: 'NEW', label: t('qrInquiries.statusNew', 'New Lead'), variant: 'blue' },
+      { key: 'CONTACTED', label: t('qrInquiries.statusContacted', 'Contacted'), variant: 'amber' },
+      { key: 'CLOSED', label: t('qrInquiries.statusClosed', 'Closed'), variant: 'emerald' },
+    ],
+    [t],
+  );
 
   const newLeadsCount = inquiries.filter((i) => i.status === 'NEW').length;
   const contactedCount = inquiries.filter((i) => i.status === 'CONTACTED').length;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px', paddingBottom: '40px' }}>
-      {/* ─── PAGE HEADER ─────────────────────────────────────── */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
-        <div>
-          <h1
-            style={{
-              margin: '0 0 4px 0',
-              fontSize: '24px',
-              fontWeight: 800,
-              color: 'var(--text-heading)',
-              fontFamily: 'var(--font-heading)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '10px',
-            }}
-          >
-            <QrCode size={26} style={{ color: 'var(--primary-600)' }} />
-            <span>{t('qrInquiries.title', 'QR Tracking Inquiries & Leads')}</span>
-          </h1>
-          <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-muted)' }}>
-            {t(
-              'qrInquiries.subtitle',
-              'Review and manage prospective client inquiries submitted via public Work Order QR tracking pages.',
-            )}
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={fetchInquiries}
-          className="btn btn-secondary"
-          style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}
-        >
-          <RefreshCw size={14} />
-          <span>{t('common.refresh', 'Refresh')}</span>
-        </button>
-      </div>
-
-      {/* ─── KPI METRICS ─────────────────────────────────────── */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px' }}>
-        <div className="card" style={{ padding: '18px', display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div
-            style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '12px',
-              backgroundColor: 'rgba(37, 99, 235, 0.1)',
-              color: 'var(--primary-600)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Inbox size={20} />
-          </div>
-          <div>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-              {t('qrInquiries.stats.total', 'Total Inquiries')}
-            </div>
-            <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-heading)' }}>
-              {totalCount}
-            </div>
-          </div>
-        </div>
-
-        <div className="card" style={{ padding: '18px', display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div
-            style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '12px',
-              backgroundColor: 'rgba(59, 130, 246, 0.1)',
-              color: '#3b82f6',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Clock size={20} />
-          </div>
-          <div>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-              {t('qrInquiries.stats.newLeads', 'New Leads')}
-            </div>
-            <div style={{ fontSize: '22px', fontWeight: 800, color: '#3b82f6' }}>
-              {newLeadsCount}
-            </div>
-          </div>
-        </div>
-
-        <div className="card" style={{ padding: '18px', display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div
-            style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '12px',
-              backgroundColor: 'rgba(234, 179, 8, 0.1)',
-              color: '#eab308',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <MessageSquare size={20} />
-          </div>
-          <div>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-              {t('qrInquiries.stats.contacted', 'Contacted')}
-            </div>
-            <div style={{ fontSize: '22px', fontWeight: 800, color: '#eab308' }}>
-              {contactedCount}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* ─── FILTERS & SEARCH BAR ────────────────────────────── */}
-      <div
-        className="card"
-        style={{
-          padding: '16px',
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          gap: '14px',
-          backgroundColor: 'var(--bg-card)',
-        }}
-      >
-        {/* Search */}
-        <div className="filter-search-fluid">
-          <Search
-            size={16}
-            style={{
-              position: 'absolute',
-              left: '12px',
-              top: '50%',
-              transform: 'translateY(-50%)',
-              color: 'var(--text-muted)',
-            }}
-          />
-          <input
-            type="text"
-            className="input"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t('qrInquiries.searchPlaceholder', 'Search by name, email, phone, or folio...')}
-            style={{ paddingLeft: '36px', width: '100%', boxSizing: 'border-box' }}
-          />
-        </div>
-
-        {/* Tenant Filter (Platform Super Admin only) */}
-        {isSuperAdmin && (
-          <div className="filter-select-fluid">
-            <SearchableSelect
-              options={tenantsList}
-              value={selectedTenant}
-              onChange={(val) => {
-                setSelectedTenant(val);
-                setCurrentPage(1);
-              }}
-              placeholder={t('qrInquiries.filters.tenantPlaceholder', 'Filter by Tenant')}
-            />
-          </div>
+    <div className="flex flex-col gap-5 pb-10">
+      <PageHeader
+        title={t('qrInquiries.title', 'QR Tracking Inquiries & Leads')}
+        subtitle={t(
+          'qrInquiries.subtitle',
+          'Review and manage prospective client inquiries submitted via public Work Order QR tracking pages.',
         )}
+        leadingIcon={<AppIcon name="qr_code_2" size="lg" />}
+        badge={{
+          label: String(totalCount),
+          variant: 'blue',
+        }}
+        onRefresh={fetchInquiries}
+        refreshing={loading}
+      />
 
-        {/* Status Filter */}
-        <div className="filter-select-fluid">
-          <SearchableSelect
-            options={[
-              { value: 'ALL', label: t('common.allStatuses', 'All Statuses') },
-              { value: 'NEW', label: t('qrInquiries.statusNew', 'New Lead') },
-              { value: 'CONTACTED', label: t('qrInquiries.statusContacted', 'Contacted') },
-              { value: 'CLOSED', label: t('qrInquiries.statusClosed', 'Closed') },
-            ]}
-            value={selectedStatus}
-            onChange={(val) => {
-              setSelectedStatus(val);
-              setCurrentPage(1);
-            }}
-            placeholder={t('qrInquiries.filters.statusPlaceholder', 'Filter by Status')}
-          />
-        </div>
+      {/* KPI Metrics */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <KpiStatCard
+          label={t('qrInquiries.stats.total', 'Total Inquiries')}
+          value={totalCount}
+          icon={<AppIcon name="inbox" size="md" />}
+          variant="blue"
+        />
+        <KpiStatCard
+          label={t('qrInquiries.stats.newLeads', 'New Leads')}
+          value={newLeadsCount}
+          icon={<AppIcon name="schedule" size="md" />}
+          variant="violet"
+        />
+        <KpiStatCard
+          label={t('qrInquiries.stats.contacted', 'Contacted')}
+          value={contactedCount}
+          icon={<AppIcon name="chat_bubble_outline" size="md" />}
+          variant="amber"
+        />
       </div>
 
-      {/* ─── DATA TABLE (AGENTS.md Rule 13 Compliant) ────────── */}
-      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-        <div className="table-responsive">
-          <table className="table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', tableLayout: 'auto' }}>
-            <thead>
-              <tr style={{ backgroundColor: 'var(--table-th-bg)', borderBottom: '1px solid var(--border-color)' }}>
-                <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                  {t('qrInquiries.table.tenant', 'Tenant Organization')}
-                </th>
-                <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                  {t('qrInquiries.table.workOrder', 'WO Folio')}
-                </th>
-                <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                  {t('qrInquiries.table.contact', 'Contact Lead')}
-                </th>
-                <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em', whiteSpace: 'nowrap' }}>
-                  {t('qrInquiries.table.phone', 'Phone')}
-                </th>
-                <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em', width: '240px', maxWidth: '240px' }}>
-                  {t('qrInquiries.table.message', 'Message')}
-                </th>
-                <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em', whiteSpace: 'nowrap' }}>
-                  {t('qrInquiries.table.date', 'Submitted At')}
-                </th>
-                <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em', whiteSpace: 'nowrap' }}>
-                  {t('qrInquiries.table.status', 'Status')}
-                </th>
-                <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                  {t('common.actions', 'Actions')}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={8} style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                    {t('common.loading', 'Loading inquiries...')}
-                  </td>
-                </tr>
-              ) : inquiries.length === 0 ? (
-                <tr>
-                  <td colSpan={8} style={{ padding: '50px 20px', textAlign: 'center' }}>
-                    <div
-                      style={{
-                        width: '48px',
-                        height: '48px',
-                        borderRadius: '50%',
-                        backgroundColor: 'var(--bg-surface)',
-                        color: 'var(--text-muted)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        margin: '0 auto 12px',
-                      }}
-                    >
-                      <Inbox size={24} />
-                    </div>
-                    <div style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text-heading)', marginBottom: '4px' }}>
-                      {t('qrInquiries.noInquiriesFound', 'No QR inquiries found')}
-                    </div>
-                    <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
-                      {t('qrInquiries.noInquiriesDesc', 'Leads submitted via the public QR tracking page will appear here.')}
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                inquiries.map((inquiry) => {
-                  const badge = getStatusBadge(inquiry.status);
+      {/* Filters & Search Bar */}
+      <TableFilterBar<InquiryStatusFilter>
+        searchValue={search}
+        onSearchChange={(val) => {
+          setSearch(val);
+          setCurrentPage(1);
+        }}
+        searchPlaceholder={t(
+          'qrInquiries.searchPlaceholder',
+          'Search by name, email, phone, or folio...',
+        )}
+        stageFilters={statusStageFilters}
+        activeStage={selectedStatus}
+        onStageChange={(st) => {
+          setSelectedStatus(st);
+          setCurrentPage(1);
+        }}
+        dropdownFilters={
+          isSuperAdmin ? (
+            <div className="w-full sm:max-w-xs">
+              <SearchableSelect
+                options={tenantsList}
+                value={selectedTenant}
+                onChange={(val) => {
+                  setSelectedTenant(val);
+                  setCurrentPage(1);
+                }}
+                placeholder={t('qrInquiries.filters.tenantPlaceholder', 'Filter by Tenant')}
+              />
+            </div>
+          ) : undefined
+        }
+      />
 
-                  return (
-                    <tr
-                      key={inquiry.id}
-                      style={{
-                        borderBottom: '1px solid var(--border-color)',
-                        transition: 'background-color 0.15s ease',
-                      }}
-                    >
-                      {/* 1. Tenant */}
-                      <td style={{ padding: '12px 14px', fontSize: '13px', verticalAlign: 'middle' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <Building2 size={15} style={{ color: 'var(--primary-600)', flexShrink: 0 }} />
-                          <div>
-                            <div style={{ fontWeight: 700, color: 'var(--text-heading)' }}>
-                              {inquiry.tenant?.name || '—'}
-                            </div>
-                            <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                              {inquiry.tenant?.slug}
-                            </div>
-                          </div>
-                        </div>
-                      </td>
+      {/* Inquiries DataTableShell */}
+      <DataTableShell
+        loading={loading}
+        isEmpty={inquiries.length === 0}
+        emptyState={{
+          icon: 'inbox',
+          title: t('qrInquiries.noInquiriesFound', 'No QR inquiries found'),
+          description: t(
+            'qrInquiries.noInquiriesDesc',
+            'Leads submitted via the public QR tracking page will appear here.',
+          ),
+        }}
+        pagination={{
+          currentPage,
+          totalPages,
+          totalItems: totalCount,
+          pageSize,
+          pageSizeOptions: [10, 25, 50, 100],
+          onPageChange: setCurrentPage,
+          onPageSizeChange: (sz) => {
+            setPageSize(sz);
+            setCurrentPage(1);
+          },
+        }}
+        mobileCards={inquiries.map((inquiry) => {
+          const statusMeta = getStatusMeta(inquiry.status);
 
-                      {/* 2. Work Order Folio */}
-                      <td style={{ padding: '12px 14px', fontSize: '13px', verticalAlign: 'middle' }}>
-                        <span
-                          style={{
-                            fontFamily: 'monospace',
-                            fontWeight: 800,
-                            color: 'var(--primary-600)',
-                            backgroundColor: 'rgba(37, 99, 235, 0.08)',
-                            padding: '3px 8px',
-                            borderRadius: '6px',
-                            border: '1px solid rgba(37, 99, 235, 0.2)',
-                            fontSize: '12px',
-                          }}
-                        >
-                          {inquiry.workOrderFolio}
-                        </span>
-                        {inquiry.workOrder?.patient && (
-                          <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '3px' }}>
-                            {inquiry.workOrder.patient}
-                          </div>
-                        )}
-                      </td>
-
-                      {/* 3. Contact Lead */}
-                      <td style={{ padding: '12px 14px', fontSize: '13px', verticalAlign: 'middle' }}>
-                        <div style={{ fontWeight: 700, color: 'var(--text-heading)' }}>
-                          {inquiry.name}
-                        </div>
-                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px' }}>
-                          <Mail size={12} />
-                          <span>{inquiry.email}</span>
-                        </div>
-                      </td>
-
-                      {/* 4. Phone */}
-                      <td style={{ padding: '12px 14px', fontSize: '13px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-main)', fontWeight: 600 }}>
-                          <Phone size={13} style={{ color: 'var(--text-muted)' }} />
-                          <span>{inquiry.phone || '—'}</span>
-                        </div>
-                      </td>
-
-                      {/* 5. Message Snippet */}
-                      <td style={{ padding: '12px 14px', fontSize: '13px', verticalAlign: 'middle', width: '240px', maxWidth: '240px', overflow: 'hidden' }}>
-                        {inquiry.message ? (
-                          <Tooltip
-                            content={
-                              <div style={{ maxWidth: '280px', lineHeight: 1.4, wordBreak: 'break-word' }}>
-                                {inquiry.message}
-                              </div>
-                            }
-                            style={{ maxWidth: '100%', display: 'flex' }}
-                          >
-                            <div
-                              style={{
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                whiteSpace: 'nowrap',
-                                color: 'var(--text-muted)',
-                                cursor: 'help',
-                                width: '100%',
-                                maxWidth: '240px',
-                              }}
-                            >
-                              {inquiry.message}
-                            </div>
-                          </Tooltip>
-                        ) : (
-                          <span style={{ color: 'var(--text-muted)', fontStyle: 'italic', fontSize: '12px' }}>
-                            {t('common.none', 'None')}
-                          </span>
-                        )}
-                      </td>
-
-                      {/* 6. Date Submitted */}
-                      <td style={{ padding: '12px 14px', fontSize: '12.5px', color: 'var(--text-muted)', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
-                        {formatDateTime(inquiry.createdAt)}
-                      </td>
-
-                      {/* 7. Status */}
-                      <td style={{ padding: '12px 14px', fontSize: '13px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
-                        <span
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            padding: '4px 10px',
-                            borderRadius: '999px',
-                            backgroundColor: badge.bg,
-                            color: badge.color,
-                            border: `1px solid ${badge.border}`,
-                            fontSize: '11.5px',
-                            fontWeight: 700,
-                          }}
-                        >
-                          {badge.label}
-                        </span>
-                      </td>
-
-                      {/* 8. Action Column */}
-                      <td style={{ padding: '12px 14px', textAlign: 'right', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                          {/* View Details */}
-                          <Tooltip content={t('qrInquiries.viewTooltip', 'View Lead Details')}>
-                            <button
-                              type="button"
-                              onClick={() => setInquiryToView(inquiry)}
-                              className="btn-icon"
-                              style={{
-                                width: '32px',
-                                height: '32px',
-                                borderRadius: '8px',
-                                border: '1px solid var(--border-color)',
-                                backgroundColor: 'var(--bg-card)',
-                                color: 'var(--primary-600)',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <Eye size={14} />
-                            </button>
-                          </Tooltip>
-
-                          {/* Quick Status: Mark Contacted */}
-                          {inquiry.status === 'NEW' && (
-                            <Tooltip content={t('qrInquiries.markContactedTooltip', 'Mark as Contacted')}>
-                              <button
-                                type="button"
-                                onClick={() => handleUpdateStatus(inquiry.id, 'CONTACTED')}
-                                className="btn-icon"
-                                style={{
-                                  width: '32px',
-                                  height: '32px',
-                                  borderRadius: '8px',
-                                  border: '1px solid var(--border-color)',
-                                  backgroundColor: 'var(--bg-card)',
-                                  color: '#eab308',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                <CheckCircle2 size={14} />
-                              </button>
-                            </Tooltip>
-                          )}
-
-                          {/* Delete Lead */}
-                          <Tooltip content={t('common.delete', 'Delete Lead')}>
-                            <button
-                              type="button"
-                              onClick={() => setInquiryToDelete(inquiry)}
-                              className="btn-icon"
-                              style={{
-                                width: '32px',
-                                height: '32px',
-                                borderRadius: '8px',
-                                border: '1px solid var(--border-color)',
-                                backgroundColor: 'var(--bg-card)',
-                                color: 'var(--rose-500, #ef4444)',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </Tooltip>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* ─── MODAL: INQUIRY DETAILS & STATUS UPDATE ──────────── */}
-      {inquiryToView && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.55)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1050,
-            padding: '16px',
-          }}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setInquiryToView(null);
-          }}
-        >
-          <div
-            className="card"
-            style={{
-              width: '100%',
-              maxWidth: '520px',
-              padding: 0,
-              overflow: 'hidden',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-              backgroundColor: 'var(--bg-modal, var(--bg-card))',
-              boxShadow: '0 20px 40px rgba(0, 0, 0, 0.25)',
-            }}
-          >
-            {/* Modal Header */}
-            <div
-              style={{
-                padding: '18px 24px',
-                borderBottom: '1px solid var(--border-color)',
-                display: 'flex',
-                alignItems: 'flex-start',
-                justifyContent: 'space-between',
-              }}
-            >
-              <div>
-                <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                  {t('qrInquiries.detailsTitle', 'Lead Inquiry Details')}
-                </h3>
-                <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: 'var(--text-muted)' }}>
-                  {t('qrInquiries.detailsSubtitle', 'Submitted via Work Order QR public tracking page')}
-                </p>
+          return (
+            <div key={inquiry.id} className="p-4 flex flex-col gap-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <StageBadge variant="blue" size="sm" mono>
+                      {inquiry.workOrderFolio}
+                    </StageBadge>
+                    <StageBadge variant={statusMeta.variant} size="sm" showDot>
+                      {statusMeta.label}
+                    </StageBadge>
+                  </div>
+                  <div className="font-headline font-bold text-title-md text-light-on-surface mt-1.5">
+                    {inquiry.name}
+                  </div>
+                  <div className="font-label text-label-sm text-light-on-surface-variant">
+                    {inquiry.tenant?.name || '—'}
+                    {inquiry.workOrder?.patient ? ` • ${inquiry.workOrder.patient}` : ''}
+                  </div>
+                </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setInquiryToView(null)}
-                className="btn-icon"
-                style={{ width: '32px', height: '32px', border: 'none', background: 'transparent', cursor: 'pointer' }}
-              >
-                <X size={18} />
-              </button>
+
+              <div className="flex flex-col gap-1 text-body-sm text-light-on-surface-variant">
+                <div className="flex items-center gap-1.5">
+                  <AppIcon name="mail" size="xs" className="shrink-0" />
+                  <span className="truncate">{inquiry.email}</span>
+                </div>
+                {inquiry.phone && (
+                  <div className="flex items-center gap-1.5 font-mono">
+                    <AppIcon name="call" size="xs" className="shrink-0" />
+                    <span>{inquiry.phone}</span>
+                  </div>
+                )}
+              </div>
+
+              {inquiry.message && (
+                <p className="font-body text-body-sm text-light-on-surface bg-light-surface-container-low border border-hairline-border rounded-lg p-2.5 m-0 line-clamp-2">
+                  {inquiry.message}
+                </p>
+              )}
+
+              <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-hairline-border">
+                <span className="font-mono text-label-sm text-light-on-surface-variant">
+                  {formatDateTime(inquiry.createdAt)}
+                </span>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setInquiryToView(inquiry)}
+                    aria-label={t('qrInquiries.viewTooltip', 'View Lead Details')}
+                    className="ui-btn-icon !w-10 !h-10 text-light-primary"
+                  >
+                    <AppIcon name="visibility" size="md" />
+                  </button>
+
+                  {inquiry.status === 'NEW' && (
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateStatus(inquiry.id, 'CONTACTED')}
+                      aria-label={t('qrInquiries.markContactedTooltip', 'Mark as Contacted')}
+                      className="ui-btn-icon !w-10 !h-10 text-stage-amber-text hover:bg-stage-amber-bg"
+                    >
+                      <AppIcon name="check_circle" size="md" />
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setInquiryToDelete(inquiry)}
+                    aria-label={t('common.delete', 'Delete Lead')}
+                    className="ui-btn-icon !w-10 !h-10 text-light-error hover:bg-stage-rose-bg"
+                  >
+                    <AppIcon name="delete" size="md" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      >
+        <table className="w-full min-w-[960px] border-collapse text-left text-body-sm">
+          <thead>
+            <tr className="bg-slate-well border-b border-hairline-border">
+              <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                {t('qrInquiries.table.tenant', 'Tenant Organization')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                {t('qrInquiries.table.workOrder', 'WO Folio')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                {t('qrInquiries.table.contact', 'Contact Lead')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant whitespace-nowrap">
+                {t('qrInquiries.table.phone', 'Phone')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant w-[240px] max-w-[240px]">
+                {t('qrInquiries.table.message', 'Message')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant whitespace-nowrap">
+                {t('qrInquiries.table.date', 'Submitted At')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant whitespace-nowrap">
+                {t('qrInquiries.table.status', 'Status')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant text-right whitespace-nowrap">
+                {t('common.actions', 'Actions')}
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-hairline-border">
+            {inquiries.map((inquiry) => {
+              const statusMeta = getStatusMeta(inquiry.status);
+
+              return (
+                <tr key={inquiry.id} className="hover:bg-light-surface-container-low transition-colors">
+                  <td className="px-4 py-3.5 align-middle">
+                    <div className="flex items-center gap-2">
+                      <AppIcon name="apartment" size="sm" className="text-light-primary shrink-0" />
+                      <div className="min-w-0">
+                        <div className="font-bold text-light-on-surface">
+                          {inquiry.tenant?.name || '—'}
+                        </div>
+                        <div className="font-mono text-label-sm text-light-on-surface-variant">
+                          {inquiry.tenant?.slug}
+                        </div>
+                      </div>
+                    </div>
+                  </td>
+
+                  <td className="px-4 py-3.5 align-middle">
+                    <StageBadge variant="blue" size="sm" mono>
+                      {inquiry.workOrderFolio}
+                    </StageBadge>
+                    {inquiry.workOrder?.patient && (
+                      <div className="text-label-sm text-light-on-surface-variant mt-1">
+                        {inquiry.workOrder.patient}
+                      </div>
+                    )}
+                  </td>
+
+                  <td className="px-4 py-3.5 align-middle">
+                    <div className="font-bold text-light-on-surface">{inquiry.name}</div>
+                    <div className="flex items-center gap-1 text-label-sm text-light-on-surface-variant mt-0.5">
+                      <AppIcon name="mail" size="xs" />
+                      <span>{inquiry.email}</span>
+                    </div>
+                  </td>
+
+                  <td className="px-4 py-3.5 align-middle whitespace-nowrap">
+                    <div className="inline-flex items-center gap-1.5 font-mono font-semibold text-light-on-surface">
+                      <AppIcon name="call" size="xs" className="text-light-on-surface-variant" />
+                      <span>{inquiry.phone || '—'}</span>
+                    </div>
+                  </td>
+
+                  <td className="px-4 py-3.5 align-middle w-[240px] max-w-[240px] overflow-hidden">
+                    {inquiry.message ? (
+                      <Tooltip
+                        content={
+                          <div className="max-w-[280px] leading-relaxed break-words">
+                            {inquiry.message}
+                          </div>
+                        }
+                      >
+                        <div className="truncate text-light-on-surface-variant cursor-help max-w-[240px]">
+                          {inquiry.message}
+                        </div>
+                      </Tooltip>
+                    ) : (
+                      <span className="italic text-label-sm text-light-on-surface-variant">
+                        {t('common.none', 'None')}
+                      </span>
+                    )}
+                  </td>
+
+                  <td className="px-4 py-3.5 align-middle whitespace-nowrap font-mono text-label-md text-light-on-surface-variant">
+                    {formatDateTime(inquiry.createdAt)}
+                  </td>
+
+                  <td className="px-4 py-3.5 align-middle whitespace-nowrap">
+                    <StageBadge variant={statusMeta.variant} showDot size="sm">
+                      {statusMeta.label}
+                    </StageBadge>
+                  </td>
+
+                  <td className="px-4 py-3.5 align-middle text-right whitespace-nowrap">
+                    <div className="inline-flex items-center justify-end gap-1.5">
+                      <Tooltip content={t('qrInquiries.viewTooltip', 'View Lead Details')}>
+                        <button
+                          type="button"
+                          onClick={() => setInquiryToView(inquiry)}
+                          aria-label={t('qrInquiries.viewTooltip', 'View Lead Details')}
+                          className="ui-btn-icon !w-9 !h-9 text-light-primary"
+                        >
+                          <AppIcon name="visibility" size="sm" />
+                        </button>
+                      </Tooltip>
+
+                      {inquiry.status === 'NEW' && (
+                        <Tooltip content={t('qrInquiries.markContactedTooltip', 'Mark as Contacted')}>
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateStatus(inquiry.id, 'CONTACTED')}
+                            aria-label={t('qrInquiries.markContactedTooltip', 'Mark as Contacted')}
+                            className="ui-btn-icon !w-9 !h-9 text-stage-amber-text hover:bg-stage-amber-bg"
+                          >
+                            <AppIcon name="check_circle" size="sm" />
+                          </button>
+                        </Tooltip>
+                      )}
+
+                      <Tooltip content={t('common.delete', 'Delete Lead')}>
+                        <button
+                          type="button"
+                          onClick={() => setInquiryToDelete(inquiry)}
+                          aria-label={t('common.delete', 'Delete Lead')}
+                          className="ui-btn-icon !w-9 !h-9 text-light-error hover:bg-stage-rose-bg hover:border-stage-rose-border"
+                        >
+                          <AppIcon name="delete" size="sm" />
+                        </button>
+                      </Tooltip>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </DataTableShell>
+
+      {/* MODAL: INQUIRY DETAILS & STATUS UPDATE */}
+      <ModalShell
+        isOpen={Boolean(inquiryToView)}
+        onClose={() => setInquiryToView(null)}
+        title={t('qrInquiries.detailsTitle', 'Lead Inquiry Details')}
+        subtitle={t('qrInquiries.detailsSubtitle', 'Submitted via Work Order QR public tracking page')}
+        icon={<AppIcon name="qr_code_2" size="md" />}
+        iconVariant="blue"
+        size="md"
+        footer={
+          <div className="flex justify-end w-full">
+            <button
+              type="button"
+              onClick={() => setInquiryToView(null)}
+              className="ui-btn-secondary w-full sm:w-auto justify-center min-h-[42px]"
+            >
+              {t('common.close', 'Close')}
+            </button>
+          </div>
+        }
+      >
+        {inquiryToView && (
+          <div className="flex flex-col gap-4">
+            {/* Context Summary Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-light-surface-container-low border border-hairline-border">
+              <div>
+                <div className="font-label text-label-sm font-bold uppercase text-light-on-surface-variant">
+                  {t('qrInquiries.table.tenant', 'Tenant Organization')}
+                </div>
+                <div className="font-body text-body-md font-bold text-light-on-surface mt-0.5">
+                  {inquiryToView.tenant?.name}
+                </div>
+                <div className="font-mono text-label-sm text-light-on-surface-variant">
+                  slug: {inquiryToView.tenant?.slug}
+                </div>
+              </div>
+
+              <div>
+                <div className="font-label text-label-sm font-bold uppercase text-light-on-surface-variant">
+                  {t('qrInquiries.table.workOrder', 'Work Order')}
+                </div>
+                <div className="font-mono text-body-md font-bold text-light-primary mt-0.5">
+                  {inquiryToView.workOrderFolio}
+                </div>
+                {inquiryToView.workOrder?.patient && (
+                  <div className="font-body text-label-sm text-light-on-surface-variant">
+                    {inquiryToView.workOrder.patient}
+                  </div>
+                )}
+              </div>
             </div>
 
-            {/* Modal Body */}
-            <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
-              {/* Context Summary Cards */}
-              <div
-                className="rg-2"
-                style={{
-                  gap: '12px',
-                  backgroundColor: 'var(--bg-surface)',
-                  padding: '14px',
-                  borderRadius: '10px',
-                  border: '1px solid var(--border-color)',
-                }}
-              >
+            {/* Lead Contact Info */}
+            <div className="flex flex-col gap-3">
+              <div>
+                <div className="font-label text-label-sm font-semibold text-light-on-surface-variant">
+                  {t('qrInquiries.contactName', 'Contact Name')}
+                </div>
+                <div className="font-headline text-title-md font-bold text-light-on-surface">
+                  {inquiryToView.name}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                    {t('qrInquiries.table.tenant', 'Tenant Organization')}
+                  <div className="font-label text-label-sm font-semibold text-light-on-surface-variant">
+                    {t('qrInquiries.email', 'Email Address')}
                   </div>
-                  <div style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--text-heading)', marginTop: '2px' }}>
-                    {inquiryToView.tenant?.name}
-                  </div>
-                  <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                    slug: {inquiryToView.tenant?.slug}
-                  </div>
+                  <a
+                    href={`mailto:${inquiryToView.email}`}
+                    className="font-body text-body-sm font-semibold text-light-primary hover:underline break-all"
+                  >
+                    {inquiryToView.email}
+                  </a>
                 </div>
 
                 <div>
-                  <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                    {t('qrInquiries.table.workOrder', 'Work Order')}
+                  <div className="font-label text-label-sm font-semibold text-light-on-surface-variant">
+                    {t('qrInquiries.phone', 'Phone Number')}
                   </div>
-                  <div style={{ fontSize: '14px', fontWeight: 800, fontFamily: 'monospace', color: 'var(--primary-600)', marginTop: '2px' }}>
-                    {inquiryToView.workOrderFolio}
-                  </div>
-                  {inquiryToView.workOrder?.patient && (
-                    <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                      {inquiryToView.workOrder.patient}
-                    </div>
+                  {inquiryToView.phone ? (
+                    <a
+                      href={`tel:${inquiryToView.phone}`}
+                      className="font-mono text-body-sm font-semibold text-light-primary hover:underline"
+                    >
+                      {inquiryToView.phone}
+                    </a>
+                  ) : (
+                    <span className="text-body-sm text-light-on-surface-variant">—</span>
                   )}
                 </div>
               </div>
 
-              {/* Lead Contact Info */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                <div>
-                  <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>
-                    {t('qrInquiries.contactName', 'Contact Name')}
-                  </div>
-                  <div style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                    {inquiryToView.name}
-                  </div>
+              {/* Message */}
+              <div>
+                <div className="font-label text-label-sm font-semibold text-light-on-surface-variant mb-1">
+                  {t('qrInquiries.message', 'Message / Note')}
                 </div>
-
-                <div className="rg-2" style={{ gap: '12px' }}>
-                  <div>
-                    <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>
-                      {t('qrInquiries.email', 'Email Address')}
-                    </div>
-                    <a
-                      href={`mailto:${inquiryToView.email}`}
-                      style={{ fontSize: '13px', color: 'var(--primary-600)', textDecoration: 'none', fontWeight: 600 }}
-                    >
-                      {inquiryToView.email}
-                    </a>
-                  </div>
-
-                  <div>
-                    <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>
-                      {t('qrInquiries.phone', 'Phone Number')}
-                    </div>
-                    {inquiryToView.phone ? (
-                      <a
-                        href={`tel:${inquiryToView.phone}`}
-                        style={{ fontSize: '13px', color: 'var(--primary-600)', textDecoration: 'none', fontWeight: 600 }}
-                      >
-                        {inquiryToView.phone}
-                      </a>
-                    ) : (
-                      <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>—</span>
-                    )}
-                  </div>
-                </div>
-
-                {/* Message */}
-                <div>
-                  <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '4px' }}>
-                    {t('qrInquiries.message', 'Message / Note')}
-                  </div>
-                  <div
-                    style={{
-                      padding: '12px 14px',
-                      borderRadius: '8px',
-                      backgroundColor: 'var(--bg-surface)',
-                      border: '1px solid var(--border-color)',
-                      fontSize: '13px',
-                      color: 'var(--text-main)',
-                      lineHeight: 1.5,
-                      minHeight: '48px',
-                    }}
-                  >
-                    {inquiryToView.message || t('common.noMessageProvided', 'No message provided by user.')}
-                  </div>
-                </div>
-
-                {/* Date */}
-                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                  {t('qrInquiries.dateLabel', 'Received on')}: {formatDateTime(inquiryToView.createdAt)}
+                <div className="p-3.5 rounded-lg bg-light-surface-container-low border border-hairline-border font-body text-body-sm text-light-on-surface leading-relaxed min-h-[52px]">
+                  {inquiryToView.message ||
+                    t('common.noMessageProvided', 'No message provided by user.')}
                 </div>
               </div>
 
-              {/* Status Update Row */}
-              <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '16px' }}>
-                <div style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--text-heading)', marginBottom: '8px' }}>
-                  {t('qrInquiries.updateStatus', 'Update Status')}
-                </div>
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  <button
-                    type="button"
-                    disabled={updatingStatus || inquiryToView.status === 'NEW'}
-                    onClick={() => handleUpdateStatus(inquiryToView.id, 'NEW')}
-                    style={{
-                      flex: 1,
-                      padding: '8px',
-                      borderRadius: '8px',
-                      border: '1px solid rgba(59, 130, 246, 0.3)',
-                      backgroundColor: inquiryToView.status === 'NEW' ? 'var(--primary-600)' : 'var(--bg-surface)',
-                      color: inquiryToView.status === 'NEW' ? '#ffffff' : 'var(--text-main)',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {t('qrInquiries.statusNew', 'New')}
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={updatingStatus || inquiryToView.status === 'CONTACTED'}
-                    onClick={() => handleUpdateStatus(inquiryToView.id, 'CONTACTED')}
-                    style={{
-                      flex: 1,
-                      padding: '8px',
-                      borderRadius: '8px',
-                      border: '1px solid rgba(234, 179, 8, 0.3)',
-                      backgroundColor: inquiryToView.status === 'CONTACTED' ? '#eab308' : 'var(--bg-surface)',
-                      color: inquiryToView.status === 'CONTACTED' ? '#000000' : 'var(--text-main)',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {t('qrInquiries.statusContacted', 'Contacted')}
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={updatingStatus || inquiryToView.status === 'CLOSED'}
-                    onClick={() => handleUpdateStatus(inquiryToView.id, 'CLOSED')}
-                    style={{
-                      flex: 1,
-                      padding: '8px',
-                      borderRadius: '8px',
-                      border: '1px solid rgba(34, 197, 94, 0.3)',
-                      backgroundColor: inquiryToView.status === 'CLOSED' ? '#22c55e' : 'var(--bg-surface)',
-                      color: inquiryToView.status === 'CLOSED' ? '#ffffff' : 'var(--text-main)',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {t('qrInquiries.statusClosed', 'Closed')}
-                  </button>
-                </div>
+              <div className="font-mono text-label-sm text-light-on-surface-variant">
+                {t('qrInquiries.dateLabel', 'Received on')}:{' '}
+                {formatDateTime(inquiryToView.createdAt)}
               </div>
             </div>
 
-            {/* Modal Footer */}
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'flex-end',
-                gap: '12px',
-                padding: '16px 24px',
-                borderTop: '1px solid var(--border-color)',
-                backgroundColor: 'var(--bg-modal, var(--bg-card))',
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => setInquiryToView(null)}
-                className="btn btn-secondary"
-                style={{ padding: '8px 18px', fontSize: '13px' }}
-              >
-                {t('common.close', 'Close')}
-              </button>
+            {/* Status Update Row */}
+            <div className="border-t border-hairline-border pt-4 flex flex-col gap-2.5">
+              <div className="font-label text-label-md font-bold text-light-on-surface">
+                {t('qrInquiries.updateStatus', 'Update Status')}
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  disabled={updatingStatus || inquiryToView.status === 'NEW'}
+                  onClick={() => handleUpdateStatus(inquiryToView.id, 'NEW')}
+                  className={`min-h-[40px] px-3 py-2 rounded-lg font-label text-label-md font-semibold border transition-colors ${
+                    inquiryToView.status === 'NEW'
+                      ? 'bg-light-primary text-light-on-primary border-transparent shadow-bento'
+                      : 'bg-light-surface border-stage-blue-border text-light-on-surface hover:bg-stage-blue-bg'
+                  }`}
+                >
+                  {t('qrInquiries.statusNew', 'New')}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={updatingStatus || inquiryToView.status === 'CONTACTED'}
+                  onClick={() => handleUpdateStatus(inquiryToView.id, 'CONTACTED')}
+                  className={`min-h-[40px] px-3 py-2 rounded-lg font-label text-label-md font-semibold border transition-colors ${
+                    inquiryToView.status === 'CONTACTED'
+                      ? 'bg-amber-500 text-slate-950 border-transparent shadow-bento'
+                      : 'bg-light-surface border-stage-amber-border text-light-on-surface hover:bg-stage-amber-bg'
+                  }`}
+                >
+                  {t('qrInquiries.statusContacted', 'Contacted')}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={updatingStatus || inquiryToView.status === 'CLOSED'}
+                  onClick={() => handleUpdateStatus(inquiryToView.id, 'CLOSED')}
+                  className={`min-h-[40px] px-3 py-2 rounded-lg font-label text-label-md font-semibold border transition-colors ${
+                    inquiryToView.status === 'CLOSED'
+                      ? 'bg-emerald-600 text-white border-transparent shadow-bento'
+                      : 'bg-light-surface border-stage-emerald-border text-light-on-surface hover:bg-stage-emerald-bg'
+                  }`}
+                >
+                  {t('qrInquiries.statusClosed', 'Closed')}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </ModalShell>
 
-      {/* ─── MODAL: DELETE CONFIRMATION ─────────────────────── */}
+      {/* MODAL: DELETE CONFIRMATION */}
       <DeleteConfirmationModal
         isOpen={Boolean(inquiryToDelete)}
         onClose={() => !deleting && setInquiryToDelete(null)}
@@ -929,7 +685,9 @@ export const QrInquiriesPage: React.FC = () => {
         entityName={inquiryToDelete?.name}
         message={t('qrInquiries.deleteConfirmMsg', {
           name: inquiryToDelete?.name || '',
-          defaultValue: `Are you sure you want to delete the inquiry from ${inquiryToDelete?.name || ''}? This action cannot be undone.`,
+          defaultValue: `Are you sure you want to delete the inquiry from ${
+            inquiryToDelete?.name || ''
+          }? This action cannot be undone.`,
         })}
         confirmText={t('common.delete', 'Delete')}
         loading={deleting}

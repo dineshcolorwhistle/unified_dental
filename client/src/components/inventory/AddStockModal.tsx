@@ -1,17 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  X,
-  Package,
-  Plus,
-  ArrowRight,
-  CheckCircle2,
-  AlertTriangle,
-  RefreshCw,
-} from 'lucide-react';
 import api from '../../services/api';
 import { useToast } from '../../core/context/ToastContext';
-import { Tooltip } from '../common/Tooltip';
+import { AppIcon, ModalShell, StageBadge } from '../ui';
+import type { StageVariant } from '../ui/StageBadge';
 import { InventoryItem } from './ViewInventoryItemModal';
 
 interface AddStockModalProps {
@@ -54,12 +46,24 @@ export const AddStockModal: React.FC<AddStockModalProps> = ({
   const newCalculatedStatus = isDiscontinued
     ? 'DISCONTINUED'
     : newCalculatedQty <= 0
-    ? 'OUT_OF_STOCK'
-    : newCalculatedQty <= minQty
-    ? 'LOW_STOCK'
-    : 'IN_STOCK';
+      ? 'OUT_OF_STOCK'
+      : newCalculatedQty <= minQty
+        ? 'LOW_STOCK'
+        : 'IN_STOCK';
 
-  const willBeInStock = newCalculatedStatus === 'IN_STOCK';
+  const getStatusVariant = (status: string): StageVariant => {
+    if (status === 'LOW_STOCK') return 'amber';
+    if (status === 'OUT_OF_STOCK') return 'rose';
+    if (status === 'DISCONTINUED') return 'slate';
+    return 'emerald';
+  };
+
+  const getStatusTextClass = (status: string): string => {
+    if (status === 'LOW_STOCK') return 'text-stage-amber-text';
+    if (status === 'OUT_OF_STOCK') return 'text-stage-rose-text';
+    if (status === 'DISCONTINUED') return 'text-light-on-surface-variant';
+    return 'text-stage-emerald-text';
+  };
 
   const handleQuickAdd = (amount: number) => {
     const current = parseInt(quantity, 10) || 0;
@@ -69,7 +73,9 @@ export const AddStockModal: React.FC<AddStockModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (validAddQty <= 0) {
-      toast.error(t('inventory.toast.invalidQuantity', 'Please enter a valid stock quantity greater than 0.'));
+      toast.error(
+        t('inventory.toast.invalidQuantity', 'Please enter a valid stock quantity greater than 0.'),
+      );
       return;
     }
 
@@ -85,7 +91,8 @@ export const AddStockModal: React.FC<AddStockModalProps> = ({
       onStockAdded(updated);
       onClose();
     } catch (err: any) {
-      const errMsg = err?.response?.data?.message || t('inventory.toast.errorAddStock', 'Failed to add stock.');
+      const errMsg =
+        err?.response?.data?.message || t('inventory.toast.errorAddStock', 'Failed to add stock.');
       toast.error(errMsg);
     } finally {
       setLoading(false);
@@ -93,382 +100,171 @@ export const AddStockModal: React.FC<AddStockModalProps> = ({
   };
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        backgroundColor: 'rgba(0, 0, 0, 0.55)',
-        backdropFilter: 'blur(2px)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        zIndex: 1060,
-        padding: '16px',
-      }}
-      onClick={onClose}
+    <ModalShell
+      isOpen={isOpen && Boolean(item)}
+      onClose={onClose}
+      title={t('inventory.modals.addStockTitle', 'Add Stock')}
+      subtitle={t(
+        'inventory.modals.addStockSubtitle',
+        'Increase available stock count for this inventory item',
+      )}
+      icon={<AppIcon name="add" size="md" />}
+      iconVariant="emerald"
+      size="md"
+      zIndex={1060}
+      disableClose={loading}
+      footer={
+        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 w-full">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={loading}
+            className="ui-btn-secondary w-full sm:w-auto justify-center min-h-[42px]"
+          >
+            {t('common.cancel', 'Cancel')}
+          </button>
+          <button
+            type="submit"
+            form="add-stock-form"
+            disabled={loading || validAddQty <= 0}
+            className="ui-btn-primary w-full sm:w-auto justify-center min-h-[42px]"
+          >
+            {loading ? (
+              <>
+                <AppIcon name="progress_activity" size="sm" className="animate-spin" />
+                <span>{t('common.saving', 'Saving...')}</span>
+              </>
+            ) : (
+              <>
+                <AppIcon name="add" size="sm" />
+                <span>
+                  {t('inventory.buttons.confirmAddStock', 'Add to Stock')} (+{validAddQty})
+                </span>
+              </>
+            )}
+          </button>
+        </div>
+      }
     >
-      <div
-        className="card"
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          width: '100%',
-          maxWidth: '480px',
-          maxHeight: '90vh',
-          display: 'flex',
-          flexDirection: 'column',
-          padding: 0,
-          overflow: 'hidden',
-          borderRadius: '16px',
-          border: '1px solid var(--border-color)',
-          backgroundColor: 'var(--bg-modal, var(--bg-card))',
-          boxShadow: '0 20px 40px rgba(0, 0, 0, 0.25)',
-        }}
-      >
-        {/* Modal Header */}
-        <div
-          style={{
-            padding: '18px 24px',
-            borderBottom: '1px solid var(--border-color)',
-            display: 'flex',
-            alignItems: 'flex-start',
-            justifyContent: 'space-between',
-            gap: '12px',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <div
-              style={{
-                width: '42px',
-                height: '42px',
-                borderRadius: '10px',
-                backgroundColor: 'var(--badge-success-bg, #ecfdf5)',
-                color: 'var(--badge-success-text, #059669)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-              }}
-            >
-              <Plus size={22} />
+      <form id="add-stock-form" onSubmit={handleSubmit} className="flex flex-col gap-4">
+        {/* Item Identification Card */}
+        <div className="p-3.5 rounded-lg bg-light-surface-container-low border border-hairline-border flex items-center justify-between flex-wrap gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="ui-action-well-blue w-9 h-9 rounded-md flex items-center justify-center shrink-0">
+              <AppIcon name="inventory_2" size="md" />
             </div>
-            <div>
-              <h2 style={{ fontSize: '17px', fontWeight: 700, color: 'var(--text-heading)', margin: 0 }}>
-                {t('inventory.modals.addStockTitle', 'Add Stock')}
-              </h2>
-              <p style={{ fontSize: '12.5px', color: 'var(--text-muted)', margin: '3px 0 0 0' }}>
-                {t('inventory.modals.addStockSubtitle', 'Increase available stock count for this inventory item')}
-              </p>
+            <div className="min-w-0">
+              <div className="font-headline font-bold text-body-md text-light-on-surface truncate">
+                {item.name}
+              </div>
+              <div className="font-mono text-label-sm text-light-on-surface-variant">{item.sku}</div>
             </div>
           </div>
 
-          <Tooltip content={t('common.close', 'Close')}>
-            <button
-              type="button"
-              onClick={onClose}
-              className="btn-icon"
-              style={{
-                width: '32px',
-                height: '32px',
-                borderRadius: '8px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                border: '1px solid var(--border-color)',
-                backgroundColor: 'var(--bg-card)',
-                color: 'var(--text-muted)',
-                cursor: 'pointer',
-              }}
-            >
-              <X size={18} />
-            </button>
-          </Tooltip>
+          <StageBadge variant={getStatusVariant(item.status)} size="sm">
+            {t(`inventory.statusOptions.${item.status}`, item.status)}
+          </StageBadge>
         </div>
 
-        {/* Modal Form Body */}
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
-          <div style={{ padding: '20px 24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '18px' }}>
-            {/* Item Identification Card */}
-            <div
-              style={{
-                padding: '12px 16px',
-                borderRadius: '10px',
-                backgroundColor: 'var(--bg-surface)',
-                border: '1px solid var(--border-color)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: '8px',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <Package size={18} style={{ color: 'var(--primary-600)', flexShrink: 0 }} />
-                <div>
-                  <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                    {item.name}
-                  </div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontFamily: 'monospace' }}>
-                    {item.sku}
-                  </div>
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    padding: '3px 8px',
-                    borderRadius: '6px',
-                    backgroundColor:
-                      item.status === 'LOW_STOCK'
-                        ? 'var(--badge-warning-bg)'
-                        : item.status === 'OUT_OF_STOCK'
-                        ? 'var(--badge-danger-bg)'
-                        : 'var(--badge-success-bg)',
-                    color:
-                      item.status === 'LOW_STOCK'
-                        ? 'var(--badge-warning-text)'
-                        : item.status === 'OUT_OF_STOCK'
-                        ? 'var(--badge-danger-text)'
-                        : 'var(--badge-success-text)',
-                  }}
-                >
-                  {t(`inventory.statusOptions.${item.status}`, item.status)}
-                </span>
-              </div>
+        {/* Current vs New Quantity Preview */}
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 p-4 rounded-xl bg-light-surface-container-low border border-hairline-border">
+          <div className="text-center">
+            <div className="font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+              {t('inventory.fields.currentStock', 'Current Stock')}
             </div>
-
-            {/* Current vs New Quantity Preview */}
-            <div
-              className="rg-stock-adjust"
-              style={{
-                gap: '8px',
-                padding: '14px',
-                borderRadius: '12px',
-                backgroundColor: 'var(--bg-surface-muted, rgba(0,0,0,0.02))',
-                border: '1px solid var(--border-color)',
-              }}
-            >
-              <div style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  {t('inventory.fields.currentStock', 'Current Stock')}
-                </div>
-                <div style={{ fontSize: '20px', fontWeight: 800, color: 'var(--text-heading)', marginTop: '2px' }}>
-                  {currentQty}
-                </div>
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                  Min: {minQty}
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--primary-600)' }}>
-                <ArrowRight size={20} />
-              </div>
-
-              <div style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  {t('inventory.fields.newCalculatedStock', 'New Total')}
-                </div>
-                <div
-                  style={{
-                    fontSize: '20px',
-                    fontWeight: 800,
-                    color:
-                      newCalculatedStatus === 'DISCONTINUED'
-                        ? 'var(--text-muted)'
-                        : newCalculatedStatus === 'OUT_OF_STOCK'
-                        ? 'var(--badge-danger-text, #ef4444)'
-                        : willBeInStock
-                        ? 'var(--badge-success-text, #059669)'
-                        : 'var(--badge-warning-text, #d97706)',
-                    marginTop: '2px',
-                  }}
-                >
-                  {newCalculatedQty}
-                </div>
-                <div
-                  style={{
-                    fontSize: '11px',
-                    color:
-                      newCalculatedStatus === 'DISCONTINUED'
-                        ? 'var(--text-muted)'
-                        : newCalculatedStatus === 'OUT_OF_STOCK'
-                        ? 'var(--badge-danger-text, #ef4444)'
-                        : willBeInStock
-                        ? 'var(--badge-success-text, #059669)'
-                        : 'var(--badge-warning-text, #d97706)',
-                  }}
-                >
-                  {t(`inventory.statusOptions.${newCalculatedStatus}`, newCalculatedStatus)}
-                </div>
-              </div>
+            <div className="font-display text-headline-lg text-light-on-surface tabular-nums mt-0.5">
+              {currentQty}
             </div>
-
-            {/* Quantity Input Field */}
-            <div>
-              <label
-                htmlFor="add-quantity-input"
-                style={{
-                  display: 'block',
-                  fontSize: '12.5px',
-                  fontWeight: 700,
-                  color: 'var(--text-heading)',
-                  marginBottom: '6px',
-                }}
-              >
-                {t('inventory.fields.additionalQuantity', 'Quantity to Add')} <span style={{ color: 'var(--danger)' }}>*</span>
-              </label>
-              <input
-                id="add-quantity-input"
-                type="number"
-                min="1"
-                step="1"
-                autoFocus
-                required
-                value={quantity}
-                onChange={(e) => setQuantity(e.target.value)}
-                placeholder="1"
-                className="form-control"
-                style={{
-                  width: '100%',
-                  fontSize: '16px',
-                  fontWeight: 700,
-                  padding: '10px 14px',
-                  borderRadius: '10px',
-                  border: '1px solid var(--border-color)',
-                  backgroundColor: 'var(--bg-card)',
-                  color: 'var(--text-main)',
-                  height: '44px',
-                }}
-              />
-
-              {/* Quick Increment Chips */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: '11.5px', color: 'var(--text-muted)', fontWeight: 600 }}>
-                  {t('common.quickAdd', 'Quick add')}:
-                </span>
-                {[5, 10, 25, 50].map((amt) => (
-                  <button
-                    key={amt}
-                    type="button"
-                    onClick={() => handleQuickAdd(amt)}
-                    style={{
-                      padding: '4px 10px',
-                      borderRadius: '6px',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      border: '1px solid var(--border-color)',
-                      backgroundColor: 'var(--bg-surface)',
-                      color: 'var(--text-heading)',
-                      cursor: 'pointer',
-                      transition: 'all 0.15s ease',
-                    }}
-                  >
-                    +{amt}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Reason / Notes */}
-            <div>
-              <label
-                htmlFor="add-reason-input"
-                style={{
-                  display: 'block',
-                  fontSize: '12.5px',
-                  fontWeight: 700,
-                  color: 'var(--text-heading)',
-                  marginBottom: '6px',
-                }}
-              >
-                {t('inventory.fields.reasonOrNotes', 'Reason or Notes')} <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>({t('common.optional', 'Optional')})</span>
-              </label>
-              <input
-                id="add-reason-input"
-                type="text"
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                placeholder={t('inventory.placeholders.addReason', 'e.g. Weekly restock order, delivery from vendor')}
-                className="form-control"
-                style={{
-                  width: '100%',
-                  fontSize: '13px',
-                  padding: '10px 14px',
-                  borderRadius: '10px',
-                  border: '1px solid var(--border-color)',
-                  backgroundColor: 'var(--bg-card)',
-                  color: 'var(--text-main)',
-                  height: '42px',
-                }}
-              />
+            <div className="font-label text-label-sm text-light-on-surface-variant">
+              Min: {minQty}
             </div>
           </div>
 
-          {/* Modal Footer */}
-          <div
-            style={{
-              padding: '16px 24px',
-              borderTop: '1px solid var(--border-color)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'flex-end',
-              gap: '10px',
-              backgroundColor: 'var(--bg-modal, var(--bg-card))',
-            }}
+          <div className="flex items-center justify-center text-light-primary">
+            <AppIcon name="arrow_forward" size="lg" />
+          </div>
+
+          <div className="text-center">
+            <div className="font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+              {t('inventory.fields.newCalculatedStock', 'New Total')}
+            </div>
+            <div
+              className={`font-display text-headline-lg tabular-nums mt-0.5 ${getStatusTextClass(newCalculatedStatus)}`}
+            >
+              {newCalculatedQty}
+            </div>
+            <div className="mt-1 inline-flex justify-center">
+              <StageBadge variant={getStatusVariant(newCalculatedStatus)} size="sm">
+                {t(`inventory.statusOptions.${newCalculatedStatus}`, newCalculatedStatus)}
+              </StageBadge>
+            </div>
+          </div>
+        </div>
+
+        {/* Quantity Input Field */}
+        <div className="flex flex-col gap-2">
+          <label
+            htmlFor="add-quantity-input"
+            className="font-label text-label-md font-semibold text-light-on-surface"
           >
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={loading}
-              className="btn btn-secondary"
-              style={{
-                padding: '9px 18px',
-                fontSize: '13px',
-                fontWeight: 600,
-                minHeight: '40px',
-              }}
-            >
-              {t('common.cancel', 'Cancel')}
-            </button>
+            {t('inventory.fields.additionalQuantity', 'Quantity to Add')}{' '}
+            <span className="text-light-error">*</span>
+          </label>
+          <input
+            id="add-quantity-input"
+            type="number"
+            min="1"
+            step="1"
+            autoFocus
+            required
+            value={quantity}
+            onChange={(e) => setQuantity(e.target.value)}
+            placeholder="1"
+            className="ui-input min-h-[44px] font-mono text-title-md font-bold"
+          />
 
-            <button
-              type="submit"
-              disabled={loading || validAddQty <= 0}
-              className="btn btn-primary"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '9px 20px',
-                fontSize: '13px',
-                fontWeight: 700,
-                minHeight: '40px',
-                backgroundColor: 'var(--primary-600)',
-                color: '#ffffff',
-                border: 'none',
-                borderRadius: '8px',
-                cursor: loading || validAddQty <= 0 ? 'not-allowed' : 'pointer',
-                opacity: loading || validAddQty <= 0 ? 0.7 : 1,
-              }}
-            >
-              {loading ? (
-                <>
-                  <RefreshCw size={15} className="animate-spin" />
-                  <span>{t('common.saving', 'Saving...')}</span>
-                </>
-              ) : (
-                <>
-                  <Plus size={16} />
-                  <span>{t('inventory.buttons.confirmAddStock', 'Add to Stock')} (+{validAddQty})</span>
-                </>
-              )}
-            </button>
+          {/* Quick Increment Chips */}
+          <div className="flex items-center gap-2 flex-wrap pt-0.5">
+            <span className="font-label text-label-sm font-semibold text-light-on-surface-variant">
+              {t('common.quickAdd', 'Quick add')}:
+            </span>
+            {[5, 10, 25, 50].map((amt) => (
+              <button
+                key={amt}
+                type="button"
+                onClick={() => handleQuickAdd(amt)}
+                className="min-h-[36px] px-3 py-1 rounded-md border border-hairline-border bg-light-surface hover:bg-slate-well font-mono text-label-md font-semibold text-light-on-surface transition-colors"
+              >
+                +{amt}
+              </button>
+            ))}
           </div>
-        </form>
-      </div>
-    </div>
+        </div>
+
+        {/* Reason / Notes */}
+        <div className="flex flex-col gap-1.5">
+          <label
+            htmlFor="add-reason-input"
+            className="font-label text-label-md font-semibold text-light-on-surface"
+          >
+            {t('inventory.fields.reasonOrNotes', 'Reason or Notes')}{' '}
+            <span className="font-normal text-label-sm text-light-on-surface-variant">
+              ({t('common.optional', 'Optional')})
+            </span>
+          </label>
+          <input
+            id="add-reason-input"
+            type="text"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder={t(
+              'inventory.placeholders.addReason',
+              'e.g. Weekly restock order, delivery from vendor',
+            )}
+            className="ui-input min-h-[42px]"
+          />
+        </div>
+      </form>
+    </ModalShell>
   );
 };
-

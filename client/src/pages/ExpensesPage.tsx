@@ -1,35 +1,26 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  DollarSign,
-  TrendingDown,
-  Layers,
-  Plus,
-  Search,
-  RotateCcw,
-  Edit2,
-  Trash2,
-  Receipt,
-  X,
-  AlertTriangle,
-  Eye,
-  ChevronRight,
-  ChevronDown,
-  FolderPlus,
-  Tag,
-} from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../core/context/AuthContext';
 import { useModule } from '../core/context/ModuleContext';
 import { useToast } from '../core/context/ToastContext';
 import { SearchableSelect } from '../components/common/SearchableSelect';
 import { Tooltip } from '../components/common/Tooltip';
-import { Pagination } from '../components/common/Pagination';
 import { DeleteConfirmationModal } from '../components/common/DeleteConfirmationModal';
 import { DateRangePicker, DateRange } from '../components/common/DateRangePicker';
 import { formatDate, formatCurrency } from '../core/utils/dateUtils';
 import { ViewExpenseModal } from '../components/expenses/ViewExpenseModal';
 import { paymentMethodService, PaymentMethodItem } from '../services/paymentMethodService';
+import {
+  AppIcon,
+  PageHeader,
+  KpiStatCard,
+  SegmentedTabs,
+  TableFilterBar,
+  DataTableShell,
+  StageBadge,
+  ModalShell,
+} from '../components/ui';
 
 export interface ExpenseSubcategory {
   id: string;
@@ -76,6 +67,7 @@ interface ExpenseMetrics {
   expenseCount: number;
 }
 
+type ExpensesTab = 'expenses' | 'categories';
 
 function getInitialDateRange(): DateRange {
   return {
@@ -86,9 +78,11 @@ function getInitialDateRange(): DateRange {
 
 export const ExpensesPage: React.FC = () => {
   const { t, i18n } = useTranslation();
-  const { user, isTenantAdmin, isLabAdmin, loading: authLoading } = useAuth();
+  const { user, isTenantAdmin, loading: authLoading } = useAuth();
   const { activeModuleMode, enabledModules } = useModule();
   const toast = useToast();
+
+  const locale = i18n.language === 'es' ? 'es-MX' : 'en-US';
 
   const currentModuleKey = useMemo(() => {
     if (activeModuleMode && activeModuleMode !== 'PLATFORM') {
@@ -104,7 +98,7 @@ export const ExpensesPage: React.FC = () => {
     return enabledModules[0] || 'CLINIC';
   }, [activeModuleMode, isTenantAdmin, user?.allowedModules, enabledModules]);
 
-  const [activeTab, setActiveTab] = useState<'expenses' | 'categories'>('expenses');
+  const [activeTab, setActiveTab] = useState<ExpensesTab>('expenses');
 
   // Filter states
   const [search, setSearch] = useState('');
@@ -124,13 +118,13 @@ export const ExpensesPage: React.FC = () => {
   });
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(15);
+  const [pageSize, setPageSize] = useState(10);
   const [totalPages, setTotalPages] = useState(1);
   const [totalItems, setTotalItems] = useState(0);
 
   // Category pagination state
   const [categoryPage, setCategoryPage] = useState(1);
-  const [categoryPageSize, setCategoryPageSize] = useState(15);
+  const [categoryPageSize, setCategoryPageSize] = useState(10);
 
   // Expanded categories accordion map
   const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>({});
@@ -171,13 +165,11 @@ export const ExpensesPage: React.FC = () => {
   const [deletingSubcategory, setDeletingSubcategory] = useState<ExpenseSubcategory | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // Available branches list scoped strictly to current active module mode
   const availableBranches = useMemo(() => {
     const all = user?.availableBranches || [];
     return all.filter((b) => (b.moduleKey || 'CLINIC').toUpperCase() === currentModuleKey);
   }, [user, currentModuleKey]);
 
-  // Reset filters when switching between Clinic and Lab modules
   useEffect(() => {
     setSelectedBranch('all');
     setSelectedCategory('all');
@@ -186,18 +178,16 @@ export const ExpensesPage: React.FC = () => {
     setCategoryPage(1);
   }, [currentModuleKey]);
 
-  // Paginated categories
   const paginatedCategories = useMemo(() => {
     const start = (categoryPage - 1) * categoryPageSize;
     return categories.slice(start, start + categoryPageSize);
   }, [categories, categoryPage, categoryPageSize]);
 
-  // Load categories
   const fetchCategories = useCallback(async () => {
     if (authLoading || !user) return;
     if (!isTenantAdmin && user.allowedModules && user.allowedModules.length > 0) {
       if (!user.allowedModules.includes(currentModuleKey)) {
-        return; // Guard against premature fetching while module context is synchronizing
+        return;
       }
     }
     try {
@@ -207,19 +197,22 @@ export const ExpensesPage: React.FC = () => {
           moduleKey: currentModuleKey,
         },
       });
-      const list = Array.isArray(res.data) ? res.data : Array.isArray(res.data?.data) ? res.data.data : [];
+      const list = Array.isArray(res.data)
+        ? res.data
+        : Array.isArray(res.data?.data)
+          ? res.data.data
+          : [];
       setCategories(list);
     } catch (err) {
       console.error('Failed to load expense categories:', err);
     }
   }, [authLoading, user, isTenantAdmin, selectedBranch, currentModuleKey]);
 
-  // Load expenses & metrics
   const fetchExpenses = useCallback(async () => {
     if (authLoading || !user) return;
     if (!isTenantAdmin && user.allowedModules && user.allowedModules.length > 0) {
       if (!user.allowedModules.includes(currentModuleKey)) {
-        return; // Guard against premature fetching while module context is synchronizing
+        return;
       }
     }
     setLoading(true);
@@ -253,28 +246,46 @@ export const ExpensesPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [authLoading, user, isTenantAdmin, search, selectedCategory, selectedSubcategory, dateRange, selectedBranch, currentModuleKey, page, pageSize, toast, t]);
+  }, [
+    authLoading,
+    user,
+    isTenantAdmin,
+    search,
+    selectedCategory,
+    selectedSubcategory,
+    dateRange,
+    selectedBranch,
+    currentModuleKey,
+    page,
+    pageSize,
+    toast,
+    t,
+  ]);
 
   useEffect(() => {
     fetchCategories();
   }, [fetchCategories]);
 
-  const fetchPaymentMethods = useCallback(async (branchId?: string) => {
-    try {
-      const list = await paymentMethodService.getAll({
-        branchId: branchId && branchId !== 'all' ? branchId : undefined,
-        moduleKey: currentModuleKey,
-        activeOnly: true,
-        type: 'EXPENSE',
-      });
-      setConfiguredPaymentMethods(list);
-    } catch (err) {
-      console.error('Failed to load payment methods for expenses:', err);
-    }
-  }, [currentModuleKey]);
+  const fetchPaymentMethods = useCallback(
+    async (branchId?: string) => {
+      try {
+        const list = await paymentMethodService.getAll({
+          branchId: branchId && branchId !== 'all' ? branchId : undefined,
+          moduleKey: currentModuleKey,
+          activeOnly: true,
+          type: 'EXPENSE',
+        });
+        setConfiguredPaymentMethods(list);
+      } catch (err) {
+        console.error('Failed to load payment methods for expenses:', err);
+      }
+    },
+    [currentModuleKey],
+  );
 
   useEffect(() => {
-    const branchForPm = selectedBranch !== 'all' ? selectedBranch : (user?.activeBranchId || availableBranches[0]?.id);
+    const branchForPm =
+      selectedBranch !== 'all' ? selectedBranch : user?.activeBranchId || availableBranches[0]?.id;
     if (branchForPm) {
       fetchPaymentMethods(branchForPm);
     }
@@ -284,7 +295,25 @@ export const ExpensesPage: React.FC = () => {
     fetchExpenses();
   }, [fetchExpenses]);
 
-  // Reset all filters
+  const paymentMethodOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const options: Array<{ value: string; label: string }> = [];
+    for (const pm of configuredPaymentMethods) {
+      if (pm.type && pm.type !== 'EXPENSE' && pm.type !== 'BOTH') {
+        continue;
+      }
+      const cleanName = pm.name?.trim();
+      if (cleanName && !seen.has(cleanName.toLowerCase())) {
+        seen.add(cleanName.toLowerCase());
+        options.push({
+          value: cleanName,
+          label: cleanName,
+        });
+      }
+    }
+    return options;
+  }, [configuredPaymentMethods]);
+
   const handleResetFilters = () => {
     setSearch('');
     setSelectedCategory('all');
@@ -294,7 +323,6 @@ export const ExpensesPage: React.FC = () => {
     setPage(1);
   };
 
-  // Open Add/Edit Expense Modal
   const handleOpenAddExpense = () => {
     setEditingExpense(null);
     setExpenseForm({
@@ -304,7 +332,12 @@ export const ExpensesPage: React.FC = () => {
       subcategoryId: '',
       description: '',
       amount: '',
-      paymentMethod: paymentMethodOptions.length > 0 ? paymentMethodOptions[0].value : (configuredPaymentMethods.find((pm) => !pm.type || pm.type === 'EXPENSE' || pm.type === 'BOTH')?.name || ''),
+      paymentMethod:
+        paymentMethodOptions.length > 0
+          ? paymentMethodOptions[0].value
+          : configuredPaymentMethods.find(
+              (pm) => !pm.type || pm.type === 'EXPENSE' || pm.type === 'BOTH',
+            )?.name || '',
       branchId: user?.activeBranchId || availableBranches[0]?.id || '',
     });
     setIsExpenseModalOpen(true);
@@ -325,7 +358,6 @@ export const ExpensesPage: React.FC = () => {
     setIsExpenseModalOpen(true);
   };
 
-  // Submit Expense Form
   const handleSubmitExpense = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!expenseForm.title.trim() || !expenseForm.categoryId || !expenseForm.amount) {
@@ -365,7 +397,6 @@ export const ExpensesPage: React.FC = () => {
     }
   };
 
-  // Delete Expense (Tenant Admin only)
   const handleConfirmDeleteExpense = async () => {
     if (!deletingExpense) return;
     setSubmitting(true);
@@ -380,7 +411,6 @@ export const ExpensesPage: React.FC = () => {
     }
   };
 
-  // Open Add/Edit Category Modal
   const handleOpenAddCategory = () => {
     setEditingCategory(null);
     setCategoryForm({
@@ -401,7 +431,6 @@ export const ExpensesPage: React.FC = () => {
     setIsCategoryModalOpen(true);
   };
 
-  // Submit Category Form
   const handleSubmitCategory = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!categoryForm.name.trim()) return;
@@ -433,7 +462,6 @@ export const ExpensesPage: React.FC = () => {
     }
   };
 
-  // Delete Category (Tenant Admin only)
   const handleConfirmDeleteCategory = async () => {
     if (!deletingCategory) return;
     setSubmitting(true);
@@ -448,7 +476,6 @@ export const ExpensesPage: React.FC = () => {
     }
   };
 
-  // Subcategory Actions
   const toggleExpandCategory = (catId: string) => {
     setExpandedCategories((p) => ({ ...p, [catId]: !p[catId] }));
   };
@@ -519,11 +546,13 @@ export const ExpensesPage: React.FC = () => {
     }
   };
 
-  // Select Options
-  const categoryFilterOptions = [
-    { value: 'all', label: t('expenses.filters.categoryAll') },
-    ...categories.map((c) => ({ value: c.id, label: c.name })),
-  ];
+  const categoryFilterOptions = useMemo(
+    () => [
+      { value: 'all', label: t('expenses.filters.categoryAll') },
+      ...categories.map((c) => ({ value: c.id, label: c.name })),
+    ],
+    [categories, t],
+  );
 
   const subcategoryFilterOptions = useMemo(() => {
     if (selectedCategory === 'all') {
@@ -547,1510 +576,1086 @@ export const ExpensesPage: React.FC = () => {
     return (cat?.subcategories || []).map((s) => ({ value: s.id, label: s.name }));
   }, [categories, expenseForm.categoryId]);
 
-  const branchFilterOptions = [
-    { value: 'all', label: t('expenses.filters.branchAll') },
-    ...availableBranches.map((b) => ({ value: b.id, label: b.name })),
-  ];
+  const branchFilterOptions = useMemo(
+    () => [
+      { value: 'all', label: t('expenses.filters.branchAll') },
+      ...availableBranches.map((b) => ({ value: b.id, label: b.name })),
+    ],
+    [availableBranches, t],
+  );
 
-  const categoryFormOptions = categories.map((c) => ({ value: c.id, label: c.name }));
+  const categoryFormOptions = useMemo(
+    () => categories.map((c) => ({ value: c.id, label: c.name })),
+    [categories],
+  );
 
-  const paymentMethodOptions = useMemo(() => {
-    const seen = new Set<string>();
-    const options: Array<{ value: string; label: string }> = [];
-    for (const pm of configuredPaymentMethods) {
-      if (pm.type && pm.type !== 'EXPENSE' && pm.type !== 'BOTH') {
-        continue;
-      }
-      const cleanName = pm.name?.trim();
-      if (cleanName && !seen.has(cleanName.toLowerCase())) {
-        seen.add(cleanName.toLowerCase());
-        options.push({
-          value: cleanName,
-          label: cleanName,
-        });
-      }
-    }
-    return options;
-  }, [configuredPaymentMethods]);
-
-  const branchFormOptions = availableBranches.map((b) => ({
-    value: b.id,
-    label: b.name,
-  }));
+  const branchFormOptions = useMemo(
+    () => availableBranches.map((b) => ({ value: b.id, label: b.name })),
+    [availableBranches],
+  );
 
   return (
-    <div style={{ paddingBottom: '60px' }}>
-      {/* Page Header */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          marginBottom: '24px',
-          flexWrap: 'wrap',
-          gap: '16px',
+    <div className="flex flex-col gap-5 pb-12">
+      <PageHeader
+        title={t('expenses.managementTitle')}
+        subtitle={t('expenses.subtitle')}
+        leadingIcon={<AppIcon name="receipt_long" size="lg" />}
+        onRefresh={() => {
+          fetchExpenses();
+          fetchCategories();
         }}
-      >
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
-            <div
-              style={{
-                width: '38px',
-                height: '38px',
-                borderRadius: '10px',
-                backgroundColor: 'var(--badge-primary-bg)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--primary-600)',
-              }}
-            >
-              <Receipt size={20} />
-            </div>
-            <h1 style={{ fontSize: '24px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
-              {t('expenses.managementTitle')}
-            </h1>
-          </div>
-          <p style={{ fontSize: '14px', color: 'var(--text-muted)', margin: 0 }}>
-            {t('expenses.subtitle')}
-          </p>
-        </div>
-
-        {/* Tab Switcher */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            backgroundColor: 'var(--bg-surface)',
-            padding: '4px',
-            borderRadius: '10px',
-            border: '1px solid var(--border-color)',
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => setActiveTab('expenses')}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '7px 16px',
-              borderRadius: '8px',
-              fontSize: '13px',
-              fontWeight: 600,
-              cursor: 'pointer',
-              backgroundColor: activeTab === 'expenses' ? 'var(--primary-600)' : 'transparent',
-              color: activeTab === 'expenses' ? '#ffffff' : 'var(--text-muted)',
-              border: 'none',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            <DollarSign size={15} />
-            <span>{t('expenses.tabs.expenses')}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('categories')}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '7px 16px',
-              borderRadius: '8px',
-              fontSize: '13px',
-              fontWeight: 600,
-              cursor: 'pointer',
-              backgroundColor: activeTab === 'categories' ? 'var(--primary-600)' : 'transparent',
-              color: activeTab === 'categories' ? '#ffffff' : 'var(--text-muted)',
-              border: 'none',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            <Layers size={15} />
-            <span>{t('expenses.tabs.categories')}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Primary Action Button (Lab Admin only; Tenant Admin can only view and delete) */}
-      {!isTenantAdmin && (
-        <div style={{ marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          {activeTab === 'expenses' ? (
-            <button
-              type="button"
-              onClick={handleOpenAddExpense}
-              className="btn btn-primary"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '9px 18px',
-                fontWeight: 600,
-                fontSize: '13.5px',
-              }}
-            >
-              <Plus size={16} />
-              <span>{t('expenses.addExpense')}</span>
-            </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={handleOpenAddCategory}
-                className="btn btn-primary"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  padding: '9px 18px',
-                  fontWeight: 600,
-                  fontSize: '13.5px',
-                }}
-              >
-                <Plus size={16} />
-                <span>{t('expenses.addCategory')}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleOpenAddSubcategory()}
-                className="btn btn-secondary"
-                disabled={categories.length === 0}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  padding: '9px 18px',
-                  fontWeight: 600,
-                  fontSize: '13.5px',
-                }}
-              >
-                <FolderPlus size={16} />
-                <span>{t('expenses.addSubcategory')}</span>
-              </button>
-            </>
-          )}
-        </div>
-      )}
-
-      {/* Filters Bar (Only on Expenses Tab) */}
-      {activeTab === 'expenses' && (
-        <div
-          className="card"
-          style={{
-            padding: '16px 20px',
-            marginBottom: '20px',
-            borderRadius: '14px',
-            display: 'flex',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: '12px',
-          }}
-        >
-          {/* Search Input */}
-          <div className="filter-search-fluid">
-            <Search
-              size={16}
-              style={{
-                position: 'absolute',
-                left: '12px',
-                top: '50%',
-                transform: 'translateY(-50%)',
-                color: 'var(--text-muted)',
-              }}
+        refreshing={loading}
+        actions={
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full sm:w-auto">
+            <SegmentedTabs<ExpensesTab>
+              value={activeTab}
+              onChange={setActiveTab}
+              items={[
+                {
+                  key: 'expenses',
+                  label: t('expenses.tabs.expenses'),
+                  icon: <AppIcon name="payments" size="sm" />,
+                  count: totalItems,
+                },
+                {
+                  key: 'categories',
+                  label: t('expenses.tabs.categories'),
+                  icon: <AppIcon name="layers" size="sm" />,
+                  count: categories.length,
+                },
+              ]}
             />
-            <input
-              type="text"
-              className="input"
-              placeholder={t('expenses.filters.searchPlaceholder')}
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-              style={{ paddingLeft: '36px', width: '100%' }}
-            />
+
+            {!isTenantAdmin &&
+              (activeTab === 'expenses' ? (
+                <button
+                  type="button"
+                  onClick={handleOpenAddExpense}
+                  className="ui-btn-primary w-full sm:w-auto justify-center min-h-[42px]"
+                >
+                  <AppIcon name="add" size="md" />
+                  <span>{t('expenses.addExpense')}</span>
+                </button>
+              ) : (
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenAddSubcategory()}
+                    disabled={categories.length === 0}
+                    className="ui-btn-secondary w-full sm:w-auto justify-center min-h-[42px]"
+                  >
+                    <AppIcon name="create_new_folder" size="sm" />
+                    <span>{t('expenses.addSubcategory')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleOpenAddCategory}
+                    className="ui-btn-primary w-full sm:w-auto justify-center min-h-[42px]"
+                  >
+                    <AppIcon name="add" size="md" />
+                    <span>{t('expenses.addCategory')}</span>
+                  </button>
+                </div>
+              ))}
           </div>
+        }
+      />
 
-          {/* Category Filter */}
-          <div className="filter-select-fluid">
-            <SearchableSelect
-              options={categoryFilterOptions}
-              value={selectedCategory}
-              onChange={(val) => {
-                setSelectedCategory(val);
-                setSelectedSubcategory('all');
-                setPage(1);
-              }}
-              placeholder={t('expenses.filters.categoryAll')}
-            />
-          </div>
-
-          {/* Subcategory Filter */}
-          <div className="filter-select-fluid">
-            <SearchableSelect
-              options={subcategoryFilterOptions}
-              value={selectedSubcategory}
-              onChange={(val) => {
-                setSelectedSubcategory(val);
-                setPage(1);
-              }}
-              placeholder={t('expenses.filters.subcategoryAll')}
-            />
-          </div>
-
-          {/* Date Range Picker */}
-          <div>
-            <DateRangePicker
-              value={dateRange}
-              onChange={(newRange) => {
-                setDateRange(newRange);
-                setPage(1);
-              }}
-            />
-          </div>
-
-          {/* Branch Filter (Tenant Admin Only) */}
-          {isTenantAdmin && (
-            <div className="filter-select-fluid">
-              <SearchableSelect
-                options={branchFilterOptions}
-                value={selectedBranch}
-                onChange={(val) => {
-                  setSelectedBranch(val);
-                  setPage(1);
-                }}
-                placeholder={t('expenses.filters.branchAll')}
-              />
-            </div>
-          )}
-
-          {/* Reset Button */}
-          <button
-            type="button"
-            onClick={handleResetFilters}
-            className="btn btn-secondary"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '8px 14px',
-              fontSize: '13px',
-            }}
-          >
-            <RotateCcw size={14} />
-            <span>{t('expenses.filters.reset')}</span>
-          </button>
-        </div>
-      )}
-
-      {/* Metric Cards (matching Screenshot 1) */}
-      {activeTab === 'expenses' && (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-            gap: '16px',
-            marginBottom: '28px',
-          }}
-        >
-          {/* Total Expenses */}
-          <div
-            className="card"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '16px',
-              padding: '20px 24px',
-              borderRadius: '12px',
-              border: '1px solid var(--border-color)',
-              backgroundColor: 'var(--bg-card)',
-            }}
-          >
-            <div
-              style={{
-                width: '46px',
-                height: '46px',
-                borderRadius: '12px',
-                backgroundColor: 'var(--badge-danger-bg)',
-                color: 'var(--rose-500)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-              }}
-            >
-              <DollarSign size={24} />
-            </div>
-            <div>
-              <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', letterSpacing: '0.05em' }}>
-                {t('expenses.metrics.totalExpenses')}
-              </div>
-              <div style={{ fontSize: '24px', fontWeight: 800, color: 'var(--text-heading)', marginTop: '2px' }}>
-                {formatCurrency(metrics.totalExpenses)}
-              </div>
-            </div>
-          </div>
-
-          {/* Average Expense */}
-          <div
-            className="card"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '16px',
-              padding: '20px 24px',
-              borderRadius: '12px',
-              border: '1px solid var(--border-color)',
-              backgroundColor: 'var(--bg-card)',
-            }}
-          >
-            <div
-              style={{
-                width: '46px',
-                height: '46px',
-                borderRadius: '12px',
-                backgroundColor: 'var(--badge-info-bg)',
-                color: 'var(--blue-500)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-              }}
-            >
-              <TrendingDown size={24} />
-            </div>
-            <div>
-              <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', letterSpacing: '0.05em' }}>
-                {t('expenses.metrics.averageExpense')}
-              </div>
-              <div style={{ fontSize: '24px', fontWeight: 800, color: 'var(--text-heading)', marginTop: '2px' }}>
-                {formatCurrency(metrics.averageExpense)}
-              </div>
-            </div>
-          </div>
-
-          {/* Expense Count */}
-          <div
-            className="card"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '16px',
-              padding: '20px 24px',
-              borderRadius: '12px',
-              border: '1px solid var(--border-color)',
-              backgroundColor: 'var(--bg-card)',
-            }}
-          >
-            <div
-              style={{
-                width: '46px',
-                height: '46px',
-                borderRadius: '12px',
-                backgroundColor: 'var(--badge-success-bg)',
-                color: 'var(--emerald-500)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-              }}
-            >
-              <Layers size={24} />
-            </div>
-            <div>
-              <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', letterSpacing: '0.05em' }}>
-                {t('expenses.metrics.expenseCount')}
-              </div>
-              <div style={{ fontSize: '24px', fontWeight: 800, color: 'var(--text-heading)', marginTop: '2px' }}>
-                {metrics.expenseCount}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Main Content Area */}
       {activeTab === 'expenses' ? (
-        /* Expenses Table */
-        <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-          <div className="table-responsive">
-            <table className="table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', tableLayout: 'auto' }}>
+        <>
+          {/* 3 Metric Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <KpiStatCard
+              label={t('expenses.metrics.totalExpenses')}
+              value={formatCurrency(metrics.totalExpenses)}
+              icon={<AppIcon name="payments" size="md" />}
+              variant="rose"
+            />
+            <KpiStatCard
+              label={t('expenses.metrics.averageExpense')}
+              value={formatCurrency(metrics.averageExpense)}
+              icon={<AppIcon name="trending_down" size="md" />}
+              variant="blue"
+            />
+            <KpiStatCard
+              label={t('expenses.metrics.expenseCount')}
+              value={metrics.expenseCount}
+              icon={<AppIcon name="layers" size="md" />}
+              variant="emerald"
+            />
+          </div>
+
+          {/* Filter Bar */}
+          <TableFilterBar
+            searchValue={search}
+            onSearchChange={(val) => {
+              setSearch(val);
+              setPage(1);
+            }}
+            searchPlaceholder={t('expenses.filters.searchPlaceholder')}
+            topRightActions={
+              <button type="button" onClick={handleResetFilters} className="ui-btn-secondary min-h-[40px]">
+                <AppIcon name="restart_alt" size="sm" />
+                <span>{t('expenses.filters.reset')}</span>
+              </button>
+            }
+            dropdownFilters={
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 w-full items-center">
+                <SearchableSelect
+                  options={categoryFilterOptions}
+                  value={selectedCategory}
+                  onChange={(val) => {
+                    setSelectedCategory(val);
+                    setSelectedSubcategory('all');
+                    setPage(1);
+                  }}
+                  placeholder={t('expenses.filters.categoryAll')}
+                />
+
+                <SearchableSelect
+                  options={subcategoryFilterOptions}
+                  value={selectedSubcategory}
+                  onChange={(val) => {
+                    setSelectedSubcategory(val);
+                    setPage(1);
+                  }}
+                  placeholder={t('expenses.filters.subcategoryAll')}
+                />
+
+                <div>
+                  <DateRangePicker
+                    value={dateRange}
+                    onChange={(newRange) => {
+                      setDateRange(newRange);
+                      setPage(1);
+                    }}
+                  />
+                </div>
+
+                {isTenantAdmin && (
+                  <SearchableSelect
+                    options={branchFilterOptions}
+                    value={selectedBranch}
+                    onChange={(val) => {
+                      setSelectedBranch(val);
+                      setPage(1);
+                    }}
+                    placeholder={t('expenses.filters.branchAll')}
+                  />
+                )}
+              </div>
+            }
+          />
+
+          {/* Expenses DataTableShell */}
+          <DataTableShell
+            loading={loading}
+            isEmpty={expenses.length === 0}
+            emptyState={{
+              icon: 'payments',
+              title: t('expenses.emptyState.noExpenses'),
+              description: t('expenses.emptyState.noExpensesDesc'),
+              action: !isTenantAdmin ? (
+                <button type="button" onClick={handleOpenAddExpense} className="ui-btn-primary">
+                  <AppIcon name="add" size="sm" />
+                  <span>{t('expenses.addExpense')}</span>
+                </button>
+              ) : undefined,
+            }}
+            pagination={{
+              currentPage: page,
+              totalPages,
+              totalItems,
+              pageSize,
+              pageSizeOptions: [10, 25, 50, 100],
+              onPageChange: setPage,
+              onPageSizeChange: (newSize) => {
+                setPageSize(newSize);
+                setPage(1);
+              },
+            }}
+            mobileCards={expenses.map((expense) => (
+              <div key={expense.id} className="p-4 flex flex-col gap-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setViewingExpense(expense)}
+                      className="text-left font-headline font-bold text-title-md text-light-on-surface hover:text-light-primary transition-colors break-words"
+                    >
+                      {expense.title}
+                    </button>
+                    <div className="font-mono text-label-sm text-light-on-surface-variant mt-0.5">
+                      {formatDate(expense.expenseDate, { locale })}
+                    </div>
+                  </div>
+                  <div className="font-mono text-title-md font-bold text-light-on-surface tabular-nums shrink-0">
+                    {formatCurrency(expense.amount)}
+                  </div>
+                </div>
+
+                {expense.description && (
+                  <p className="font-body text-body-sm text-light-on-surface-variant m-0 line-clamp-2">
+                    {expense.description}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <StageBadge variant="blue" size="sm">
+                    {expense.category?.name || '—'}
+                  </StageBadge>
+                  {expense.subcategory?.name && (
+                    <StageBadge variant="slate" size="sm" showDot>
+                      {expense.subcategory.name}
+                    </StageBadge>
+                  )}
+                  <StageBadge variant="violet" size="sm">
+                    {expense.paymentMethod}
+                  </StageBadge>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-hairline-border">
+                  <span className="font-label text-label-sm text-light-on-surface-variant">
+                    {isTenantAdmin ? expense.branch?.name || '—' : ''}
+                  </span>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setViewingExpense(expense)}
+                      aria-label={t('expenses.viewExpense')}
+                      className="ui-btn-icon !w-10 !h-10 text-light-primary"
+                    >
+                      <AppIcon name="visibility" size="md" />
+                    </button>
+
+                    {!isTenantAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditExpense(expense)}
+                        aria-label={t('expenses.editExpense')}
+                        className="ui-btn-icon !w-10 !h-10"
+                      >
+                        <AppIcon name="edit" size="md" />
+                      </button>
+                    )}
+
+                    {isTenantAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => setDeletingExpense(expense)}
+                        aria-label={t('expenses.deleteModal.titleExpense')}
+                        className="ui-btn-icon !w-10 !h-10 text-light-error hover:bg-stage-rose-bg hover:border-stage-rose-border"
+                      >
+                        <AppIcon name="delete" size="md" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))}
+          >
+            <table className="w-full min-w-[860px] border-collapse text-left text-body-sm">
               <thead>
-                <tr style={{ backgroundColor: 'var(--table-th-bg)', borderBottom: '1px solid var(--border-color)' }}>
-                  <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                <tr className="bg-slate-well border-b border-hairline-border">
+                  <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
                     {t('expenses.fields.date')}
                   </th>
-                  <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                  <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
                     {t('expenses.fields.title')}
                   </th>
-                  <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                  <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
                     {t('expenses.fields.category')}
                   </th>
-                  <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                  <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
                     {t('expenses.fields.subcategory')}
                   </th>
-                  <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                  <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant text-right">
                     {t('expenses.fields.amount')}
                   </th>
-                  <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                  <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
                     {t('expenses.fields.paymentMethod')}
                   </th>
                   {isTenantAdmin && (
-                    <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                    <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
                       {t('expenses.fields.branch')}
                     </th>
                   )}
-                  <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em', textAlign: 'right' }}>
+                  <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant text-right">
                     {t('expenses.fields.actions')}
                   </th>
                 </tr>
               </thead>
-              <tbody>
-                {loading ? (
-                  <tr>
-                    <td colSpan={isTenantAdmin ? 8 : 7} style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                      {t('common.loading')}
+              <tbody className="divide-y divide-hairline-border">
+                {expenses.map((expense) => (
+                  <tr
+                    key={expense.id}
+                    className="hover:bg-light-surface-container-low/70 transition-colors"
+                  >
+                    <td className="px-4 py-3.5 align-middle font-mono text-label-md text-light-on-surface whitespace-nowrap">
+                      {formatDate(expense.expenseDate, { locale })}
                     </td>
-                  </tr>
-                ) : expenses.length === 0 ? (
-                  <tr>
-                    <td colSpan={isTenantAdmin ? 8 : 7} style={{ padding: '50px 20px', textAlign: 'center' }}>
-                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
-                        <div
-                          style={{
-                            width: '48px',
-                            height: '48px',
-                            borderRadius: '14px',
-                            backgroundColor: 'var(--bg-surface)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            color: 'var(--text-muted)',
-                            fontSize: '22px',
-                            fontWeight: 700,
-                          }}
-                        >
-                          $
+                    <td className="px-4 py-3.5 align-middle">
+                      <button
+                        type="button"
+                        onClick={() => setViewingExpense(expense)}
+                        className="text-left font-semibold text-body-md text-light-on-surface hover:text-light-primary transition-colors"
+                      >
+                        {expense.title}
+                      </button>
+                      {expense.description && (
+                        <div className="text-label-sm text-light-on-surface-variant mt-0.5 line-clamp-1 max-w-[260px]">
+                          {expense.description}
                         </div>
-                        <div style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                          {t('expenses.emptyState.noExpenses')}
-                        </div>
-                        <p style={{ fontSize: '13px', color: 'var(--text-muted)', maxWidth: '400px', margin: 0 }}>
-                          {t('expenses.emptyState.noExpensesDesc')}
-                        </p>
-                        {!isTenantAdmin && (
-                          <button onClick={handleOpenAddExpense} className="btn btn-primary" style={{ marginTop: '10px' }}>
-                            + {t('expenses.addExpense')}
+                      )}
+                    </td>
+                    <td className="px-4 py-3.5 align-middle">
+                      <StageBadge variant="blue" size="sm">
+                        {expense.category?.name || '—'}
+                      </StageBadge>
+                    </td>
+                    <td className="px-4 py-3.5 align-middle">
+                      {expense.subcategory?.name ? (
+                        <StageBadge variant="slate" size="sm" showDot>
+                          {expense.subcategory.name}
+                        </StageBadge>
+                      ) : (
+                        <span className="text-light-on-surface-variant/60">—</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3.5 align-middle text-right font-mono font-bold text-light-on-surface tabular-nums whitespace-nowrap">
+                      {formatCurrency(expense.amount)}
+                    </td>
+                    <td className="px-4 py-3.5 align-middle text-light-on-surface whitespace-nowrap">
+                      {expense.paymentMethod}
+                    </td>
+                    {isTenantAdmin && (
+                      <td className="px-4 py-3.5 align-middle text-light-on-surface-variant whitespace-nowrap">
+                        {expense.branch?.name || '—'}
+                      </td>
+                    )}
+                    <td className="px-4 py-3.5 align-middle text-right whitespace-nowrap">
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        <Tooltip content={t('expenses.viewExpense')}>
+                          <button
+                            type="button"
+                            onClick={() => setViewingExpense(expense)}
+                            aria-label={t('expenses.viewExpense')}
+                            className="ui-btn-icon !w-9 !h-9 text-light-primary"
+                          >
+                            <AppIcon name="visibility" size="sm" />
                           </button>
+                        </Tooltip>
+
+                        {!isTenantAdmin && (
+                          <Tooltip content={t('expenses.editExpense')}>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditExpense(expense)}
+                              aria-label={t('expenses.editExpense')}
+                              className="ui-btn-icon !w-9 !h-9"
+                            >
+                              <AppIcon name="edit" size="sm" />
+                            </button>
+                          </Tooltip>
+                        )}
+
+                        {isTenantAdmin && (
+                          <Tooltip content={t('expenses.deleteModal.titleExpense')}>
+                            <button
+                              type="button"
+                              onClick={() => setDeletingExpense(expense)}
+                              aria-label={t('expenses.deleteModal.titleExpense')}
+                              className="ui-btn-icon !w-9 !h-9 text-light-error hover:bg-stage-rose-bg hover:border-stage-rose-border"
+                            >
+                              <AppIcon name="delete" size="sm" />
+                            </button>
+                          </Tooltip>
                         )}
                       </div>
                     </td>
                   </tr>
-                ) : (
-                  expenses.map((expense) => (
-                    <tr
-                      key={expense.id}
-                      style={{
-                        borderBottom: '1px solid var(--border-color)',
-                        transition: 'background-color 0.15s ease',
-                      }}
-                    >
-                      <td style={{ padding: '10px 14px', fontSize: '13px', color: 'var(--text-main)', whiteSpace: 'nowrap' }}>
-                        {formatDate(expense.expenseDate, { locale: i18n.language === 'es' ? 'es-MX' : 'en-US' })}
-                      </td>
-                      <td style={{ padding: '10px 14px' }}>
-                        <div
-                          onClick={() => setViewingExpense(expense)}
-                          style={{
-                            fontWeight: 600,
-                            fontSize: '13.5px',
-                            color: 'var(--text-heading)',
-                            cursor: 'pointer',
-                            transition: 'color 0.15s ease',
-                          }}
-                          onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--primary-600)')}
-                          onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-heading)')}
+                ))}
+              </tbody>
+            </table>
+          </DataTableShell>
+        </>
+      ) : (
+        <DataTableShell
+          loading={loading}
+          isEmpty={categories.length === 0}
+          emptyState={{
+            icon: 'layers',
+            title: t('expenses.emptyState.noCategories'),
+            description: t('expenses.emptyState.noCategoriesDesc'),
+            action: !isTenantAdmin ? (
+              <button type="button" onClick={handleOpenAddCategory} className="ui-btn-primary">
+                <AppIcon name="add" size="sm" />
+                <span>{t('expenses.addCategory')}</span>
+              </button>
+            ) : undefined,
+          }}
+          pagination={{
+            currentPage: categoryPage,
+            totalPages: Math.ceil(categories.length / categoryPageSize) || 1,
+            totalItems: categories.length,
+            pageSize: categoryPageSize,
+            pageSizeOptions: [10, 25, 50, 100],
+            onPageChange: (p) => setCategoryPage(p),
+            onPageSizeChange: (newSize) => {
+              setCategoryPageSize(newSize);
+              setCategoryPage(1);
+            },
+          }}
+          mobileCards={paginatedCategories.map((cat) => {
+            const isExpanded = Boolean(expandedCategories[cat.id]);
+            const subCount = cat.subcategories?.length || 0;
+
+            return (
+              <div key={cat.id} className="p-4 flex flex-col gap-3">
+                <div className="flex items-start justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={() => toggleExpandCategory(cat.id)}
+                    className="flex items-start gap-2 text-left min-w-0"
+                  >
+                    <AppIcon
+                      name={isExpanded ? 'expand_more' : 'chevron_right'}
+                      size="md"
+                      className="text-light-on-surface-variant shrink-0 mt-0.5"
+                    />
+                    <div className="min-w-0">
+                      <div className="font-headline font-bold text-title-md text-light-on-surface break-words">
+                        {cat.name}
+                      </div>
+                      {cat.description && (
+                        <p className="font-body text-body-sm text-light-on-surface-variant m-0 mt-0.5">
+                          {cat.description}
+                        </p>
+                      )}
+                    </div>
+                  </button>
+
+                  <div className="font-mono text-title-md font-bold text-light-primary tabular-nums shrink-0">
+                    {formatCurrency(cat.totalAmount || 0)}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <StageBadge variant={subCount > 0 ? 'blue' : 'slate'} size="sm" mono>
+                    {subCount} {t('expenses.fields.subcategoriesCount')}
+                  </StageBadge>
+                  <StageBadge variant="slate" size="sm" mono>
+                    {cat._count?.expenses || 0} {t('expenses.metrics.expenseCount')}
+                  </StageBadge>
+                  {isTenantAdmin && (
+                    <span className="font-label text-label-sm text-light-on-surface-variant ml-auto">
+                      {cat.branch?.name || t('expenses.filters.branchAll')}
+                    </span>
+                  )}
+                </div>
+
+                {isExpanded && (
+                  <div className="p-3 rounded-lg bg-light-surface-container-low border border-hairline-border flex flex-col gap-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-label text-label-md font-bold text-light-on-surface">
+                        {t('expenses.subcategories')} ({subCount})
+                      </span>
+                      {!isTenantAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenAddSubcategory(cat.id)}
+                          className="ui-btn-secondary !min-h-[34px] !px-2.5 !py-1 text-label-sm"
                         >
-                          {expense.title}
-                        </div>
-                        {expense.description && (
-                          <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                            {expense.description}
-                          </div>
-                        )}
-                      </td>
-                      <td style={{ padding: '10px 14px' }}>
-                        <span
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            alignSelf: 'flex-start',
-                            padding: '2px 8px',
-                            borderRadius: '6px',
-                            fontSize: '11.5px',
-                            fontWeight: 600,
-                            backgroundColor: 'var(--badge-primary-bg)',
-                            color: 'var(--primary-600)',
-                          }}
-                        >
-                          {expense.category?.name || '—'}
-                        </span>
-                      </td>
-                      <td style={{ padding: '10px 14px' }}>
-                        {expense.subcategory?.name ? (
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              alignSelf: 'flex-start',
-                              gap: '5px',
-                              padding: '2px 8px',
-                              borderRadius: '6px',
-                              fontSize: '11.5px',
-                              fontWeight: 500,
-                              backgroundColor: 'var(--bg-surface)',
-                              color: 'var(--text-main)',
-                              border: '1px solid var(--border-color)',
-                            }}
+                          <AppIcon name="add" size="xs" />
+                          <span>{t('expenses.addSubcategory')}</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {!cat.subcategories || cat.subcategories.length === 0 ? (
+                      <div className="py-3 text-center font-body text-body-sm text-light-on-surface-variant">
+                        {t('expenses.noSubcategoriesFound')}
+                      </div>
+                    ) : (
+                      <div className="flex flex-col gap-2">
+                        {cat.subcategories.map((sub) => (
+                          <div
+                            key={sub.id}
+                            className="p-2.5 rounded-md bg-light-surface border border-hairline-border flex items-center justify-between gap-2"
                           >
-                            <span
-                              style={{
-                                width: '5px',
-                                height: '5px',
-                                borderRadius: '50%',
-                                backgroundColor: 'var(--primary-500)',
-                                display: 'inline-block',
-                              }}
-                            />
-                            {expense.subcategory.name}
-                          </span>
-                        ) : (
-                          <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>—</span>
-                        )}
+                            <div className="min-w-0">
+                              <div className="font-semibold text-body-sm text-light-on-surface truncate">
+                                {sub.name}
+                              </div>
+                              <div className="font-mono text-label-sm text-light-on-surface-variant">
+                                {sub._count?.expenses || 0} •{' '}
+                                <span className="text-light-primary font-bold">
+                                  {formatCurrency(sub.totalAmount || 0)}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {!isTenantAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditSubcategory(sub)}
+                                  aria-label={t('expenses.editSubcategory')}
+                                  className="ui-btn-icon !w-9 !h-9"
+                                >
+                                  <AppIcon name="edit" size="sm" />
+                                </button>
+                              )}
+                              {isTenantAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() => setDeletingSubcategory(sub)}
+                                  aria-label={t('expenses.deleteModal.titleSubcategory')}
+                                  className="ui-btn-icon !w-9 !h-9 text-light-error hover:bg-stage-rose-bg"
+                                >
+                                  <AppIcon name="delete" size="sm" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-end gap-2 pt-2.5 border-t border-hairline-border">
+                  {!isTenantAdmin && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenAddSubcategory(cat.id)}
+                        aria-label={t('expenses.addSubcategory')}
+                        className="ui-btn-icon !w-10 !h-10 text-light-primary"
+                      >
+                        <AppIcon name="create_new_folder" size="md" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditCategory(cat)}
+                        aria-label={t('expenses.editCategory')}
+                        className="ui-btn-icon !w-10 !h-10"
+                      >
+                        <AppIcon name="edit" size="md" />
+                      </button>
+                    </>
+                  )}
+                  {isTenantAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => setDeletingCategory(cat)}
+                      aria-label={t('expenses.deleteModal.titleCategory')}
+                      className="ui-btn-icon !w-10 !h-10 text-light-error hover:bg-stage-rose-bg hover:border-stage-rose-border"
+                    >
+                      <AppIcon name="delete" size="md" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        >
+          <table className="w-full min-w-[820px] border-collapse text-left text-body-sm">
+            <thead>
+              <tr className="bg-slate-well border-b border-hairline-border">
+                <th className="w-10 px-3 py-3" />
+                <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                  {t('expenses.fields.categoryName')}
+                </th>
+                <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                  {t('expenses.fields.categoryDescription')}
+                </th>
+                <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                  {t('expenses.fields.subcategoriesCount')}
+                </th>
+                <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant text-center">
+                  {t('expenses.metrics.expenseCount')}
+                </th>
+                <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant text-right">
+                  {t('expenses.fields.totalAmount')}
+                </th>
+                {isTenantAdmin && (
+                  <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                    {t('expenses.fields.branch')}
+                  </th>
+                )}
+                <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant text-right">
+                  {t('expenses.fields.actions')}
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-hairline-border">
+              {paginatedCategories.map((cat) => {
+                const isExpanded = Boolean(expandedCategories[cat.id]);
+                const subCount = cat.subcategories?.length || 0;
+
+                return (
+                  <React.Fragment key={cat.id}>
+                    <tr
+                      className={`transition-colors ${
+                        isExpanded
+                          ? 'bg-light-surface-container-low/80'
+                          : 'hover:bg-light-surface-container-low/60'
+                      }`}
+                    >
+                      <td className="px-3 py-3.5 align-middle text-center">
+                        <button
+                          type="button"
+                          onClick={() => toggleExpandCategory(cat.id)}
+                          aria-label={isExpanded ? t('common.collapse', 'Collapse') : t('common.expand', 'Expand')}
+                          className="w-7 h-7 rounded hover:bg-slate-well text-light-on-surface-variant inline-flex items-center justify-center transition-colors"
+                        >
+                          <AppIcon name={isExpanded ? 'expand_more' : 'chevron_right'} size="md" />
+                        </button>
                       </td>
-                      <td style={{ padding: '10px 14px', fontSize: '13.5px', fontWeight: 700, color: 'var(--text-heading)', whiteSpace: 'nowrap' }}>
-                        {formatCurrency(expense.amount)}
+                      <td className="px-4 py-3.5 align-middle">
+                        <button
+                          type="button"
+                          onClick={() => toggleExpandCategory(cat.id)}
+                          className="font-semibold text-body-md text-light-on-surface hover:text-light-primary transition-colors text-left"
+                        >
+                          {cat.name}
+                        </button>
                       </td>
-                      <td style={{ padding: '10px 14px', fontSize: '13px', color: 'var(--text-main)', whiteSpace: 'nowrap' }}>
-                        {expense.paymentMethod}
+                      <td className="px-4 py-3.5 align-middle text-light-on-surface-variant">
+                        {cat.description || '—'}
+                      </td>
+                      <td className="px-4 py-3.5 align-middle">
+                        <button
+                          type="button"
+                          onClick={() => toggleExpandCategory(cat.id)}
+                          className="inline-flex items-center gap-1.5"
+                        >
+                          <StageBadge variant={subCount > 0 ? 'blue' : 'slate'} size="sm" mono>
+                            <AppIcon name="create_new_folder" size="xs" />
+                            <span>
+                              {subCount} {t('expenses.fields.subcategoriesCount')}
+                            </span>
+                          </StageBadge>
+                        </button>
+                      </td>
+                      <td className="px-4 py-3.5 align-middle text-center font-mono font-semibold text-light-on-surface">
+                        {cat._count?.expenses || 0}
+                      </td>
+                      <td className="px-4 py-3.5 align-middle text-right font-mono font-bold text-light-primary tabular-nums whitespace-nowrap">
+                        {formatCurrency(cat.totalAmount || 0)}
                       </td>
                       {isTenantAdmin && (
-                        <td style={{ padding: '10px 14px', fontSize: '13px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-                          {expense.branch?.name || '—'}
+                        <td className="px-4 py-3.5 align-middle text-light-on-surface-variant">
+                          {cat.branch?.name || t('expenses.filters.branchAll')}
                         </td>
                       )}
-                      <td style={{ padding: '10px 14px', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px' }}>
-                          {/* View Expense Button (BOTH Lab Admin and Tenant Admin) */}
-                          <Tooltip content={t('expenses.viewExpense')}>
-                            <button
-                              type="button"
-                              onClick={() => setViewingExpense(expense)}
-                              className="btn-icon"
-                              style={{
-                                width: '32px',
-                                height: '32px',
-                                borderRadius: '8px',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                border: '1px solid var(--border-color)',
-                                backgroundColor: 'var(--bg-card)',
-                                color: 'var(--primary-600)',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <Eye size={14} />
-                            </button>
-                          </Tooltip>
-
-                          {/* Edit Expense Button (Lab Admin ONLY — Tenant Admin can only view and delete) */}
+                      <td className="px-4 py-3.5 align-middle text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1.5">
                           {!isTenantAdmin && (
-                            <Tooltip content={t('expenses.editExpense')}>
-                              <button
-                                type="button"
-                                onClick={() => handleOpenEditExpense(expense)}
-                                className="btn-icon"
-                                style={{
-                                  width: '32px',
-                                  height: '32px',
-                                  borderRadius: '8px',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  border: '1px solid var(--border-color)',
-                                  backgroundColor: 'var(--bg-card)',
-                                  color: 'var(--text-main)',
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                <Edit2 size={14} />
-                              </button>
-                            </Tooltip>
+                            <>
+                              <Tooltip content={t('expenses.addSubcategory')}>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenAddSubcategory(cat.id)}
+                                  aria-label={t('expenses.addSubcategory')}
+                                  className="ui-btn-icon !w-9 !h-9 text-light-primary"
+                                >
+                                  <AppIcon name="create_new_folder" size="sm" />
+                                </button>
+                              </Tooltip>
+                              <Tooltip content={t('expenses.editCategory')}>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditCategory(cat)}
+                                  aria-label={t('expenses.editCategory')}
+                                  className="ui-btn-icon !w-9 !h-9"
+                                >
+                                  <AppIcon name="edit" size="sm" />
+                                </button>
+                              </Tooltip>
+                            </>
                           )}
-
-                          {/* Delete Expense Button (Tenant Admin ONLY) */}
                           {isTenantAdmin && (
-                            <Tooltip content={t('expenses.deleteModal.titleExpense')}>
+                            <Tooltip content={t('expenses.deleteModal.titleCategory')}>
                               <button
                                 type="button"
-                                onClick={() => setDeletingExpense(expense)}
-                                className="btn-icon"
-                                style={{
-                                  width: '32px',
-                                  height: '32px',
-                                  borderRadius: '8px',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  border: '1px solid var(--badge-danger-border, #fecdd3)',
-                                  backgroundColor: 'var(--badge-danger-bg)',
-                                  color: 'var(--badge-danger-text, var(--rose-600))',
-                                  cursor: 'pointer',
-                                }}
+                                onClick={() => setDeletingCategory(cat)}
+                                aria-label={t('expenses.deleteModal.titleCategory')}
+                                className="ui-btn-icon !w-9 !h-9 text-light-error hover:bg-stage-rose-bg hover:border-stage-rose-border"
                               >
-                                <Trash2 size={14} />
+                                <AppIcon name="delete" size="sm" />
                               </button>
                             </Tooltip>
                           )}
                         </div>
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
 
-          {/* Pagination */}
-          {expenses.length > 0 && (
-            <Pagination
-              currentPage={page}
-              totalPages={totalPages}
-              totalItems={totalItems}
-              pageSize={pageSize}
-              pageSizeOptions={[10, 25, 50, 100]}
-              onPageChange={(p) => setPage(p)}
-              onPageSizeChange={(newSize) => {
-                setPageSize(newSize);
-                setPage(1);
-              }}
-            />
-          )}
-        </div>
-      ) : (
-        /* Categories Table */
-        <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-          <div className="table-responsive">
-            <table className="table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', tableLayout: 'auto' }}>
-              <thead>
-                <tr style={{ backgroundColor: 'var(--table-th-bg)', borderBottom: '1px solid var(--border-color)' }}>
-                  <th style={{ width: '40px', padding: '10px 8px 10px 14px' }}></th>
-                  <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                    {t('expenses.fields.categoryName')}
-                  </th>
-                  <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                    {t('expenses.fields.categoryDescription')}
-                  </th>
-                  <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                    {t('expenses.fields.subcategoriesCount')}
-                  </th>
-                  <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                    {t('expenses.metrics.expenseCount')}
-                  </th>
-                  <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                    {t('expenses.fields.totalAmount')}
-                  </th>
-                  {isTenantAdmin && (
-                    <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                      {t('expenses.fields.branch')}
-                    </th>
-                  )}
-                  <th style={{ padding: '10px 14px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em', textAlign: 'right' }}>
-                    {t('expenses.fields.actions')}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {categories.length === 0 ? (
-                  <tr>
-                    <td colSpan={isTenantAdmin ? 8 : 7} style={{ padding: '50px 20px', textAlign: 'center' }}>
-                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
-                        <div
-                          style={{
-                            width: '48px',
-                            height: '48px',
-                            borderRadius: '14px',
-                            backgroundColor: 'var(--bg-surface)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            color: 'var(--text-muted)',
-                          }}
-                        >
-                          <Layers size={24} />
-                        </div>
-                        <div style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                          {t('expenses.emptyState.noCategories')}
-                        </div>
-                        <p style={{ fontSize: '13px', color: 'var(--text-muted)', maxWidth: '400px', margin: 0 }}>
-                          {t('expenses.emptyState.noCategoriesDesc')}
-                        </p>
-                        {!isTenantAdmin && (
-                          <button onClick={handleOpenAddCategory} className="btn btn-primary" style={{ marginTop: '10px' }}>
-                            + {t('expenses.addCategory')}
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ) : (
-                  paginatedCategories.map((cat) => {
-                    const isExpanded = Boolean(expandedCategories[cat.id]);
-                    const subCount = cat.subcategories?.length || 0;
-
-                    return (
-                      <React.Fragment key={cat.id}>
-                        <tr
-                          style={{
-                            borderBottom: '1px solid var(--border-color)',
-                            transition: 'background-color 0.15s ease',
-                            backgroundColor: isExpanded ? 'var(--bg-surface)' : 'transparent',
-                          }}
-                        >
-                          {/* Accordion Expand/Collapse Trigger */}
-                          <td style={{ padding: '10px 8px 10px 14px', textAlign: 'center' }}>
-                            <button
-                              type="button"
-                              onClick={() => toggleExpandCategory(cat.id)}
-                              aria-label={isExpanded ? 'Collapse' : 'Expand'}
-                              style={{
-                                background: 'none',
-                                border: 'none',
-                                color: 'var(--text-muted)',
-                                cursor: 'pointer',
-                                padding: '4px',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                borderRadius: '6px',
-                                transition: 'all 0.15s ease',
-                              }}
-                            >
-                              {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                            </button>
-                          </td>
-
-                          {/* Category Name */}
-                          <td style={{ padding: '10px 14px', fontWeight: 700, fontSize: '13.5px', color: 'var(--text-heading)' }}>
-                            <div
-                              onClick={() => toggleExpandCategory(cat.id)}
-                              style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                            >
-                              <span>{cat.name}</span>
-                            </div>
-                          </td>
-
-                          {/* Description */}
-                          <td style={{ padding: '10px 14px', fontSize: '13px', color: 'var(--text-muted)' }}>
-                            {cat.description || '—'}
-                          </td>
-
-                          {/* Subcategories Count Badge */}
-                          <td style={{ padding: '10px 14px', fontSize: '13px' }}>
-                            <button
-                              type="button"
-                              onClick={() => toggleExpandCategory(cat.id)}
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '5px',
-                                padding: '3px 9px',
-                                borderRadius: '6px',
-                                fontSize: '11.5px',
-                                fontWeight: 600,
-                                backgroundColor: subCount > 0 ? 'var(--badge-info-bg, rgba(59, 130, 246, 0.1))' : 'var(--bg-surface)',
-                                color: subCount > 0 ? 'var(--blue-600, #2563eb)' : 'var(--text-muted)',
-                                border: '1px solid var(--border-color)',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <FolderPlus size={12} />
-                              <span>{subCount} {t('expenses.fields.subcategoriesCount')}</span>
-                            </button>
-                          </td>
-
-                          {/* Expense Count */}
-                          <td style={{ padding: '10px 14px', fontSize: '13px', color: 'var(--text-main)', fontWeight: 600 }}>
-                            {cat._count?.expenses || 0}
-                          </td>
-
-                          {/* Total Amount Tracked */}
-                          <td style={{ padding: '10px 14px', fontSize: '13.5px', fontWeight: 700, color: 'var(--primary-600)', whiteSpace: 'nowrap' }}>
-                            {formatCurrency(cat.totalAmount || 0)}
-                          </td>
-
-                          {/* Branch Scoping */}
-                          {isTenantAdmin && (
-                            <td style={{ padding: '10px 14px', fontSize: '13px', color: 'var(--text-muted)' }}>
-                              {cat.branch?.name || t('expenses.filters.branchAll')}
-                            </td>
-                          )}
-
-                          {/* Category Actions */}
-                          <td style={{ padding: '10px 14px', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px' }}>
-                              {/* Quick Add Subcategory (Non-tenant admin only) */}
-                              {!isTenantAdmin && (
-                                <Tooltip content={t('expenses.addSubcategory')}>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenAddSubcategory(cat.id)}
-                                    className="btn-icon"
-                                    style={{
-                                      width: '32px',
-                                      height: '32px',
-                                      borderRadius: '8px',
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      justifyContent: 'center',
-                                      border: '1px solid var(--border-color)',
-                                      backgroundColor: 'var(--bg-card)',
-                                      color: 'var(--primary-600)',
-                                      cursor: 'pointer',
-                                    }}
-                                  >
-                                    <FolderPlus size={14} />
-                                  </button>
-                                </Tooltip>
-                              )}
-
-                              {/* Edit Category */}
-                              {!isTenantAdmin && (
-                                <Tooltip content={t('expenses.editCategory')}>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenEditCategory(cat)}
-                                    className="btn-icon"
-                                    style={{
-                                      width: '32px',
-                                      height: '32px',
-                                      borderRadius: '8px',
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      justifyContent: 'center',
-                                      border: '1px solid var(--border-color)',
-                                      backgroundColor: 'var(--bg-card)',
-                                      color: 'var(--text-main)',
-                                      cursor: 'pointer',
-                                    }}
-                                  >
-                                    <Edit2 size={14} />
-                                  </button>
-                                </Tooltip>
-                              )}
-
-                              {/* Delete Category (Tenant Admin ONLY) */}
-                              {isTenantAdmin && (
-                                <Tooltip content={t('expenses.deleteModal.titleCategory')}>
-                                  <button
-                                    type="button"
-                                    onClick={() => setDeletingCategory(cat)}
-                                    className="btn-icon"
-                                    style={{
-                                      width: '32px',
-                                      height: '32px',
-                                      borderRadius: '8px',
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      justifyContent: 'center',
-                                      border: '1px solid var(--badge-danger-border, #fecdd3)',
-                                      backgroundColor: 'var(--badge-danger-bg)',
-                                      color: 'var(--badge-danger-text, var(--rose-600))',
-                                      cursor: 'pointer',
-                                    }}
-                                  >
-                                    <Trash2 size={14} />
-                                  </button>
-                                </Tooltip>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-
-                        {/* Nested Subcategories Expansion Row */}
-                        {isExpanded && (
-                          <tr style={{ backgroundColor: 'var(--bg-surface)' }}>
-                            <td colSpan={isTenantAdmin ? 8 : 7} style={{ padding: '12px 20px 16px 48px' }}>
-                              <div
-                                style={{
-                                  borderRadius: '10px',
-                                  border: '1px solid var(--border-color)',
-                                  backgroundColor: 'var(--bg-card)',
-                                  padding: '14px 18px',
-                                }}
-                              >
-                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                    <Tag size={15} style={{ color: 'var(--primary-600)' }} />
-                                    <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                                      {t('expenses.subcategories')} ({subCount})
-                                    </span>
-                                  </div>
-                                  {!isTenantAdmin && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleOpenAddSubcategory(cat.id)}
-                                      className="btn btn-secondary"
-                                      style={{
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        gap: '6px',
-                                        padding: '4px 12px',
-                                        fontSize: '12px',
-                                        fontWeight: 600,
-                                      }}
-                                    >
-                                      <Plus size={13} />
-                                      <span>{t('expenses.addSubcategory')}</span>
-                                    </button>
-                                  )}
-                                </div>
-
-                                {!cat.subcategories || cat.subcategories.length === 0 ? (
-                                  <div style={{ padding: '16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px' }}>
-                                    {t('expenses.noSubcategoriesFound')}
-                                  </div>
-                                ) : (
-                                  <div className="table-responsive">
-                                    <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '12.5px' }}>
-                                      <thead>
-                                        <tr style={{ borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)' }}>
-                                          <th style={{ padding: '8px 10px', fontWeight: 600 }}>{t('expenses.fields.subcategoryName')}</th>
-                                          <th style={{ padding: '8px 10px', fontWeight: 600 }}>{t('expenses.fields.subcategoryDescription')}</th>
-                                          <th style={{ padding: '8px 10px', fontWeight: 600 }}>{t('expenses.metrics.expenseCount')}</th>
-                                          <th style={{ padding: '8px 10px', fontWeight: 600 }}>{t('expenses.fields.totalAmount')}</th>
-                                          <th style={{ padding: '8px 10px', fontWeight: 600, textAlign: 'right' }}>{t('expenses.fields.actions')}</th>
-                                        </tr>
-                                      </thead>
-                                      <tbody>
-                                        {cat.subcategories.map((sub) => (
-                                          <tr key={sub.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                                            <td style={{ padding: '8px 10px', fontWeight: 600, color: 'var(--text-heading)' }}>
-                                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                                                <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: 'var(--primary-500)' }} />
-                                                <span>{sub.name}</span>
-                                              </div>
-                                            </td>
-                                            <td style={{ padding: '8px 10px', color: 'var(--text-muted)' }}>
-                                              {sub.description || '—'}
-                                            </td>
-                                            <td style={{ padding: '8px 10px', color: 'var(--text-main)', fontWeight: 600 }}>
-                                              {sub._count?.expenses || 0}
-                                            </td>
-                                            <td style={{ padding: '8px 10px', fontWeight: 700, color: 'var(--primary-600)', whiteSpace: 'nowrap' }}>
-                                              {formatCurrency(sub.totalAmount || 0)}
-                                            </td>
-                                            <td style={{ padding: '8px 10px', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '6px' }}>
-                                                {!isTenantAdmin && (
-                                                  <Tooltip content={t('expenses.editSubcategory')}>
-                                                    <button
-                                                      type="button"
-                                                      onClick={() => handleOpenEditSubcategory(sub)}
-                                                      className="btn-icon"
-                                                      style={{
-                                                        width: '28px',
-                                                        height: '28px',
-                                                        borderRadius: '6px',
-                                                        display: 'flex',
-                                                        alignItems: 'center',
-                                                        justifyContent: 'center',
-                                                        border: '1px solid var(--border-color)',
-                                                        backgroundColor: 'var(--bg-surface)',
-                                                        color: 'var(--text-main)',
-                                                        cursor: 'pointer',
-                                                      }}
-                                                    >
-                                                      <Edit2 size={12} />
-                                                    </button>
-                                                  </Tooltip>
-                                                )}
-
-                                                {isTenantAdmin && (
-                                                  <Tooltip content={t('expenses.deleteModal.titleSubcategory')}>
-                                                    <button
-                                                      type="button"
-                                                      onClick={() => setDeletingSubcategory(sub)}
-                                                      className="btn-icon"
-                                                      style={{
-                                                        width: '28px',
-                                                        height: '28px',
-                                                        borderRadius: '6px',
-                                                        display: 'flex',
-                                                        alignItems: 'center',
-                                                        justifyContent: 'center',
-                                                        border: '1px solid var(--badge-danger-border, #fecdd3)',
-                                                        backgroundColor: 'var(--badge-danger-bg)',
-                                                        color: 'var(--badge-danger-text, var(--rose-600))',
-                                                        cursor: 'pointer',
-                                                      }}
-                                                    >
-                                                      <Trash2 size={12} />
-                                                    </button>
-                                                  </Tooltip>
-                                                )}
-                                              </div>
-                                            </td>
-                                          </tr>
-                                        ))}
-                                      </tbody>
-                                    </table>
-                                  </div>
-                                )}
+                    {isExpanded && (
+                      <tr className="bg-light-surface-container-low/50">
+                        <td colSpan={isTenantAdmin ? 8 : 7} className="px-6 py-4 pl-12">
+                          <div className="rounded-lg border border-hairline-border bg-light-surface p-4">
+                            <div className="flex items-center justify-between gap-2 mb-3">
+                              <div className="flex items-center gap-2">
+                                <AppIcon name="sell" size="sm" className="text-light-primary" />
+                                <span className="font-headline text-body-md font-bold text-light-on-surface">
+                                  {t('expenses.subcategories')} ({subCount})
+                                </span>
                               </div>
-                            </td>
-                          </tr>
-                        )}
-                      </React.Fragment>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
+                              {!isTenantAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenAddSubcategory(cat.id)}
+                                  className="ui-btn-secondary !min-h-[34px] !px-3 !py-1 text-label-md"
+                                >
+                                  <AppIcon name="add" size="xs" />
+                                  <span>{t('expenses.addSubcategory')}</span>
+                                </button>
+                              )}
+                            </div>
+
+                            {!cat.subcategories || cat.subcategories.length === 0 ? (
+                              <div className="py-4 text-center font-body text-body-sm text-light-on-surface-variant">
+                                {t('expenses.noSubcategoriesFound')}
+                              </div>
+                            ) : (
+                              <div className="overflow-x-auto">
+                                <table className="w-full border-collapse text-left text-body-sm">
+                                  <thead>
+                                    <tr className="border-b border-hairline-border text-light-on-surface-variant font-label text-label-sm uppercase">
+                                      <th className="px-3 py-2">{t('expenses.fields.subcategoryName')}</th>
+                                      <th className="px-3 py-2">
+                                        {t('expenses.fields.subcategoryDescription')}
+                                      </th>
+                                      <th className="px-3 py-2">{t('expenses.metrics.expenseCount')}</th>
+                                      <th className="px-3 py-2">{t('expenses.fields.totalAmount')}</th>
+                                      <th className="px-3 py-2 text-right">
+                                        {t('expenses.fields.actions')}
+                                      </th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-hairline-border">
+                                    {cat.subcategories.map((sub) => (
+                                      <tr key={sub.id}>
+                                        <td className="px-3 py-2.5 font-semibold text-light-on-surface">
+                                          <div className="inline-flex items-center gap-2">
+                                            <span className="w-1.5 h-1.5 rounded-full bg-light-primary shrink-0" />
+                                            <span>{sub.name}</span>
+                                          </div>
+                                        </td>
+                                        <td className="px-3 py-2.5 text-light-on-surface-variant">
+                                          {sub.description || '—'}
+                                        </td>
+                                        <td className="px-3 py-2.5 font-mono font-semibold text-light-on-surface">
+                                          {sub._count?.expenses || 0}
+                                        </td>
+                                        <td className="px-3 py-2.5 font-mono font-bold text-light-primary tabular-nums whitespace-nowrap">
+                                          {formatCurrency(sub.totalAmount || 0)}
+                                        </td>
+                                        <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                                          <div className="inline-flex items-center justify-end gap-1.5">
+                                            {!isTenantAdmin && (
+                                              <Tooltip content={t('expenses.editSubcategory')}>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => handleOpenEditSubcategory(sub)}
+                                                  aria-label={t('expenses.editSubcategory')}
+                                                  className="ui-btn-icon !w-8 !h-8"
+                                                >
+                                                  <AppIcon name="edit" size="xs" />
+                                                </button>
+                                              </Tooltip>
+                                            )}
+                                            {isTenantAdmin && (
+                                              <Tooltip content={t('expenses.deleteModal.titleSubcategory')}>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => setDeletingSubcategory(sub)}
+                                                  aria-label={t('expenses.deleteModal.titleSubcategory')}
+                                                  className="ui-btn-icon !w-8 !h-8 text-light-error hover:bg-stage-rose-bg"
+                                                >
+                                                  <AppIcon name="delete" size="xs" />
+                                                </button>
+                                              </Tooltip>
+                                            )}
+                                          </div>
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </DataTableShell>
+      )}
+
+      {/* Add / Edit Expense Modal */}
+      <ModalShell
+        isOpen={isExpenseModalOpen}
+        onClose={() => !submitting && setIsExpenseModalOpen(false)}
+        title={
+          editingExpense
+            ? t('expenses.modals.editExpenseTitle')
+            : t('expenses.modals.addExpenseTitle')
+        }
+        subtitle={
+          editingExpense
+            ? t('expenses.modals.editExpenseSubtitle')
+            : t('expenses.modals.addExpenseSubtitle')
+        }
+        icon={<AppIcon name="receipt_long" size="md" />}
+        iconVariant="blue"
+        size="lg"
+        disableClose={submitting}
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 w-full">
+            <button
+              type="button"
+              onClick={() => setIsExpenseModalOpen(false)}
+              disabled={submitting}
+              className="ui-btn-secondary w-full sm:w-auto justify-center min-h-[42px]"
+            >
+              {t('expenses.buttons.cancel')}
+            </button>
+            <button
+              type="submit"
+              form="expense-form"
+              disabled={submitting}
+              className="ui-btn-primary w-full sm:w-auto justify-center min-h-[42px]"
+            >
+              {submitting
+                ? t('expenses.buttons.submitting')
+                : editingExpense
+                  ? t('expenses.buttons.saveChanges')
+                  : t('expenses.buttons.submit')}
+            </button>
+          </div>
+        }
+      >
+        <form id="expense-form" onSubmit={handleSubmitExpense} className="flex flex-col gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-md font-semibold text-light-on-surface">
+                {t('expenses.fields.date')} <span className="text-light-error">*</span>
+              </label>
+              <input
+                type="date"
+                required
+                className="ui-input min-h-[42px]"
+                value={expenseForm.expenseDate}
+                onChange={(e) => setExpenseForm((p) => ({ ...p, expenseDate: e.target.value }))}
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-md font-semibold text-light-on-surface">
+                {t('expenses.fields.title')} <span className="text-light-error">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                className="ui-input min-h-[42px]"
+                placeholder={t('expenses.placeholders.title')}
+                value={expenseForm.title}
+                onChange={(e) => setExpenseForm((p) => ({ ...p, title: e.target.value }))}
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-md font-semibold text-light-on-surface">
+                {t('expenses.fields.category')} <span className="text-light-error">*</span>
+              </label>
+              <SearchableSelect
+                options={categoryFormOptions}
+                value={expenseForm.categoryId}
+                onChange={(val) =>
+                  setExpenseForm((p) => ({ ...p, categoryId: val, subcategoryId: '' }))
+                }
+                placeholder={t('expenses.placeholders.selectCategory')}
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-md font-semibold text-light-on-surface">
+                {t('expenses.fields.subcategory')}
+              </label>
+              <SearchableSelect
+                options={expenseFormSubcategoryOptions}
+                value={expenseForm.subcategoryId}
+                onChange={(val) => setExpenseForm((p) => ({ ...p, subcategoryId: val }))}
+                placeholder={
+                  !expenseForm.categoryId
+                    ? t('expenses.placeholders.selectCategoryFirst')
+                    : expenseFormSubcategoryOptions.length === 0
+                      ? t('expenses.noSubcategories')
+                      : t('expenses.placeholders.selectSubcategoryOptional')
+                }
+                disabled={!expenseForm.categoryId || expenseFormSubcategoryOptions.length === 0}
+              />
+            </div>
           </div>
 
-          {/* Category Pagination */}
-          {categories.length > 0 && (
-            <Pagination
-              currentPage={categoryPage}
-              totalPages={Math.ceil(categories.length / categoryPageSize) || 1}
-              totalItems={categories.length}
-              pageSize={categoryPageSize}
-              pageSizeOptions={[10, 25, 50, 100]}
-              onPageChange={(p) => setCategoryPage(p)}
-              onPageSizeChange={(newSize) => {
-                setCategoryPageSize(newSize);
-                setCategoryPage(1);
-              }}
+          <div className="flex flex-col gap-1.5">
+            <label className="font-label text-label-md font-semibold text-light-on-surface">
+              {t('expenses.fields.description')}
+            </label>
+            <textarea
+              rows={3}
+              className="ui-textarea"
+              placeholder={t('expenses.placeholders.description')}
+              value={expenseForm.description}
+              onChange={(e) => setExpenseForm((p) => ({ ...p, description: e.target.value }))}
             />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-md font-semibold text-light-on-surface">
+                {t('expenses.fields.amount')} <span className="text-light-error">*</span>
+              </label>
+              <div className="relative">
+                <span className="font-mono text-label-sm font-bold text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">
+                  MXN
+                </span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  required
+                  className="ui-input min-h-[42px] pl-12 font-mono"
+                  placeholder={t('expenses.placeholders.amount')}
+                  value={expenseForm.amount}
+                  onChange={(e) => setExpenseForm((p) => ({ ...p, amount: e.target.value }))}
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-md font-semibold text-light-on-surface">
+                {t('expenses.fields.paymentMethod')} <span className="text-light-error">*</span>
+              </label>
+              <SearchableSelect
+                options={paymentMethodOptions}
+                value={expenseForm.paymentMethod}
+                onChange={(val) => setExpenseForm((p) => ({ ...p, paymentMethod: val }))}
+                placeholder={t('expenses.placeholders.selectPaymentMethod')}
+              />
+            </div>
+          </div>
+
+          {isTenantAdmin && (
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-md font-semibold text-light-on-surface">
+                {t('expenses.fields.branch')} <span className="text-light-error">*</span>
+              </label>
+              <SearchableSelect
+                options={branchFormOptions}
+                value={expenseForm.branchId}
+                onChange={(val) => setExpenseForm((p) => ({ ...p, branchId: val }))}
+              />
+            </div>
           )}
-        </div>
-      )}
+        </form>
+      </ModalShell>
 
-      {/* Add / Edit Expense Modal (matching LabProcessesPage standard) */}
-      {isExpenseModalOpen && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.55)',
-            backdropFilter: 'blur(2px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1050,
-            padding: '20px',
-          }}
-        >
-          <div
-            className="card"
-            style={{
-              backgroundColor: 'var(--bg-modal)',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-              width: '100%',
-              maxWidth: '680px',
-              padding: 0,
-              overflow: 'hidden',
-              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.25)',
-            }}
-          >
-            {/* Modal Header */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '20px 24px',
-                borderBottom: '1px solid var(--border-color)',
-              }}
+      {/* Add / Edit Category Modal */}
+      <ModalShell
+        isOpen={isCategoryModalOpen}
+        onClose={() => !submitting && setIsCategoryModalOpen(false)}
+        title={
+          editingCategory
+            ? t('expenses.modals.editCategoryTitle')
+            : t('expenses.modals.addCategoryTitle')
+        }
+        subtitle={
+          editingCategory
+            ? t('expenses.modals.editCategorySubtitle')
+            : t('expenses.modals.addCategorySubtitle')
+        }
+        icon={<AppIcon name="layers" size="md" />}
+        iconVariant="blue"
+        size="md"
+        disableClose={submitting}
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 w-full">
+            <button
+              type="button"
+              onClick={() => setIsCategoryModalOpen(false)}
+              disabled={submitting}
+              className="ui-btn-secondary w-full sm:w-auto justify-center min-h-[42px]"
             >
-              <div>
-                <h2 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-heading)', margin: 0 }}>
-                  {editingExpense ? t('expenses.modals.editExpenseTitle') : t('expenses.modals.addExpenseTitle')}
-                </h2>
-                <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
-                  {editingExpense ? t('expenses.modals.editExpenseSubtitle') : t('expenses.modals.addExpenseSubtitle')}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsExpenseModalOpen(false)}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: 'var(--text-muted)',
-                  cursor: 'pointer',
-                  padding: '4px',
-                }}
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            {/* Modal Form */}
-            <form onSubmit={handleSubmitExpense} style={{ padding: '24px' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-                {/* Row 1: Date, Title, Category, Subcategory */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '16px' }}>
-                  {/* Expense Date */}
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)', marginBottom: '6px' }}>
-                      {t('expenses.fields.date')} *
-                    </label>
-                    <input
-                      type="date"
-                      required
-                      className="input"
-                      value={expenseForm.expenseDate}
-                      onChange={(e) => setExpenseForm((p) => ({ ...p, expenseDate: e.target.value }))}
-                      style={{ width: '100%' }}
-                    />
-                  </div>
-
-                  {/* Title */}
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)', marginBottom: '6px' }}>
-                      {t('expenses.fields.title')} *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      className="input"
-                      placeholder={t('expenses.placeholders.title')}
-                      value={expenseForm.title}
-                      onChange={(e) => setExpenseForm((p) => ({ ...p, title: e.target.value }))}
-                      style={{ width: '100%' }}
-                    />
-                  </div>
-
-                  {/* Category */}
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)', marginBottom: '6px' }}>
-                      {t('expenses.fields.category')} *
-                    </label>
-                    <SearchableSelect
-                      options={categoryFormOptions}
-                      value={expenseForm.categoryId}
-                      onChange={(val) => setExpenseForm((p) => ({ ...p, categoryId: val, subcategoryId: '' }))}
-                      placeholder={t('expenses.placeholders.selectCategory')}
-                      style={{ width: '100%' }}
-                    />
-                  </div>
-
-                  {/* Subcategory */}
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)', marginBottom: '6px' }}>
-                      {t('expenses.fields.subcategory')}
-                    </label>
-                    <SearchableSelect
-                      options={expenseFormSubcategoryOptions}
-                      value={expenseForm.subcategoryId}
-                      onChange={(val) => setExpenseForm((p) => ({ ...p, subcategoryId: val }))}
-                      placeholder={
-                        !expenseForm.categoryId
-                          ? t('expenses.placeholders.selectCategoryFirst')
-                          : expenseFormSubcategoryOptions.length === 0
-                          ? t('expenses.noSubcategories')
-                          : t('expenses.placeholders.selectSubcategoryOptional')
-                      }
-                      disabled={!expenseForm.categoryId || expenseFormSubcategoryOptions.length === 0}
-                      style={{ width: '100%' }}
-                    />
-                  </div>
-                </div>
-
-                {/* Description */}
-                <div>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)', marginBottom: '6px' }}>
-                    {t('expenses.fields.description')}
-                  </label>
-                  <textarea
-                    rows={3}
-                    className="input"
-                    placeholder={t('expenses.placeholders.description')}
-                    value={expenseForm.description}
-                    onChange={(e) => setExpenseForm((p) => ({ ...p, description: e.target.value }))}
-                    style={{
-                      width: '100%',
-                      minHeight: '75px',
-                      padding: '10px 12px',
-                      resize: 'vertical',
-                    }}
-                  />
-                </div>
-
-                {/* Row 2: Amount & Payment Method */}
-                <div className="rg-2" style={{ gap: '16px' }}>
-                  {/* Amount */}
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)', marginBottom: '6px' }}>
-                      {t('expenses.fields.amount')} *
-                    </label>
-                    <div style={{ display: 'flex', alignItems: 'center', position: 'relative' }}>
-                      <span
-                        style={{
-                          position: 'absolute',
-                          left: '12px',
-                          fontSize: '12px',
-                          fontWeight: 700,
-                          color: 'var(--text-muted)',
-                        }}
-                      >
-                        MXN
-                      </span>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0.01"
-                        required
-                        className="input"
-                        placeholder={t('expenses.placeholders.amount')}
-                        value={expenseForm.amount}
-                        onChange={(e) => setExpenseForm((p) => ({ ...p, amount: e.target.value }))}
-                        style={{
-                          width: '100%',
-                          paddingLeft: '48px',
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Payment Method */}
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)', marginBottom: '6px' }}>
-                      {t('expenses.fields.paymentMethod')} *
-                    </label>
-                    <SearchableSelect
-                      options={paymentMethodOptions}
-                      value={expenseForm.paymentMethod}
-                      onChange={(val) => setExpenseForm((p) => ({ ...p, paymentMethod: val }))}
-                      placeholder={t('expenses.placeholders.selectPaymentMethod')}
-                      style={{ width: '100%' }}
-                    />
-                  </div>
-                </div>
-
-                {/* Branch selector if Tenant Admin */}
-                {isTenantAdmin && (
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)', marginBottom: '6px' }}>
-                      {t('expenses.fields.branch')} *
-                    </label>
-                    <SearchableSelect
-                      options={branchFormOptions}
-                      value={expenseForm.branchId}
-                      onChange={(val) => setExpenseForm((p) => ({ ...p, branchId: val }))}
-                      style={{ width: '100%' }}
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* Modal Actions */}
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'flex-end',
-                  gap: '12px',
-                  marginTop: '28px',
-                  paddingTop: '16px',
-                  borderTop: '1px solid var(--border-color)',
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setIsExpenseModalOpen(false)}
-                  className="btn btn-secondary"
-                  disabled={submitting}
-                >
-                  {t('expenses.buttons.cancel')}
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="btn btn-primary"
-                >
-                  {submitting
-                    ? t('expenses.buttons.submitting')
-                    : editingExpense
-                    ? t('expenses.buttons.saveChanges')
-                    : t('expenses.buttons.submit')}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Add / Edit Category Modal (matching LabProcessesPage standard) */}
-      {isCategoryModalOpen && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.55)',
-            backdropFilter: 'blur(2px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1050,
-            padding: '20px',
-          }}
-        >
-          <div
-            className="card"
-            style={{
-              backgroundColor: 'var(--bg-modal)',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-              width: '100%',
-              maxWidth: '520px',
-              padding: 0,
-              overflow: 'hidden',
-              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.25)',
-            }}
-          >
-            {/* Modal Header */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '20px 24px',
-                borderBottom: '1px solid var(--border-color)',
-              }}
+              {t('expenses.buttons.cancel')}
+            </button>
+            <button
+              type="submit"
+              form="expense-category-form"
+              disabled={submitting}
+              className="ui-btn-primary w-full sm:w-auto justify-center min-h-[42px]"
             >
-              <div>
-                <h2 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-heading)', margin: 0 }}>
-                  {editingCategory ? t('expenses.modals.editCategoryTitle') : t('expenses.modals.addCategoryTitle')}
-                </h2>
-                <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
-                  {editingCategory ? t('expenses.modals.editCategorySubtitle') : t('expenses.modals.addCategorySubtitle')}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsCategoryModalOpen(false)}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: 'var(--text-muted)',
-                  cursor: 'pointer',
-                  padding: '4px',
-                }}
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            {/* Modal Form */}
-            <form onSubmit={handleSubmitCategory} style={{ padding: '24px' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-                {/* Category Name */}
-                <div>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)', marginBottom: '6px' }}>
-                    {t('expenses.fields.categoryName')} *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    className="input"
-                    placeholder={t('expenses.placeholders.categoryName')}
-                    value={categoryForm.name}
-                    onChange={(e) => setCategoryForm((p) => ({ ...p, name: e.target.value }))}
-                    style={{ width: '100%' }}
-                  />
-                </div>
-
-                {/* Category Description */}
-                <div>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)', marginBottom: '6px' }}>
-                    {t('expenses.fields.categoryDescription')}
-                  </label>
-                  <textarea
-                    rows={3}
-                    className="input"
-                    placeholder={t('expenses.placeholders.categoryDescription')}
-                    value={categoryForm.description}
-                    onChange={(e) => setCategoryForm((p) => ({ ...p, description: e.target.value }))}
-                    style={{
-                      width: '100%',
-                      minHeight: '80px',
-                      padding: '10px 12px',
-                      resize: 'vertical',
-                    }}
-                  />
-                </div>
-
-                {/* Branch selector if Tenant Admin */}
-                {isTenantAdmin && (
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)', marginBottom: '6px' }}>
-                      {t('expenses.fields.branch')}
-                    </label>
-                    <SearchableSelect
-                      options={[{ value: '', label: t('expenses.filters.branchAll') }, ...branchFormOptions]}
-                      value={categoryForm.branchId}
-                      onChange={(val) => setCategoryForm((p) => ({ ...p, branchId: val }))}
-                      style={{ width: '100%' }}
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* Modal Actions */}
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'flex-end',
-                  gap: '12px',
-                  marginTop: '28px',
-                  paddingTop: '16px',
-                  borderTop: '1px solid var(--border-color)',
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setIsCategoryModalOpen(false)}
-                  className="btn btn-secondary"
-                  disabled={submitting}
-                >
-                  {t('expenses.buttons.cancel')}
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="btn btn-primary"
-                >
-                  {submitting
-                    ? t('expenses.buttons.submitting')
-                    : editingCategory
-                    ? t('expenses.buttons.saveChanges')
-                    : t('expenses.buttons.submit')}
-                </button>
-              </div>
-            </form>
+              {submitting
+                ? t('expenses.buttons.submitting')
+                : editingCategory
+                  ? t('expenses.buttons.saveChanges')
+                  : t('expenses.buttons.submit')}
+            </button>
           </div>
-        </div>
-      )}
+        }
+      >
+        <form id="expense-category-form" onSubmit={handleSubmitCategory} className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <label className="font-label text-label-md font-semibold text-light-on-surface">
+              {t('expenses.fields.categoryName')} <span className="text-light-error">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              className="ui-input min-h-[42px]"
+              placeholder={t('expenses.placeholders.categoryName')}
+              value={categoryForm.name}
+              onChange={(e) => setCategoryForm((p) => ({ ...p, name: e.target.value }))}
+            />
+          </div>
 
-      {/* Delete Expense Modal (Tenant Admin ONLY) */}
+          <div className="flex flex-col gap-1.5">
+            <label className="font-label text-label-md font-semibold text-light-on-surface">
+              {t('expenses.fields.categoryDescription')}
+            </label>
+            <textarea
+              rows={3}
+              className="ui-textarea"
+              placeholder={t('expenses.placeholders.categoryDescription')}
+              value={categoryForm.description}
+              onChange={(e) => setCategoryForm((p) => ({ ...p, description: e.target.value }))}
+            />
+          </div>
+
+          {isTenantAdmin && (
+            <div className="flex flex-col gap-1.5">
+              <label className="font-label text-label-md font-semibold text-light-on-surface">
+                {t('expenses.fields.branch')}
+              </label>
+              <SearchableSelect
+                options={[{ value: '', label: t('expenses.filters.branchAll') }, ...branchFormOptions]}
+                value={categoryForm.branchId}
+                onChange={(val) => setCategoryForm((p) => ({ ...p, branchId: val }))}
+              />
+            </div>
+          )}
+        </form>
+      </ModalShell>
+
+      {/* Delete Expense Modal */}
       <DeleteConfirmationModal
         isOpen={Boolean(deletingExpense)}
         onClose={() => !submitting && setDeletingExpense(null)}
@@ -2063,7 +1668,7 @@ export const ExpensesPage: React.FC = () => {
         loading={submitting}
       />
 
-      {/* Delete Category Modal (Tenant Admin ONLY) */}
+      {/* Delete Category Modal */}
       <DeleteConfirmationModal
         isOpen={Boolean(deletingCategory)}
         onClose={() => !submitting && setDeletingCategory(null)}
@@ -2077,7 +1682,9 @@ export const ExpensesPage: React.FC = () => {
         isBlocked={Boolean(
           deletingCategory &&
             ((deletingCategory._count?.expenses || 0) > 0 ||
-              (deletingCategory._count?.subcategories || deletingCategory.subcategories?.length || 0) > 0),
+              (deletingCategory._count?.subcategories ||
+                deletingCategory.subcategories?.length ||
+                0) > 0),
         )}
         blockedMessage={
           deletingCategory
@@ -2085,7 +1692,9 @@ export const ExpensesPage: React.FC = () => {
                 name: deletingCategory.name,
                 expenseCount: deletingCategory._count?.expenses || 0,
                 subCount:
-                  deletingCategory._count?.subcategories ?? deletingCategory.subcategories?.length ?? 0,
+                  deletingCategory._count?.subcategories ??
+                  deletingCategory.subcategories?.length ??
+                  0,
               })
             : undefined
         }
@@ -2099,7 +1708,9 @@ export const ExpensesPage: React.FC = () => {
                 {
                   label: t('common.deleteBlocked.subcategoriesDepLabel'),
                   count:
-                    deletingCategory._count?.subcategories ?? deletingCategory.subcategories?.length ?? 0,
+                    deletingCategory._count?.subcategories ??
+                    deletingCategory.subcategories?.length ??
+                    0,
                 },
               ]
             : undefined
@@ -2107,159 +1718,96 @@ export const ExpensesPage: React.FC = () => {
       />
 
       {/* Add / Edit Subcategory Modal */}
-      {isSubcategoryModalOpen && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.55)',
-            backdropFilter: 'blur(2px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1050,
-            padding: '20px',
-          }}
-        >
-          <div
-            className="card"
-            style={{
-              backgroundColor: 'var(--bg-modal)',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-              width: '100%',
-              maxWidth: '520px',
-              padding: 0,
-              overflow: 'hidden',
-              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.25)',
-            }}
-          >
-            {/* Modal Header */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '20px 24px',
-                borderBottom: '1px solid var(--border-color)',
-              }}
+      <ModalShell
+        isOpen={isSubcategoryModalOpen}
+        onClose={() => !submitting && setIsSubcategoryModalOpen(false)}
+        title={
+          editingSubcategory
+            ? t('expenses.modals.editSubcategoryTitle')
+            : t('expenses.modals.addSubcategoryTitle')
+        }
+        subtitle={
+          editingSubcategory
+            ? t('expenses.modals.editSubcategorySubtitle')
+            : t('expenses.modals.addSubcategorySubtitle')
+        }
+        icon={<AppIcon name="create_new_folder" size="md" />}
+        iconVariant="blue"
+        size="md"
+        disableClose={submitting}
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 w-full">
+            <button
+              type="button"
+              onClick={() => setIsSubcategoryModalOpen(false)}
+              disabled={submitting}
+              className="ui-btn-secondary w-full sm:w-auto justify-center min-h-[42px]"
             >
-              <div>
-                <h2 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-heading)', margin: 0 }}>
-                  {editingSubcategory ? t('expenses.modals.editSubcategoryTitle') : t('expenses.modals.addSubcategoryTitle')}
-                </h2>
-                <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
-                  {editingSubcategory ? t('expenses.modals.editSubcategorySubtitle') : t('expenses.modals.addSubcategorySubtitle')}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsSubcategoryModalOpen(false)}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: 'var(--text-muted)',
-                  cursor: 'pointer',
-                  padding: '4px',
-                }}
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            {/* Modal Form */}
-            <form onSubmit={handleSubmitSubcategory} style={{ padding: '24px' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-                {/* Parent Category */}
-                <div>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)', marginBottom: '6px' }}>
-                    {t('expenses.fields.parentCategory')} *
-                  </label>
-                  <SearchableSelect
-                    options={categoryFormOptions}
-                    value={subcategoryForm.categoryId}
-                    onChange={(val) => setSubcategoryForm((p) => ({ ...p, categoryId: val }))}
-                    placeholder={t('expenses.placeholders.selectCategory')}
-                    disabled={Boolean(editingSubcategory)}
-                    style={{ width: '100%' }}
-                  />
-                </div>
-
-                {/* Subcategory Name */}
-                <div>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)', marginBottom: '6px' }}>
-                    {t('expenses.fields.subcategoryName')} *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    className="input"
-                    placeholder={t('expenses.placeholders.subcategoryName')}
-                    value={subcategoryForm.name}
-                    onChange={(e) => setSubcategoryForm((p) => ({ ...p, name: e.target.value }))}
-                    style={{ width: '100%' }}
-                  />
-                </div>
-
-                {/* Description */}
-                <div>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)', marginBottom: '6px' }}>
-                    {t('expenses.fields.subcategoryDescription')}
-                  </label>
-                  <textarea
-                    rows={3}
-                    className="input"
-                    placeholder={t('expenses.placeholders.subcategoryDescription')}
-                    value={subcategoryForm.description}
-                    onChange={(e) => setSubcategoryForm((p) => ({ ...p, description: e.target.value }))}
-                    style={{
-                      width: '100%',
-                      minHeight: '75px',
-                      padding: '10px 12px',
-                      resize: 'vertical',
-                    }}
-                  />
-                </div>
-              </div>
-
-              {/* Modal Actions */}
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'flex-end',
-                  gap: '12px',
-                  marginTop: '28px',
-                  paddingTop: '16px',
-                  borderTop: '1px solid var(--border-color)',
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setIsSubcategoryModalOpen(false)}
-                  className="btn btn-secondary"
-                  disabled={submitting}
-                >
-                  {t('expenses.buttons.cancel')}
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="btn btn-primary"
-                >
-                  {submitting
-                    ? t('expenses.buttons.submitting')
-                    : editingSubcategory
-                    ? t('expenses.buttons.saveChanges')
-                    : t('expenses.buttons.submit')}
-                </button>
-              </div>
-            </form>
+              {t('expenses.buttons.cancel')}
+            </button>
+            <button
+              type="submit"
+              form="expense-subcategory-form"
+              disabled={submitting}
+              className="ui-btn-primary w-full sm:w-auto justify-center min-h-[42px]"
+            >
+              {submitting
+                ? t('expenses.buttons.submitting')
+                : editingSubcategory
+                  ? t('expenses.buttons.saveChanges')
+                  : t('expenses.buttons.submit')}
+            </button>
           </div>
-        </div>
-      )}
+        }
+      >
+        <form
+          id="expense-subcategory-form"
+          onSubmit={handleSubmitSubcategory}
+          className="flex flex-col gap-4"
+        >
+          <div className="flex flex-col gap-1.5">
+            <label className="font-label text-label-md font-semibold text-light-on-surface">
+              {t('expenses.fields.parentCategory')} <span className="text-light-error">*</span>
+            </label>
+            <SearchableSelect
+              options={categoryFormOptions}
+              value={subcategoryForm.categoryId}
+              onChange={(val) => setSubcategoryForm((p) => ({ ...p, categoryId: val }))}
+              placeholder={t('expenses.placeholders.selectCategory')}
+              disabled={Boolean(editingSubcategory)}
+            />
+          </div>
 
-      {/* Delete Subcategory Modal (Tenant Admin ONLY) */}
+          <div className="flex flex-col gap-1.5">
+            <label className="font-label text-label-md font-semibold text-light-on-surface">
+              {t('expenses.fields.subcategoryName')} <span className="text-light-error">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              className="ui-input min-h-[42px]"
+              placeholder={t('expenses.placeholders.subcategoryName')}
+              value={subcategoryForm.name}
+              onChange={(e) => setSubcategoryForm((p) => ({ ...p, name: e.target.value }))}
+            />
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label className="font-label text-label-md font-semibold text-light-on-surface">
+              {t('expenses.fields.subcategoryDescription')}
+            </label>
+            <textarea
+              rows={3}
+              className="ui-textarea"
+              placeholder={t('expenses.placeholders.subcategoryDescription')}
+              value={subcategoryForm.description}
+              onChange={(e) => setSubcategoryForm((p) => ({ ...p, description: e.target.value }))}
+            />
+          </div>
+        </form>
+      </ModalShell>
+
+      {/* Delete Subcategory Modal */}
       <DeleteConfirmationModal
         isOpen={Boolean(deletingSubcategory)}
         onClose={() => !submitting && setDeletingSubcategory(null)}
@@ -2270,9 +1818,7 @@ export const ExpensesPage: React.FC = () => {
         confirmText={t('expenses.deleteModal.confirm')}
         cancelText={t('expenses.deleteModal.cancel')}
         loading={submitting}
-        isBlocked={Boolean(
-          deletingSubcategory && (deletingSubcategory._count?.expenses || 0) > 0,
-        )}
+        isBlocked={Boolean(deletingSubcategory && (deletingSubcategory._count?.expenses || 0) > 0)}
         blockedMessage={
           deletingSubcategory
             ? t('common.deleteBlocked.expenseSubcategory', {
@@ -2293,17 +1839,13 @@ export const ExpensesPage: React.FC = () => {
         }
       />
 
-      {/* View Expense Modal (Both Lab Admin and Tenant Admin) */}
+      {/* View Expense Modal */}
       <ViewExpenseModal
         expense={viewingExpense}
         isOpen={Boolean(viewingExpense)}
         onClose={() => setViewingExpense(null)}
-        onEdit={(exp) => {
-          handleOpenEditExpense(exp);
-        }}
-        onDelete={(exp) => {
-          setDeletingExpense(exp);
-        }}
+        onEdit={(exp) => handleOpenEditExpense(exp)}
+        onDelete={(exp) => setDeletingExpense(exp)}
         isTenantAdmin={isTenantAdmin}
       />
     </div>

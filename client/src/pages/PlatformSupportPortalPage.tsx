@@ -1,18 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import {
-  LifeBuoy,
-  Search,
-  Clock,
-  Loader2,
-  CheckCircle2,
-  MessageSquare,
-  Building2,
-  RefreshCw,
-  AlertCircle,
-  Inbox,
-  Filter,
-  ArrowUpRight,
-} from 'lucide-react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useToast } from '../core/context/ToastContext';
 import api from '../services/api';
@@ -23,7 +9,19 @@ import {
   SupportMetrics,
 } from '../services/supportService';
 import { TicketDetailModal } from '../components/support/TicketDetailModal';
+import { SearchableSelect } from '../components/common/SearchableSelect';
 import { formatDate, formatTime } from '../core/utils/dateUtils';
+import {
+  AppIcon,
+  PageHeader,
+  KpiStatCard,
+  TableFilterBar,
+  DataTableShell,
+  StageBadge,
+} from '../components/ui';
+import type { StageFilterOption } from '../components/ui/TableFilterBar';
+
+type SupportStatusFilter = 'ALL' | 'CREATED' | 'IN_PROGRESS' | 'COMPLETED';
 
 export const PlatformSupportPortalPage: React.FC = () => {
   const { t } = useTranslation();
@@ -41,11 +39,12 @@ export const PlatformSupportPortalPage: React.FC = () => {
 
   // Filters
   const [selectedTenantId, setSelectedTenantId] = useState<string>('ALL');
-  const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
+  const [selectedStatus, setSelectedStatus] = useState<SupportStatusFilter>('ALL');
   const [search, setSearch] = useState('');
 
   // Pagination
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
 
@@ -53,7 +52,6 @@ export const PlatformSupportPortalPage: React.FC = () => {
   const [activeTicketId, setActiveTicketId] = useState<string | null>(null);
   const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
 
-  // Fetch list of tenants for filter dropdown
   useEffect(() => {
     const fetchTenants = async () => {
       try {
@@ -66,7 +64,6 @@ export const PlatformSupportPortalPage: React.FC = () => {
     fetchTenants();
   }, []);
 
-  // Fetch metrics & tickets
   const fetchDashboardData = useCallback(async () => {
     setLoading(true);
     try {
@@ -76,7 +73,7 @@ export const PlatformSupportPortalPage: React.FC = () => {
           status: selectedStatus !== 'ALL' ? (selectedStatus as SupportTicketStatus) : undefined,
           search: search.trim() || undefined,
           page,
-          limit: 15,
+          limit: pageSize,
         }),
         supportService.getMetrics(selectedTenantId !== 'ALL' ? selectedTenantId : undefined),
       ]);
@@ -91,7 +88,7 @@ export const PlatformSupportPortalPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [selectedTenantId, selectedStatus, search, page, t, toast]);
+  }, [selectedTenantId, selectedStatus, search, page, pageSize, t, toast]);
 
   useEffect(() => {
     fetchDashboardData();
@@ -101,658 +98,353 @@ export const PlatformSupportPortalPage: React.FC = () => {
     setUpdatingStatusId(ticketId);
     try {
       const updated = await supportService.updateStatus(ticketId, newStatus);
-      setTickets((prev) => prev.map((t) => (t.id === ticketId ? { ...t, status: updated.status } : t)));
+      setTickets((prev) =>
+        prev.map((tk) => (tk.id === ticketId ? { ...tk, status: updated.status } : tk)),
+      );
       toast.success(
         t('support.statusUpdated', 'Ticket status updated to {{status}}', {
           status: newStatus.replace(/_/g, ' '),
         }),
       );
-      // Refresh metrics
       const newMetrics = await supportService.getMetrics(
         selectedTenantId !== 'ALL' ? selectedTenantId : undefined,
       );
       setMetrics(newMetrics);
     } catch (err: any) {
       console.error('Failed to update status:', err);
-      toast.error(err?.response?.data?.message || t('support.statusUpdateError', 'Failed to update ticket status.'));
+      toast.error(
+        err?.response?.data?.message ||
+          t('support.statusUpdateError', 'Failed to update ticket status.'),
+      );
     } finally {
       setUpdatingStatusId(null);
     }
   };
 
   const handleTicketUpdated = (updated: SupportTicket) => {
-    setTickets((prev) => prev.map((t) => (t.id === updated.id ? { ...t, ...updated } : t)));
+    setTickets((prev) => prev.map((tk) => (tk.id === updated.id ? { ...tk, ...updated } : tk)));
+  };
+
+  const tenantFilterOptions = useMemo(
+    () => [
+      { value: 'ALL', label: t('support.allTenants', 'All Tenants') },
+      ...tenants.map((ten) => ({ value: ten.id, label: ten.name })),
+    ],
+    [tenants, t],
+  );
+
+  const stageFilters: StageFilterOption<SupportStatusFilter>[] = useMemo(
+    () => [
+      { key: 'ALL', label: t('common.all', 'All'), variant: 'slate' },
+      { key: 'CREATED', label: t('support.statusCreated', 'Created'), variant: 'amber' },
+      { key: 'IN_PROGRESS', label: t('support.statusInProgress', 'In Progress'), variant: 'blue' },
+      { key: 'COMPLETED', label: t('support.statusCompleted', 'Completed'), variant: 'emerald' },
+    ],
+    [t],
+  );
+
+  const getStatusSelectTextClass = (status: string) => {
+    if (status === 'COMPLETED') return '!text-stage-emerald-text';
+    if (status === 'IN_PROGRESS') return '!text-stage-blue-text';
+    return '!text-stage-amber-text';
   };
 
   return (
-    <div className="platform-support-page" style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      {/* Top Header */}
-      <div
-        className="support-portal-header"
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '16px',
+    <div className="flex flex-col gap-5 pb-8">
+      <PageHeader
+        title={t('support.platformPortalTitle', 'Platform Support Portal')}
+        subtitle={t(
+          'support.platformPortalSubtitle',
+          'Manage, respond to, and resolve technical support tickets raised by Lab Admins across all tenants.',
+        )}
+        leadingIcon={<AppIcon name="support_agent" size="lg" />}
+        badge={{
+          label: String(metrics.total),
+          variant: 'blue',
         }}
-      >
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', minWidth: 0, flex: 1 }}>
-          <div
-            style={{
-              width: '42px',
-              height: '42px',
-              minWidth: '42px',
-              minHeight: '42px',
-              maxWidth: '42px',
-              maxHeight: '42px',
-              flexShrink: 0,
-              flexGrow: 0,
-              aspectRatio: '1 / 1',
-              borderRadius: '12px',
-              background: 'linear-gradient(135deg, #0284c7, #0369a1)',
-              color: '#ffffff',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: '0 4px 12px rgba(2, 132, 199, 0.3)',
-              marginTop: '2px',
-            }}
-          >
-            <LifeBuoy size={22} style={{ flexShrink: 0, minWidth: '22px', minHeight: '22px' }} />
-          </div>
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <h1 style={{ margin: 0, fontSize: '22px', fontWeight: 800, color: 'var(--text-primary)' }}>
-              {t('support.platformPortalTitle', 'Platform Support Portal')}
-            </h1>
-            <p style={{ margin: '3px 0 0', fontSize: '13px', color: 'var(--text-muted)' }}>
-              {t(
-                'support.platformPortalSubtitle',
-                'Manage, respond to, and resolve technical support tickets raised by Lab Admins across all tenants.',
-              )}
-            </p>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => fetchDashboardData()}
-          className="btn btn-secondary support-refresh-btn"
-          title={t('common.refresh', 'Refresh')}
-          style={{
-            padding: '9px 14px',
-            borderRadius: '9px',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            fontSize: '13px',
-            fontWeight: 600,
-          }}
-        >
-          <RefreshCw size={15} className={loading ? 'spin' : ''} />
-          <span>{t('common.refresh', 'Refresh')}</span>
-        </button>
-      </div>
+        onRefresh={fetchDashboardData}
+        refreshing={loading}
+      />
 
       {/* KPI Metric Cards */}
-      <div className="support-kpi-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px' }}>
-        {/* Total Tickets */}
-        <div
-          style={{
-            padding: '18px 20px',
-            borderRadius: '14px',
-            background: 'var(--bg-surface)',
-            border: '1px solid var(--border-color)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            boxShadow: '0 2px 8px rgba(0, 0, 0, 0.04)',
-          }}
-        >
-          <div>
-            <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-              {t('support.metricTotal', 'Total Tickets')}
-            </div>
-            <div style={{ fontSize: '26px', fontWeight: 800, color: 'var(--text-primary)', marginTop: '4px' }}>
-              {metrics.total}
-            </div>
-          </div>
-          <div
-            style={{
-              width: '42px',
-              height: '42px',
-              minWidth: '42px',
-              minHeight: '42px',
-              flexShrink: 0,
-              aspectRatio: '1 / 1',
-              borderRadius: '10px',
-              background: 'rgba(148, 163, 184, 0.12)',
-              color: '#94a3b8',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Inbox size={20} style={{ flexShrink: 0 }} />
-          </div>
-        </div>
-
-        {/* Awaiting Action (Created) */}
-        <div
-          style={{
-            padding: '18px 20px',
-            borderRadius: '14px',
-            background: 'var(--bg-surface)',
-            border: '1px solid var(--border-color)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            boxShadow: '0 2px 8px rgba(0, 0, 0, 0.04)',
-          }}
-        >
-          <div>
-            <div style={{ fontSize: '12px', fontWeight: 600, color: '#f59e0b', textTransform: 'uppercase' }}>
-              {t('support.statusCreated', 'Awaiting Action')}
-            </div>
-            <div style={{ fontSize: '26px', fontWeight: 800, color: '#f59e0b', marginTop: '4px' }}>
-              {metrics.createdCount}
-            </div>
-          </div>
-          <div
-            style={{
-              width: '42px',
-              height: '42px',
-              minWidth: '42px',
-              minHeight: '42px',
-              flexShrink: 0,
-              aspectRatio: '1 / 1',
-              borderRadius: '10px',
-              background: 'rgba(245, 158, 11, 0.12)',
-              color: '#f59e0b',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Clock size={20} style={{ flexShrink: 0 }} />
-          </div>
-        </div>
-
-        {/* In Progress */}
-        <div
-          style={{
-            padding: '18px 20px',
-            borderRadius: '14px',
-            background: 'var(--bg-surface)',
-            border: '1px solid var(--border-color)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            boxShadow: '0 2px 8px rgba(0, 0, 0, 0.04)',
-          }}
-        >
-          <div>
-            <div style={{ fontSize: '12px', fontWeight: 600, color: '#38bdf8', textTransform: 'uppercase' }}>
-              {t('support.statusInProgress', 'In Progress')}
-            </div>
-            <div style={{ fontSize: '26px', fontWeight: 800, color: '#38bdf8', marginTop: '4px' }}>
-              {metrics.inProgressCount}
-            </div>
-          </div>
-          <div
-            style={{
-              width: '42px',
-              height: '42px',
-              minWidth: '42px',
-              minHeight: '42px',
-              flexShrink: 0,
-              aspectRatio: '1 / 1',
-              borderRadius: '10px',
-              background: 'rgba(56, 189, 248, 0.12)',
-              color: '#38bdf8',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <RefreshCw size={20} style={{ flexShrink: 0 }} />
-          </div>
-        </div>
-
-        {/* Completed */}
-        <div
-          style={{
-            padding: '18px 20px',
-            borderRadius: '14px',
-            background: 'var(--bg-surface)',
-            border: '1px solid var(--border-color)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            boxShadow: '0 2px 8px rgba(0, 0, 0, 0.04)',
-          }}
-        >
-          <div>
-            <div style={{ fontSize: '12px', fontWeight: 600, color: '#10b981', textTransform: 'uppercase' }}>
-              {t('support.statusCompleted', 'Completed')}
-            </div>
-            <div style={{ fontSize: '26px', fontWeight: 800, color: '#10b981', marginTop: '4px' }}>
-              {metrics.completedCount}
-            </div>
-          </div>
-          <div
-            style={{
-              width: '42px',
-              height: '42px',
-              minWidth: '42px',
-              minHeight: '42px',
-              flexShrink: 0,
-              aspectRatio: '1 / 1',
-              borderRadius: '10px',
-              background: 'rgba(16, 185, 129, 0.12)',
-              color: '#10b981',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <CheckCircle2 size={20} style={{ flexShrink: 0 }} />
-          </div>
-        </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <KpiStatCard
+          label={t('support.metricTotal', 'Total Tickets')}
+          value={metrics.total}
+          icon={<AppIcon name="inbox" size="md" />}
+          variant="slate"
+        />
+        <KpiStatCard
+          label={t('support.statusCreated', 'Awaiting Action')}
+          value={metrics.createdCount}
+          icon={<AppIcon name="schedule" size="md" />}
+          variant="amber"
+        />
+        <KpiStatCard
+          label={t('support.statusInProgress', 'In Progress')}
+          value={metrics.inProgressCount}
+          icon={<AppIcon name="autorenew" size="md" />}
+          variant="blue"
+        />
+        <KpiStatCard
+          label={t('support.statusCompleted', 'Completed')}
+          value={metrics.completedCount}
+          icon={<AppIcon name="check_circle" size="md" />}
+          variant="emerald"
+        />
       </div>
 
-      {/* Global Filter Bar */}
-      <div
-        className="support-filter-bar"
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '14px',
-          background: 'var(--bg-surface)',
-          border: '1px solid var(--border-color)',
-          borderRadius: '14px',
-          padding: '12px 18px',
+      {/* Filter Bar */}
+      <TableFilterBar<SupportStatusFilter>
+        searchValue={search}
+        onSearchChange={(val) => {
+          setSearch(val);
+          setPage(1);
         }}
-      >
-        <div className="support-filter-left" style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
-          {/* Tenant Selector */}
-          <div className="support-tenant-select-wrap" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <Building2 size={16} style={{ color: 'var(--text-muted)' }} />
-            <select
+        searchPlaceholder={t(
+          'support.searchPlaceholderGlobal',
+          'Search by ticket #, title, tenant...',
+        )}
+        stageFilters={stageFilters}
+        activeStage={selectedStatus}
+        onStageChange={(st) => {
+          setSelectedStatus(st);
+          setPage(1);
+        }}
+        dropdownFilters={
+          <div className="w-full sm:max-w-xs">
+            <SearchableSelect
+              options={tenantFilterOptions}
               value={selectedTenantId}
-              onChange={(e) => {
-                setSelectedTenantId(e.target.value);
+              onChange={(val) => {
+                setSelectedTenantId(val);
                 setPage(1);
               }}
-              style={{
-                padding: '6px 12px',
-                borderRadius: '8px',
-                border: '1px solid var(--border-color)',
-                background: 'var(--bg-app)',
-                color: 'var(--text-primary)',
-                fontSize: '13px',
-                outline: 'none',
-              }}
-            >
-              <option value="ALL">{t('support.allTenants', 'All Tenants')}</option>
-              {tenants.map((ten) => (
-                <option key={ten.id} value={ten.id}>
-                  {ten.name}
-                </option>
-              ))}
-            </select>
+              placeholder={t('support.allTenants', 'All Tenants')}
+            />
           </div>
-
-          {/* Status Pills */}
-          <div className="support-status-pills" style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-            {[
-              { id: 'ALL', label: t('common.all', 'All') },
-              { id: 'CREATED', label: t('support.statusCreated', 'Created') },
-              { id: 'IN_PROGRESS', label: t('support.statusInProgress', 'In Progress') },
-              { id: 'COMPLETED', label: t('support.statusCompleted', 'Completed') },
-            ].map((st) => (
-              <button
-                key={st.id}
-                type="button"
-                onClick={() => {
-                  setSelectedStatus(st.id);
-                  setPage(1);
-                }}
-                style={{
-                  padding: '5px 12px',
-                  borderRadius: '16px',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  border: 'none',
-                  cursor: 'pointer',
-                  background:
-                    selectedStatus === st.id
-                      ? 'linear-gradient(135deg, #0284c7, #0369a1)'
-                      : 'var(--bg-app)',
-                  color: selectedStatus === st.id ? '#ffffff' : 'var(--text-muted)',
-                }}
-              >
-                {st.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Search */}
-        <div
-          className="support-search-wrap filter-search-fluid"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            background: 'var(--bg-app)',
-            border: '1px solid var(--border-color)',
-            borderRadius: '9px',
-            padding: '6px 12px',
-            maxWidth: '320px',
-          }}
-        >
-          <Search size={15} style={{ color: 'var(--text-muted)' }} />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-            }}
-            placeholder={t('support.searchPlaceholderGlobal', 'Search by ticket #, title, tenant...')}
-            style={{
-              border: 'none',
-              background: 'transparent',
-              color: 'var(--text-primary)',
-              fontSize: '13px',
-              outline: 'none',
-              width: '100%',
-            }}
-          />
-        </div>
-      </div>
+        }
+      />
 
       {/* Tickets Table */}
-      <div
-        className="support-table-card"
-        style={{
-          background: 'var(--bg-surface)',
-          borderRadius: '14px',
-          border: '1px solid var(--border-color)',
-          overflow: 'hidden',
-          boxShadow: '0 4px 16px rgba(0, 0, 0, 0.04)',
+      <DataTableShell
+        loading={loading}
+        isEmpty={tickets.length === 0}
+        emptyState={{
+          icon: 'support_agent',
+          title: t('support.noTicketsPlatform', 'No support tickets found'),
+          description: t(
+            'support.noTicketsPlatformDesc',
+            'Tickets submitted by Dental Lab Admins across tenants will appear here for review and response.',
+          ),
         }}
-      >
-        {loading ? (
+        pagination={{
+          currentPage: page,
+          totalPages,
+          totalItems: total,
+          pageSize,
+          pageSizeOptions: [10, 25, 50, 100],
+          onPageChange: setPage,
+          onPageSizeChange: (sz) => {
+            setPageSize(sz);
+            setPage(1);
+          },
+        }}
+        mobileCards={tickets.map((tItem) => (
           <div
-            style={{
-              padding: '60px 24px',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '12px',
-            }}
+            key={tItem.id}
+            onClick={() => setActiveTicketId(tItem.id)}
+            className="p-4 flex flex-col gap-3 cursor-pointer hover:bg-light-surface-container-low transition-colors"
           >
-            <Loader2 size={30} className="spin" style={{ color: '#0284c7' }} />
-            <span style={{ fontSize: '14px', color: 'var(--text-muted)' }}>
-              {t('support.loadingTickets', 'Loading support tickets...')}
-            </span>
-          </div>
-        ) : tickets.length === 0 ? (
-          <div
-            style={{
-              padding: '60px 24px',
-              textAlign: 'center',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: '12px',
-            }}
-          >
-            <div
-              style={{
-                width: '48px',
-                height: '48px',
-                minWidth: '48px',
-                minHeight: '48px',
-                maxWidth: '48px',
-                maxHeight: '48px',
-                flexShrink: 0,
-                aspectRatio: '1 / 1',
-                borderRadius: '14px',
-                background: 'rgba(2, 132, 199, 0.1)',
-                color: '#0284c7',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <LifeBuoy size={24} style={{ flexShrink: 0, minWidth: '24px', minHeight: '24px' }} />
-            </div>
-            <h4 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: 'var(--text-primary)' }}>
-              {t('support.noTicketsPlatform', 'No support tickets found')}
-            </h4>
-            <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-muted)', maxWidth: '420px' }}>
-              {t(
-                'support.noTicketsPlatformDesc',
-                'Tickets submitted by Dental Lab Admins across tenants will appear here for review and response.',
-              )}
-            </p>
-          </div>
-        ) : (
-          <div className="table-responsive" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
-            <table style={{ width: '100%', minWidth: '720px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
-              <thead>
-                <tr
-                  style={{
-                    background: 'var(--bg-app)',
-                    borderBottom: '1px solid var(--border-color)',
-                    color: 'var(--text-muted)',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                  }}
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <StageBadge variant="blue" size="sm" mono>
+                  #{tItem.ticketNumber}
+                </StageBadge>
+                <div className="min-w-0">
+                  <div className="font-headline font-bold text-body-md text-light-on-surface truncate">
+                    {tItem.tenant?.name || 'Unknown'}
+                  </div>
+                  <div className="font-label text-label-sm text-light-on-surface-variant">
+                    {tItem.branch ? tItem.branch.name : t('support.mainBranch', 'Main')}
+                  </div>
+                </div>
+              </div>
+
+              <div onClick={(e) => e.stopPropagation()} className="shrink-0">
+                <select
+                  value={tItem.status}
+                  disabled={updatingStatusId === tItem.id}
+                  onChange={(e) =>
+                    handleStatusChange(tItem.id, e.target.value as SupportTicketStatus)
+                  }
+                  className={`ui-select !min-h-[36px] !py-1 !px-2.5 text-label-sm font-semibold ${getStatusSelectTextClass(
+                    tItem.status,
+                  )}`}
                 >
-                  <th style={{ padding: '14px 20px', width: '120px' }}>{t('support.ticketNumber', 'Ticket #')}</th>
-                  <th style={{ padding: '14px 20px', width: '180px' }}>{t('support.tenant', 'Tenant')}</th>
-                  <th style={{ padding: '14px 20px' }}>{t('support.ticketName', 'Issue Summary')}</th>
-                  <th style={{ padding: '14px 20px', width: '160px' }}>{t('common.status', 'Status')}</th>
-                  <th style={{ padding: '14px 20px', width: '160px' }}>{t('support.createdBy', 'Author')}</th>
-                  <th style={{ padding: '14px 20px', width: '150px' }}>{t('support.date', 'Submitted')}</th>
-                  <th style={{ padding: '14px 20px', width: '90px', textAlign: 'center' }}>
-                    {t('support.replies', 'Replies')}
-                  </th>
-                  <th style={{ padding: '14px 20px', width: '120px', textAlign: 'right' }}>
-                    {t('common.actions', 'Action')}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {tickets.map((tItem) => (
-                  <tr
-                    key={tItem.id}
-                    style={{
-                      borderBottom: '1px solid var(--border-color)',
-                      transition: 'background 0.15s ease',
-                      cursor: 'pointer',
-                    }}
-                    onClick={() => setActiveTicketId(tItem.id)}
-                    className="table-row-hover"
-                  >
-                    {/* Ticket # */}
-                    <td style={{ padding: '14px 20px' }}>
-                      <span
-                        style={{
-                          fontWeight: 700,
-                          fontSize: '12px',
-                          color: '#0284c7',
-                          padding: '3px 7px',
-                          borderRadius: '6px',
-                          background: 'rgba(2, 132, 199, 0.1)',
-                        }}
-                      >
-                        #{tItem.ticketNumber}
-                      </span>
-                    </td>
+                  <option value="CREATED">{t('support.statusCreated', 'Created')}</option>
+                  <option value="IN_PROGRESS">
+                    {t('support.statusInProgress', 'In Progress')}
+                  </option>
+                  <option value="COMPLETED">{t('support.statusCompleted', 'Completed')}</option>
+                </select>
+              </div>
+            </div>
 
-                    {/* Tenant & Branch */}
-                    <td style={{ padding: '14px 20px' }}>
-                      <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                        {tItem.tenant?.name || 'Unknown'}
-                      </div>
-                      <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                        {tItem.branch ? tItem.branch.name : t('support.mainBranch', 'Main')}
-                      </div>
-                    </td>
+            <div>
+              <div className="font-semibold text-body-md text-light-on-surface">{tItem.title}</div>
+              {tItem.description && (
+                <p className="font-body text-body-sm text-light-on-surface-variant m-0 mt-0.5 line-clamp-2">
+                  {tItem.description}
+                </p>
+              )}
+            </div>
 
-                    {/* Title & snippet */}
-                    <td style={{ padding: '14px 20px' }}>
-                      <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginBottom: '2px' }}>
-                        {tItem.title}
-                      </div>
-                      <div
-                        style={{
-                          color: 'var(--text-muted)',
-                          fontSize: '12px',
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          maxWidth: '300px',
-                        }}
-                      >
-                        {tItem.description}
-                      </div>
-                    </td>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-hairline-border text-label-sm text-light-on-surface-variant">
+              <div className="flex flex-col">
+                <span className="font-semibold text-light-on-surface">
+                  {tItem.createdBy?.name || 'Lab Admin'}
+                </span>
+                <span className="font-mono">
+                  {formatDate(tItem.createdAt, { format: 'medium' })} • {formatTime(tItem.createdAt)}
+                </span>
+              </div>
 
-                    {/* Status Changer */}
-                    <td
-                      style={{ padding: '14px 20px' }}
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <select
-                        value={tItem.status}
-                        disabled={updatingStatusId === tItem.id}
-                        onChange={(e) =>
-                          handleStatusChange(tItem.id, e.target.value as SupportTicketStatus)
-                        }
-                        style={{
-                          padding: '4px 10px',
-                          borderRadius: '8px',
-                          fontSize: '12px',
-                          fontWeight: 600,
-                          border: '1px solid var(--border-color)',
-                          background: 'var(--bg-app)',
-                          color:
-                            tItem.status === 'COMPLETED'
-                              ? '#10b981'
-                              : tItem.status === 'IN_PROGRESS'
-                              ? '#38bdf8'
-                              : '#f59e0b',
-                          cursor: 'pointer',
-                          outline: 'none',
-                        }}
-                      >
-                        <option value="CREATED">{t('support.statusCreated', 'Created')}</option>
-                        <option value="IN_PROGRESS">{t('support.statusInProgress', 'In Progress')}</option>
-                        <option value="COMPLETED">{t('support.statusCompleted', 'Completed')}</option>
-                      </select>
-                    </td>
+              <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                <StageBadge variant="slate" size="sm" mono>
+                  <AppIcon name="chat_bubble_outline" size="xs" />
+                  <span>{tItem._count?.messages || 0}</span>
+                </StageBadge>
 
-                    {/* Author */}
-                    <td style={{ padding: '14px 20px' }}>
-                      <div style={{ fontWeight: 500, color: 'var(--text-primary)' }}>
-                        {tItem.createdBy?.name || 'Lab Admin'}
-                      </div>
-                      <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                        {tItem.createdBy?.email}
-                      </div>
-                    </td>
-
-                    {/* Creation Date */}
-                    <td style={{ padding: '14px 20px', color: 'var(--text-secondary)', fontSize: '12px' }}>
-                      {formatDate(tItem.createdAt, { format: 'medium' })}{' '}
-                      <span style={{ color: 'var(--text-muted)' }}>
-                        {formatTime(tItem.createdAt)}
-                      </span>
-                    </td>
-
-                    {/* Message count */}
-                    <td style={{ padding: '14px 20px', textAlign: 'center' }}>
-                      <span
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                          fontSize: '12px',
-                          color: 'var(--text-muted)',
-                        }}
-                      >
-                        <MessageSquare size={13} />
-                        {tItem._count?.messages || 0}
-                      </span>
-                    </td>
-
-                    {/* Actions */}
-                    <td
-                      style={{ padding: '14px 20px', textAlign: 'right' }}
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setActiveTicketId(tItem.id)}
-                        className="btn btn-secondary"
-                        style={{
-                          padding: '6px 12px',
-                          borderRadius: '8px',
-                          fontSize: '12px',
-                          fontWeight: 600,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                        }}
-                      >
-                        <span>{t('support.openAndReply', 'Open')}</span>
-                        <ArrowUpRight size={13} />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                <button
+                  type="button"
+                  onClick={() => setActiveTicketId(tItem.id)}
+                  className="ui-btn-secondary !min-h-[38px] !px-3 !py-1.5 text-label-md"
+                >
+                  <span>{t('support.openAndReply', 'Open')}</span>
+                  <AppIcon name="open_in_new" size="xs" />
+                </button>
+              </div>
+            </div>
           </div>
-        )}
-      </div>
+        ))}
+      >
+        <table className="w-full min-w-[880px] border-collapse text-left text-body-sm">
+          <thead>
+            <tr className="bg-slate-well border-b border-hairline-border">
+              <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant w-[110px]">
+                {t('support.ticketNumber', 'Ticket #')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant w-[180px]">
+                {t('support.tenant', 'Tenant')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                {t('support.ticketName', 'Issue Summary')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant w-[160px]">
+                {t('common.status', 'Status')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant w-[170px]">
+                {t('support.createdBy', 'Author')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant w-[160px]">
+                {t('support.date', 'Submitted')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant text-center w-[90px]">
+                {t('support.replies', 'Replies')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant text-right w-[120px]">
+                {t('common.actions', 'Action')}
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-hairline-border">
+            {tickets.map((tItem) => (
+              <tr
+                key={tItem.id}
+                onClick={() => setActiveTicketId(tItem.id)}
+                className="cursor-pointer hover:bg-light-surface-container-low transition-colors"
+              >
+                <td className="px-4 py-3.5 align-middle">
+                  <StageBadge variant="blue" size="sm" mono>
+                    #{tItem.ticketNumber}
+                  </StageBadge>
+                </td>
 
-      {/* Pagination Footer */}
-      {totalPages > 1 && (
-        <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '8px' }}>
-          <button
-            type="button"
-            disabled={page <= 1}
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-            className="btn btn-secondary"
-            style={{ padding: '6px 12px', fontSize: '12px' }}
-          >
-            {t('common.previous', 'Previous')}
-          </button>
-          <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
-            {t('common.pageOf', 'Page {{page}} of {{total}}', { page, total: totalPages })}
-          </span>
-          <button
-            type="button"
-            disabled={page >= totalPages}
-            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            className="btn btn-secondary"
-            style={{ padding: '6px 12px', fontSize: '12px' }}
-          >
-            {t('common.next', 'Next')}
-          </button>
-        </div>
-      )}
+                <td className="px-4 py-3.5 align-middle">
+                  <div className="font-semibold text-light-on-surface">
+                    {tItem.tenant?.name || 'Unknown'}
+                  </div>
+                  <div className="font-label text-label-sm text-light-on-surface-variant">
+                    {tItem.branch ? tItem.branch.name : t('support.mainBranch', 'Main')}
+                  </div>
+                </td>
+
+                <td className="px-4 py-3.5 align-middle">
+                  <div className="font-semibold text-light-on-surface">{tItem.title}</div>
+                  <div className="text-label-sm text-light-on-surface-variant truncate max-w-[300px] mt-0.5">
+                    {tItem.description}
+                  </div>
+                </td>
+
+                <td className="px-4 py-3.5 align-middle" onClick={(e) => e.stopPropagation()}>
+                  <select
+                    value={tItem.status}
+                    disabled={updatingStatusId === tItem.id}
+                    onChange={(e) =>
+                      handleStatusChange(tItem.id, e.target.value as SupportTicketStatus)
+                    }
+                    className={`ui-select !min-h-[36px] !py-1 !px-2.5 text-label-md font-semibold ${getStatusSelectTextClass(
+                      tItem.status,
+                    )}`}
+                  >
+                    <option value="CREATED">{t('support.statusCreated', 'Created')}</option>
+                    <option value="IN_PROGRESS">
+                      {t('support.statusInProgress', 'In Progress')}
+                    </option>
+                    <option value="COMPLETED">{t('support.statusCompleted', 'Completed')}</option>
+                  </select>
+                </td>
+
+                <td className="px-4 py-3.5 align-middle">
+                  <div className="font-medium text-light-on-surface">
+                    {tItem.createdBy?.name || 'Lab Admin'}
+                  </div>
+                  <div className="text-label-sm text-light-on-surface-variant truncate max-w-[160px]">
+                    {tItem.createdBy?.email}
+                  </div>
+                </td>
+
+                <td className="px-4 py-3.5 align-middle whitespace-nowrap font-mono text-label-md text-light-on-surface-variant">
+                  {formatDate(tItem.createdAt, { format: 'medium' })}{' '}
+                  <span className="opacity-75">{formatTime(tItem.createdAt)}</span>
+                </td>
+
+                <td className="px-4 py-3.5 align-middle text-center">
+                  <StageBadge variant="slate" size="sm" mono>
+                    <AppIcon name="chat_bubble_outline" size="xs" />
+                    <span>{tItem._count?.messages || 0}</span>
+                  </StageBadge>
+                </td>
+
+                <td
+                  className="px-4 py-3.5 align-middle text-right whitespace-nowrap"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setActiveTicketId(tItem.id)}
+                    className="ui-btn-secondary !min-h-[36px] !px-3 !py-1.5 text-label-md"
+                  >
+                    <span>{t('support.openAndReply', 'Open')}</span>
+                    <AppIcon name="open_in_new" size="xs" />
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </DataTableShell>
 
       {/* Ticket Conversation & Details Modal */}
       <TicketDetailModal
