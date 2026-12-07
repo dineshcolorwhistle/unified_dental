@@ -10,17 +10,24 @@ import {
 } from '../../services/labClinicService';
 import { SearchableSelect, type SearchableSelectOption } from '../../components/common/SearchableSelect';
 import { Tooltip } from '../../components/common/Tooltip';
-import { Pagination } from '../../components/common/Pagination';
 import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
 import { formatDate, formatCurrency } from '../../core/utils/dateUtils';
 import { getApiErrorMessage } from '../../core/utils/apiError';
 import {
+  PageHeader,
+  KpiStatCard,
+  TableFilterBar,
+  DataTableShell,
+  ModalShell,
+  StageBadge,
+  ActionWellButton,
+  type StageFilterOption,
+} from '../../components/ui';
+import {
   Building2,
   Plus,
-  Search,
   CheckCircle2,
   Clock,
-  ClipboardList,
   ChevronDown,
   ChevronUp,
   Globe,
@@ -28,7 +35,6 @@ import {
   Link2,
   Trash2,
   Eye,
-  X,
   MapPin,
   Phone,
   Stethoscope,
@@ -96,7 +102,9 @@ export const LabClinicsPage: React.FC = () => {
     notConnectedCount: 0,
     totalOrders: 0,
   });
-  const [branches, setBranches] = useState<Array<{ id: string; name: string; code?: string | null; isDefault?: boolean }>>([]);
+  const [branches, setBranches] = useState<
+    Array<{ id: string; name: string; code?: string | null; isDefault?: boolean }>
+  >([]);
   const [loading, setLoading] = useState(true);
 
   const [searchInput, setSearchInput] = useState('');
@@ -206,6 +214,25 @@ export const LabClinicsPage: React.FC = () => {
     [branches],
   );
 
+  const stageFilterOptions: StageFilterOption<StatusFilter>[] = useMemo(
+    () => [
+      { key: 'ALL', label: t('labClinics.tabAllClinics'), count: stats.totalClinics, variant: 'blue' },
+      {
+        key: 'CONNECTED',
+        label: t('labClinics.tabConnected'),
+        count: stats.connectedCount,
+        variant: 'emerald',
+      },
+      {
+        key: 'NOT_CONNECTED',
+        label: t('labClinics.tabNotConnected'),
+        count: stats.notConnectedCount,
+        variant: 'amber',
+      },
+    ],
+    [t, stats],
+  );
+
   const toggleExpand = (clinicId: string) => {
     setExpandedIds((prev) => ({
       ...prev,
@@ -216,7 +243,9 @@ export const LabClinicsPage: React.FC = () => {
   const handleOpenCreateModal = () => {
     const defaultBranch =
       (selectedBranchFilter !== 'all' ? selectedBranchFilter : undefined) ||
-      (user?.activeBranchId && user.activeBranchId !== 'all' && branches.some((b) => b.id === user.activeBranchId)
+      (user?.activeBranchId &&
+      user.activeBranchId !== 'all' &&
+      branches.some((b) => b.id === user.activeBranchId)
         ? user.activeBranchId
         : undefined) ||
       branches.find((b) => b.isDefault)?.id ||
@@ -266,9 +295,7 @@ export const LabClinicsPage: React.FC = () => {
         phone: fullPhone,
         ...(isTenantAdmin && formData.branchId ? { branchId: formData.branchId } : {}),
       });
-      toast.success(
-        t('labClinics.alerts.createSuccess', { name: formData.name.trim() }),
-      );
+      toast.success(t('labClinics.alerts.createSuccess', { name: formData.name.trim() }));
       setShowCreateModal(false);
       setPage(1);
       await fetchClinics();
@@ -303,112 +330,58 @@ export const LabClinicsPage: React.FC = () => {
   const renderStatusBadge = (status: LabClinicItem['connectionStatus']) => {
     const isConnected = status === 'CONNECTED';
     return (
-      <span
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: '5px',
-          padding: '4px 10px',
-          borderRadius: '9999px',
-          fontSize: '12px',
-          fontWeight: 700,
-          whiteSpace: 'nowrap',
-          backgroundColor: isConnected ? 'var(--badge-success-bg)' : 'var(--badge-warning-bg)',
-          color: isConnected ? 'var(--badge-success-text)' : 'var(--badge-warning-text)',
-        }}
-      >
-        {isConnected ? <CheckCircle2 size={13} /> : <Clock size={13} />}
-        <span>
-          {isConnected ? t('labClinics.statusConnected') : t('labClinics.statusNotConnected')}
-        </span>
-      </span>
+      <StageBadge variant={isConnected ? 'emerald' : 'amber'} size="sm" showDot>
+        {isConnected ? t('labClinics.statusConnected') : t('labClinics.statusNotConnected')}
+      </StageBadge>
     );
   };
 
   const renderExpandedDoctorsPanel = (clinic: LabClinicItem) => (
-    <div
-      style={{
-        backgroundColor: 'var(--bg-card)',
-        border: '1px solid var(--border-color)',
-        borderRadius: '12px',
-        padding: '16px',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '14px',
-      }}
-    >
-      {/* Expanded Header */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-        <Building2 size={16} style={{ color: 'var(--sky-500)', flexShrink: 0 }} />
-        <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-heading)' }}>
+    <div className="rounded-xl border border-hairline-border bg-light-surface p-4 flex flex-col gap-3.5">
+      <div className="flex items-center gap-2 flex-wrap">
+        <Building2 size={16} className="text-sky-500 shrink-0" />
+        <span className="text-[14px] font-bold text-light-on-surface">
           {t('labClinics.doctorsAndActivity', { name: clinic.name })}
         </span>
       </div>
 
       {/* Website & Connection Status Strip */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '12px',
-          padding: '10px 14px',
-          borderRadius: '10px',
-          backgroundColor: 'var(--bg-surface-muted)',
-          border: '1px solid var(--border-subtle)',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', minWidth: 0 }}>
-          <Globe size={15} style={{ color: 'var(--sky-500)', flexShrink: 0 }} />
-          <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-muted)' }}>
+      <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg bg-light-surface-container-low border border-hairline-border">
+        <div className="flex items-center gap-2 flex-wrap min-w-0">
+          <Globe size={15} className="text-sky-500 shrink-0" />
+          <span className="text-[12.5px] font-semibold text-light-on-surface-variant">
             {t('labClinics.clinicWebsiteUrl')}
           </span>
           <a
             href={clinic.websiteUrl}
             target="_blank"
             rel="noopener noreferrer"
-            style={{
-              fontSize: '13px',
-              fontWeight: 600,
-              color: 'var(--sky-500)',
-              textDecoration: 'none',
-              wordBreak: 'break-all',
-            }}
+            className="text-[13px] font-semibold text-light-primary hover:underline break-all"
           >
             {clinic.websiteUrl}
           </a>
         </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          {renderStatusBadge(clinic.connectionStatus)}
-        </div>
+        <div>{renderStatusBadge(clinic.connectionStatus)}</div>
       </div>
 
       {/* Optional Address & Contact Strip */}
       {(clinic.address || clinic.phone) && (
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: '16px',
-            fontSize: '12.5px',
-            color: 'var(--text-muted)',
-          }}
-        >
+        <div className="flex flex-wrap gap-4 text-[12.5px] text-light-on-surface-variant">
           {clinic.address && (
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-              <MapPin size={14} style={{ color: 'var(--text-subtle)', flexShrink: 0 }} />
+            <div className="inline-flex items-center gap-1.5">
+              <MapPin size={14} className="opacity-70 shrink-0" />
               <span>
-                <strong>{t('labClinics.addressLabel')}:</strong> {clinic.address}
+                <strong className="text-light-on-surface">{t('labClinics.addressLabel')}:</strong>{' '}
+                {clinic.address}
               </span>
             </div>
           )}
           {clinic.phone && (
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-              <Phone size={14} style={{ color: 'var(--text-subtle)', flexShrink: 0 }} />
+            <div className="inline-flex items-center gap-1.5">
+              <Phone size={14} className="opacity-70 shrink-0" />
               <span>
-                <strong>{t('labClinics.contactLabel')}:</strong> {clinic.phone}
+                <strong className="text-light-on-surface">{t('labClinics.contactLabel')}:</strong>{' '}
+                {clinic.phone}
               </span>
             </div>
           )}
@@ -417,85 +390,44 @@ export const LabClinicsPage: React.FC = () => {
 
       {/* Doctors List / Empty State */}
       {clinic.doctors.length === 0 ? (
-        <div
-          style={{
-            padding: '18px 12px',
-            textAlign: 'center',
-            fontSize: '13px',
-            color: 'var(--text-muted)',
-          }}
-        >
+        <div className="py-4 px-3 text-center text-[13px] text-light-on-surface-variant">
           {t('labClinics.noDoctorsRegistered')}
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))', gap: '10px' }}>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
           {clinic.doctors.map((doc) => (
             <div
               key={doc.id}
-              style={{
-                padding: '12px 14px',
-                borderRadius: '10px',
-                border: '1px solid var(--border-color)',
-                backgroundColor: 'var(--bg-surface)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '6px',
-              }}
+              className="p-3 rounded-xl border border-hairline-border bg-light-surface-container-low flex flex-col gap-1.5"
             >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-                  <Stethoscope size={14} style={{ color: 'var(--primary-600)', flexShrink: 0 }} />
-                  <span
-                    style={{
-                      fontSize: '13px',
-                      fontWeight: 700,
-                      color: 'var(--text-heading)',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Stethoscope size={14} className="text-light-primary shrink-0" />
+                  <span className="text-[13px] font-bold text-light-on-surface truncate">
                     {doc.name}
                   </span>
                 </div>
-                <span
-                  className={`badge ${doc.type === 'INTEGRATED' ? 'badge-info' : 'badge-primary'}`}
-                  style={{ fontSize: '10.5px', padding: '2px 7px' }}
-                >
+                <StageBadge variant={doc.type === 'INTEGRATED' ? 'blue' : 'violet'} size="sm">
                   {doc.type === 'INTEGRATED'
                     ? t('labClinics.doctorTypeIntegrated')
                     : t('labClinics.doctorTypeLocal')}
-                </span>
+                </StageBadge>
               </div>
 
               {(doc.specialization || doc.email || doc.phone) && (
-                <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
+                <div className="text-[11.5px] text-light-on-surface-variant truncate">
                   {[doc.specialization, doc.email, doc.phone].filter(Boolean).join(' · ')}
                 </div>
               )}
 
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '8px',
-                  paddingTop: '6px',
-                  borderTop: '1px solid var(--border-subtle)',
-                  fontSize: '11.5px',
-                  fontWeight: 600,
-                }}
-              >
-                <span style={{ color: 'var(--badge-success-text)' }}>
+              <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-hairline-border text-[11.5px] font-semibold">
+                <span className="text-stage-emerald-text">
                   {t('labClinics.doctorOrdersCount', { count: doc.ordersCount })}
                 </span>
                 <span
-                  style={{
-                    color:
-                      doc.pendingPayment > 0
-                        ? 'var(--badge-danger-text)'
-                        : 'var(--badge-success-text)',
-                  }}
+                  className={
+                    doc.pendingPayment > 0 ? 'text-stage-rose-text' : 'text-stage-emerald-text'
+                  }
                 >
                   {t('labClinics.doctorPendingPayment', {
                     amount: fmtMoney(doc.pendingPayment),
@@ -511,98 +443,74 @@ export const LabClinicsPage: React.FC = () => {
 
   const renderRowActions = (clinic: LabClinicItem, isMobile = false) => {
     const isConnected = clinic.connectionStatus === 'CONNECTED';
-    const btnMinHeight = isMobile ? '42px' : '32px';
+
+    if (isMobile) {
+      return (
+        <div className="flex items-center justify-end gap-2 w-full">
+          {!isConnected ? (
+            <button
+              type="button"
+              onClick={handleConnectPlaceholder}
+              className="flex-1 min-h-[42px] px-3.5 py-2 rounded-xl border border-stage-blue-border bg-stage-blue-bg text-stage-blue-text text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 hover:brightness-95 transition-all cursor-pointer"
+            >
+              <Link2 size={14} />
+              <span>{t('labClinics.connectBtn')}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setViewingClinic(clinic)}
+              className="flex-1 min-h-[42px] px-3.5 py-2 rounded-xl border border-stage-blue-border bg-stage-blue-bg text-stage-blue-text text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 hover:brightness-95 transition-all cursor-pointer"
+            >
+              <Eye size={15} />
+              <span>{t('labClinics.viewDetails')}</span>
+            </button>
+          )}
+          {isTenantAdmin && (
+            <ActionWellButton
+              icon={<Trash2 size={15} />}
+              label={t('labClinics.deleteClinic')}
+              variant="rose"
+              onClick={() => setDeletingClinic(clinic)}
+              className="!min-h-[42px] !min-w-[42px]"
+            />
+          )}
+        </div>
+      );
+    }
 
     return (
-      <div
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: '8px',
-          width: isMobile ? '100%' : 'auto',
-          justifyContent: isMobile ? 'flex-end' : 'flex-end',
-        }}
-      >
+      <div className="inline-flex items-center justify-end gap-1.5">
         {!isConnected ? (
           <Tooltip content={t('labClinics.connectTooltip')}>
             <button
               type="button"
               onClick={handleConnectPlaceholder}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '6px',
-                minHeight: btnMinHeight,
-                padding: isMobile ? '8px 14px' : '5px 12px',
-                borderRadius: '8px',
-                border: '1px solid rgba(2, 132, 199, 0.35)',
-                backgroundColor: 'var(--badge-info-bg)',
-                color: 'var(--badge-info-text)',
-                fontSize: '12.5px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                flex: isMobile ? 1 : undefined,
-                whiteSpace: 'nowrap',
-              }}
+              className="min-h-[32px] px-3 py-1 rounded-lg border border-stage-blue-border bg-stage-blue-bg text-stage-blue-text text-[12px] font-bold inline-flex items-center justify-center gap-1.5 hover:brightness-95 transition-all cursor-pointer whitespace-nowrap"
             >
-              <Link2 size={14} />
+              <Link2 size={13} />
               <span>{t('labClinics.connectBtn')}</span>
             </button>
           </Tooltip>
         ) : (
           <Tooltip content={t('labClinics.viewDetails')}>
-            <button
-              type="button"
+            <ActionWellButton
+              icon={<Eye size={15} />}
+              label={t('labClinics.viewDetails')}
+              variant="blue"
               onClick={() => setViewingClinic(clinic)}
-              aria-label={t('labClinics.viewDetails')}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '6px',
-                minWidth: btnMinHeight,
-                minHeight: btnMinHeight,
-                padding: isMobile ? '8px 14px' : '0 8px',
-                borderRadius: '8px',
-                border: '1px solid rgba(2, 132, 199, 0.25)',
-                backgroundColor: 'var(--badge-info-bg)',
-                color: 'var(--badge-info-text)',
-                fontSize: '12.5px',
-                fontWeight: 600,
-                cursor: 'pointer',
-                flex: isMobile ? 1 : undefined,
-              }}
-            >
-              <Eye size={15} />
-              {isMobile && <span>{t('labClinics.viewDetails')}</span>}
-            </button>
+            />
           </Tooltip>
         )}
 
         {isTenantAdmin && (
           <Tooltip content={t('labClinics.deleteClinic')}>
-            <button
-              type="button"
+            <ActionWellButton
+              icon={<Trash2 size={15} />}
+              label={t('labClinics.deleteClinic')}
+              variant="rose"
               onClick={() => setDeletingClinic(clinic)}
-              aria-label={t('labClinics.deleteClinic')}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                minWidth: btnMinHeight,
-                minHeight: btnMinHeight,
-                padding: '0 8px',
-                borderRadius: '8px',
-                border: '1px solid rgba(244, 63, 94, 0.25)',
-                backgroundColor: 'var(--badge-danger-bg)',
-                color: 'var(--badge-danger-text)',
-                cursor: 'pointer',
-                flexShrink: 0,
-              }}
-            >
-              <Trash2 size={15} />
-            </button>
+            />
           </Tooltip>
         )}
       </div>
@@ -610,196 +518,67 @@ export const LabClinicsPage: React.FC = () => {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', overflowX: 'hidden' }}>
+    <div className="flex flex-col gap-5">
       {/* ─── Header Row ─────────────────────────────────── */}
-      <div className="lab-clinics-header">
-        <div>
-          <h1 className="lab-clinics-title">{t('labClinics.pageTitle')}</h1>
-          <p className="lab-clinics-subtitle">{t('labClinics.pageSubtitle')}</p>
-        </div>
-
-        <button
-          type="button"
-          className="btn btn-primary lab-clinics-add-btn"
-          onClick={handleOpenCreateModal}
-        >
-          <Plus size={16} />
-          <span>{t('labClinics.addClinic')}</span>
-        </button>
-      </div>
+      <PageHeader
+        title={t('labClinics.pageTitle')}
+        subtitle={t('labClinics.pageSubtitle')}
+        onRefresh={fetchClinics}
+        refreshing={loading}
+        actions={
+          <button
+            type="button"
+            className="ui-btn-primary w-full sm:w-auto"
+            onClick={handleOpenCreateModal}
+          >
+            <Plus size={16} />
+            <span>{t('labClinics.addClinic')}</span>
+          </button>
+        }
+      />
 
       {/* ─── 4 KPI Summary Cards ────────────────────────── */}
-      <div className="lab-clinics-kpi-grid">
-        <div
-          className="card"
-          style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', gap: '14px' }}
-        >
-          <div
-            style={{
-              width: '44px',
-              height: '44px',
-              borderRadius: '11px',
-              backgroundColor: 'var(--badge-info-bg)',
-              color: 'var(--badge-info-text)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-          >
-            <Building2 size={21} />
-          </div>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-heading)', lineHeight: 1.15 }}>
-              {stats.totalClinics}
-            </div>
-            <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', marginTop: '3px' }}>
-              {t('labClinics.kpiTotalClinics')}
-            </div>
-          </div>
-        </div>
-
-        <div
-          className="card"
-          style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', gap: '14px' }}
-        >
-          <div
-            style={{
-              width: '44px',
-              height: '44px',
-              borderRadius: '11px',
-              backgroundColor: 'var(--badge-success-bg)',
-              color: 'var(--badge-success-text)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-          >
-            <CheckCircle2 size={21} />
-          </div>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-heading)', lineHeight: 1.15 }}>
-              {stats.connectedCount}
-            </div>
-            <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', marginTop: '3px' }}>
-              {t('labClinics.kpiConnected')}
-            </div>
-          </div>
-        </div>
-
-        <div
-          className="card"
-          style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', gap: '14px' }}
-        >
-          <div
-            style={{
-              width: '44px',
-              height: '44px',
-              borderRadius: '11px',
-              backgroundColor: 'var(--badge-warning-bg)',
-              color: 'var(--badge-warning-text)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-          >
-            <Clock size={21} />
-          </div>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-heading)', lineHeight: 1.15 }}>
-              {stats.notConnectedCount}
-            </div>
-            <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', marginTop: '3px' }}>
-              {t('labClinics.kpiNotConnected')}
-            </div>
-          </div>
-        </div>
-
-        <div
-          className="card"
-          style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', gap: '14px' }}
-        >
-          <div
-            style={{
-              width: '44px',
-              height: '44px',
-              borderRadius: '11px',
-              backgroundColor: 'var(--badge-info-bg)',
-              color: 'var(--badge-info-text)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-          >
-            <ClipboardList size={21} />
-          </div>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-heading)', lineHeight: 1.15 }}>
-              {stats.totalOrders}
-            </div>
-            <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', marginTop: '3px' }}>
-              {t('labClinics.kpiTotalOrders')}
-            </div>
-          </div>
-        </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <KpiStatCard
+          label={t('labClinics.kpiTotalClinics')}
+          value={stats.totalClinics}
+          icon="apartment"
+          variant="blue"
+          onClick={() => setStatusFilter('ALL')}
+        />
+        <KpiStatCard
+          label={t('labClinics.kpiConnected')}
+          value={stats.connectedCount}
+          icon="check_circle"
+          variant="emerald"
+          onClick={() => setStatusFilter('CONNECTED')}
+        />
+        <KpiStatCard
+          label={t('labClinics.kpiNotConnected')}
+          value={stats.notConnectedCount}
+          icon="schedule"
+          variant="amber"
+          onClick={() => setStatusFilter('NOT_CONNECTED')}
+        />
+        <KpiStatCard
+          label={t('labClinics.kpiTotalOrders')}
+          value={stats.totalOrders}
+          icon="assignment"
+          variant="violet"
+        />
       </div>
 
-      {/* ─── Search & Status Filter Pills Card ──────────── */}
-      <div className="card lab-clinics-filter-card">
-        <div className="lab-clinics-search-row">
-          <div style={{ position: 'relative', flex: '1 1 260px', maxWidth: '380px', minWidth: 0 }}>
-            <Search
-              size={16}
-              style={{
-                position: 'absolute',
-                left: '12px',
-                top: '50%',
-                transform: 'translateY(-50%)',
-                color: 'var(--text-muted)',
-                pointerEvents: 'none',
-              }}
-            />
-            <input
-              type="text"
-              className="form-input"
-              placeholder={t('labClinics.searchPlaceholder')}
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              style={{
-                paddingLeft: '36px',
-                paddingRight: searchInput ? '34px' : '12px',
-                minHeight: '40px',
-                width: '100%',
-              }}
-            />
-            {searchInput && (
-              <button
-                type="button"
-                onClick={() => setSearchInput('')}
-                aria-label={t('common.close')}
-                style={{
-                  position: 'absolute',
-                  right: '8px',
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                  background: 'none',
-                  border: 'none',
-                  color: 'var(--text-muted)',
-                  cursor: 'pointer',
-                  padding: '4px',
-                  display: 'flex',
-                }}
-              >
-                <X size={14} />
-              </button>
-            )}
-          </div>
-
-          {isTenantAdmin && branches.length > 1 && (
-            <div style={{ width: '240px', maxWidth: '100%' }}>
+      {/* ─── Search & Stage Filter Bar ──────────────────── */}
+      <TableFilterBar<StatusFilter>
+        searchValue={searchInput}
+        onSearchChange={setSearchInput}
+        searchPlaceholder={t('labClinics.searchPlaceholder')}
+        stageFilters={stageFilterOptions}
+        activeStage={statusFilter}
+        onStageChange={setStatusFilter}
+        dropdownFilters={
+          isTenantAdmin && branches.length > 1 ? (
+            <div className="w-full sm:w-[240px]">
               <SearchableSelect
                 options={branchOptions}
                 value={selectedBranchFilter}
@@ -808,693 +587,448 @@ export const LabClinicsPage: React.FC = () => {
                 icon={<Building2 size={14} />}
               />
             </div>
-          )}
-        </div>
-
-        <div className="lab-clinics-pills-row">
-          <button
-            type="button"
-            className={`lab-clinics-pill-btn ${statusFilter === 'ALL' ? 'is-active' : ''}`}
-            onClick={() => setStatusFilter('ALL')}
-          >
-            <span>{t('labClinics.tabAllClinics')}</span>
-            <span className="lab-clinics-pill-count">{stats.totalClinics}</span>
-          </button>
-
-          <button
-            type="button"
-            className={`lab-clinics-pill-btn ${statusFilter === 'CONNECTED' ? 'is-active' : ''}`}
-            onClick={() => setStatusFilter('CONNECTED')}
-          >
-            <CheckCircle2
-              size={14}
-              style={{
-                color: statusFilter === 'CONNECTED' ? '#ffffff' : 'var(--emerald-500)',
-              }}
-            />
-            <span>{t('labClinics.tabConnected')}</span>
-            <span className="lab-clinics-pill-count">{stats.connectedCount}</span>
-          </button>
-
-          <button
-            type="button"
-            className={`lab-clinics-pill-btn ${statusFilter === 'NOT_CONNECTED' ? 'is-active' : ''}`}
-            onClick={() => setStatusFilter('NOT_CONNECTED')}
-          >
-            <Clock
-              size={14}
-              style={{
-                color: statusFilter === 'NOT_CONNECTED' ? '#ffffff' : 'var(--amber-500)',
-              }}
-            />
-            <span>{t('labClinics.tabNotConnected')}</span>
-            <span className="lab-clinics-pill-count">{stats.notConnectedCount}</span>
-          </button>
-        </div>
-      </div>
+          ) : undefined
+        }
+      />
 
       {/* ─── Clinics List Card (Desktop Table + Mobile Cards + Pagination) ─ */}
-      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-        {loading ? (
-          <div
-            style={{
-              padding: '56px 24px',
-              textAlign: 'center',
-              color: 'var(--text-muted)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '10px',
-            }}
-          >
-            <Loader2 size={20} className="animate-spin" />
-            <span>{t('common.loading')}</span>
-          </div>
-        ) : clinics.length === 0 ? (
-          <div style={{ padding: '56px 24px', textAlign: 'center' }}>
-            <div
-              style={{
-                width: '52px',
-                height: '52px',
-                borderRadius: '14px',
-                backgroundColor: 'var(--bg-surface-muted)',
-                border: '1px solid var(--border-color)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--text-muted)',
-                marginBottom: '12px',
-              }}
-            >
-              <Building2 size={24} />
-            </div>
-            <h3 style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text-heading)', margin: '0 0 6px' }}>
-              {t('labClinics.emptyTitle')}
-            </h3>
-            <p style={{ fontSize: '13.5px', color: 'var(--text-muted)', margin: '0 auto 18px', maxWidth: '460px' }}>
-              {t('labClinics.emptyDesc')}
-            </p>
+      <DataTableShell
+        loading={loading}
+        isEmpty={!loading && clinics.length === 0}
+        emptyState={{
+          icon: 'apartment',
+          title: t('labClinics.emptyTitle'),
+          description: t('labClinics.emptyDesc'),
+          action: (
             <button
               type="button"
-              className="btn btn-primary"
+              className="ui-btn-primary"
               onClick={handleOpenCreateModal}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', minHeight: '42px' }}
             >
               <Plus size={16} />
               <span>{t('labClinics.emptyAction')}</span>
             </button>
-          </div>
-        ) : (
-          <>
-            {/* Desktop Table */}
-            <div className="lab-clinics-desktop-table">
-              <div className="table-responsive" style={{ overflowX: 'auto' }}>
-                <table className="table" style={{ width: '100%', minWidth: '1040px' }}>
-                  <thead>
-                    <tr>
-                      <th style={{ width: '48px' }} />
-                      <th>{t('labClinics.colClinicName')}</th>
-                      <th>{t('labClinics.colStatus')}</th>
-                      <th>{t('labClinics.colBranch')}</th>
-                      <th>{t('labClinics.colIntegrationDate')}</th>
-                      <th style={{ textAlign: 'center' }}>{t('labClinics.colProsthesisTypes')}</th>
-                      <th style={{ textAlign: 'center' }}>{t('labClinics.colDoctors')}</th>
-                      <th style={{ textAlign: 'center' }}>{t('labClinics.colTotalOrders')}</th>
-                      <th style={{ textAlign: 'right' }}>{t('labClinics.colPendingPayment')}</th>
-                      <th style={{ textAlign: 'right' }}>{t('labClinics.colActions')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {clinics.map((clinic) => {
-                      const isExpanded = Boolean(expandedIds[clinic.id]);
-                      const displayDate = clinic.integrationDate || clinic.createdAt;
-                      return (
-                        <React.Fragment key={clinic.id}>
-                          <tr className="table-row-hover">
-                            <td style={{ paddingLeft: '14px', paddingRight: '6px' }}>
-                              <button
-                                type="button"
-                                onClick={() => toggleExpand(clinic.id)}
-                                aria-expanded={isExpanded}
-                                aria-label={clinic.name}
-                                style={{
-                                  width: '32px',
-                                  height: '32px',
-                                  borderRadius: '8px',
-                                  border: '1px solid var(--border-color)',
-                                  backgroundColor: 'var(--bg-surface-muted)',
-                                  color: 'var(--text-muted)',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-                              </button>
-                            </td>
+          ),
+        }}
+        pagination={
+          totalItems > 0
+            ? {
+                currentPage: page,
+                totalPages,
+                totalItems,
+                pageSize: limit,
+                pageSizeOptions: [10, 25, 50, 100],
+                onPageChange: (p) => setPage(p),
+                onPageSizeChange: (sz) => {
+                  setLimit(sz);
+                  setPage(1);
+                },
+              }
+            : undefined
+        }
+        mobileCards={clinics.map((clinic) => {
+          const isExpanded = Boolean(expandedIds[clinic.id]);
+          const displayDate = clinic.integrationDate || clinic.createdAt;
+          return (
+            <div
+              key={clinic.id}
+              className="rounded-xl border border-hairline-border bg-light-surface p-4 flex flex-col gap-3 shadow-bento"
+            >
+              <div className="flex items-start justify-between gap-2.5">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <Building2 size={15} className="text-sky-500 shrink-0" />
+                    <span className="text-[14.5px] font-bold text-light-on-surface">
+                      {clinic.name}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[12px] text-light-on-surface-variant mt-1">
+                    <Globe size={12} className="opacity-65 shrink-0" />
+                    <span className="break-all">{getDisplayHost(clinic.websiteUrl)}</span>
+                  </div>
+                </div>
 
-                            <td>
-                              <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
-                                  <Building2 size={14} style={{ color: 'var(--sky-500)', flexShrink: 0 }} />
-                                  <span style={{ fontWeight: 700, fontSize: '13.5px', color: 'var(--text-heading)' }}>
-                                    {clinic.name}
-                                  </span>
-                                </div>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '12px', color: 'var(--text-muted)' }}>
-                                  <Globe size={12} style={{ color: 'var(--text-subtle)', flexShrink: 0 }} />
-                                  <span>{getDisplayHost(clinic.websiteUrl)}</span>
-                                </div>
-                              </div>
-                            </td>
+                <div className="flex items-center gap-2 shrink-0">
+                  {renderStatusBadge(clinic.connectionStatus)}
+                  <button
+                    type="button"
+                    onClick={() => toggleExpand(clinic.id)}
+                    aria-expanded={isExpanded}
+                    aria-label={clinic.name}
+                    className="w-10 h-10 rounded-lg border border-hairline-border bg-slate-well text-light-on-surface-variant inline-flex items-center justify-center cursor-pointer"
+                  >
+                    {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                  </button>
+                </div>
+              </div>
 
-                            <td>{renderStatusBadge(clinic.connectionStatus)}</td>
+              <div className="flex flex-wrap justify-between gap-2 text-[12px] text-light-on-surface-variant">
+                <span>
+                  <strong className="text-light-on-surface">{t('labClinics.colBranch')}:</strong>{' '}
+                  {clinic.branch?.name || '—'}
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <Calendar size={12} />
+                  {formatDate(displayDate, { format: 'medium' })}
+                </span>
+              </div>
 
-                            <td>
-                              <span style={{ fontWeight: 600, fontSize: '13px', color: 'var(--text-heading)' }}>
-                                {clinic.branch?.name || '—'}
-                              </span>
-                            </td>
+              <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-light-surface-container-low border border-hairline-border">
+                <div>
+                  <div className="text-[11px] text-light-on-surface-variant">
+                    {t('labClinics.colProsthesisTypes')}
+                  </div>
+                  <div className="text-[14px] font-bold text-light-on-surface tabular-nums">
+                    {clinic.prosthesisTypesCount}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-light-on-surface-variant">
+                    {t('labClinics.colDoctors')}
+                  </div>
+                  <div className="text-[14px] font-bold text-light-on-surface tabular-nums">
+                    {clinic.doctorsCount}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-light-on-surface-variant">
+                    {t('labClinics.colTotalOrders')}
+                  </div>
+                  <div className="text-[14px] font-bold text-stage-emerald-text tabular-nums">
+                    {clinic.totalOrders}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-light-on-surface-variant">
+                    {t('labClinics.colPendingPayment')}
+                  </div>
+                  <div
+                    className={`text-[14px] font-bold font-mono tabular-nums ${
+                      clinic.pendingPayment > 0 ? 'text-stage-rose-text' : 'text-stage-emerald-text'
+                    }`}
+                  >
+                    {fmtMoney(clinic.pendingPayment)}
+                  </div>
+                </div>
+              </div>
 
-                            <td>
-                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', color: 'var(--text-muted)' }}>
-                                <Calendar size={13} style={{ color: 'var(--text-subtle)', flexShrink: 0 }} />
-                                <span>{formatDate(displayDate, { format: 'medium' })}</span>
-                              </div>
-                            </td>
+              {isExpanded && renderExpandedDoctorsPanel(clinic)}
 
-                            <td style={{ textAlign: 'center' }}>
-                              {clinic.prosthesisTypesCount === 0 ? (
-                                <span
-                                  style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    minWidth: '24px',
-                                    height: '24px',
-                                    padding: '0 8px',
-                                    borderRadius: '9999px',
-                                    backgroundColor: 'var(--badge-warning-bg)',
-                                    color: 'var(--badge-warning-text)',
-                                    fontSize: '12px',
-                                    fontWeight: 700,
-                                  }}
-                                >
-                                  0
-                                </span>
-                              ) : (
-                                <span style={{ fontWeight: 700, fontSize: '13px', color: 'var(--text-heading)' }}>
-                                  {clinic.prosthesisTypesCount}
-                                </span>
-                              )}
-                            </td>
-
-                            <td style={{ textAlign: 'center' }}>
-                              <span style={{ fontWeight: 700, fontSize: '13px', color: 'var(--text-heading)' }}>
-                                {clinic.doctorsCount}
-                              </span>
-                            </td>
-
-                            <td style={{ textAlign: 'center' }}>
-                              <span
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  minWidth: '24px',
-                                  height: '24px',
-                                  padding: '0 8px',
-                                  borderRadius: '9999px',
-                                  backgroundColor: 'var(--badge-success-bg)',
-                                  color: 'var(--badge-success-text)',
-                                  fontSize: '12px',
-                                  fontWeight: 700,
-                                }}
-                              >
-                                {clinic.totalOrders}
-                              </span>
-                            </td>
-
-                            <td style={{ textAlign: 'right' }}>
-                              <span
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  padding: '4px 10px',
-                                  borderRadius: '9999px',
-                                  fontSize: '12px',
-                                  fontWeight: 700,
-                                  backgroundColor:
-                                    clinic.pendingPayment > 0
-                                      ? 'var(--badge-danger-bg)'
-                                      : 'var(--badge-success-bg)',
-                                  color:
-                                    clinic.pendingPayment > 0
-                                      ? 'var(--badge-danger-text)'
-                                      : 'var(--badge-success-text)',
-                                }}
-                              >
-                                {fmtMoney(clinic.pendingPayment)}
-                              </span>
-                            </td>
-
-                            <td style={{ textAlign: 'right' }}>{renderRowActions(clinic)}</td>
-                          </tr>
-
-                          {isExpanded && (
-                            <tr style={{ backgroundColor: 'var(--bg-surface-muted)' }}>
-                              <td colSpan={10} style={{ padding: '14px 18px' }}>
-                                {renderExpandedDoctorsPanel(clinic)}
-                              </td>
-                            </tr>
-                          )}
-                        </React.Fragment>
-                      );
-                    })}
-                  </tbody>
-                </table>
+              <div className="pt-2 border-t border-hairline-border">
+                {renderRowActions(clinic, true)}
               </div>
             </div>
-
-            {/* Mobile Stacked Cards */}
-            <div className="lab-clinics-mobile-cards">
+          );
+        })}
+      >
+        <div className="overflow-x-auto">
+          <table className="ui-data-table w-full min-w-[1040px]">
+            <thead>
+              <tr>
+                <th className="w-[48px]" />
+                <th>{t('labClinics.colClinicName')}</th>
+                <th>{t('labClinics.colStatus')}</th>
+                <th>{t('labClinics.colBranch')}</th>
+                <th>{t('labClinics.colIntegrationDate')}</th>
+                <th className="text-center">{t('labClinics.colProsthesisTypes')}</th>
+                <th className="text-center">{t('labClinics.colDoctors')}</th>
+                <th className="text-center">{t('labClinics.colTotalOrders')}</th>
+                <th className="text-right">{t('labClinics.colPendingPayment')}</th>
+                <th className="text-right">{t('labClinics.colActions')}</th>
+              </tr>
+            </thead>
+            <tbody>
               {clinics.map((clinic) => {
                 const isExpanded = Boolean(expandedIds[clinic.id]);
                 const displayDate = clinic.integrationDate || clinic.createdAt;
                 return (
-                  <div
-                    key={clinic.id}
-                    style={{
-                      border: '1px solid var(--border-color)',
-                      borderRadius: '12px',
-                      backgroundColor: 'var(--bg-surface)',
-                      padding: '14px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '12px',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '10px' }}>
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap' }}>
-                          <Building2 size={15} style={{ color: 'var(--sky-500)', flexShrink: 0 }} />
-                          <span style={{ fontSize: '14.5px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                            {clinic.name}
-                          </span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                          <Globe size={12} style={{ color: 'var(--text-subtle)', flexShrink: 0 }} />
-                          <span style={{ wordBreak: 'break-all' }}>{getDisplayHost(clinic.websiteUrl)}</span>
-                        </div>
-                      </div>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                        {renderStatusBadge(clinic.connectionStatus)}
+                  <React.Fragment key={clinic.id}>
+                    <tr>
+                      <td className="pl-3.5 pr-1.5">
                         <button
                           type="button"
                           onClick={() => toggleExpand(clinic.id)}
                           aria-expanded={isExpanded}
                           aria-label={clinic.name}
-                          style={{
-                            width: '40px',
-                            height: '40px',
-                            borderRadius: '8px',
-                            border: '1px solid var(--border-color)',
-                            backgroundColor: 'var(--bg-surface-muted)',
-                            color: 'var(--text-muted)',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            cursor: 'pointer',
-                          }}
+                          className="w-8 h-8 rounded-lg border border-hairline-border bg-slate-well text-light-on-surface-variant inline-flex items-center justify-center hover:text-light-on-surface cursor-pointer transition-colors"
                         >
-                          {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                          {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
                         </button>
-                      </div>
-                    </div>
+                      </td>
 
-                    <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '8px', fontSize: '12px', color: 'var(--text-muted)' }}>
-                      <span>
-                        <strong>{t('labClinics.colBranch')}:</strong> {clinic.branch?.name || '—'}
-                      </span>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                        <Calendar size={12} />
-                        {formatDate(displayDate, { format: 'medium' })}
-                      </span>
-                    </div>
+                      <td>
+                        <div className="flex flex-col gap-0.5">
+                          <div className="flex items-center gap-2">
+                            <Building2 size={14} className="text-sky-500 shrink-0" />
+                            <span className="font-bold text-[13.5px] text-light-on-surface">
+                              {clinic.name}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 text-[12px] text-light-on-surface-variant">
+                            <Globe size={12} className="opacity-65 shrink-0" />
+                            <span>{getDisplayHost(clinic.websiteUrl)}</span>
+                          </div>
+                        </div>
+                      </td>
 
-                    <div
-                      style={{
-                        display: 'grid',
-                        gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                        gap: '8px',
-                        padding: '10px',
-                        borderRadius: '10px',
-                        backgroundColor: 'var(--bg-surface-muted)',
-                      }}
-                    >
-                      <div>
-                        <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                          {t('labClinics.colProsthesisTypes')}
+                      <td>{renderStatusBadge(clinic.connectionStatus)}</td>
+
+                      <td>
+                        <span className="font-semibold text-[13px] text-light-on-surface">
+                          {clinic.branch?.name || '—'}
+                        </span>
+                      </td>
+
+                      <td>
+                        <div className="inline-flex items-center gap-1.5 text-[12.5px] text-light-on-surface-variant">
+                          <Calendar size={13} className="opacity-65 shrink-0" />
+                          <span>{formatDate(displayDate, { format: 'medium' })}</span>
                         </div>
-                        <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                          {clinic.prosthesisTypesCount}
-                        </div>
-                      </div>
-                      <div>
-                        <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                          {t('labClinics.colDoctors')}
-                        </div>
-                        <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-heading)' }}>
+                      </td>
+
+                      <td className="text-center">
+                        {clinic.prosthesisTypesCount === 0 ? (
+                          <StageBadge variant="amber" size="sm" mono>
+                            0
+                          </StageBadge>
+                        ) : (
+                          <span className="font-bold text-[13px] text-light-on-surface tabular-nums">
+                            {clinic.prosthesisTypesCount}
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="text-center">
+                        <span className="font-bold text-[13px] text-light-on-surface tabular-nums">
                           {clinic.doctorsCount}
-                        </div>
-                      </div>
-                      <div>
-                        <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                          {t('labClinics.colTotalOrders')}
-                        </div>
-                        <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--badge-success-text)' }}>
+                        </span>
+                      </td>
+
+                      <td className="text-center">
+                        <StageBadge variant="emerald" size="sm" mono>
                           {clinic.totalOrders}
-                        </div>
-                      </div>
-                      <div>
-                        <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                          {t('labClinics.colPendingPayment')}
-                        </div>
-                        <div
-                          style={{
-                            fontSize: '14px',
-                            fontWeight: 700,
-                            color:
-                              clinic.pendingPayment > 0
-                                ? 'var(--badge-danger-text)'
-                                : 'var(--badge-success-text)',
-                          }}
+                        </StageBadge>
+                      </td>
+
+                      <td className="text-right">
+                        <StageBadge
+                          variant={clinic.pendingPayment > 0 ? 'rose' : 'emerald'}
+                          size="sm"
+                          mono
                         >
                           {fmtMoney(clinic.pendingPayment)}
-                        </div>
-                      </div>
-                    </div>
+                        </StageBadge>
+                      </td>
 
-                    {isExpanded && renderExpandedDoctorsPanel(clinic)}
+                      <td className="text-right">{renderRowActions(clinic)}</td>
+                    </tr>
 
-                    <div style={{ paddingTop: '4px', borderTop: '1px solid var(--border-subtle)' }}>
-                      {renderRowActions(clinic, true)}
-                    </div>
-                  </div>
+                    {isExpanded && (
+                      <tr className="bg-light-surface-container-low/60">
+                        <td colSpan={10} className="p-3.5">
+                          {renderExpandedDoctorsPanel(clinic)}
+                        </td>
+                      </tr>
+                    )}
+                  </React.Fragment>
                 );
               })}
-            </div>
-          </>
-        )}
-
-        {/* Mandatory Pagination (Rule 11 — always rendered whenever totalItems > 0) */}
-        {!loading && totalItems > 0 && (
-          <Pagination
-            currentPage={page}
-            totalPages={totalPages}
-            totalItems={totalItems}
-            pageSize={limit}
-            pageSizeOptions={[10, 25, 50, 100]}
-            onPageChange={(p) => setPage(p)}
-            onPageSizeChange={(sz) => {
-              setLimit(sz);
-              setPage(1);
-            }}
-          />
-        )}
-      </div>
+            </tbody>
+          </table>
+        </div>
+      </DataTableShell>
 
       {/* ─── MODAL: ADD NEW CLINIC ───────────────────────── */}
-      {showCreateModal && (
-        <div
-          className="modal-overlay"
-          style={{ zIndex: 1100 }}
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !submitting) {
-              setShowCreateModal(false);
-            }
-          }}
-        >
-          <div className="modal-content lab-clinics-modal-dialog" role="dialog" aria-modal="true">
-            <div className="modal-header">
-              <div>
-                <h3 style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text-heading)', margin: '0 0 4px' }}>
-                  {t('labClinics.createModal.title')}
-                </h3>
-                <p style={{ fontSize: '12.5px', color: 'var(--text-muted)', margin: 0 }}>
-                  {t('labClinics.createModal.subtitle')}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => !submitting && setShowCreateModal(false)}
-                aria-label={t('common.close')}
-                style={{
-                  width: '36px',
-                  height: '36px',
-                  borderRadius: '8px',
-                  border: 'none',
-                  background: 'transparent',
-                  color: 'var(--text-muted)',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: submitting ? 'not-allowed' : 'pointer',
-                  flexShrink: 0,
-                }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateClinic} noValidate>
-              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                {/* Clinic Name */}
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">
-                    {t('labClinics.createModal.nameLabel')}{' '}
-                    <span style={{ color: 'var(--rose-500)' }}>*</span>
-                  </label>
-                  <input
-                    type="text"
-                    autoFocus
-                    className="form-input"
-                    style={{ minHeight: '42px' }}
-                    placeholder={t('labClinics.createModal.namePlaceholder')}
-                    value={formData.name}
-                    onChange={(e) => {
-                      setFormData({ ...formData, name: e.target.value });
-                      if (formErrors.name) setFormErrors({ ...formErrors, name: '' });
-                    }}
-                  />
-                  {formErrors.name && (
-                    <span style={{ fontSize: '12px', color: 'var(--rose-500)', marginTop: '4px', display: 'block' }}>
-                      {formErrors.name}
-                    </span>
-                  )}
-                </div>
-
-                {/* Clinic Website URL */}
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">
-                    {t('labClinics.createModal.websiteUrlLabel')}{' '}
-                    <span style={{ color: 'var(--rose-500)' }}>*</span>
-                  </label>
-                  <input
-                    type="url"
-                    className="form-input"
-                    style={{ minHeight: '42px' }}
-                    placeholder={t('labClinics.createModal.websiteUrlPlaceholder')}
-                    value={formData.websiteUrl}
-                    onChange={(e) => {
-                      setFormData({ ...formData, websiteUrl: e.target.value });
-                      if (formErrors.websiteUrl) setFormErrors({ ...formErrors, websiteUrl: '' });
-                    }}
-                  />
-                  {formErrors.websiteUrl && (
-                    <span style={{ fontSize: '12px', color: 'var(--rose-500)', marginTop: '4px', display: 'block' }}>
-                      {formErrors.websiteUrl}
-                    </span>
-                  )}
-                </div>
-
-                {/* Address */}
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">{t('labClinics.createModal.addressLabel')}</label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    style={{ minHeight: '42px' }}
-                    placeholder={t('labClinics.createModal.addressPlaceholder')}
-                    value={formData.address}
-                    onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                  />
-                </div>
-
-                {/* Contact Number (+52 default compact 90px SearchableSelect per Rule 6) */}
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">
-                    {t('labClinics.createModal.contactNumberLabel')}
-                  </label>
-                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                    <div style={{ width: '90px', flexShrink: 0 }}>
-                      <SearchableSelect
-                        options={COUNTRY_DIALING_CODES}
-                        value={formData.phoneCountryCode}
-                        onChange={(val) =>
-                          setFormData({ ...formData, phoneCountryCode: val })
-                        }
-                        triggerStyle={{ minHeight: '42px' }}
-                      />
-                    </div>
-                    <input
-                      type="tel"
-                      className="form-input"
-                      style={{ flex: 1, minHeight: '42px' }}
-                      placeholder={t('labClinics.createModal.contactNumberPlaceholder')}
-                      value={formData.phoneNumber}
-                      onChange={(e) => setFormData({ ...formData, phoneNumber: e.target.value })}
-                    />
-                  </div>
-                </div>
-
-                {/* Conditional Branch Selector (Tenant Admin with multiple active Lab branches) */}
-                {isTenantAdmin && branches.length > 1 && (
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label">{t('labClinics.createModal.branchLabel')}</label>
-                    <SearchableSelect
-                      options={modalBranchOptions}
-                      value={formData.branchId}
-                      onChange={(val) => setFormData({ ...formData, branchId: val })}
-                      icon={<Building2 size={14} />}
-                      triggerStyle={{ minHeight: '42px' }}
-                    />
-                  </div>
-                )}
-              </div>
-
-              <div className="modal-footer lab-clinics-modal-footer">
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setShowCreateModal(false)}
-                  disabled={submitting}
-                  style={{ minHeight: '40px' }}
-                >
-                  {t('labClinics.createModal.cancelBtn')}
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={submitting}
-                  style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px', minHeight: '40px' }}
-                >
-                  {submitting ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />}
-                  <span>{t('labClinics.createModal.submitBtn')}</span>
-                </button>
-              </div>
-            </form>
+      <ModalShell
+        isOpen={showCreateModal}
+        onClose={() => !submitting && setShowCreateModal(false)}
+        title={t('labClinics.createModal.title')}
+        subtitle={t('labClinics.createModal.subtitle')}
+        icon="apartment"
+        iconVariant="blue"
+        size="md"
+        zIndex={1100}
+        disableClose={submitting}
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row w-full justify-end gap-2.5">
+            <button
+              type="button"
+              className="ui-btn-secondary w-full sm:w-auto"
+              onClick={() => setShowCreateModal(false)}
+              disabled={submitting}
+            >
+              {t('labClinics.createModal.cancelBtn')}
+            </button>
+            <button
+              type="submit"
+              form="create-lab-clinic-form"
+              className="ui-btn-primary w-full sm:w-auto"
+              disabled={submitting}
+            >
+              {submitting ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />}
+              <span>{t('labClinics.createModal.submitBtn')}</span>
+            </button>
           </div>
-        </div>
-      )}
+        }
+      >
+        <form
+          id="create-lab-clinic-form"
+          onSubmit={handleCreateClinic}
+          noValidate
+          className="flex flex-col gap-3.5"
+        >
+          {/* Clinic Name */}
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[12.5px] font-semibold text-light-on-surface">
+              {t('labClinics.createModal.nameLabel')}{' '}
+              <span className="text-stage-rose-text">*</span>
+            </label>
+            <input
+              type="text"
+              autoFocus
+              className={`ui-input ${formErrors.name ? '!border-stage-rose-text' : ''}`}
+              placeholder={t('labClinics.createModal.namePlaceholder')}
+              value={formData.name}
+              onChange={(e) => {
+                setFormData({ ...formData, name: e.target.value });
+                if (formErrors.name) setFormErrors({ ...formErrors, name: '' });
+              }}
+            />
+            {formErrors.name && (
+              <span className="text-[12px] text-stage-rose-text">{formErrors.name}</span>
+            )}
+          </div>
+
+          {/* Clinic Website URL */}
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[12.5px] font-semibold text-light-on-surface">
+              {t('labClinics.createModal.websiteUrlLabel')}{' '}
+              <span className="text-stage-rose-text">*</span>
+            </label>
+            <input
+              type="url"
+              className={`ui-input ${formErrors.websiteUrl ? '!border-stage-rose-text' : ''}`}
+              placeholder={t('labClinics.createModal.websiteUrlPlaceholder')}
+              value={formData.websiteUrl}
+              onChange={(e) => {
+                setFormData({ ...formData, websiteUrl: e.target.value });
+                if (formErrors.websiteUrl) setFormErrors({ ...formErrors, websiteUrl: '' });
+              }}
+            />
+            {formErrors.websiteUrl && (
+              <span className="text-[12px] text-stage-rose-text">{formErrors.websiteUrl}</span>
+            )}
+          </div>
+
+          {/* Address */}
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[12.5px] font-semibold text-light-on-surface">
+              {t('labClinics.createModal.addressLabel')}
+            </label>
+            <input
+              type="text"
+              className="ui-input"
+              placeholder={t('labClinics.createModal.addressPlaceholder')}
+              value={formData.address}
+              onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+            />
+          </div>
+
+          {/* Contact Number (+52 default compact 90px SearchableSelect per Rule 6) */}
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[12.5px] font-semibold text-light-on-surface">
+              {t('labClinics.createModal.contactNumberLabel')}
+            </label>
+            <div className="flex gap-2 items-center">
+              <div className="w-[90px] shrink-0">
+                <SearchableSelect
+                  options={COUNTRY_DIALING_CODES}
+                  value={formData.phoneCountryCode}
+                  onChange={(val) => setFormData({ ...formData, phoneCountryCode: val })}
+                />
+              </div>
+              <input
+                type="tel"
+                className="ui-input flex-1 min-w-0"
+                placeholder={t('labClinics.createModal.contactNumberPlaceholder')}
+                value={formData.phoneNumber}
+                onChange={(e) => setFormData({ ...formData, phoneNumber: e.target.value })}
+              />
+            </div>
+          </div>
+
+          {/* Conditional Branch Selector */}
+          {isTenantAdmin && branches.length > 1 && (
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[12.5px] font-semibold text-light-on-surface">
+                {t('labClinics.createModal.branchLabel')}
+              </label>
+              <SearchableSelect
+                options={modalBranchOptions}
+                value={formData.branchId}
+                onChange={(val) => setFormData({ ...formData, branchId: val })}
+                icon={<Building2 size={14} />}
+              />
+            </div>
+          )}
+        </form>
+      </ModalShell>
 
       {/* ─── MODAL: VIEW CONNECTED CLINIC DETAILS ────────── */}
-      {viewingClinic && (
-        <div
-          className="modal-overlay"
-          style={{ zIndex: 1100 }}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              setViewingClinic(null);
-            }
-          }}
-        >
-          <div className="modal-content" style={{ maxWidth: '640px', width: '95vw' }} role="dialog" aria-modal="true">
-            <div className="modal-header">
-              <div>
-                <h3 style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text-heading)', margin: '0 0 4px' }}>
-                  {viewingClinic.name}
-                </h3>
-                <p style={{ fontSize: '12.5px', color: 'var(--text-muted)', margin: 0 }}>
-                  {t('labClinics.viewModal.subtitle')}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setViewingClinic(null)}
-                aria-label={t('common.close')}
-                style={{
-                  width: '36px',
-                  height: '36px',
-                  borderRadius: '8px',
-                  border: 'none',
-                  background: 'transparent',
-                  color: 'var(--text-muted)',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                  flexShrink: 0,
-                }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-                  gap: '12px',
-                  padding: '12px 14px',
-                  borderRadius: '10px',
-                  backgroundColor: 'var(--bg-surface-muted)',
-                  border: '1px solid var(--border-color)',
-                }}
-              >
-                <div>
-                  <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                    {t('labClinics.colStatus')}
-                  </div>
-                  <div style={{ marginTop: '4px' }}>{renderStatusBadge(viewingClinic.connectionStatus)}</div>
-                </div>
-                <div>
-                  <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                    {t('labClinics.colBranch')}
-                  </div>
-                  <div style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--text-heading)', marginTop: '6px' }}>
-                    {viewingClinic.branch?.name || '—'}
-                  </div>
-                </div>
-                <div>
-                  <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                    {t('labClinics.viewModal.integrationDateLabel')}
-                  </div>
-                  <div style={{ fontSize: '13.5px', fontWeight: 600, color: 'var(--text-heading)', marginTop: '6px' }}>
-                    {formatDate(viewingClinic.integrationDate || viewingClinic.createdAt, { format: 'medium' })}
-                  </div>
-                </div>
-              </div>
-
-              {renderExpandedDoctorsPanel(viewingClinic)}
-            </div>
-
-            <div className="modal-footer lab-clinics-modal-footer">
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setViewingClinic(null)}
-                style={{ minHeight: '40px' }}
-              >
-                {t('labClinics.viewModal.closeBtn')}
-              </button>
-            </div>
+      <ModalShell
+        isOpen={Boolean(viewingClinic)}
+        onClose={() => setViewingClinic(null)}
+        title={viewingClinic?.name || ''}
+        subtitle={t('labClinics.viewModal.subtitle')}
+        icon="apartment"
+        iconVariant="blue"
+        size="lg"
+        zIndex={1100}
+        footer={
+          <div className="flex w-full justify-end">
+            <button
+              type="button"
+              className="ui-btn-secondary w-full sm:w-auto"
+              onClick={() => setViewingClinic(null)}
+            >
+              {t('labClinics.viewModal.closeBtn')}
+            </button>
           </div>
-        </div>
-      )}
+        }
+      >
+        {viewingClinic && (
+          <div className="flex flex-col gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-light-surface-container-low border border-hairline-border">
+              <div>
+                <div className="text-[11px] font-bold uppercase text-light-on-surface-variant">
+                  {t('labClinics.colStatus')}
+                </div>
+                <div className="mt-1.5">{renderStatusBadge(viewingClinic.connectionStatus)}</div>
+              </div>
+              <div>
+                <div className="text-[11px] font-bold uppercase text-light-on-surface-variant">
+                  {t('labClinics.colBranch')}
+                </div>
+                <div className="text-[13.5px] font-bold text-light-on-surface mt-1.5">
+                  {viewingClinic.branch?.name || '—'}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] font-bold uppercase text-light-on-surface-variant">
+                  {t('labClinics.viewModal.integrationDateLabel')}
+                </div>
+                <div className="text-[13.5px] font-semibold text-light-on-surface mt-1.5">
+                  {formatDate(viewingClinic.integrationDate || viewingClinic.createdAt, {
+                    format: 'medium',
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {renderExpandedDoctorsPanel(viewingClinic)}
+          </div>
+        )}
+      </ModalShell>
 
       {/* ─── MODAL: DELETE CLINIC (TENANT ADMIN ONLY) ────── */}
       {isTenantAdmin && (

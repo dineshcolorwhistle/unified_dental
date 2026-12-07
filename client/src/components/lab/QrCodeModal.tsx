@@ -1,9 +1,9 @@
 import React, { useEffect, useRef } from 'react';
 import QRCode from 'qrcode';
 import { useTranslation } from 'react-i18next';
-import { Download, Printer, X } from 'lucide-react';
-import { Tooltip } from '../common/Tooltip';
+import { Download, Printer, QrCode } from 'lucide-react';
 import { useToast } from '../../core/context/ToastContext';
+import { ModalShell, StageBadge } from '../ui';
 
 interface QrCodeModalProps {
   order: {
@@ -25,12 +25,10 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({ order, onClose }) => {
   const toast = useToast();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  if (!order) return null;
-
-  const publicTrackingUrl = `${window.location.origin}/qr/${order.qrToken}`;
+  const publicTrackingUrl = order ? `${window.location.origin}/qr/${order.qrToken}` : '';
 
   useEffect(() => {
-    if (canvasRef.current && order.qrToken) {
+    if (order && canvasRef.current && order.qrToken) {
       QRCode.toCanvas(
         canvasRef.current,
         publicTrackingUrl,
@@ -50,11 +48,13 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({ order, onClose }) => {
         },
       );
     }
-  }, [order.qrToken, publicTrackingUrl]);
+  }, [order, order?.qrToken, publicTrackingUrl]);
+
+  if (!order) return null;
 
   /**
    * Generates a high-resolution, branded PNG image of the QR card
-   * exactly matching the modal layout for download.
+   * matching the printable label layout for download.
    */
   const handleDownload = async () => {
     try {
@@ -64,7 +64,7 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({ order, onClose }) => {
 
       const width = 480;
       const height = 670;
-      const scale = 2; // High-res retina scale
+      const scale = 2;
 
       cardCanvas.width = width * scale;
       cardCanvas.height = height * scale;
@@ -95,7 +95,7 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({ order, onClose }) => {
       ctx.strokeStyle = '#cbd5e1';
       ctx.lineWidth = 1.5;
       ctx.stroke();
-      ctx.setLineDash([]); // Reset line dash
+      ctx.setLineDash([]);
 
       // 4. Patient Name Label & Value
       ctx.fillStyle = '#64748b';
@@ -107,7 +107,6 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({ order, onClose }) => {
       ctx.fillText(order.patient || '—', width / 2, 122);
 
       // 5. Box # & Doctor Name section (2 columns)
-      // Left: Box #
       ctx.fillStyle = '#64748b';
       ctx.font = '600 11px "Inter", sans-serif';
       ctx.fillText(t('qrModal.boxNumberLabel', 'Box #').toUpperCase(), width / 4, 154);
@@ -116,7 +115,6 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({ order, onClose }) => {
       ctx.font = '800 16px "Inter", sans-serif';
       ctx.fillText(order.boxNumber ? `#${order.boxNumber}` : '—', width / 4, 178);
 
-      // Right: Doctor Name
       ctx.fillStyle = '#64748b';
       ctx.font = '600 11px "Inter", sans-serif';
       ctx.fillText(t('qrModal.doctorNameLabel', 'Doctor Name').toUpperCase(), (width * 3) / 4, 154);
@@ -177,7 +175,7 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({ order, onClose }) => {
   };
 
   /**
-   * Prints the QR card cleanly using an invisible iframe to prevent popup blockers and instant window close issues.
+   * Prints the QR card cleanly using an invisible iframe.
    */
   const handlePrint = async () => {
     try {
@@ -188,7 +186,6 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({ order, onClose }) => {
         errorCorrectionLevel: 'H',
       });
 
-      // Reuse or create hidden printing iframe
       let iframe = document.getElementById('qr-print-iframe') as HTMLIFrameElement | null;
       if (!iframe) {
         iframe = document.createElement('iframe');
@@ -358,299 +355,98 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({ order, onClose }) => {
   };
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        backgroundColor: 'rgba(0, 0, 0, 0.55)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        zIndex: 1050,
-        padding: '16px',
-        backdropFilter: 'blur(3px)',
-      }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        className="card"
-        style={{
-          width: '100%',
-          maxWidth: '430px',
-          padding: 0,
-          overflow: 'hidden',
-          borderRadius: '16px',
-          border: '1px solid var(--border-color)',
-          backgroundColor: 'var(--bg-modal, var(--bg-card))',
-          boxShadow: '0 20px 40px rgba(0, 0, 0, 0.25)',
-          display: 'flex',
-          flexDirection: 'column',
-        }}
-      >
-        {/* ─── MODAL HEADER (Matching Screenshot) ─────────────── */}
-        <div
-          style={{
-            padding: '16px 20px',
-            borderBottom: '1px solid var(--border-color)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            backgroundColor: 'var(--bg-modal-header, var(--bg-card))',
-          }}
-        >
-          <h2
-            style={{
-              margin: 0,
-              fontSize: '18px',
-              fontWeight: 700,
-              color: 'var(--text-heading)',
-              fontFamily: 'var(--font-heading)',
-            }}
-          >
-            {t('qrModal.title', 'QR Code')}
-          </h2>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            {/* Download Button */}
-            <Tooltip content={t('qrModal.downloadTooltip', 'Download QR Card')}>
-              <button
-                type="button"
-                onClick={handleDownload}
-                className="btn-icon"
-                style={{
-                  width: '32px',
-                  height: '32px',
-                  borderRadius: '8px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  border: '1px solid var(--border-color)',
-                  backgroundColor: 'var(--bg-surface)',
-                  color: 'var(--text-main)',
-                  cursor: 'pointer',
-                }}
-                aria-label={t('qrModal.downloadTooltip', 'Download QR Card')}
-              >
-                <Download size={15} />
-              </button>
-            </Tooltip>
-
-            {/* Print Button */}
-            <Tooltip content={t('qrModal.printTooltip', 'Print QR Card')}>
-              <button
-                type="button"
-                onClick={handlePrint}
-                className="btn-icon"
-                style={{
-                  width: '32px',
-                  height: '32px',
-                  borderRadius: '8px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  border: '1px solid var(--border-color)',
-                  backgroundColor: 'var(--bg-surface)',
-                  color: 'var(--text-main)',
-                  cursor: 'pointer',
-                }}
-                aria-label={t('qrModal.printTooltip', 'Print QR Card')}
-              >
-                <Printer size={15} />
-              </button>
-            </Tooltip>
-
-            {/* Close Button */}
-            <button
-              type="button"
-              onClick={onClose}
-              className="btn-icon"
-              style={{
-                width: '32px',
-                height: '32px',
-                borderRadius: '8px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                border: 'none',
-                backgroundColor: 'transparent',
-                color: 'var(--text-muted)',
-                cursor: 'pointer',
-              }}
-              aria-label={t('common.close', 'Close')}
-            >
-              <X size={18} />
-            </button>
-          </div>
-        </div>
-
-        {/* ─── MODAL BODY (Light gray/blue backdrop with white inner card) ── */}
-        <div
-          style={{
-            padding: '24px 20px',
-            backgroundColor: 'var(--bg-surface-muted, #f1f5f9)',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          {/* Inner QR Card matching the Screenshot */}
-          <div
-            style={{
-              width: '100%',
-              maxWidth: '320px',
-              backgroundColor: '#ffffff',
-              borderRadius: '16px',
-              border: '1.5px solid #e2e8f0',
-              padding: '26px 20px',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              boxShadow: '0 4px 12px rgba(0, 0, 0, 0.04)',
-              textAlign: 'center',
-            }}
-          >
-            {/* 1. Folio Number */}
-            <div
-              style={{
-                fontSize: '21px',
-                fontWeight: 800,
-                color: '#0f172a',
-                fontFamily: 'var(--font-heading, "Outfit", "Inter", sans-serif)',
-                letterSpacing: '0.02em',
-              }}
-            >
-              WO #{order.folioNumber}
-            </div>
-
-            {/* 2. Dashed Divider */}
-            <div
-              style={{
-                width: '100%',
-                borderBottom: '1.5px dashed #cbd5e1',
-                margin: '12px 0 10px 0',
-              }}
-            />
-
-            {/* 3. Patient Name */}
-            <div style={{ width: '100%', marginBottom: '10px' }}>
-              <div
-                style={{
-                  fontSize: '11px',
-                  fontWeight: 600,
-                  color: '#64748b',
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.04em',
-                  marginBottom: '2px',
-                }}
-              >
-                {t('qrModal.patientNameLabel', 'Patient Name')}
-              </div>
-              <div
-                style={{
-                  fontSize: '16px',
-                  fontWeight: 700,
-                  color: '#0f172a',
-                }}
-              >
-                {order.patient || '—'}
-              </div>
-            </div>
-
-            {/* 4. Box # and Doctor Name Row */}
-            <div
-              className="rg-2"
-              style={{
-                width: '100%',
-                gap: '8px',
-                padding: '8px 10px',
-                backgroundColor: '#f8fafc',
-                borderRadius: '8px',
-                border: '1px solid #e2e8f0',
-                marginBottom: '14px',
-                textAlign: 'center',
-              }}
-            >
-              <div>
-                <div style={{ fontSize: '10px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>
-                  {t('qrModal.boxNumberLabel', 'Box #')}
-                </div>
-                <div style={{ fontSize: '14px', fontWeight: 800, color: '#0284c7', marginTop: '1px' }}>
-                  {order.boxNumber ? `#${order.boxNumber}` : '—'}
-                </div>
-              </div>
-              <div>
-                <div style={{ fontSize: '10px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>
-                  {t('qrModal.doctorNameLabel', 'Doctor Name')}
-                </div>
-                <div
-                  style={{
-                    fontSize: '13px',
-                    fontWeight: 700,
-                    color: '#0f172a',
-                    marginTop: '1px',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
-                  title={order.doctor?.name || ''}
-                >
-                  {order.doctor?.name || '—'}
-                </div>
-              </div>
-            </div>
-
-            {/* 5. QR Code Box */}
-            <div
-              style={{
-                backgroundColor: '#ffffff',
-                padding: '10px',
-                borderRadius: '14px',
-                border: '1px solid #e2e8f0',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <canvas
-                ref={canvasRef}
-                style={{
-                  display: 'block',
-                  width: '200px',
-                  height: '200px',
-                }}
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* ─── MODAL FOOTER ───────────────────────────────────── */}
-        <div
-          style={{
-            padding: '14px 20px',
-            borderTop: '1px solid var(--border-color)',
-            display: 'flex',
-            justifyContent: 'flex-end',
-            backgroundColor: 'var(--bg-modal, var(--bg-card))',
-          }}
-        >
+    <ModalShell
+      isOpen={Boolean(order)}
+      onClose={onClose}
+      title={t('qrModal.title', 'QR Code')}
+      icon={<QrCode size={19} />}
+      iconVariant="blue"
+      headerBadge={
+        <StageBadge variant="blue" size="sm" mono>
+          WO #{order.folioNumber}
+        </StageBadge>
+      }
+      size="sm"
+      zIndex={1060}
+      bodyClassName="bg-slate-100/70 dark:bg-[#091020] flex flex-col items-center justify-center"
+      footer={
+        <div className="flex flex-col-reverse sm:flex-row w-full justify-between items-stretch sm:items-center gap-2.5">
           <button
             type="button"
             onClick={onClose}
-            className="btn btn-secondary"
-            style={{
-              minWidth: '85px',
-              padding: '8px 16px',
-              fontSize: '13px',
-              fontWeight: 600,
-            }}
+            className="ui-btn-secondary w-full sm:w-auto"
           >
             {t('common.close', 'Close')}
           </button>
+          <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={handleDownload}
+              className="ui-btn-secondary w-full sm:w-auto"
+              aria-label={t('qrModal.downloadTooltip', 'Download QR Card')}
+            >
+              <Download size={15} />
+              <span>{t('qrModal.downloadTooltip', 'Download QR Card')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="ui-btn-primary w-full sm:w-auto"
+              aria-label={t('qrModal.printTooltip', 'Print QR Card')}
+            >
+              <Printer size={15} />
+              <span>{t('qrModal.printTooltip', 'Print QR Card')}</span>
+            </button>
+          </div>
+        </div>
+      }
+    >
+      {/* Pure high-contrast QR label card for camera scanning */}
+      <div className="w-full max-w-[320px] bg-white rounded-2xl border border-slate-200 p-6 flex flex-col items-center shadow-xs text-center">
+        <div className="text-[21px] font-extrabold text-slate-900 tracking-tight font-mono">
+          WO #{order.folioNumber}
+        </div>
+
+        <div className="w-full border-b border-dashed border-slate-300 my-3" />
+
+        <div className="w-full mb-2.5">
+          <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-0.5">
+            {t('qrModal.patientNameLabel', 'Patient Name')}
+          </div>
+          <div className="text-[16px] font-bold text-slate-900">
+            {order.patient || '—'}
+          </div>
+        </div>
+
+        <div className="w-full grid grid-cols-2 gap-2 px-2.5 py-2 bg-slate-50 rounded-xl border border-slate-200 mb-3.5 text-center">
+          <div className="min-w-0">
+            <div className="text-[10px] font-bold text-slate-500 uppercase">
+              {t('qrModal.boxNumberLabel', 'Box #')}
+            </div>
+            <div className="text-[14px] font-extrabold text-sky-600 mt-0.5 font-mono">
+              {order.boxNumber ? `#${order.boxNumber}` : '—'}
+            </div>
+          </div>
+          <div className="min-w-0">
+            <div className="text-[10px] font-bold text-slate-500 uppercase">
+              {t('qrModal.doctorNameLabel', 'Doctor Name')}
+            </div>
+            <div
+              className="text-[13px] font-bold text-slate-900 mt-0.5 truncate"
+              title={order.doctor?.name || ''}
+            >
+              {order.doctor?.name || '—'}
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white p-2.5 rounded-2xl border border-slate-200 flex items-center justify-center">
+          <canvas
+            ref={canvasRef}
+            className="block w-[200px] h-[200px]"
+          />
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import api from '../../services/api';
 import { useToast } from '../../core/context/ToastContext';
@@ -8,18 +8,20 @@ import {
   Download,
   CheckCircle2,
   AlertTriangle,
-  AlertCircle,
-  X,
-  FileText,
   Users,
   Layers,
   Cpu,
   UserCheck,
-  Building2,
   RefreshCw,
   ArrowRight,
-  Filter,
 } from 'lucide-react';
+import {
+  ModalShell,
+  KpiStatCard,
+  StageBadge,
+  DataTableShell,
+  type StageVariant,
+} from '../ui';
 
 interface RowError {
   sheet: 'Technician' | 'Doctor' | 'Process Area' | 'Process';
@@ -58,6 +60,13 @@ interface LabBulkUploadModalProps {
   onSuccess?: () => void;
 }
 
+const SHEET_VARIANT: Record<string, StageVariant> = {
+  Technician: 'emerald',
+  Doctor: 'blue',
+  'Process Area': 'amber',
+  Process: 'violet',
+};
+
 export const LabBulkUploadModal: React.FC<LabBulkUploadModalProps> = ({
   isOpen,
   onClose,
@@ -75,8 +84,27 @@ export const LabBulkUploadModal: React.FC<LabBulkUploadModalProps> = ({
   const [validationResult, setValidationResult] = useState<ValidationData | null>(null);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [selectedSheetFilter, setSelectedSheetFilter] = useState<string>('ALL');
+  const [errorPage, setErrorPage] = useState(1);
+  const [errorPageSize, setErrorPageSize] = useState(10);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setErrorPage(1);
+  }, [selectedSheetFilter, validationResult]);
+
+  const filteredErrors = useMemo(() => {
+    return (validationResult?.errors || []).filter((err) => {
+      if (selectedSheetFilter === 'ALL') return true;
+      return err.sheet === selectedSheetFilter;
+    });
+  }, [validationResult?.errors, selectedSheetFilter]);
+
+  const errorTotalPages = Math.max(1, Math.ceil(filteredErrors.length / errorPageSize));
+  const paginatedErrors = useMemo(() => {
+    const start = (errorPage - 1) * errorPageSize;
+    return filteredErrors.slice(start, start + errorPageSize);
+  }, [filteredErrors, errorPage, errorPageSize]);
 
   if (!isOpen) return null;
 
@@ -87,7 +115,6 @@ export const LabBulkUploadModal: React.FC<LabBulkUploadModalProps> = ({
         responseType: 'blob',
       });
 
-      // Extract filename from Content-Disposition header if available
       let fileName = 'Dental_Lab_Bulk_Upload_Template.xlsx';
       const disposition = res.headers['content-disposition'];
       if (disposition && disposition.includes('filename=')) {
@@ -103,7 +130,7 @@ export const LabBulkUploadModal: React.FC<LabBulkUploadModalProps> = ({
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
-    } catch (err: any) {
+    } catch {
       toast.error(t('bulkUpload.alerts.downloadFailed'));
     } finally {
       setDownloading(false);
@@ -122,12 +149,12 @@ export const LabBulkUploadModal: React.FC<LabBulkUploadModalProps> = ({
     const isValidExt = validExtensions.some((ext) => lowerName.endsWith(ext));
 
     if (!isValidExt) {
-      toast.error('Only Excel files (.xlsx or .xls) are accepted.');
+      toast.error(t('bulkUpload.alerts.invalidExtension'));
       return;
     }
 
     if (selectedFile.size > 10 * 1024 * 1024) {
-      toast.error('File size exceeds the 10MB limit.');
+      toast.error(t('bulkUpload.alerts.fileTooLarge'));
       return;
     }
 
@@ -135,8 +162,8 @@ export const LabBulkUploadModal: React.FC<LabBulkUploadModalProps> = ({
     setValidationResult(null);
     setImportResult(null);
     setSelectedSheetFilter('ALL');
+    setErrorPage(1);
 
-    // Auto-run validation
     runValidation(selectedFile);
   };
 
@@ -176,7 +203,7 @@ export const LabBulkUploadModal: React.FC<LabBulkUploadModalProps> = ({
 
       setValidationResult(res.data);
       if (!res.data.valid) {
-        toast.error(`Found ${res.data.errors.length} issue(s) in the template.`);
+        toast.error(t('bulkUpload.alerts.issuesFound', { count: res.data.errors.length }));
       } else {
         toast.success(t('bulkUpload.validationSuccess'));
       }
@@ -184,7 +211,7 @@ export const LabBulkUploadModal: React.FC<LabBulkUploadModalProps> = ({
       const errMsg =
         err.response?.data?.error?.message ||
         err.response?.data?.message ||
-        'Validation failed';
+        t('bulkUpload.alerts.validationFailed');
       toast.error(errMsg);
     } finally {
       setValidating(false);
@@ -204,7 +231,7 @@ export const LabBulkUploadModal: React.FC<LabBulkUploadModalProps> = ({
       });
 
       setImportResult(res.data);
-      toast.success(res.data.message || 'Bulk upload completed successfully!');
+      toast.success(res.data.message || t('bulkUpload.alerts.importSuccess'));
     } catch (err: any) {
       if (err.response?.status === 422 && err.response?.data?.errors) {
         setValidationResult({
@@ -213,7 +240,7 @@ export const LabBulkUploadModal: React.FC<LabBulkUploadModalProps> = ({
           counts: { technicians: 0, doctors: 0, processAreas: 0, processes: 0 },
           errors: err.response.data.errors,
         });
-        toast.error('Validation failed. Please review the highlighted issues.');
+        toast.error(t('bulkUpload.alerts.validationReviewIssues'));
       } else {
         const msg =
           err.response?.data?.error?.message ||
@@ -227,6 +254,7 @@ export const LabBulkUploadModal: React.FC<LabBulkUploadModalProps> = ({
   };
 
   const handleClose = () => {
+    if (importing || validating) return;
     if (importResult && onSuccess) {
       onSuccess();
     }
@@ -236,739 +264,62 @@ export const LabBulkUploadModal: React.FC<LabBulkUploadModalProps> = ({
     onClose();
   };
 
-  // Filtered errors
-  const filteredErrors = (validationResult?.errors || []).filter((err) => {
-    if (selectedSheetFilter === 'ALL') return true;
-    return err.sheet === selectedSheetFilter;
-  });
-
-  const getSheetBadgeColor = (sheet: string) => {
-    switch (sheet) {
-      case 'Technician':
-        return { bg: '#ecfdf5', text: '#059669', border: '#a7f3d0' };
-      case 'Doctor':
-        return { bg: '#eff6ff', text: '#2563eb', border: '#bfdbfe' };
-      case 'Process Area':
-        return { bg: '#fffbeb', text: '#d97706', border: '#fde68a' };
-      case 'Process':
-        return { bg: '#f5f3ff', text: '#7c3aed', border: '#ddd6fe' };
-      default:
-        return { bg: 'var(--bg-surface-hover)', text: 'var(--text-main)', border: 'var(--border-color)' };
-    }
-  };
-
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        backgroundColor: 'rgba(15, 23, 42, 0.65)',
-        backdropFilter: 'blur(4px)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        zIndex: 1000,
-        padding: '16px',
-        animation: 'fadeIn 0.15s ease-out',
-      }}
-    >
-      <div
-        className="card modal-content modal-lg-fluid"
-        style={{
-          width: '100%',
-          maxWidth: '860px',
-          maxHeight: '90dvh',
-          display: 'flex',
-          flexDirection: 'column',
-          padding: 0,
-          borderRadius: '18px',
-          boxShadow: 'var(--shadow-xl)',
-          backgroundColor: 'var(--bg-modal)',
-          border: '1px solid var(--border-color)',
-          overflow: 'hidden',
-        }}
-      >
-        {/* Modal Header */}
-        <div
-          style={{
-            padding: '20px 24px',
-            borderBottom: '1px solid var(--border-color)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            backgroundColor: 'var(--bg-surface)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <div
-              style={{
-                width: '42px',
-                height: '42px',
-                borderRadius: '12px',
-                background: 'linear-gradient(135deg, #107C41 0%, #059669 100%)',
-                color: '#ffffff',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                boxShadow: '0 4px 10px rgba(16, 124, 65, 0.25)',
-              }}
+    <ModalShell
+      isOpen={isOpen}
+      onClose={handleClose}
+      title={t('bulkUpload.modalTitle')}
+      subtitle={t('bulkUpload.modalSubtitle')}
+      icon={<FileSpreadsheet size={20} />}
+      iconVariant="emerald"
+      size="2xl"
+      zIndex={1060}
+      disableClose={importing || validating}
+      footer={
+        importResult ? (
+          <div className="flex w-full justify-end">
+            <button
+              type="button"
+              onClick={handleClose}
+              className="ui-btn-primary w-full sm:w-auto"
             >
-              <FileSpreadsheet size={22} />
-            </div>
-            <div>
-              <h2 style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
-                {t('bulkUpload.modalTitle')}
-              </h2>
-              <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '2px 0 0' }}>
-                {t('bulkUpload.modalSubtitle')}
-              </p>
-            </div>
+              {t('bulkUpload.success.closeBtn')}
+            </button>
           </div>
-
-          <button
-            onClick={handleClose}
-            className="btn btn-icon btn-sm"
-            style={{
-              border: 'none',
-              backgroundColor: 'transparent',
-              color: 'var(--text-muted)',
-              cursor: 'pointer',
-              padding: '6px',
-            }}
-          >
-            <X size={20} />
-          </button>
-        </div>
-
-        {/* Modal Body */}
-        <div style={{ padding: '24px', overflowY: 'auto', flex: 1 }}>
-          {importResult ? (
-            /* ─────────────────────────────────────────────────────────── */
-            /* SUCCESS VIEW */
-            /* ─────────────────────────────────────────────────────────── */
-            <div style={{ textAlign: 'center', padding: '20px 10px' }}>
-              <div
-                style={{
-                  width: '64px',
-                  height: '64px',
-                  borderRadius: '50%',
-                  backgroundColor: '#ecfdf5',
-                  color: '#059669',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  margin: '0 auto 16px',
-                  boxShadow: '0 4px 14px rgba(5, 150, 105, 0.2)',
-                }}
-              >
-                <CheckCircle2 size={36} />
-              </div>
-
-              <h3 style={{ fontSize: '20px', fontWeight: 800, color: 'var(--text-heading)', marginBottom: '6px' }}>
-                {t('bulkUpload.success.title')}
-              </h3>
-              <p style={{ fontSize: '14px', color: 'var(--text-muted)', marginBottom: '24px' }}>
-                {t('bulkUpload.success.desc')}{' '}
-                <strong style={{ color: 'var(--text-main)' }}>{importResult.branchName}</strong>
-              </p>
-
-              {/* Summary Cards */}
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
-                  gap: '14px',
-                  marginBottom: '28px',
-                }}
-              >
-                <div
-                  style={{
-                    padding: '16px',
-                    borderRadius: '12px',
-                    backgroundColor: '#ecfdf5',
-                    border: '1px solid #a7f3d0',
-                    textAlign: 'left',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#059669', marginBottom: '6px' }}>
-                    <Users size={16} />
-                    <span style={{ fontSize: '12px', fontWeight: 700 }}>Technicians</span>
-                  </div>
-                  <div style={{ fontSize: '24px', fontWeight: 800, color: '#065f46' }}>
-                    +{importResult.imported.technicians}
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    padding: '16px',
-                    borderRadius: '12px',
-                    backgroundColor: '#eff6ff',
-                    border: '1px solid #bfdbfe',
-                    textAlign: 'left',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#2563eb', marginBottom: '6px' }}>
-                    <UserCheck size={16} />
-                    <span style={{ fontSize: '12px', fontWeight: 700 }}>Doctors</span>
-                  </div>
-                  <div style={{ fontSize: '24px', fontWeight: 800, color: '#1e40af' }}>
-                    +{importResult.imported.doctors}
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    padding: '16px',
-                    borderRadius: '12px',
-                    backgroundColor: '#fffbeb',
-                    border: '1px solid #fde68a',
-                    textAlign: 'left',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#d97706', marginBottom: '6px' }}>
-                    <Layers size={16} />
-                    <span style={{ fontSize: '12px', fontWeight: 700 }}>Process Areas</span>
-                  </div>
-                  <div style={{ fontSize: '24px', fontWeight: 800, color: '#92400e' }}>
-                    +{importResult.imported.processAreas}
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    padding: '16px',
-                    borderRadius: '12px',
-                    backgroundColor: '#f5f3ff',
-                    border: '1px solid #ddd6fe',
-                    textAlign: 'left',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#7c3aed', marginBottom: '6px' }}>
-                    <Cpu size={16} />
-                    <span style={{ fontSize: '12px', fontWeight: 700 }}>Processes</span>
-                  </div>
-                  <div style={{ fontSize: '24px', fontWeight: 800, color: '#5b21b6' }}>
-                    +{importResult.imported.processes}
-                  </div>
-                </div>
-              </div>
-
-              <button
-                onClick={handleClose}
-                className="btn btn-primary"
-                style={{
-                  padding: '10px 24px',
-                  fontSize: '14px',
-                  fontWeight: 700,
-                  borderRadius: '10px',
-                  boxShadow: 'var(--shadow-md)',
-                }}
-              >
-                {t('bulkUpload.success.closeBtn')}
-              </button>
-            </div>
-          ) : (
-            /* ─────────────────────────────────────────────────────────── */
-            /* REGULAR UPLOAD WORKFLOW */
-            /* ─────────────────────────────────────────────────────────── */
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
-              {/* Step 1: Download Template */}
-              <div
-                style={{
-                  padding: '16px 20px',
-                  borderRadius: '14px',
-                  backgroundColor: 'var(--bg-surface-hover)',
-                  border: '1px solid var(--border-color)',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  flexWrap: 'wrap',
-                  gap: '14px',
-                }}
-              >
-                <div style={{ flex: 1, minWidth: '240px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                    <span
-                      style={{
-                        fontSize: '11px',
-                        fontWeight: 800,
-                        backgroundColor: '#107C41',
-                        color: '#fff',
-                        padding: '2px 8px',
-                        borderRadius: '6px',
-                      }}
-                    >
-                      STEP 1
-                    </span>
-                    <h4 style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-heading)', margin: 0 }}>
-                      {t('bulkUpload.step1Title')}
-                    </h4>
-                  </div>
-                  <p style={{ fontSize: '12.5px', color: 'var(--text-muted)', margin: 0, lineHeight: 1.45 }}>
-                    {t('bulkUpload.step1Desc')}
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleDownloadTemplate}
-                  disabled={downloading}
-                  className="btn btn-secondary"
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    fontSize: '13px',
-                    fontWeight: 700,
-                    padding: '9px 16px',
-                    borderRadius: '10px',
-                    backgroundColor: '#ffffff',
-                    border: '1px solid #107C41',
-                    color: '#107C41',
-                    cursor: downloading ? 'not-allowed' : 'pointer',
-                    boxShadow: 'var(--shadow-sm)',
-                    flexShrink: 0,
-                  }}
-                >
-                  <Download size={16} />
-                  <span>{downloading ? 'Downloading...' : t('bulkUpload.downloadTemplateBtn')}</span>
-                </button>
-              </div>
-
-              {/* Step 2: Upload Completed File */}
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-                  <span
-                    style={{
-                      fontSize: '11px',
-                      fontWeight: 800,
-                      backgroundColor: 'var(--primary-600)',
-                      color: '#fff',
-                      padding: '2px 8px',
-                      borderRadius: '6px',
-                    }}
-                  >
-                    STEP 2
-                  </span>
-                  <h4 style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-heading)', margin: 0 }}>
-                    {t('bulkUpload.step2Title')}
-                  </h4>
-                </div>
-
-                <input
-                  type="file"
-                  ref={fileInputRef}
-                  onChange={handleFileChange}
-                  accept=".xlsx,.xls"
-                  style={{ display: 'none' }}
-                />
-
-                <div
-                  onDragOver={handleDragOver}
-                  onDragLeave={handleDragLeave}
-                  onDrop={handleDrop}
-                  onClick={() => fileInputRef.current?.click()}
-                  style={{
-                    border: `2px dashed ${
-                      isDragging
-                        ? 'var(--primary-600)'
-                        : file
-                        ? '#059669'
-                        : 'var(--border-color)'
-                    }`,
-                    backgroundColor: isDragging
-                      ? 'rgba(37, 99, 235, 0.05)'
-                      : file
-                      ? 'rgba(5, 150, 105, 0.03)'
-                      : 'var(--bg-surface)',
-                    borderRadius: '14px',
-                    padding: '24px 20px',
-                    textAlign: 'center',
-                    cursor: 'pointer',
-                    transition: 'all 0.2s ease',
-                  }}
-                >
-                  <div
-                    style={{
-                      width: '48px',
-                      height: '48px',
-                      borderRadius: '12px',
-                      backgroundColor: file ? '#ecfdf5' : 'var(--bg-surface-hover)',
-                      color: file ? '#059669' : 'var(--text-muted)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      margin: '0 auto 10px',
-                    }}
-                  >
-                    {file ? <CheckCircle2 size={24} /> : <UploadCloud size={24} />}
-                  </div>
-
-                  {file ? (
-                    <div>
-                      <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-main)', marginBottom: '4px' }}>
-                        {file.name}
-                      </div>
-                      <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px' }}>
-                        {(file.size / 1024).toFixed(1)} KB • {file.name.endsWith('.xlsx') ? 'OpenXML Spreadsheet' : 'Excel BIFF8'}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          fileInputRef.current?.click();
-                        }}
-                        style={{
-                          fontSize: '12px',
-                          color: 'var(--primary-600)',
-                          fontWeight: 700,
-                          background: 'none',
-                          border: 'none',
-                          cursor: 'pointer',
-                          textDecoration: 'underline',
-                        }}
-                      >
-                        {t('bulkUpload.changeFile')}
-                      </button>
-                    </div>
-                  ) : (
-                    <div>
-                      <div style={{ fontSize: '13.5px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '4px' }}>
-                        {t('bulkUpload.dragDropText')}
-                      </div>
-                      <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                        {t('bulkUpload.fileLimitText')}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Validation Feedback & Preview */}
-              {validating && (
-                <div
-                  style={{
-                    padding: '16px',
-                    borderRadius: '12px',
-                    backgroundColor: 'var(--bg-surface-hover)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '10px',
-                    color: 'var(--text-muted)',
-                    fontSize: '13px',
-                  }}
-                >
-                  <RefreshCw size={16} className="animate-spin" />
-                  <span>{t('bulkUpload.validating')}</span>
-                </div>
-              )}
-
-              {/* Validation Success Banner */}
-              {validationResult?.valid && (
-                <div
-                  style={{
-                    padding: '16px',
-                    borderRadius: '12px',
-                    backgroundColor: '#ecfdf5',
-                    border: '1px solid #a7f3d0',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#065f46', marginBottom: '12px' }}>
-                    <CheckCircle2 size={18} />
-                    <span style={{ fontSize: '13.5px', fontWeight: 700 }}>
-                      {t('bulkUpload.validationSuccess')}
-                    </span>
-                  </div>
-
-                  {/* Ready to Import Breakdown */}
-                  <div className="rg-4" style={{ gap: '10px' }}>
-                    <div
-                      style={{
-                        padding: '10px',
-                        backgroundColor: '#ffffff',
-                        borderRadius: '8px',
-                        border: '1px solid #d1fae5',
-                      }}
-                    >
-                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#059669' }}>
-                        {t('bulkUpload.summary.technicians')}
-                      </div>
-                      <div style={{ fontSize: '18px', fontWeight: 800, color: '#065f46' }}>
-                        {validationResult.counts.technicians}
-                      </div>
-                    </div>
-
-                    <div
-                      style={{
-                        padding: '10px',
-                        backgroundColor: '#ffffff',
-                        borderRadius: '8px',
-                        border: '1px solid #dbeafe',
-                      }}
-                    >
-                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#2563eb' }}>
-                        {t('bulkUpload.summary.doctors')}
-                      </div>
-                      <div style={{ fontSize: '18px', fontWeight: 800, color: '#1e40af' }}>
-                        {validationResult.counts.doctors}
-                      </div>
-                    </div>
-
-                    <div
-                      style={{
-                        padding: '10px',
-                        backgroundColor: '#ffffff',
-                        borderRadius: '8px',
-                        border: '1px solid #fef3c7',
-                      }}
-                    >
-                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#d97706' }}>
-                        {t('bulkUpload.summary.processAreas')}
-                      </div>
-                      <div style={{ fontSize: '18px', fontWeight: 800, color: '#92400e' }}>
-                        {validationResult.counts.processAreas}
-                      </div>
-                    </div>
-
-                    <div
-                      style={{
-                        padding: '10px',
-                        backgroundColor: '#ffffff',
-                        borderRadius: '8px',
-                        border: '1px solid #ede9fe',
-                      }}
-                    >
-                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#7c3aed' }}>
-                        {t('bulkUpload.summary.processes')}
-                      </div>
-                      <div style={{ fontSize: '18px', fontWeight: 800, color: '#5b21b6' }}>
-                        {validationResult.counts.processes}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Validation Errors Table */}
-              {validationResult && !validationResult.valid && (
-                <div
-                  style={{
-                    borderRadius: '14px',
-                    border: '1px solid #fecaca',
-                    backgroundColor: '#fff1f2',
-                    padding: '16px',
-                  }}
-                >
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      marginBottom: '10px',
-                      flexWrap: 'wrap',
-                      gap: '10px',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#991b1b' }}>
-                      <AlertTriangle size={18} />
-                      <span style={{ fontSize: '14px', fontWeight: 800 }}>
-                        {t('bulkUpload.validationErrorsTitle', { count: validationResult.errors.length })}
-                      </span>
-                    </div>
-
-                    {/* Sheet Filter Tabs */}
-                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                      {['ALL', 'Technician', 'Doctor', 'Process Area', 'Process'].map((sheet) => {
-                        const count =
-                          sheet === 'ALL'
-                            ? validationResult.errors.length
-                            : validationResult.errors.filter((e) => e.sheet === sheet).length;
-                        if (sheet !== 'ALL' && count === 0) return null;
-
-                        return (
-                          <button
-                            key={sheet}
-                            type="button"
-                            onClick={() => setSelectedSheetFilter(sheet)}
-                            style={{
-                              padding: '3px 8px',
-                              fontSize: '11px',
-                              fontWeight: 700,
-                              borderRadius: '6px',
-                              border:
-                                selectedSheetFilter === sheet
-                                  ? '1px solid #991b1b'
-                                  : '1px solid #fecaca',
-                              backgroundColor:
-                                selectedSheetFilter === sheet ? '#991b1b' : '#ffffff',
-                              color: selectedSheetFilter === sheet ? '#ffffff' : '#991b1b',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            {sheet} ({count})
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <p style={{ fontSize: '12px', color: '#7f1d1d', margin: '0 0 12px' }}>
-                    {t('bulkUpload.validationErrorsDesc')}
-                  </p>
-
-                  {/* Errors Table */}
-                  <div
-                    style={{
-                      maxHeight: '220px',
-                      overflowY: 'auto',
-                      backgroundColor: '#ffffff',
-                      borderRadius: '10px',
-                      border: '1px solid #fecaca',
-                    }}
-                  >
-                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
-                      <thead>
-                        <tr style={{ backgroundColor: '#fff5f5', borderBottom: '1px solid #fee2e2' }}>
-                          <th style={{ padding: '8px 12px', textAlign: 'left', fontWeight: 700, color: '#991b1b' }}>
-                            {t('bulkUpload.table.sheet')}
-                          </th>
-                          <th style={{ padding: '8px 12px', textAlign: 'center', fontWeight: 700, color: '#991b1b', width: '60px' }}>
-                            {t('bulkUpload.table.row')}
-                          </th>
-                          <th style={{ padding: '8px 12px', textAlign: 'left', fontWeight: 700, color: '#991b1b' }}>
-                            {t('bulkUpload.table.column')}
-                          </th>
-                          <th style={{ padding: '8px 12px', textAlign: 'left', fontWeight: 700, color: '#991b1b' }}>
-                            {t('bulkUpload.table.issue')}
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {filteredErrors.map((err, idx) => {
-                          const badge = getSheetBadgeColor(err.sheet);
-                          return (
-                            <tr
-                              key={idx}
-                              style={{
-                                borderBottom: idx < filteredErrors.length - 1 ? '1px solid #fee2e2' : 'none',
-                              }}
-                            >
-                              <td style={{ padding: '8px 12px' }}>
-                                <span
-                                  style={{
-                                    display: 'inline-block',
-                                    padding: '2px 8px',
-                                    borderRadius: '5px',
-                                    fontSize: '11px',
-                                    fontWeight: 700,
-                                    backgroundColor: badge.bg,
-                                    color: badge.text,
-                                    border: `1px solid ${badge.border}`,
-                                  }}
-                                >
-                                  {err.sheet}
-                                </span>
-                              </td>
-                              <td style={{ padding: '8px 12px', textAlign: 'center', fontWeight: 700, color: '#7f1d1d' }}>
-                                #{err.row}
-                              </td>
-                              <td style={{ padding: '8px 12px', fontWeight: 600, color: 'var(--text-main)' }}>
-                                {err.column}
-                                {err.value && (
-                                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', marginLeft: '4px' }}>
-                                    ("{err.value}")
-                                  </span>
-                                )}
-                              </td>
-                              <td style={{ padding: '8px 12px', color: '#991b1b' }}>
-                                {err.message}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Modal Footer */}
-        {!importResult && (
-          <div
-            style={{
-              padding: '16px 24px',
-              borderTop: '1px solid var(--border-color)',
-              backgroundColor: 'var(--bg-surface)',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-            }}
-          >
+        ) : (
+          <div className="flex flex-col-reverse sm:flex-row w-full items-stretch sm:items-center justify-between gap-2.5">
             <button
               type="button"
               onClick={handleClose}
               disabled={importing || validating}
-              className="btn btn-secondary"
-              style={{
-                fontSize: '13px',
-                fontWeight: 600,
-                padding: '9px 18px',
-                borderRadius: '9px',
-              }}
+              className="ui-btn-secondary w-full sm:w-auto"
             >
-              Cancel
+              {t('common.cancel', 'Cancel')}
             </button>
 
-            <div style={{ display: 'flex', gap: '10px' }}>
+            <div className="flex flex-col sm:flex-row gap-2.5 w-full sm:w-auto">
               {validationResult && !validationResult.valid && (
                 <button
                   type="button"
                   onClick={() => runValidation()}
                   disabled={validating || !file}
-                  className="btn btn-secondary"
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    fontSize: '13px',
-                    fontWeight: 700,
-                    padding: '9px 18px',
-                    borderRadius: '9px',
-                  }}
+                  className="ui-btn-secondary w-full sm:w-auto"
                 >
                   <RefreshCw size={14} className={validating ? 'animate-spin' : ''} />
-                  <span>Re-Validate</span>
+                  <span>{t('bulkUpload.revalidateBtn')}</span>
                 </button>
               )}
 
               <button
                 type="button"
                 onClick={handleImport}
-                disabled={!file || validating || importing || (validationResult !== null && !validationResult.valid)}
-                className="btn btn-primary"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  fontSize: '13px',
-                  fontWeight: 700,
-                  padding: '9px 22px',
-                  borderRadius: '9px',
-                  boxShadow: 'var(--shadow-sm)',
-                  opacity:
-                    !file || validating || importing || (validationResult !== null && !validationResult.valid)
-                      ? 0.6
-                      : 1,
-                  cursor:
-                    !file || validating || importing || (validationResult !== null && !validationResult.valid)
-                      ? 'not-allowed'
-                      : 'pointer',
-                }}
+                disabled={
+                  !file ||
+                  validating ||
+                  importing ||
+                  (validationResult !== null && !validationResult.valid)
+                }
+                className="ui-btn-primary w-full sm:w-auto"
               >
                 {importing ? (
                   <>
@@ -984,8 +335,318 @@ export const LabBulkUploadModal: React.FC<LabBulkUploadModalProps> = ({
               </button>
             </div>
           </div>
-        )}
-      </div>
-    </div>
+        )
+      }
+    >
+      {importResult ? (
+        <div className="py-5 px-2 text-center flex flex-col items-center">
+          <div className="w-16 h-16 rounded-full bg-emerald-500/12 border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mb-4">
+            <CheckCircle2 size={34} />
+          </div>
+
+          <h3 className="text-[20px] font-extrabold text-slate-900 dark:text-slate-100 mb-1.5">
+            {t('bulkUpload.success.title')}
+          </h3>
+          <p className="text-[13.5px] text-slate-500 dark:text-slate-400 mb-6">
+            {t('bulkUpload.success.desc')}{' '}
+            <strong className="text-slate-800 dark:text-slate-200">{importResult.branchName}</strong>
+          </p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 w-full text-left">
+            <KpiStatCard
+              label={t('bulkUpload.summary.technicians')}
+              value={`+${importResult.imported.technicians}`}
+              icon={<Users size={18} />}
+              variant="emerald"
+            />
+            <KpiStatCard
+              label={t('bulkUpload.summary.doctors')}
+              value={`+${importResult.imported.doctors}`}
+              icon={<UserCheck size={18} />}
+              variant="blue"
+            />
+            <KpiStatCard
+              label={t('bulkUpload.summary.processAreas')}
+              value={`+${importResult.imported.processAreas}`}
+              icon={<Layers size={18} />}
+              variant="amber"
+            />
+            <KpiStatCard
+              label={t('bulkUpload.summary.processes')}
+              value={`+${importResult.imported.processes}`}
+              icon={<Cpu size={18} />}
+              variant="violet"
+            />
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-5">
+          {/* Step 1: Download Template */}
+          <div className="p-4 sm:p-5 rounded-2xl bg-slate-50/70 dark:bg-[#0C1324] border border-slate-200 dark:border-[#1E2A42] flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-2 mb-1">
+                <StageBadge variant="emerald" size="sm">
+                  {t('bulkUpload.step1Tag')}
+                </StageBadge>
+                <h4 className="text-[14px] font-bold text-slate-900 dark:text-slate-100 m-0">
+                  {t('bulkUpload.step1Title')}
+                </h4>
+              </div>
+              <p className="text-[12.5px] text-slate-500 dark:text-slate-400 m-0 leading-relaxed">
+                {t('bulkUpload.step1Desc')}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleDownloadTemplate}
+              disabled={downloading}
+              className="ui-btn-secondary !border-emerald-600/40 !text-emerald-700 dark:!text-emerald-400 hover:!bg-emerald-500/10 w-full sm:w-auto shrink-0"
+            >
+              <Download size={15} />
+              <span>{downloading ? t('bulkUpload.downloading') : t('bulkUpload.downloadTemplateBtn')}</span>
+            </button>
+          </div>
+
+          {/* Step 2: Upload Completed File */}
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-center gap-2">
+              <StageBadge variant="blue" size="sm">
+                {t('bulkUpload.step2Tag')}
+              </StageBadge>
+              <h4 className="text-[14px] font-bold text-slate-900 dark:text-slate-100 m-0">
+                {t('bulkUpload.step2Title')}
+              </h4>
+            </div>
+
+            <input
+              type="file"
+              ref={fileInputRef}
+              onChange={handleFileChange}
+              accept=".xlsx,.xls"
+              className="hidden"
+            />
+
+            <div
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
+              onDrop={handleDrop}
+              onClick={() => fileInputRef.current?.click()}
+              className={`rounded-2xl border-2 border-dashed px-5 py-6 text-center cursor-pointer transition-all ${
+                isDragging
+                  ? 'border-blue-500 bg-blue-500/8'
+                  : file
+                    ? 'border-emerald-500/60 bg-emerald-500/5'
+                    : 'border-slate-300 dark:border-[#1E2A42] bg-slate-50/50 dark:bg-[#0C1324] hover:border-blue-400'
+              }`}
+            >
+              <div
+                className={`w-12 h-12 rounded-xl mx-auto mb-2.5 flex items-center justify-center ${
+                  file
+                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                    : 'bg-slate-200/70 dark:bg-[#131B2E] text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                {file ? <CheckCircle2 size={24} /> : <UploadCloud size={24} />}
+              </div>
+
+              {file ? (
+                <div>
+                  <div className="text-[14px] font-bold text-slate-900 dark:text-slate-100 mb-1">
+                    {file.name}
+                  </div>
+                  <div className="text-[12px] text-slate-500 dark:text-slate-400 mb-2">
+                    {(file.size / 1024).toFixed(1)} KB •{' '}
+                    {file.name.endsWith('.xlsx') ? 'OpenXML Spreadsheet' : 'Excel BIFF8'}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      fileInputRef.current?.click();
+                    }}
+                    className="text-[12.5px] font-bold text-blue-600 dark:text-blue-400 underline bg-transparent border-0 cursor-pointer"
+                  >
+                    {t('bulkUpload.changeFile')}
+                  </button>
+                </div>
+              ) : (
+                <div>
+                  <div className="text-[13.5px] font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                    {t('bulkUpload.dragDropText')}
+                  </div>
+                  <div className="text-[12px] text-slate-500 dark:text-slate-400">
+                    {t('bulkUpload.fileLimitText')}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Validating Spinner */}
+          {validating && (
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#0C1324] border border-slate-200 dark:border-[#1E2A42] flex items-center justify-center gap-2.5 text-slate-500 dark:text-slate-400 text-[13px]">
+              <RefreshCw size={16} className="animate-spin text-blue-600 dark:text-blue-400" />
+              <span>{t('bulkUpload.validating')}</span>
+            </div>
+          )}
+
+          {/* Validation Success Breakdown */}
+          {validationResult?.valid && (
+            <div className="p-4 rounded-2xl bg-emerald-500/8 border border-emerald-500/30 flex flex-col gap-3">
+              <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-300">
+                <CheckCircle2 size={18} />
+                <span className="text-[13.5px] font-bold">{t('bulkUpload.validationSuccess')}</span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <KpiStatCard
+                  label={t('bulkUpload.summary.technicians')}
+                  value={validationResult.counts.technicians}
+                  icon={<Users size={16} />}
+                  variant="emerald"
+                />
+                <KpiStatCard
+                  label={t('bulkUpload.summary.doctors')}
+                  value={validationResult.counts.doctors}
+                  icon={<UserCheck size={16} />}
+                  variant="blue"
+                />
+                <KpiStatCard
+                  label={t('bulkUpload.summary.processAreas')}
+                  value={validationResult.counts.processAreas}
+                  icon={<Layers size={16} />}
+                  variant="amber"
+                />
+                <KpiStatCard
+                  label={t('bulkUpload.summary.processes')}
+                  value={validationResult.counts.processes}
+                  icon={<Cpu size={16} />}
+                  variant="violet"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Validation Errors Table (Paginated per Rule 11) */}
+          {validationResult && !validationResult.valid && (
+            <div className="rounded-2xl border border-rose-500/30 bg-rose-500/5 p-4 flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2 text-rose-700 dark:text-rose-300">
+                  <AlertTriangle size={18} />
+                  <span className="text-[14px] font-extrabold">
+                    {t('bulkUpload.validationErrorsTitle', { count: validationResult.errors.length })}
+                  </span>
+                </div>
+
+                {/* Sheet Filter Pills */}
+                <div className="flex flex-wrap gap-1.5">
+                  {['ALL', 'Technician', 'Doctor', 'Process Area', 'Process'].map((sheet) => {
+                    const count =
+                      sheet === 'ALL'
+                        ? validationResult.errors.length
+                        : validationResult.errors.filter((e) => e.sheet === sheet).length;
+                    if (sheet !== 'ALL' && count === 0) return null;
+                    const active = selectedSheetFilter === sheet;
+
+                    return (
+                      <button
+                        key={sheet}
+                        type="button"
+                        onClick={() => setSelectedSheetFilter(sheet)}
+                        className={`px-2.5 py-1 text-[11px] font-bold rounded-lg border transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-rose-600 text-white border-rose-600'
+                            : 'bg-white dark:bg-[#0C1324] text-rose-700 dark:text-rose-300 border-rose-300/60 dark:border-rose-500/30 hover:bg-rose-500/10'
+                        }`}
+                      >
+                        {sheet} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <p className="text-[12px] text-rose-700 dark:text-rose-300 m-0">
+                {t('bulkUpload.validationErrorsDesc')}
+              </p>
+
+              <DataTableShell
+                pagination={{
+                  currentPage: errorPage,
+                  totalPages: errorTotalPages,
+                  totalItems: filteredErrors.length,
+                  pageSize: errorPageSize,
+                  pageSizeOptions: [10, 25, 50, 100],
+                  onPageChange: setErrorPage,
+                  onPageSizeChange: (sz) => {
+                    setErrorPageSize(sz);
+                    setErrorPage(1);
+                  },
+                }}
+                mobileCards={
+                  <div className="flex flex-col gap-2">
+                    {paginatedErrors.map((err, idx) => (
+                      <div
+                        key={idx}
+                        className="rounded-xl border border-rose-200 dark:border-rose-500/30 bg-white dark:bg-[#0C1324] p-3 flex flex-col gap-1.5 text-[12px]"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <StageBadge variant={SHEET_VARIANT[err.sheet] || 'slate'} size="sm">
+                            {err.sheet}
+                          </StageBadge>
+                          <span className="font-mono font-bold text-rose-600 dark:text-rose-400">
+                            #{err.row}
+                          </span>
+                        </div>
+                        <div className="font-semibold text-slate-800 dark:text-slate-100">
+                          {err.column}{' '}
+                          {err.value && (
+                            <span className="text-[11px] text-slate-400">("{err.value}")</span>
+                          )}
+                        </div>
+                        <div className="text-rose-600 dark:text-rose-400">{err.message}</div>
+                      </div>
+                    ))}
+                  </div>
+                }
+              >
+                <table className="ui-data-table w-full text-[12.5px]">
+                  <thead>
+                    <tr>
+                      <th className="text-left">{t('bulkUpload.table.sheet')}</th>
+                      <th className="text-center w-[70px]">{t('bulkUpload.table.row')}</th>
+                      <th className="text-left">{t('bulkUpload.table.column')}</th>
+                      <th className="text-left">{t('bulkUpload.table.issue')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {paginatedErrors.map((err, idx) => (
+                      <tr key={idx}>
+                        <td>
+                          <StageBadge variant={SHEET_VARIANT[err.sheet] || 'slate'} size="sm">
+                            {err.sheet}
+                          </StageBadge>
+                        </td>
+                        <td className="text-center font-mono font-bold text-rose-600 dark:text-rose-400">
+                          #{err.row}
+                        </td>
+                        <td className="font-semibold text-slate-800 dark:text-slate-100">
+                          {err.column}
+                          {err.value && (
+                            <span className="text-[11px] text-slate-400 ml-1">("{err.value}")</span>
+                          )}
+                        </td>
+                        <td className="text-rose-600 dark:text-rose-400">{err.message}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </DataTableShell>
+            </div>
+          )}
+        </div>
+      )}
+    </ModalShell>
   );
 };

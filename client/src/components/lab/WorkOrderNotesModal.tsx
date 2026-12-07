@@ -1,11 +1,21 @@
 import React, { useState, useEffect } from 'react';
-import { X, Send, MessageSquare, Clock, User, Loader2, Pencil, Trash2, CheckCircle2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useToast } from '../../core/context/ToastContext';
 import { useAuth } from '../../core/context/AuthContext';
 import { Tooltip } from '../common/Tooltip';
-import { workOrderService, WorkOrderListItem, WorkOrderNoteItem } from '../../services/workOrderService';
+import { DeleteConfirmationModal } from '../common/DeleteConfirmationModal';
+import {
+  workOrderService,
+  WorkOrderListItem,
+  WorkOrderNoteItem,
+} from '../../services/workOrderService';
 import { formatDateTime } from '../../core/utils/dateUtils';
+import {
+  ModalShell,
+  StageBadge,
+  EmptyState,
+  AppIcon,
+} from '../ui';
 
 interface WorkOrderNotesModalProps {
   workOrder: WorkOrderListItem | null;
@@ -62,7 +72,10 @@ export const WorkOrderNotesModal: React.FC<WorkOrderNotesModalProps> = ({
       onNoteAdded();
     } catch (err: any) {
       console.error('Failed to add note', err);
-      toast.error(err?.response?.data?.message || t('workOrders.notesModal.addFailed', 'Failed to add note'));
+      toast.error(
+        err?.response?.data?.message ||
+          t('workOrders.notesModal.addFailed', 'Failed to add note'),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -86,7 +99,7 @@ export const WorkOrderNotesModal: React.FC<WorkOrderNotesModalProps> = ({
     try {
       const updated = await workOrderService.updateNote(workOrder.id, noteId, text);
       setLocalNotes((prev) =>
-        prev.map((n) => (n.id === noteId ? { ...n, note: updated.note } : n))
+        prev.map((n) => (n.id === noteId ? { ...n, note: updated.note } : n)),
       );
       setEditingNoteId(null);
       setEditingNoteText('');
@@ -94,7 +107,10 @@ export const WorkOrderNotesModal: React.FC<WorkOrderNotesModalProps> = ({
       onNoteAdded();
     } catch (err: any) {
       console.error('Failed to update note', err);
-      toast.error(err?.response?.data?.message || t('workOrders.editModal.updateNoteFailed', 'Failed to update note.'));
+      toast.error(
+        err?.response?.data?.message ||
+          t('workOrders.editModal.updateNoteFailed', 'Failed to update note.'),
+      );
     } finally {
       setSavingNoteId(null);
     }
@@ -111,406 +127,185 @@ export const WorkOrderNotesModal: React.FC<WorkOrderNotesModalProps> = ({
       onNoteAdded();
     } catch (err: any) {
       console.error('Failed to delete note', err);
-      toast.error(err?.response?.data?.message || t('workOrders.editModal.deleteNoteFailed', 'Failed to delete note.'));
+      toast.error(
+        err?.response?.data?.message ||
+          t('workOrders.editModal.deleteNoteFailed', 'Failed to delete note.'),
+      );
     } finally {
       setDeletingNote(false);
     }
   };
 
   return (
-    <div className="modal-overlay" style={{ zIndex: 1060 }}>
-      <div
-        className="modal-content"
-        style={{
-          maxWidth: '560px',
-          width: '95%',
-          maxHeight: '85vh',
-          display: 'flex',
-          flexDirection: 'column',
-          padding: 0,
-          borderRadius: '16px',
-          overflow: 'hidden',
-        }}
+    <>
+      <ModalShell
+        isOpen={isOpen}
+        onClose={onClose}
+        title={t('workOrders.notesModal.title', 'Notes & History')}
+        subtitle={`${t('workOrders.folio', 'Folio')}: ${workOrder.folioNumber}${
+          workOrder.patient ? ` · ${workOrder.patient}` : ''
+        }`}
+        icon="speaker_notes"
+        iconVariant="blue"
+        size="md"
+        zIndex={1060}
+        headerBadge={
+          <StageBadge variant="blue" size="sm" mono>
+            {notesList.length}
+          </StageBadge>
+        }
+        bodyClassName="space-y-3 min-h-[220px] max-h-[420px] bento-thin-scroll"
+        footer={
+          <form onSubmit={handleAddNote} className="w-full flex items-center gap-2">
+            <input
+              type="text"
+              className="ui-input flex-1"
+              placeholder={t(
+                'workOrders.notesModal.inputPlaceholder',
+                'Write a note or update for this order...',
+              )}
+              value={newNote}
+              onChange={(e) => setNewNote(e.target.value)}
+              disabled={submitting}
+            />
+            <button
+              type="submit"
+              className="ui-btn-primary shrink-0"
+              disabled={submitting || !newNote.trim()}
+            >
+              {submitting ? (
+                <AppIcon name="progress_activity" size="md" className="animate-spin" />
+              ) : (
+                <>
+                  <AppIcon name="send" size="md" />
+                  <span>{t('common.add', 'Add')}</span>
+                </>
+              )}
+            </button>
+          </form>
+        }
       >
-        {/* Header */}
-        <div
-          className="modal-header"
-          style={{
-            padding: '18px 24px',
-            borderBottom: '1px solid var(--border-color)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div
-              style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: '10px',
-                backgroundColor: 'rgba(37, 99, 235, 0.12)',
-                color: 'var(--primary-600)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <MessageSquare size={18} />
-            </div>
-            <div>
-              <h3 style={{ fontSize: '16px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
-                {t('workOrders.notesModal.title', 'Notes & History')}
-              </h3>
-              <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '2px 0 0' }}>
-                {t('workOrders.folio', 'Folio')}:{' '}
-                <strong style={{ color: 'var(--text-heading)' }}>{workOrder.folioNumber}</strong>
-                {workOrder.patient && ` • ${workOrder.patient}`}
-              </p>
-            </div>
-          </div>
+        {notesList.length === 0 ? (
+          <EmptyState
+            icon="speaker_notes_off"
+            title={t('workOrders.notesModal.empty', 'No notes recorded yet for this work order.')}
+          />
+        ) : (
+          notesList.map((item) => {
+            const isAuthor =
+              item.userId === user?.id || (item.user && item.user.id === user?.id);
+            const canEditOrDelete = isAdmin || isAuthor;
+            const isEditing = editingNoteId === item.id;
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="btn-icon"
-            style={{
-              width: '32px',
-              height: '32px',
-              borderRadius: '8px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: 'var(--text-muted)',
-              border: 'none',
-              background: 'transparent',
-              cursor: 'pointer',
-            }}
-          >
-            <X size={18} />
-          </button>
-        </div>
-
-        {/* Scrollable Notes List */}
-        <div
-          style={{
-            flex: 1,
-            overflowY: 'auto',
-            padding: '20px 24px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '12px',
-            minHeight: '200px',
-            maxHeight: '400px',
-          }}
-        >
-          {notesList.length === 0 ? (
-            <div
-              style={{
-                padding: '32px 16px',
-                textAlign: 'center',
-                color: 'var(--text-muted)',
-              }}
-            >
-              <MessageSquare size={32} style={{ opacity: 0.4, marginBottom: '8px' }} />
-              <p style={{ fontSize: '13px', margin: 0 }}>
-                {t('workOrders.notesModal.empty', 'No notes recorded yet for this work order.')}
-              </p>
-            </div>
-          ) : (
-            notesList.map((item) => {
-              const isAuthor = item.userId === user?.id || (item.user && item.user.id === user?.id);
-              const canEditOrDelete = isAdmin || isAuthor;
-              const isEditing = editingNoteId === item.id;
-
-              return (
-                <div
-                  key={item.id}
-                  style={{
-                    padding: '12px 16px',
-                    borderRadius: '10px',
-                    backgroundColor: 'var(--bg-surface)',
-                    border: '1px solid var(--border-color)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '6px',
-                  }}
-                >
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      fontSize: '12px',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                      <User size={13} style={{ color: 'var(--primary-600)' }} />
-                      <span>{item.user?.name || t('common.user', 'User')}</span>
-                      {isAuthor && (
-                        <span
-                          style={{
-                            fontSize: '10px',
-                            fontWeight: 700,
-                            padding: '1px 5px',
-                            borderRadius: '4px',
-                            backgroundColor: 'rgba(37, 99, 235, 0.1)',
-                            color: 'var(--primary-600)',
-                          }}
-                        >
-                          {t('common.you', 'You')}
-                        </span>
-                      )}
-                    </div>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--text-muted)', fontSize: '11px' }}>
-                        <Clock size={11} />
-                        <span>{formatDateTime(item.createdAt)}</span>
-                      </div>
-
-                      {/* Role-based Edit & Delete (Admin can edit/delete all; Technician only own notes) */}
-                      {canEditOrDelete && !isEditing && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
-                          <Tooltip content={t('common.edit', 'Edit')}>
-                            <button
-                              type="button"
-                              className="btn-icon"
-                              onClick={() => handleStartEditNote(item)}
-                              style={{
-                                width: '24px',
-                                height: '24px',
-                                borderRadius: '4px',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                color: 'var(--text-muted)',
-                                backgroundColor: 'transparent',
-                                border: 'none',
-                                cursor: 'pointer',
-                              }}
-                              onMouseEnter={(e) => {
-                                e.currentTarget.style.color = 'var(--primary-600)';
-                                e.currentTarget.style.backgroundColor = 'rgba(37, 99, 235, 0.08)';
-                              }}
-                              onMouseLeave={(e) => {
-                                e.currentTarget.style.color = 'var(--text-muted)';
-                                e.currentTarget.style.backgroundColor = 'transparent';
-                              }}
-                            >
-                              <Pencil size={12} />
-                            </button>
-                          </Tooltip>
-
-                          <Tooltip content={t('common.delete', 'Delete')}>
-                            <button
-                              type="button"
-                              className="btn-icon"
-                              onClick={() => setNoteToDelete(item)}
-                              style={{
-                                width: '24px',
-                                height: '24px',
-                                borderRadius: '4px',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                color: 'var(--rose-500)',
-                                backgroundColor: 'transparent',
-                                border: 'none',
-                                cursor: 'pointer',
-                              }}
-                              onMouseEnter={(e) => {
-                                e.currentTarget.style.backgroundColor = 'rgba(239, 68, 68, 0.08)';
-                              }}
-                              onMouseLeave={(e) => {
-                                e.currentTarget.style.backgroundColor = 'transparent';
-                              }}
-                            >
-                              <Trash2 size={12} />
-                            </button>
-                          </Tooltip>
-                        </div>
-                      )}
-                    </div>
+            return (
+              <div
+                key={item.id}
+                className="p-3.5 rounded-md bg-slate-well border border-hairline-border flex flex-col gap-2"
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5 font-body text-label-md font-bold text-light-on-surface">
+                    <AppIcon name="person" size="sm" className="text-light-primary" />
+                    <span>{item.user?.name || t('common.user', 'User')}</span>
+                    {isAuthor && (
+                      <StageBadge variant="blue" size="sm">
+                        {t('common.you', 'You')}
+                      </StageBadge>
+                    )}
                   </div>
 
-                  {isEditing ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px' }}>
-                      <textarea
-                        rows={2}
-                        className="form-input"
-                        value={editingNoteText}
-                        onChange={(e) => setEditingNoteText(e.target.value)}
-                        disabled={savingNoteId === item.id}
-                        style={{ fontSize: '12px', resize: 'vertical' }}
-                        autoFocus
-                      />
-                      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '6px' }}>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={handleCancelEditNote}
-                          disabled={savingNoteId === item.id}
-                          style={{ padding: '4px 8px', fontSize: '11px' }}
-                        >
-                          <X size={12} />
-                          <span>{t('common.cancel', 'Cancel')}</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-primary btn-sm"
-                          onClick={() => handleSaveEditNote(item.id)}
-                          disabled={savingNoteId === item.id || !editingNoteText.trim()}
-                          style={{ padding: '4px 10px', fontSize: '11px', fontWeight: 700 }}
-                        >
-                          {savingNoteId === item.id ? (
-                            <Loader2 size={12} className="spinner" />
-                          ) : (
-                            <CheckCircle2 size={12} />
-                          )}
-                          <span>{t('common.save', 'Save')}</span>
-                        </button>
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1 font-mono text-label-sm text-light-on-surface-variant tabular-nums">
+                      <AppIcon name="schedule" size="sm" />
+                      <span>{formatDateTime(item.createdAt)}</span>
+                    </span>
+
+                    {canEditOrDelete && !isEditing && (
+                      <div className="flex items-center gap-1">
+                        <Tooltip content={t('common.edit', 'Edit')}>
+                          <button
+                            type="button"
+                            onClick={() => handleStartEditNote(item)}
+                            className="ui-action-well-blue min-h-[28px] min-w-[28px]"
+                            aria-label={t('common.edit', 'Edit')}
+                          >
+                            <AppIcon name="edit" size="sm" />
+                          </button>
+                        </Tooltip>
+
+                        <Tooltip content={t('common.delete', 'Delete')}>
+                          <button
+                            type="button"
+                            onClick={() => setNoteToDelete(item)}
+                            className="ui-action-well-rose min-h-[28px] min-w-[28px]"
+                            aria-label={t('common.delete', 'Delete')}
+                          >
+                            <AppIcon name="delete" size="sm" />
+                          </button>
+                        </Tooltip>
                       </div>
-                    </div>
-                  ) : (
-                    <p
-                      style={{
-                        fontSize: '13px',
-                        color: 'var(--text-main)',
-                        margin: 0,
-                        lineHeight: 1.5,
-                        whiteSpace: 'pre-wrap',
-                      }}
-                    >
-                      {item.note}
-                    </p>
-                  )}
+                    )}
+                  </div>
                 </div>
-              );
-            })
-          )}
-        </div>
 
-        {/* Add Note Form */}
-        <form
-          onSubmit={handleAddNote}
-          style={{
-            padding: '14px 20px',
-            borderTop: '1px solid var(--border-color)',
-            backgroundColor: 'var(--bg-card)',
-            display: 'flex',
-            gap: '8px',
-            alignItems: 'center',
-          }}
-        >
-          <input
-            type="text"
-            className="form-input"
-            placeholder={t('workOrders.notesModal.inputPlaceholder', 'Write a note or update for this order...')}
-            value={newNote}
-            onChange={(e) => setNewNote(e.target.value)}
-            disabled={submitting}
-            style={{ flex: 1 }}
-          />
-          <button
-            type="submit"
-            className="btn btn-primary"
-            disabled={submitting || !newNote.trim()}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '0 16px',
-              height: '38px',
-              fontWeight: 700,
-              flexShrink: 0,
-            }}
-          >
-            {submitting ? (
-              <Loader2 size={15} className="spinner" />
-            ) : (
-              <>
-                <Send size={14} />
-                <span>{t('common.add', 'Add')}</span>
-              </>
-            )}
-          </button>
-        </form>
-      </div>
+                {isEditing ? (
+                  <div className="flex flex-col gap-2 mt-1">
+                    <textarea
+                      rows={2}
+                      className="ui-textarea text-body-sm resize-y"
+                      value={editingNoteText}
+                      onChange={(e) => setEditingNoteText(e.target.value)}
+                      disabled={savingNoteId === item.id}
+                      autoFocus
+                    />
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        className="ui-btn-secondary min-h-[34px] px-3 py-1 text-label-md"
+                        onClick={handleCancelEditNote}
+                        disabled={savingNoteId === item.id}
+                      >
+                        <AppIcon name="close" size="sm" />
+                        <span>{t('common.cancel', 'Cancel')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="ui-btn-primary min-h-[34px] px-3 py-1 text-label-md"
+                        onClick={() => handleSaveEditNote(item.id)}
+                        disabled={savingNoteId === item.id || !editingNoteText.trim()}
+                      >
+                        <AppIcon
+                          name={savingNoteId === item.id ? 'progress_activity' : 'check'}
+                          size="sm"
+                          className={savingNoteId === item.id ? 'animate-spin' : ''}
+                        />
+                        <span>{t('common.save', 'Save')}</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="font-body text-body-sm text-light-on-surface m-0 leading-relaxed whitespace-pre-wrap">
+                    {item.note}
+                  </p>
+                )}
+              </div>
+            );
+          })
+        )}
+      </ModalShell>
 
-      {/* Sleek Delete Note Confirmation Modal */}
-      {noteToDelete && (
-        <div
-          className="modal-overlay"
-          style={{
-            zIndex: 1100,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: 'rgba(0, 0, 0, 0.55)',
-            backdropFilter: 'blur(3px)',
-          }}
-        >
-          <div
-            className="modal-content"
-            style={{
-              maxWidth: '400px',
-              width: '90%',
-              padding: '24px',
-              borderRadius: '16px',
-              backgroundColor: 'var(--bg-card)',
-              border: '1px solid var(--border-color)',
-              textAlign: 'center',
-            }}
-          >
-            <div
-              style={{
-                width: '48px',
-                height: '48px',
-                borderRadius: '12px',
-                backgroundColor: 'rgba(239, 68, 68, 0.12)',
-                color: 'var(--rose-500)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginBottom: '14px',
-              }}
-            >
-              <Trash2 size={22} />
-            </div>
-            <h3 style={{ fontSize: '16px', fontWeight: 800, color: 'var(--text-heading)', margin: '0 0 6px' }}>
-              {t('workOrders.editModal.deleteNoteConfirmTitle', 'Delete Note')}
-            </h3>
-            <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '0 0 20px', lineHeight: 1.5 }}>
-              {t(
-                'workOrders.editModal.deleteNoteConfirmMsg',
-                'Are you sure you want to delete this note? This action cannot be undone.'
-              )}
-            </p>
-            <div style={{ display: 'flex', justifyContent: 'center', gap: '10px' }}>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setNoteToDelete(null)}
-                disabled={deletingNote}
-                style={{ fontWeight: 600 }}
-              >
-                {t('common.cancel', 'Cancel')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={handleConfirmDeleteNote}
-                disabled={deletingNote}
-                style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-              >
-                {deletingNote ? <Loader2 size={14} className="spinner" /> : <Trash2 size={14} />}
-                <span>{t('common.delete', 'Delete')}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+      <DeleteConfirmationModal
+        isOpen={Boolean(noteToDelete)}
+        onClose={() => !deletingNote && setNoteToDelete(null)}
+        onConfirm={handleConfirmDeleteNote}
+        title={t('workOrders.editModal.deleteNoteConfirmTitle', 'Delete Note')}
+        message={t(
+          'workOrders.editModal.deleteNoteConfirmMsg',
+          'Are you sure you want to delete this note? This action cannot be undone.',
+        )}
+        confirmText={t('common.delete', 'Delete')}
+        loading={deletingNote}
+        zIndex={1120}
+      />
+    </>
   );
 };

@@ -1,34 +1,23 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import {
-  MessageSquare,
-  Users,
-  Send,
-  Loader2,
-  ChevronDown,
-  ChevronUp,
-  Image as ImageIcon,
-  X,
-  HardDrive,
-  ZoomIn,
-  ZoomOut,
-  Download,
-  AlertCircle,
-  Maximize2,
-  UploadCloud,
-} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../core/context/AuthContext';
 import { useNotifications } from '../../core/context/NotificationContext';
 import { formatTime } from '../../core/utils/dateUtils';
 import {
   workOrderService,
-  WorkOrderChatData,
   WorkOrderChatParticipant,
   WorkOrderChatMessageItem,
   WorkOrderChatAttachment,
   TenantStorageUsage,
   WorkOrderListItem,
 } from '../../services/workOrderService';
+import {
+  StageBadge,
+  IconWell,
+  AlertBanner,
+  EmptyState,
+  AppIcon,
+} from '../ui';
 
 interface WorkOrderChatTabProps {
   workOrderId: string;
@@ -46,19 +35,18 @@ interface QueuedImage {
   error?: string;
 }
 
-// Deterministic color palette for avatar pills
-const AVATAR_COLORS = [
-  { bg: '#3b82f6', text: '#ffffff' }, // Blue
-  { bg: '#0284c7', text: '#ffffff' }, // Sky
-  { bg: '#10b981', text: '#ffffff' }, // Emerald
-  { bg: '#f59e0b', text: '#ffffff' }, // Amber
-  { bg: '#8b5cf6', text: '#ffffff' }, // Violet
-  { bg: '#06b6d4', text: '#ffffff' }, // Cyan
-  { bg: '#ec4899', text: '#ffffff' }, // Pink
-  { bg: '#14b8a6', text: '#ffffff' }, // Teal
+const AVATAR_CLASSES = [
+  'bg-blue-600 text-white',
+  'bg-sky-600 text-white',
+  'bg-emerald-600 text-white',
+  'bg-amber-600 text-white',
+  'bg-violet-600 text-white',
+  'bg-cyan-600 text-white',
+  'bg-pink-600 text-white',
+  'bg-teal-600 text-white',
 ];
 
-const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 
 function formatBytes(bytes: number): string {
@@ -76,19 +64,18 @@ function getInitials(name: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
-function getAvatarColor(idOrName: string) {
+function getAvatarClass(idOrName: string): string {
   let hash = 0;
   for (let i = 0; i < idOrName.length; i++) {
     hash = (hash << 5) - hash + idOrName.charCodeAt(i);
     hash |= 0;
   }
-  const index = Math.abs(hash) % AVATAR_COLORS.length;
-  return AVATAR_COLORS[index];
+  const index = Math.abs(hash) % AVATAR_CLASSES.length;
+  return AVATAR_CLASSES[index];
 }
 
 export const WorkOrderChatTab: React.FC<WorkOrderChatTabProps> = ({
   workOrderId,
-  workOrder,
   onMessageSent,
 }) => {
   const { t } = useTranslation();
@@ -113,7 +100,9 @@ export const WorkOrderChatTab: React.FC<WorkOrderChatTabProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Lightbox modal state
-  const [activeLightboxImage, setActiveLightboxImage] = useState<WorkOrderChatAttachment | null>(null);
+  const [activeLightboxImage, setActiveLightboxImage] = useState<WorkOrderChatAttachment | null>(
+    null,
+  );
   const [lightboxZoom, setLightboxZoom] = useState(1);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -136,7 +125,7 @@ export const WorkOrderChatTab: React.FC<WorkOrderChatTabProps> = ({
         setStorageUsage(storage);
       }
       setError(null);
-    } catch (err: any) {
+    } catch (err) {
       console.error('Failed to load chat:', err);
       setError(t('workOrders.viewModal.chatTab.loadError', 'Failed to load chat conversation.'));
     } finally {
@@ -148,14 +137,12 @@ export const WorkOrderChatTab: React.FC<WorkOrderChatTabProps> = ({
     loadChat(true);
   }, [workOrderId]);
 
-  // Auto-scroll on initial load or messages change
   useEffect(() => {
     if (!loading) {
       scrollToBottom('auto');
     }
   }, [loading, messages.length]);
 
-  // Clean up object URLs on unmount or when queued images change
   useEffect(() => {
     return () => {
       queuedImages.forEach((img) => URL.revokeObjectURL(img.previewUrl));
@@ -175,7 +162,6 @@ export const WorkOrderChatTab: React.FC<WorkOrderChatTabProps> = ({
           if (prev.some((m) => m.id === payload.message.id)) return prev;
           return [...prev, payload.message];
         });
-        // Mark as read immediately since user is actively in this chat
         workOrderService.markChatRead(workOrderId).catch(() => {});
       }
     };
@@ -187,7 +173,7 @@ export const WorkOrderChatTab: React.FC<WorkOrderChatTabProps> = ({
     };
   }, [socket, workOrderId]);
 
-  // Lightbox keyboard listener (Esc to close)
+  // Lightbox keyboard listener
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -203,21 +189,23 @@ export const WorkOrderChatTab: React.FC<WorkOrderChatTabProps> = ({
     };
   }, [activeLightboxImage]);
 
-  // Add files to queue with validation
   const addFilesToQueue = (fileList: FileList | File[]) => {
     const newItems: QueuedImage[] = [];
     let validationErrorMessage = '';
 
     const filesArray = Array.from(fileList);
 
-    // Limit to max 10 images at once
     if (queuedImages.length + filesArray.length > 10) {
-      setError(t('workOrders.viewModal.chatTab.maxFilesExceeded', 'A maximum of 10 images can be attached at once.'));
+      setError(
+        t(
+          'workOrders.viewModal.chatTab.maxFilesExceeded',
+          'A maximum of 10 images can be attached at once.',
+        ),
+      );
       return;
     }
 
     filesArray.forEach((file) => {
-      // Validate MIME type
       if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
         validationErrorMessage = t('workOrders.viewModal.chatTab.invalidType', {
           name: file.name,
@@ -226,7 +214,6 @@ export const WorkOrderChatTab: React.FC<WorkOrderChatTabProps> = ({
         return;
       }
 
-      // Validate single file size (<= 5 MB)
       if (file.size > MAX_IMAGE_SIZE_BYTES) {
         validationErrorMessage = t('workOrders.viewModal.chatTab.maxSizeExceeded', {
           name: file.name,
@@ -257,7 +244,6 @@ export const WorkOrderChatTab: React.FC<WorkOrderChatTabProps> = ({
     }
   };
 
-  // Remove a single image from pre-upload preview
   const handleRemoveQueuedImage = (idToRemove: string) => {
     setQueuedImages((prev) => {
       const target = prev.find((img) => img.id === idToRemove);
@@ -268,14 +254,12 @@ export const WorkOrderChatTab: React.FC<WorkOrderChatTabProps> = ({
     });
   };
 
-  // Clear all queued preview images
   const handleClearAllQueuedImages = () => {
     queuedImages.forEach((img) => URL.revokeObjectURL(img.previewUrl));
     setQueuedImages([]);
     setError(null);
   };
 
-  // Drag and drop events
   const handleDragEnter = (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -314,12 +298,10 @@ export const WorkOrderChatTab: React.FC<WorkOrderChatTabProps> = ({
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
       addFilesToQueue(e.target.files);
-      // Reset input value so selecting the same file again triggers change
       e.target.value = '';
     }
   };
 
-  // Send message or upload images handler
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = inputMessage.trim();
@@ -327,7 +309,6 @@ export const WorkOrderChatTab: React.FC<WorkOrderChatTabProps> = ({
 
     if ((!text && !hasImages) || sending) return;
 
-    // Check if total queue exceeds remaining storage if known
     if (hasImages && storageUsage) {
       const totalBatchBytes = queuedImages.reduce((sum, img) => sum + img.sizeBytes, 0);
       if (totalBatchBytes > storageUsage.remainingBytes) {
@@ -358,7 +339,6 @@ export const WorkOrderChatTab: React.FC<WorkOrderChatTabProps> = ({
         if (result.storageUsage) {
           setStorageUsage(result.storageUsage);
         }
-        // Clean up object URLs
         queuedImages.forEach((img) => URL.revokeObjectURL(img.previewUrl));
         setQueuedImages([]);
       } else {
@@ -384,36 +364,40 @@ export const WorkOrderChatTab: React.FC<WorkOrderChatTabProps> = ({
     }
   };
 
-  const getRoleBadgeStyle = (role: string) => {
+  const getRoleColorClass = (role: string) => {
     switch (role) {
       case 'Administrator':
-        return { color: 'var(--primary-600, #0284c7)', fontWeight: 700 };
+        return 'text-stage-blue-text font-bold';
       case 'Technician':
-        return { color: 'var(--emerald-600, #10b981)', fontWeight: 700 };
+        return 'text-stage-emerald-text font-bold';
       case 'Doctor':
-        return { color: 'var(--amber-600, #d97706)', fontWeight: 700 };
+        return 'text-stage-amber-text font-bold';
       default:
-        return { color: 'var(--text-muted)', fontWeight: 600 };
+        return 'text-light-on-surface-variant font-semibold';
     }
   };
 
   const getLocalizedRole = (role: string) => {
-    if (role === 'Administrator') return t('workOrders.viewModal.chatTab.roleAdmin', 'Administrator');
-    if (role === 'Technician') return t('workOrders.viewModal.chatTab.roleTechnician', 'Technician');
+    if (role === 'Administrator') {
+      return t('workOrders.viewModal.chatTab.roleAdmin', 'Administrator');
+    }
+    if (role === 'Technician') {
+      return t('workOrders.viewModal.chatTab.roleTechnician', 'Technician');
+    }
     if (role === 'Doctor') return t('workOrders.viewModal.chatTab.roleDoctor', 'Doctor');
     return role;
   };
 
-  // Total size of queued preview files
-  const queuedTotalBytes = useMemo(() => {
-    return queuedImages.reduce((sum, img) => sum + img.sizeBytes, 0);
-  }, [queuedImages]);
+  const queuedTotalBytes = useMemo(
+    () => queuedImages.reduce((sum, img) => sum + img.sizeBytes, 0),
+    [queuedImages],
+  );
 
   if (loading) {
     return (
-      <div style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--text-muted)' }}>
-        <Loader2 size={32} className="spinner" style={{ margin: '0 auto 12px' }} />
-        <div>{t('common.loading', 'Loading...')}</div>
+      <div className="py-16 px-5 text-center flex flex-col items-center gap-3 text-light-on-surface-variant">
+        <AppIcon name="progress_activity" size="xl" className="animate-spin text-light-primary" />
+        <span className="font-body text-body-sm">{t('common.loading', 'Loading...')}</span>
       </div>
     );
   }
@@ -424,102 +408,32 @@ export const WorkOrderChatTab: React.FC<WorkOrderChatTabProps> = ({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        height: '100%',
-        minHeight: '480px',
-        backgroundColor: 'var(--bg-card)',
-        borderRadius: '16px',
-        border: '1px solid var(--border-color)',
-        overflow: 'hidden',
-        position: 'relative',
-      }}
+      className="flex flex-col h-full min-h-[460px] bg-light-surface rounded-lg border border-hairline-border overflow-hidden relative"
     >
-      {/* ─── DRAG & DROP OVERLAY ─── */}
+      {/* Drag & Drop Overlay */}
       {isDragging && (
-        <div
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            zIndex: 50,
-            backgroundColor: 'rgba(2, 132, 199, 0.12)',
-            backdropFilter: 'blur(3px)',
-            border: '2px dashed var(--primary-600, #0284c7)',
-            borderRadius: '16px',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '12px',
-            color: 'var(--primary-600, #0284c7)',
-            pointerEvents: 'none',
-          }}
-        >
-          <div
-            style={{
-              width: '64px',
-              height: '64px',
-              borderRadius: '50%',
-              backgroundColor: 'rgba(2, 132, 199, 0.16)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <UploadCloud size={32} />
+        <div className="absolute inset-0 z-50 bg-stage-blue-bg/85 backdrop-blur-xs border-2 border-dashed border-light-primary rounded-lg flex flex-col items-center justify-center gap-3 text-light-primary pointer-events-none">
+          <div className="w-16 h-16 rounded-full bg-light-primary/15 flex items-center justify-center">
+            <AppIcon name="cloud_upload" size="xl" />
           </div>
-          <div style={{ fontSize: '16px', fontWeight: 800 }}>
-            {t('workOrders.viewModal.chatTab.dropzoneText', 'Drop images here to attach (Max 5 MB per image)')}
+          <div className="font-display text-title-md font-bold text-center px-4">
+            {t(
+              'workOrders.viewModal.chatTab.dropzoneText',
+              'Drop images here to attach (Max 5 MB per image)',
+            )}
           </div>
         </div>
       )}
 
-      {/* ─── 1. CHAT HEADER CARD ─── */}
-      <div
-        style={{
-          padding: '14px 20px',
-          borderBottom: '1px solid var(--border-color)',
-          backgroundColor: 'var(--bg-surface)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '12px',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div
-            style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '12px',
-              backgroundColor: 'rgba(2, 132, 199, 0.12)',
-              color: 'var(--primary-600, #0284c7)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-          >
-            <MessageSquare size={22} />
-          </div>
+      {/* 1. Chat Header */}
+      <div className="px-4 sm:px-5 py-3.5 border-b border-hairline-border bg-slate-well flex items-center justify-between flex-wrap gap-3">
+        <div className="flex items-center gap-3">
+          <IconWell icon="forum" variant="blue" size="md" />
           <div>
-            <h3
-              style={{
-                margin: 0,
-                fontSize: '16px',
-                fontWeight: 800,
-                color: 'var(--text-heading)',
-                fontFamily: 'var(--font-heading)',
-              }}
-            >
+            <h3 className="m-0 font-display text-title-sm font-bold text-light-on-surface">
               {t('workOrders.viewModal.chatTab.title', 'Work Order Chat')}
             </h3>
-            <p style={{ margin: '2px 0 0', fontSize: '13px', color: 'var(--text-muted)' }}>
+            <p className="m-0 font-body text-label-md text-light-on-surface-variant">
               {t('workOrders.viewModal.chatTab.participantsCount', {
                 count: participants.length,
                 defaultValue: `${participants.length} participants in this chat`,
@@ -528,135 +442,60 @@ export const WorkOrderChatTab: React.FC<WorkOrderChatTabProps> = ({
           </div>
         </div>
 
-        {/* Storage Quota Usage Badge */}
+        {/* Storage Quota Usage */}
         {storageUsage && (
           <div
             title={`${storageUsage.usedMb} MB used of ${storageUsage.limitMb} MB (${storageUsage.percentageUsed}%)`}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '6px 12px',
-              borderRadius: '10px',
-              backgroundColor:
-                storageUsage.percentageUsed >= 95
-                  ? 'rgba(239, 68, 68, 0.1)'
-                  : storageUsage.percentageUsed >= 80
-                  ? 'rgba(245, 158, 11, 0.1)'
-                  : 'var(--bg-card)',
-              border: `1px solid ${
-                storageUsage.percentageUsed >= 95
-                  ? '#ef4444'
-                  : storageUsage.percentageUsed >= 80
-                  ? '#f59e0b'
-                  : 'var(--border-color)'
-              }`,
-              fontSize: '12px',
-              fontWeight: 600,
-              color:
-                storageUsage.percentageUsed >= 95
-                  ? '#ef4444'
-                  : storageUsage.percentageUsed >= 80
-                  ? '#d97706'
-                  : 'var(--text-muted)',
-            }}
+            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-md border font-mono text-label-md font-semibold tabular-nums ${
+              storageUsage.percentageUsed >= 95
+                ? 'bg-stage-rose-bg border-stage-rose-border text-stage-rose-text'
+                : storageUsage.percentageUsed >= 80
+                ? 'bg-stage-amber-bg border-stage-amber-border text-stage-amber-text'
+                : 'bg-light-surface border-hairline-border text-light-on-surface-variant'
+            }`}
           >
-            <HardDrive size={14} />
+            <AppIcon name="hard_drive" size="sm" />
             <span>
               {storageUsage.usedMb} MB / {storageUsage.limitMb} MB
             </span>
-            <div
-              style={{
-                width: '40px',
-                height: '6px',
-                borderRadius: '3px',
-                backgroundColor: 'var(--border-color)',
-                overflow: 'hidden',
-                marginLeft: '2px',
-              }}
-            >
+            <div className="w-10 h-1.5 rounded-full bg-hairline-border overflow-hidden">
               <div
-                style={{
-                  width: `${Math.min(100, storageUsage.percentageUsed)}%`,
-                  height: '100%',
-                  backgroundColor:
-                    storageUsage.percentageUsed >= 95
-                      ? '#ef4444'
-                      : storageUsage.percentageUsed >= 80
-                      ? '#f59e0b'
-                      : 'var(--primary-600, #0284c7)',
-                  borderRadius: '3px',
-                }}
+                className={`h-full rounded-full ${
+                  storageUsage.percentageUsed >= 95
+                    ? 'bg-light-error'
+                    : storageUsage.percentageUsed >= 80
+                    ? 'bg-warning'
+                    : 'bg-light-primary'
+                }`}
+                style={{ width: `${Math.min(100, storageUsage.percentageUsed)}%` }}
               />
             </div>
           </div>
         )}
       </div>
 
-      {/* ─── 2. PARTICIPANTS AVATAR BAR & TOGGLE ─── */}
-      <div
-        style={{
-          padding: '10px 20px',
-          borderBottom: '1px solid var(--border-color)',
-          backgroundColor: 'var(--bg-card)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '10px',
-        }}
-      >
-        {/* Avatar Pills Stack */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          {participants.map((p) => {
-            const colors = getAvatarColor(p.id || p.name);
-            const initials = getInitials(p.name);
-            return (
-              <div
-                key={p.id}
-                title={`${p.name} (${getLocalizedRole(p.role)})`}
-                style={{
-                  width: '32px',
-                  height: '32px',
-                  borderRadius: '50%',
-                  backgroundColor: colors.bg,
-                  color: colors.text,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: '11px',
-                  fontWeight: 800,
-                  boxShadow: '0 1px 2px rgba(0,0,0,0.1)',
-                  cursor: 'pointer',
-                  userSelect: 'none',
-                }}
-              >
-                {initials}
-              </div>
-            );
-          })}
+      {/* 2. Participants Bar */}
+      <div className="px-4 sm:px-5 py-2.5 border-b border-hairline-border bg-light-surface flex items-center justify-between flex-wrap gap-2.5">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {participants.map((p) => (
+            <div
+              key={p.id}
+              title={`${p.name} (${getLocalizedRole(p.role)})`}
+              className={`w-8 h-8 rounded-full flex items-center justify-center font-label text-label-sm font-bold shadow-sm select-none ${getAvatarClass(
+                p.id || p.name,
+              )}`}
+            >
+              {getInitials(p.name)}
+            </div>
+          ))}
         </div>
 
-        {/* Hide / Show Members Button */}
         <button
           type="button"
-          onClick={() => setShowMembers(!showMembers)}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '5px 12px',
-            borderRadius: '8px',
-            border: '1px solid var(--border-color)',
-            backgroundColor: 'var(--bg-surface)',
-            color: 'var(--text-main)',
-            fontSize: '12px',
-            fontWeight: 700,
-            cursor: 'pointer',
-            transition: 'all 0.15s ease',
-          }}
+          onClick={() => setShowMembers((prev) => !prev)}
+          className="inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1 rounded-sm border border-hairline-border bg-slate-well hover:bg-light-surface text-light-on-surface font-label text-label-md font-semibold transition-colors"
         >
-          <Users size={14} style={{ color: 'var(--text-muted)' }} />
+          <AppIcon name="group" size="sm" className="text-light-on-surface-variant" />
           <span>
             {showMembers
               ? t('workOrders.viewModal.chatTab.hideMembers', 'Hide members')
@@ -665,132 +504,60 @@ export const WorkOrderChatTab: React.FC<WorkOrderChatTabProps> = ({
         </button>
       </div>
 
-      {/* ─── 3. EXPANDABLE MEMBERS DIRECTORY ─── */}
+      {/* 3. Expandable Members Directory */}
       {showMembers && (
-        <div
-          style={{
-            maxHeight: '160px',
-            overflowY: 'auto',
-            borderBottom: '1px solid var(--border-color)',
-            backgroundColor: 'var(--bg-surface)',
-            padding: '8px 20px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '8px',
-          }}
-        >
+        <div className="max-h-40 overflow-y-auto bento-thin-scroll border-b border-hairline-border bg-slate-well px-4 sm:px-5 py-2.5 flex flex-col gap-2">
           {participants.map((p) => {
             const isMe = p.id === user?.id;
-            const colors = getAvatarColor(p.id || p.name);
-            const initials = getInitials(p.name);
-            const roleStyle = getRoleBadgeStyle(p.role);
 
             return (
-              <div
-                key={p.id}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '4px 0',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <div key={p.id} className="flex items-center justify-between py-1">
+                <div className="flex items-center gap-2.5 min-w-0">
                   <div
-                    style={{
-                      width: '32px',
-                      height: '32px',
-                      borderRadius: '50%',
-                      backgroundColor: colors.bg,
-                      color: colors.text,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: '11px',
-                      fontWeight: 800,
-                      flexShrink: 0,
-                    }}
+                    className={`w-8 h-8 rounded-full flex items-center justify-center font-label text-label-sm font-bold shrink-0 ${getAvatarClass(
+                      p.id || p.name,
+                    )}`}
                   >
-                    {initials}
+                    {getInitials(p.name)}
                   </div>
-                  <div>
-                    <div
-                      style={{
-                        fontSize: '13px',
-                        fontWeight: 700,
-                        color: 'var(--text-heading)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                      }}
-                    >
-                      <span>{p.name}</span>
+                  <div className="min-w-0">
+                    <div className="font-body text-body-sm font-bold text-light-on-surface flex items-center gap-1.5 flex-wrap">
+                      <span className="truncate">{p.name}</span>
                       {isMe && (
-                        <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600 }}>
+                        <StageBadge variant="blue" size="sm">
                           {t('workOrders.viewModal.chatTab.youTag', '(You)')}
-                        </span>
+                        </StageBadge>
                       )}
                     </div>
-                    <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                      <span style={roleStyle}>{getLocalizedRole(p.role)}</span>
-                      {p.branchName && <span> • {p.branchName}</span>}
+                    <div className="font-body text-label-sm text-light-on-surface-variant">
+                      <span className={getRoleColorClass(p.role)}>{getLocalizedRole(p.role)}</span>
+                      {p.branchName && <span> · {p.branchName}</span>}
                     </div>
                   </div>
                 </div>
 
-                <div style={{ color: 'var(--text-muted)', opacity: 0.6 }}>
-                  {isMe ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                </div>
+                <AppIcon
+                  name={isMe ? 'expand_less' : 'expand_more'}
+                  size="md"
+                  className="text-light-on-surface-variant/60 shrink-0"
+                />
               </div>
             );
           })}
         </div>
       )}
 
-      {/* ─── 4. CHAT MESSAGES STREAM AREA ─── */}
-      <div
-        style={{
-          flex: 1,
-          overflowY: 'auto',
-          padding: '20px',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '14px',
-          backgroundColor: 'var(--bg-card)',
-        }}
-      >
+      {/* 4. Messages Stream */}
+      <div className="flex-1 overflow-y-auto bento-thin-scroll p-4 sm:p-5 flex flex-col gap-3.5 bg-light-surface">
         {messages.length === 0 ? (
-          /* Empty State */
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flex: 1,
-              padding: '50px 20px',
-              textAlign: 'center',
-              color: 'var(--text-muted)',
-            }}
-          >
-            <div
-              style={{
-                width: '60px',
-                height: '60px',
-                borderRadius: '50%',
-                backgroundColor: 'var(--bg-surface)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginBottom: '12px',
-                border: '1px dashed var(--border-color)',
-              }}
-            >
-              <MessageSquare size={28} style={{ opacity: 0.4, color: 'var(--text-muted)' }} />
-            </div>
-            <p style={{ margin: 0, fontSize: '14px', fontWeight: 600 }}>
-              {t('workOrders.viewModal.chatTab.noMessages', 'No messages yet. Start the conversation!')}
-            </p>
+          <div className="flex-1 flex items-center justify-center">
+            <EmptyState
+              icon="chat_bubble_outline"
+              title={t(
+                'workOrders.viewModal.chatTab.noMessages',
+                'No messages yet. Start the conversation!',
+              )}
+            />
           </div>
         ) : (
           messages.map((msg) => {
@@ -798,164 +565,73 @@ export const WorkOrderChatTab: React.FC<WorkOrderChatTabProps> = ({
             const senderParticipant = participants.find((p) => p.id === msg.senderId);
             const senderName = msg.sender?.name || senderParticipant?.name || 'User';
             const role = senderParticipant?.role || msg.sender?.role || 'User';
-            const colors = getAvatarColor(msg.senderId || senderName);
             const hasAttachments = Array.isArray(msg.attachments) && msg.attachments.length > 0;
 
             return (
               <div
                 key={msg.id}
-                style={{
-                  display: 'flex',
-                  flexDirection: isMe ? 'row-reverse' : 'row',
-                  alignItems: 'flex-start',
-                  gap: '10px',
-                  alignSelf: isMe ? 'flex-end' : 'flex-start',
-                  maxWidth: '82%',
-                }}
+                className={`flex items-start gap-2.5 max-w-[85%] sm:max-w-[78%] ${
+                  isMe ? 'flex-row-reverse self-end' : 'flex-row self-start'
+                }`}
               >
                 {!isMe && (
                   <div
-                    style={{
-                      width: '32px',
-                      height: '32px',
-                      borderRadius: '50%',
-                      backgroundColor: colors.bg,
-                      color: colors.text,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: '11px',
-                      fontWeight: 800,
-                      flexShrink: 0,
-                      marginTop: '2px',
-                    }}
+                    className={`w-8 h-8 rounded-full flex items-center justify-center font-label text-label-sm font-bold shrink-0 mt-0.5 ${getAvatarClass(
+                      msg.senderId || senderName,
+                    )}`}
                   >
                     {getInitials(senderName)}
                   </div>
                 )}
 
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: isMe ? 'flex-end' : 'flex-start' }}>
-                  {/* Sender Info Bar */}
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      marginBottom: '4px',
-                      fontSize: '11px',
-                      color: 'var(--text-muted)',
-                      padding: '0 4px',
-                    }}
-                  >
-                    <span style={{ fontWeight: 700, color: 'var(--text-heading)' }}>
+                <div className={`flex flex-col ${isMe ? 'items-end' : 'items-start'}`}>
+                  <div className="flex items-center gap-1.5 mb-1 px-1 text-label-sm text-light-on-surface-variant flex-wrap">
+                    <span className="font-bold text-light-on-surface">
                       {isMe ? t('workOrders.chat.you', 'You') : senderName}
                     </span>
                     {!isMe && (
-                      <span style={{ fontSize: '10px', ...getRoleBadgeStyle(role) }}>
-                        ({getLocalizedRole(role)})
-                      </span>
+                      <span className={getRoleColorClass(role)}>({getLocalizedRole(role)})</span>
                     )}
-                    <span>•</span>
-                    <span>{formatTime(msg.createdAt)}</span>
+                    <span>·</span>
+                    <span className="font-mono tabular-nums">{formatTime(msg.createdAt)}</span>
                   </div>
 
-                  {/* Message Bubble */}
                   <div
-                    style={{
-                      padding: '10px 14px',
-                      borderRadius: isMe ? '14px 14px 2px 14px' : '14px 14px 14px 2px',
-                      backgroundColor: isMe ? 'var(--primary-600, #0284c7)' : 'var(--bg-surface)',
-                      color: isMe ? '#ffffff' : 'var(--text-main)',
-                      border: isMe ? 'none' : '1px solid var(--border-color)',
-                      fontSize: '13px',
-                      lineHeight: 1.5,
-                      wordBreak: 'break-word',
-                      boxShadow: isMe ? '0 1px 3px rgba(2, 132, 199, 0.25)' : '0 1px 2px rgba(0,0,0,0.02)',
-                    }}
+                    className={`px-3.5 py-2.5 text-body-sm leading-relaxed break-words shadow-bento ${
+                      isMe
+                        ? 'rounded-2xl rounded-br-xs bg-light-primary text-light-on-primary'
+                        : 'rounded-2xl rounded-bl-xs bg-slate-well text-light-on-surface border border-hairline-border'
+                    }`}
                   >
-                    {/* Render Image Gallery if attachments exist */}
                     {hasAttachments && (
                       <div
-                        style={{
-                          display: 'grid',
-                          gridTemplateColumns:
-                            msg.attachments!.length === 1
-                              ? '1fr'
-                              : 'repeat(auto-fit, minmax(140px, 1fr))',
-                          gap: '8px',
-                          marginBottom: msg.message ? '10px' : '0',
-                          maxWidth: msg.attachments!.length === 1 ? '320px' : '420px',
-                        }}
+                        className={`grid gap-2 ${msg.message ? 'mb-2.5' : ''} ${
+                          msg.attachments!.length === 1
+                            ? 'grid-cols-1 max-w-[300px]'
+                            : 'grid-cols-2 max-w-[400px]'
+                        }`}
                       >
                         {msg.attachments!.map((att) => (
                           <div
                             key={att.id}
-                            style={{
-                              position: 'relative',
-                              borderRadius: '8px',
-                              overflow: 'hidden',
-                              backgroundColor: 'rgba(0,0,0,0.05)',
-                              cursor: 'pointer',
-                              border: isMe ? '1px solid rgba(255,255,255,0.2)' : '1px solid var(--border-color)',
-                              aspectRatio: msg.attachments!.length === 1 ? '16/10' : '1/1',
-                              maxHeight: '220px',
-                            }}
                             onClick={() => {
                               setActiveLightboxImage(att);
                               setLightboxZoom(1);
                             }}
+                            className={`relative rounded-md overflow-hidden bg-slate-900/10 cursor-pointer border max-h-[220px] group ${
+                              isMe ? 'border-white/25' : 'border-hairline-border'
+                            } ${msg.attachments!.length === 1 ? 'aspect-[16/10]' : 'aspect-square'}`}
                           >
                             <img
                               src={att.url}
                               alt={att.originalName}
                               loading="lazy"
-                              style={{
-                                width: '100%',
-                                height: '100%',
-                                objectFit: 'cover',
-                                display: 'block',
-                                transition: 'transform 0.2s ease',
-                              }}
-                              onMouseEnter={(e) => {
-                                e.currentTarget.style.transform = 'scale(1.04)';
-                              }}
-                              onMouseLeave={(e) => {
-                                e.currentTarget.style.transform = 'scale(1)';
-                              }}
+                              className="w-full h-full object-cover block transition-transform duration-200 group-hover:scale-105"
                             />
-                            {/* Hover Overlay Icon */}
-                            <div
-                              style={{
-                                position: 'absolute',
-                                top: '6px',
-                                right: '6px',
-                                width: '26px',
-                                height: '26px',
-                                borderRadius: '6px',
-                                backgroundColor: 'rgba(0,0,0,0.5)',
-                                color: '#ffffff',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                backdropFilter: 'blur(2px)',
-                              }}
-                            >
-                              <Maximize2 size={13} />
+                            <div className="absolute top-1.5 right-1.5 w-6 h-6 rounded-xs bg-slate-950/60 text-white flex items-center justify-center backdrop-blur-xs">
+                              <AppIcon name="open_in_full" size="sm" />
                             </div>
-                            {/* Attachment size label */}
-                            <div
-                              style={{
-                                position: 'absolute',
-                                bottom: '4px',
-                                left: '6px',
-                                padding: '2px 6px',
-                                borderRadius: '4px',
-                                backgroundColor: 'rgba(0,0,0,0.55)',
-                                color: '#ffffff',
-                                fontSize: '10px',
-                                fontWeight: 700,
-                              }}
-                            >
+                            <div className="absolute bottom-1 left-1.5 px-1.5 py-0.5 rounded-xs bg-slate-950/65 text-white font-mono text-[10px] font-semibold">
                               {formatBytes(att.size)}
                             </div>
                           </div>
@@ -963,8 +639,7 @@ export const WorkOrderChatTab: React.FC<WorkOrderChatTabProps> = ({
                       </div>
                     )}
 
-                    {/* Text content if present */}
-                    {msg.message && <div>{msg.message}</div>}
+                    {msg.message && <div className="whitespace-pre-wrap">{msg.message}</div>}
                   </div>
                 </div>
               </div>
@@ -974,64 +649,29 @@ export const WorkOrderChatTab: React.FC<WorkOrderChatTabProps> = ({
         <div ref={messagesEndRef} />
       </div>
 
-      {/* ─── ERROR ALERT BANNER ─── */}
+      {/* Error Banner */}
       {error && (
-        <div
-          style={{
-            padding: '8px 16px',
-            backgroundColor: 'rgba(239, 68, 68, 0.1)',
-            borderTop: '1px solid rgba(239, 68, 68, 0.2)',
-            color: '#ef4444',
-            fontSize: '12px',
-            fontWeight: 600,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '8px',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <AlertCircle size={15} style={{ flexShrink: 0 }} />
-            <span>{error}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setError(null)}
-            style={{
-              background: 'none',
-              border: 'none',
-              color: '#ef4444',
-              cursor: 'pointer',
-              padding: '2px',
-            }}
-          >
-            <X size={14} />
-          </button>
+        <div className="px-4 py-2 border-t border-stage-rose-border bg-stage-rose-bg">
+          <AlertBanner
+            variant="danger"
+            description={error}
+            actions={
+              <button
+                type="button"
+                onClick={() => setError(null)}
+                className="text-stage-rose-text hover:opacity-75 p-1"
+              >
+                <AppIcon name="close" size="sm" />
+              </button>
+            }
+          />
         </div>
       )}
 
-      {/* ─── 5. PRE-UPLOAD IMAGE PREVIEW CARD SHELF ─── */}
+      {/* 5. Pre-upload Image Shelf */}
       {queuedImages.length > 0 && (
-        <div
-          style={{
-            padding: '12px 18px',
-            borderTop: '1px solid var(--border-color)',
-            backgroundColor: 'var(--bg-surface)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '8px',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              fontSize: '12px',
-              color: 'var(--text-muted)',
-              fontWeight: 700,
-            }}
-          >
+        <div className="px-4 sm:px-5 py-3 border-t border-hairline-border bg-slate-well flex flex-col gap-2">
+          <div className="flex items-center justify-between font-label text-label-md font-bold text-light-on-surface-variant">
             <span>
               {queuedImages.length === 1
                 ? t('workOrders.viewModal.chatTab.selectedImagesSummary', {
@@ -1042,106 +682,43 @@ export const WorkOrderChatTab: React.FC<WorkOrderChatTabProps> = ({
                 : t('workOrders.viewModal.chatTab.selectedImagesSummary_plural', {
                     count: queuedImages.length,
                     size: (queuedTotalBytes / (1024 * 1024)).toFixed(2),
-                    defaultValue: `${queuedImages.length} images selected (${(queuedTotalBytes / (1024 * 1024)).toFixed(2)} MB total)`,
+                    defaultValue: `${queuedImages.length} images selected (${(
+                      queuedTotalBytes /
+                      (1024 * 1024)
+                    ).toFixed(2)} MB total)`,
                   })}
             </span>
             <button
               type="button"
               onClick={handleClearAllQueuedImages}
               disabled={sending}
-              style={{
-                background: 'none',
-                border: 'none',
-                color: 'var(--text-muted)',
-                fontSize: '11px',
-                fontWeight: 600,
-                cursor: 'pointer',
-                textDecoration: 'underline',
-              }}
+              className="font-label text-label-md font-semibold text-light-on-surface-variant hover:text-light-error underline"
             >
               {t('workOrders.viewModal.chatTab.clearAll', 'Clear all')}
             </button>
           </div>
 
-          {/* Horizontal scrollable preview list */}
-          <div
-            style={{
-              display: 'flex',
-              gap: '10px',
-              overflowX: 'auto',
-              paddingBottom: '4px',
-            }}
-          >
+          <div className="flex gap-2.5 overflow-x-auto pb-1 bento-thin-scroll">
             {queuedImages.map((img) => (
               <div
                 key={img.id}
-                style={{
-                  position: 'relative',
-                  width: '90px',
-                  height: '90px',
-                  borderRadius: '10px',
-                  overflow: 'hidden',
-                  border: '1px solid var(--border-color)',
-                  backgroundColor: 'var(--bg-card)',
-                  flexShrink: 0,
-                  boxShadow: '0 2px 4px rgba(0,0,0,0.06)',
-                }}
+                className="relative w-20 h-20 rounded-md overflow-hidden border border-hairline-border bg-light-surface shrink-0 shadow-bento"
               >
                 <img
                   src={img.previewUrl}
                   alt={img.name}
-                  style={{
-                    width: '100%',
-                    height: '100%',
-                    objectFit: 'cover',
-                  }}
+                  className="w-full h-full object-cover"
                 />
-
-                {/* Remove button badge */}
                 <button
                   type="button"
                   onClick={() => handleRemoveQueuedImage(img.id)}
                   disabled={sending}
                   title={t('workOrders.viewModal.chatTab.removeImage', 'Remove image')}
-                  style={{
-                    position: 'absolute',
-                    top: '4px',
-                    right: '4px',
-                    width: '22px',
-                    height: '22px',
-                    borderRadius: '50%',
-                    backgroundColor: 'rgba(0, 0, 0, 0.7)',
-                    color: '#ffffff',
-                    border: 'none',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    cursor: 'pointer',
-                    transition: 'all 0.15s ease',
-                  }}
+                  className="absolute top-1 right-1 w-5 h-5 rounded-full bg-slate-950/75 text-white flex items-center justify-center hover:bg-light-error transition-colors"
                 >
-                  <X size={12} />
+                  <AppIcon name="close" size="sm" />
                 </button>
-
-                {/* Size badge */}
-                <div
-                  style={{
-                    position: 'absolute',
-                    bottom: '4px',
-                    left: '4px',
-                    right: '4px',
-                    backgroundColor: 'rgba(0, 0, 0, 0.65)',
-                    color: '#ffffff',
-                    fontSize: '9px',
-                    fontWeight: 700,
-                    padding: '2px 4px',
-                    borderRadius: '4px',
-                    textAlign: 'center',
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                  }}
-                >
+                <div className="absolute bottom-1 left-1 right-1 bg-slate-950/70 text-white font-mono text-[9px] font-bold px-1 py-0.5 rounded-xs text-center truncate">
                   {img.sizeFormatted}
                 </div>
               </div>
@@ -1150,57 +727,41 @@ export const WorkOrderChatTab: React.FC<WorkOrderChatTabProps> = ({
         </div>
       )}
 
-      {/* ─── 6. CHAT INPUT FORM ─── */}
+      {/* 6. Chat Input Form */}
       <form
         onSubmit={handleSendMessage}
-        style={{
-          padding: '12px 18px',
-          borderTop: '1px solid var(--border-color)',
-          backgroundColor: 'var(--bg-surface)',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '10px',
-        }}
+        className="px-3.5 sm:px-5 py-3 border-t border-hairline-border bg-slate-well flex items-center gap-2.5"
       >
-        {/* Hidden File Input */}
         <input
           ref={fileInputRef}
           type="file"
           multiple
           accept="image/jpeg,image/png,image/webp,image/gif"
-          style={{ display: 'none' }}
+          className="hidden"
           onChange={handleFileInputChange}
           disabled={sending}
         />
 
-        {/* Attachment Image Button */}
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
           disabled={sending}
-          title={t('workOrders.viewModal.chatTab.attachImages', 'Attach images (max 5 MB each)')}
-          style={{
-            width: '42px',
-            height: '42px',
-            borderRadius: '10px',
-            border: '1px solid var(--border-color)',
-            backgroundColor: queuedImages.length > 0 ? 'rgba(2, 132, 199, 0.12)' : 'var(--bg-card)',
-            color: queuedImages.length > 0 ? 'var(--primary-600, #0284c7)' : 'var(--text-muted)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            cursor: sending ? 'not-allowed' : 'pointer',
-            flexShrink: 0,
-            transition: 'all 0.15s ease',
-          }}
+          title={t(
+            'workOrders.viewModal.chatTab.attachImages',
+            'Attach images (max 5 MB each)',
+          )}
+          className={`ui-btn-icon shrink-0 ${
+            queuedImages.length > 0
+              ? 'border-light-primary text-light-primary bg-stage-blue-bg'
+              : ''
+          }`}
         >
-          <ImageIcon size={19} />
+          <AppIcon name="image" size="lg" />
         </button>
 
-        {/* Message Input */}
         <input
           type="text"
-          className="form-input"
+          className="ui-input flex-1"
           value={inputMessage}
           onChange={(e) => setInputMessage(e.target.value)}
           placeholder={
@@ -1209,160 +770,80 @@ export const WorkOrderChatTab: React.FC<WorkOrderChatTabProps> = ({
               : t('workOrders.viewModal.chatTab.typeMessagePlaceholder', 'Type a message...')
           }
           disabled={sending}
-          style={{
-            flex: 1,
-            height: '42px',
-            backgroundColor: 'var(--bg-card)',
-            borderRadius: '10px',
-            border: '1px solid var(--border-color)',
-            fontSize: '13px',
-            padding: '0 14px',
-          }}
         />
 
-        {/* Send Button */}
         <button
           type="submit"
           disabled={sending || (!inputMessage.trim() && queuedImages.length === 0)}
-          className="btn btn-primary"
-          style={{
-            height: '42px',
-            padding: '0 18px',
-            borderRadius: '10px',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            fontWeight: 700,
-            fontSize: '13px',
-            cursor:
-              sending || (!inputMessage.trim() && queuedImages.length === 0)
-                ? 'not-allowed'
-                : 'pointer',
-          }}
+          className="ui-btn-primary shrink-0"
         >
-          {sending ? (
-            <Loader2 size={16} className="spinner" />
-          ) : (
-            <Send size={16} />
-          )}
-          <span>{t('workOrders.viewModal.chatTab.sendBtn', 'Send')}</span>
+          <AppIcon
+            name={sending ? 'progress_activity' : 'send'}
+            size="md"
+            className={sending ? 'animate-spin' : ''}
+          />
+          <span className="hidden sm:inline">
+            {t('workOrders.viewModal.chatTab.sendBtn', 'Send')}
+          </span>
         </button>
       </form>
 
-      {/* ─── 7. FULLSCREEN LIGHTBOX MODAL ─── */}
+      {/* 7. Fullscreen Image Lightbox */}
       {activeLightboxImage && (
         <div
-          style={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            zIndex: 9999,
-            backgroundColor: 'rgba(0, 0, 0, 0.88)',
-            backdropFilter: 'blur(5px)',
-            display: 'flex',
-            flexDirection: 'column',
-          }}
+          className="fixed inset-0 z-[9999] bg-slate-950/90 backdrop-blur-md flex flex-col"
           onClick={() => {
             setActiveLightboxImage(null);
             setLightboxZoom(1);
           }}
         >
-          {/* Lightbox Toolbar */}
           <div
-            style={{
-              padding: '14px 20px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              color: '#ffffff',
-              backgroundColor: 'rgba(0, 0, 0, 0.4)',
-              borderBottom: '1px solid rgba(255, 255, 255, 0.15)',
-            }}
+            className="px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3 text-white bg-black/40 border-b border-white/15"
             onClick={(e) => e.stopPropagation()}
           >
-            <div>
-              <div style={{ fontSize: '14px', fontWeight: 700 }}>
+            <div className="min-w-0">
+              <div className="font-display text-title-sm font-bold truncate">
                 {activeLightboxImage.originalName}
               </div>
-              <div style={{ fontSize: '12px', opacity: 0.7 }}>
+              <div className="font-mono text-label-md text-white/70">
                 {formatBytes(activeLightboxImage.size)}
               </div>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              {/* Zoom Out */}
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setLightboxZoom((prev) => Math.max(0.5, prev - 0.25))}
                 title={t('workOrders.viewModal.chatTab.zoomOut', 'Zoom out')}
-                style={{
-                  background: 'rgba(255, 255, 255, 0.15)',
-                  border: 'none',
-                  color: '#ffffff',
-                  width: '36px',
-                  height: '36px',
-                  borderRadius: '8px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                }}
+                className="w-9 h-9 rounded-md bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors"
               >
-                <ZoomOut size={18} />
+                <AppIcon name="zoom_out" size="lg" />
               </button>
 
-              <span style={{ fontSize: '12px', fontWeight: 700, minWidth: '45px', textAlign: 'center' }}>
+              <span className="font-mono text-label-md font-bold min-w-[46px] text-center tabular-nums">
                 {Math.round(lightboxZoom * 100)}%
               </span>
 
-              {/* Zoom In */}
               <button
                 type="button"
                 onClick={() => setLightboxZoom((prev) => Math.min(3, prev + 0.25))}
                 title={t('workOrders.viewModal.chatTab.zoomIn', 'Zoom in')}
-                style={{
-                  background: 'rgba(255, 255, 255, 0.15)',
-                  border: 'none',
-                  color: '#ffffff',
-                  width: '36px',
-                  height: '36px',
-                  borderRadius: '8px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                }}
+                className="w-9 h-9 rounded-md bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors"
               >
-                <ZoomIn size={18} />
+                <AppIcon name="zoom_in" size="lg" />
               </button>
 
-              {/* Download */}
               <a
                 href={activeLightboxImage.url}
                 download={activeLightboxImage.originalName}
                 target="_blank"
                 rel="noreferrer"
                 title={t('workOrders.viewModal.chatTab.downloadImage', 'Download')}
-                style={{
-                  background: 'rgba(255, 255, 255, 0.15)',
-                  border: 'none',
-                  color: '#ffffff',
-                  width: '36px',
-                  height: '36px',
-                  borderRadius: '8px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                  textDecoration: 'none',
-                }}
+                className="w-9 h-9 rounded-md bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors"
               >
-                <Download size={18} />
+                <AppIcon name="download" size="lg" />
               </a>
 
-              {/* Close */}
               <button
                 type="button"
                 onClick={() => {
@@ -1370,48 +851,19 @@ export const WorkOrderChatTab: React.FC<WorkOrderChatTabProps> = ({
                   setLightboxZoom(1);
                 }}
                 title={t('workOrders.viewModal.chatTab.close', 'Close')}
-                style={{
-                  background: 'rgba(239, 68, 68, 0.8)',
-                  border: 'none',
-                  color: '#ffffff',
-                  width: '36px',
-                  height: '36px',
-                  borderRadius: '8px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                  marginLeft: '8px',
-                }}
+                className="w-9 h-9 rounded-md bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center ml-1 transition-colors"
               >
-                <X size={20} />
+                <AppIcon name="close" size="lg" />
               </button>
             </div>
           </div>
 
-          {/* Lightbox Content Area */}
-          <div
-            style={{
-              flex: 1,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              overflow: 'auto',
-              padding: '20px',
-            }}
-          >
+          <div className="flex-1 flex items-center justify-center overflow-auto p-5">
             <img
               src={activeLightboxImage.url}
               alt={activeLightboxImage.originalName}
-              style={{
-                maxWidth: '90vw',
-                maxHeight: '85vh',
-                objectFit: 'contain',
-                transform: `scale(${lightboxZoom})`,
-                transition: 'transform 0.15s ease',
-                boxShadow: '0 8px 30px rgba(0, 0, 0, 0.5)',
-                borderRadius: '8px',
-              }}
+              style={{ transform: `scale(${lightboxZoom})` }}
+              className="max-w-[90vw] max-h-[85vh] object-contain transition-transform duration-150 shadow-2xl rounded-md"
               onClick={(e) => e.stopPropagation()}
             />
           </div>

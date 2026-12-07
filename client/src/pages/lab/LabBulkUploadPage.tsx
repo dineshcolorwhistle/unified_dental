@@ -1,26 +1,18 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import api from '../../services/api';
-import { useAuth } from '../../core/context/AuthContext';
 import { useToast } from '../../core/context/ToastContext';
 import {
-  FileSpreadsheet,
-  Download,
-  UploadCloud,
-  CheckCircle2,
-  AlertTriangle,
-  RefreshCw,
-  Users,
-  UserCheck,
-  Layers,
-  Cpu,
-  ArrowRight,
-  Sparkles,
-  Link as LinkIcon,
-  HelpCircle,
-  FileText,
-} from 'lucide-react';
+  PageHeader,
+  BentoCard,
+  KpiStatCard,
+  DataTableShell,
+  StageBadge,
+  IconWell,
+  AppIcon,
+  type StageVariant,
+} from '../../components/ui';
 
 interface RowError {
   sheet: 'Technician' | 'Doctor' | 'Process Area' | 'Process';
@@ -53,9 +45,23 @@ interface ImportResult {
   branchName: string;
 }
 
+const getSheetVariant = (sheet: string): StageVariant => {
+  switch (sheet) {
+    case 'Technician':
+      return 'emerald';
+    case 'Doctor':
+      return 'blue';
+    case 'Process Area':
+      return 'amber';
+    case 'Process':
+      return 'violet';
+    default:
+      return 'slate';
+  }
+};
+
 export const LabBulkUploadPage: React.FC = () => {
   const { t } = useTranslation();
-  const { user } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
 
@@ -68,6 +74,8 @@ export const LabBulkUploadPage: React.FC = () => {
   const [validationResult, setValidationResult] = useState<ValidationData | null>(null);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [selectedSheetFilter, setSelectedSheetFilter] = useState<string>('ALL');
+  const [errorPage, setErrorPage] = useState(1);
+  const [errorPageSize, setErrorPageSize] = useState(10);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -93,7 +101,7 @@ export const LabBulkUploadPage: React.FC = () => {
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
-      toast.success('Template downloaded successfully.');
+      toast.success(t('bulkUpload.alerts.templateDownloaded', 'Template downloaded successfully.'));
     } catch {
       toast.error(t('bulkUpload.alerts.downloadFailed'));
     } finally {
@@ -113,12 +121,14 @@ export const LabBulkUploadPage: React.FC = () => {
     const isValidExt = validExtensions.some((ext) => lowerName.endsWith(ext));
 
     if (!isValidExt) {
-      toast.error('Only Excel files (.xlsx or .xls) are accepted.');
+      toast.error(
+        t('bulkUpload.alerts.invalidExtension', 'Only Excel files (.xlsx or .xls) are accepted.'),
+      );
       return;
     }
 
     if (selectedFile.size > 10 * 1024 * 1024) {
-      toast.error('File size exceeds 10MB limit.');
+      toast.error(t('bulkUpload.alerts.fileTooLarge', 'File size exceeds 10MB limit.'));
       return;
     }
 
@@ -126,6 +136,7 @@ export const LabBulkUploadPage: React.FC = () => {
     setValidationResult(null);
     setImportResult(null);
     setSelectedSheetFilter('ALL');
+    setErrorPage(1);
 
     runValidation(selectedFile);
   };
@@ -165,8 +176,14 @@ export const LabBulkUploadPage: React.FC = () => {
       });
 
       setValidationResult(res.data);
+      setErrorPage(1);
       if (!res.data.valid) {
-        toast.error(`Found ${res.data.errors.length} issue(s) in the template.`);
+        toast.error(
+          t('bulkUpload.alerts.issuesFound', {
+            count: res.data.errors.length,
+            defaultValue: `Found ${res.data.errors.length} issue(s) in the template.`,
+          }),
+        );
       } else {
         toast.success(t('bulkUpload.validationSuccess'));
       }
@@ -174,7 +191,7 @@ export const LabBulkUploadPage: React.FC = () => {
       const errMsg =
         err.response?.data?.error?.message ||
         err.response?.data?.message ||
-        'Validation failed';
+        t('bulkUpload.alerts.validationFailed', 'Validation failed');
       toast.error(errMsg);
     } finally {
       setValidating(false);
@@ -194,7 +211,10 @@ export const LabBulkUploadPage: React.FC = () => {
       });
 
       setImportResult(res.data);
-      toast.success(res.data.message || 'Bulk upload completed successfully!');
+      toast.success(
+        res.data.message ||
+          t('bulkUpload.alerts.importSuccess', 'Bulk upload completed successfully!'),
+      );
     } catch (err: any) {
       if (err.response?.status === 422 && err.response?.data?.errors) {
         setValidationResult({
@@ -203,7 +223,13 @@ export const LabBulkUploadPage: React.FC = () => {
           counts: { technicians: 0, doctors: 0, processAreas: 0, processes: 0 },
           errors: err.response.data.errors,
         });
-        toast.error('Validation failed. Please review the highlighted issues.');
+        setErrorPage(1);
+        toast.error(
+          t(
+            'bulkUpload.alerts.validationReviewIssues',
+            'Validation failed. Please review the highlighted issues.',
+          ),
+        );
       } else {
         const msg =
           err.response?.data?.error?.message ||
@@ -221,317 +247,181 @@ export const LabBulkUploadPage: React.FC = () => {
     setValidationResult(null);
     setImportResult(null);
     setSelectedSheetFilter('ALL');
+    setErrorPage(1);
   };
 
-  const filteredErrors = (validationResult?.errors || []).filter((err) => {
-    if (selectedSheetFilter === 'ALL') return true;
-    return err.sheet === selectedSheetFilter;
-  });
+  const filteredErrors = useMemo(
+    () =>
+      (validationResult?.errors || []).filter((err) => {
+        if (selectedSheetFilter === 'ALL') return true;
+        return err.sheet === selectedSheetFilter;
+      }),
+    [validationResult?.errors, selectedSheetFilter],
+  );
 
-  const getSheetBadgeColor = (sheet: string) => {
-    switch (sheet) {
-      case 'Technician':
-        return { bg: '#ecfdf5', text: '#059669', border: '#a7f3d0' };
-      case 'Doctor':
-        return { bg: '#eff6ff', text: '#2563eb', border: '#bfdbfe' };
-      case 'Process Area':
-        return { bg: '#fffbeb', text: '#d97706', border: '#fde68a' };
-      case 'Process':
-        return { bg: '#f5f3ff', text: '#7c3aed', border: '#ddd6fe' };
-      default:
-        return { bg: 'var(--bg-surface-hover)', text: 'var(--text-main)', border: 'var(--border-color)' };
-    }
-  };
+  const errorTotalPages = Math.max(1, Math.ceil(filteredErrors.length / errorPageSize));
+  const paginatedErrors = useMemo(() => {
+    const start = (errorPage - 1) * errorPageSize;
+    return filteredErrors.slice(start, start + errorPageSize);
+  }, [filteredErrors, errorPage, errorPageSize]);
 
   return (
-    <div style={{ width: '100%', paddingBottom: '40px' }}>
+    <div className="flex flex-col gap-5 pb-8">
       {/* Page Header */}
-      <div style={{ marginBottom: '28px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' }}>
-          <div
-            style={{
-              width: '44px',
-              height: '44px',
-              borderRadius: '12px',
-              background: 'linear-gradient(135deg, #107C41 0%, #059669 100%)',
-              color: '#ffffff',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: '0 4px 12px rgba(16, 124, 65, 0.25)',
-            }}
-          >
-            <FileSpreadsheet size={24} />
-          </div>
-          <div>
-            <h1 style={{ fontSize: '24px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
-              {t('bulkUpload.modalTitle')}
-            </h1>
-            <p style={{ fontSize: '13.5px', color: 'var(--text-muted)', margin: '2px 0 0' }}>
-              {t('bulkUpload.modalSubtitle')}
-            </p>
-          </div>
-        </div>
-      </div>
+      <PageHeader
+        leadingIcon="upload_file"
+        title={t('bulkUpload.modalTitle')}
+        subtitle={t('bulkUpload.modalSubtitle')}
+        badge={{
+          label: 'Excel .xlsx / .xls',
+          variant: 'emerald',
+          showDot: true,
+        }}
+        elevated
+      />
 
       {importResult ? (
-        /* ───────────────────────────────────────────────────────────── */
-        /* SUCCESS SCREEN */
-        /* ───────────────────────────────────────────────────────────── */
-        <div className="card" style={{ padding: '36px', textAlign: 'center', borderRadius: '18px' }}>
-          <div
-            style={{
-              width: '72px',
-              height: '72px',
-              borderRadius: '50%',
-              backgroundColor: '#ecfdf5',
-              color: '#059669',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              margin: '0 auto 18px',
-              boxShadow: '0 6px 18px rgba(5, 150, 105, 0.25)',
-            }}
-          >
-            <CheckCircle2 size={42} />
+        <BentoCard padding="lg" className="text-center">
+          <div className="w-16 h-16 rounded-full bg-stage-emerald-bg text-stage-emerald-text border border-stage-emerald-border flex items-center justify-center mx-auto mb-4">
+            <AppIcon name="check_circle" size="xl" />
           </div>
 
-          <h2 style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-heading)', marginBottom: '8px' }}>
+          <h2 className="font-display text-headline-sm font-bold text-light-on-surface mb-2">
             {t('bulkUpload.success.title')}
           </h2>
-          <p style={{ fontSize: '15px', color: 'var(--text-muted)', marginBottom: '32px' }}>
+          <p className="font-body text-body-md text-light-on-surface-variant mb-7">
             {t('bulkUpload.success.desc')}{' '}
-            <strong style={{ color: 'var(--text-main)' }}>{importResult.branchName}</strong>
+            <strong className="text-light-on-surface">{importResult.branchName}</strong>
           </p>
 
-          {/* Metric Cards */}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-              gap: '16px',
-              maxWidth: '840px',
-              margin: '0 auto 36px',
-            }}
-          >
-            <div
-              style={{
-                padding: '20px',
-                borderRadius: '14px',
-                backgroundColor: '#ecfdf5',
-                border: '1px solid #a7f3d0',
-                textAlign: 'left',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#059669', marginBottom: '8px' }}>
-                <Users size={18} />
-                <span style={{ fontSize: '13px', fontWeight: 700 }}>Technicians Created</span>
-              </div>
-              <div style={{ fontSize: '28px', fontWeight: 800, color: '#065f46' }}>
-                +{importResult.imported.technicians}
-              </div>
-            </div>
-
-            <div
-              style={{
-                padding: '20px',
-                borderRadius: '14px',
-                backgroundColor: '#eff6ff',
-                border: '1px solid #bfdbfe',
-                textAlign: 'left',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#2563eb', marginBottom: '8px' }}>
-                <UserCheck size={18} />
-                <span style={{ fontSize: '13px', fontWeight: 700 }}>Doctors Created</span>
-              </div>
-              <div style={{ fontSize: '28px', fontWeight: 800, color: '#1e40af' }}>
-                +{importResult.imported.doctors}
-              </div>
-            </div>
-
-            <div
-              style={{
-                padding: '20px',
-                borderRadius: '14px',
-                backgroundColor: '#fffbeb',
-                border: '1px solid #fde68a',
-                textAlign: 'left',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#d97706', marginBottom: '8px' }}>
-                <Layers size={18} />
-                <span style={{ fontSize: '13px', fontWeight: 700 }}>Process Areas</span>
-              </div>
-              <div style={{ fontSize: '28px', fontWeight: 800, color: '#92400e' }}>
-                +{importResult.imported.processAreas}
-              </div>
-            </div>
-
-            <div
-              style={{
-                padding: '20px',
-                borderRadius: '14px',
-                backgroundColor: '#f5f3ff',
-                border: '1px solid #ddd6fe',
-                textAlign: 'left',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#7c3aed', marginBottom: '8px' }}>
-                <Cpu size={18} />
-                <span style={{ fontSize: '13px', fontWeight: 700 }}>Processes</span>
-              </div>
-              <div style={{ fontSize: '28px', fontWeight: 800, color: '#5b21b6' }}>
-                +{importResult.imported.processes}
-              </div>
-            </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 max-w-4xl mx-auto mb-8 text-left">
+            <KpiStatCard
+              label={t('bulkUpload.summary.techniciansCreated', 'Technicians Created')}
+              value={`+${importResult.imported.technicians}`}
+              icon="groups"
+              variant="emerald"
+            />
+            <KpiStatCard
+              label={t('bulkUpload.summary.doctorsCreated', 'Doctors Created')}
+              value={`+${importResult.imported.doctors}`}
+              icon="how_to_reg"
+              variant="blue"
+            />
+            <KpiStatCard
+              label={t('bulkUpload.summary.processAreas', 'Process Areas')}
+              value={`+${importResult.imported.processAreas}`}
+              icon="layers"
+              variant="amber"
+            />
+            <KpiStatCard
+              label={t('bulkUpload.summary.processes', 'Processes')}
+              value={`+${importResult.imported.processes}`}
+              icon="settings_suggest"
+              variant="violet"
+            />
           </div>
 
-          {/* Quick Navigation Buttons */}
-          <div style={{ display: 'flex', justifyContent: 'center', gap: '12px', flexWrap: 'wrap' }}>
-            <button
-              onClick={handleReset}
-              className="btn btn-secondary"
-              style={{ padding: '10px 20px', fontWeight: 700, borderRadius: '10px' }}
-            >
-              Upload Another Spreadsheet
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button type="button" onClick={handleReset} className="ui-btn-secondary">
+              <AppIcon name="upload_file" size="md" />
+              <span>{t('bulkUpload.uploadAnotherBtn', 'Upload Another Spreadsheet')}</span>
             </button>
             <button
+              type="button"
               onClick={() => navigate('/lab/users/technicians')}
-              className="btn btn-primary"
-              style={{ padding: '10px 20px', fontWeight: 700, borderRadius: '10px' }}
+              className="ui-btn-primary"
             >
-              View Technicians
+              <AppIcon name="groups" size="md" />
+              <span>{t('bulkUpload.viewTechniciansBtn', 'View Technicians')}</span>
             </button>
             <button
+              type="button"
               onClick={() => navigate('/lab/processes')}
-              className="btn btn-primary"
-              style={{ padding: '10px 20px', fontWeight: 700, borderRadius: '10px' }}
+              className="ui-btn-primary"
             >
-              View Processes
+              <AppIcon name="account_tree" size="md" />
+              <span>{t('bulkUpload.viewProcessesBtn', 'View Processes')}</span>
             </button>
           </div>
-        </div>
+        </BentoCard>
       ) : (
-        /* ───────────────────────────────────────────────────────────── */
-        /* BULK UPLOAD THREE-STEP WORKFLOW */
-        /* ───────────────────────────────────────────────────────────── */
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-          {/* Top Feature Highlights: The 4 Sheets & Dynamic Dropdowns */}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-              gap: '14px',
-            }}
-          >
-            <div
-              className="card"
-              style={{
-                padding: '16px 18px',
-                borderRadius: '14px',
-                borderLeft: '4px solid #107C41',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-                <Users size={16} color="#107C41" />
-                <span style={{ fontSize: '13px', fontWeight: 800, color: '#107C41' }}>
-                  Sheet 1: Technician
+        <div className="flex flex-col gap-5">
+          {/* Workbook Sheet Guide Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+            <BentoCard padding="md" className="border-l-4 border-l-success">
+              <div className="flex items-center gap-2 mb-1.5">
+                <IconWell icon="groups" variant="emerald" size="sm" />
+                <span className="font-display text-title-sm font-bold text-stage-emerald-text">
+                  {t('bulkUpload.sheets.technicianTitle', 'Sheet 1: Technician')}
                 </span>
               </div>
-              <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: 0, lineHeight: 1.4 }}>
-                Enter technician name, email, and phone. Creates new branch staff and builds the technician dropdown list.
+              <p className="font-body text-body-sm text-light-on-surface-variant m-0 leading-relaxed">
+                {t(
+                  'bulkUpload.sheets.technicianDesc',
+                  'Enter technician name, email, and phone. Creates new branch staff and builds the technician dropdown list.',
+                )}
               </p>
-            </div>
+            </BentoCard>
 
-            <div
-              className="card"
-              style={{
-                padding: '16px 18px',
-                borderRadius: '14px',
-                borderLeft: '4px solid #1D4ED8',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-                <UserCheck size={16} color="#1D4ED8" />
-                <span style={{ fontSize: '13px', fontWeight: 800, color: '#1D4ED8' }}>
-                  Sheet 2: Doctor
+            <BentoCard padding="md" className="border-l-4 border-l-light-primary">
+              <div className="flex items-center gap-2 mb-1.5">
+                <IconWell icon="how_to_reg" variant="blue" size="sm" />
+                <span className="font-display text-title-sm font-bold text-stage-blue-text">
+                  {t('bulkUpload.sheets.doctorTitle', 'Sheet 2: Doctor')}
                 </span>
               </div>
-              <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: 0, lineHeight: 1.4 }}>
-                Enter doctor name, clinic name, and contact details. All uploaded doctors are registered as Local Doctors.
+              <p className="font-body text-body-sm text-light-on-surface-variant m-0 leading-relaxed">
+                {t(
+                  'bulkUpload.sheets.doctorDesc',
+                  'Enter doctor name, clinic name, and contact details. All uploaded doctors are registered as Local Doctors.',
+                )}
               </p>
-            </div>
+            </BentoCard>
 
-            <div
-              className="card"
-              style={{
-                padding: '16px 18px',
-                borderRadius: '14px',
-                borderLeft: '4px solid #D97706',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-                <Layers size={16} color="#D97706" />
-                <span style={{ fontSize: '13px', fontWeight: 800, color: '#D97706' }}>
-                  Sheet 3: Process Area
+            <BentoCard padding="md" className="border-l-4 border-l-warning">
+              <div className="flex items-center gap-2 mb-1.5">
+                <IconWell icon="layers" variant="amber" size="sm" />
+                <span className="font-display text-title-sm font-bold text-stage-amber-text">
+                  {t('bulkUpload.sheets.processAreaTitle', 'Sheet 3: Process Area')}
                 </span>
               </div>
-              <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: 0, lineHeight: 1.4 }}>
-                Define workstations/departments (e.g. CAD/CAM, Ceramics) which automatically feed the Process sheet dropdown.
+              <p className="font-body text-body-sm text-light-on-surface-variant m-0 leading-relaxed">
+                {t(
+                  'bulkUpload.sheets.processAreaDesc',
+                  'Define workstations/departments (e.g. CAD/CAM, Ceramics) which automatically feed the Process sheet dropdown.',
+                )}
               </p>
-            </div>
+            </BentoCard>
 
-            <div
-              className="card"
-              style={{
-                padding: '16px 18px',
-                borderRadius: '14px',
-                borderLeft: '4px solid #7C3AED',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-                <Cpu size={16} color="#7C3AED" />
-                <span style={{ fontSize: '13px', fontWeight: 800, color: '#7C3AED' }}>
-                  Sheet 4: Process
+            <BentoCard padding="md" className="border-l-4 border-l-light-secondary">
+              <div className="flex items-center gap-2 mb-1.5">
+                <IconWell icon="settings_suggest" variant="violet" size="sm" />
+                <span className="font-display text-title-sm font-bold text-stage-violet-text">
+                  {t('bulkUpload.sheets.processTitle', 'Sheet 4: Process')}
                 </span>
               </div>
-              <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: 0, lineHeight: 1.4 }}>
-                Select Process Area and Technician from Excel dropdowns populated from Sheets 1 & 3.
+              <p className="font-body text-body-sm text-light-on-surface-variant m-0 leading-relaxed">
+                {t(
+                  'bulkUpload.sheets.processDesc',
+                  'Select Process Area and Technician from Excel dropdowns populated from Sheets 1 & 3.',
+                )}
               </p>
-            </div>
+            </BentoCard>
           </div>
 
-          {/* Step 1 Card: Download Template */}
-          <div className="card" style={{ padding: '24px', borderRadius: '16px' }}>
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: '16px',
-              }}
-            >
-              <div style={{ flex: 1, minWidth: '280px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
-                  <span
-                    style={{
-                      fontSize: '11px',
-                      fontWeight: 800,
-                      backgroundColor: '#107C41',
-                      color: '#ffffff',
-                      padding: '3px 10px',
-                      borderRadius: '6px',
-                    }}
-                  >
-                    STEP 1
-                  </span>
-                  <h3 style={{ fontSize: '16px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
+          {/* Step 1: Download Template */}
+          <BentoCard padding="md">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2.5 mb-1.5 flex-wrap">
+                  <StageBadge variant="emerald" size="sm" mono>
+                    {t('bulkUpload.step1Tag', 'STEP 1')}
+                  </StageBadge>
+                  <h3 className="font-display text-title-md font-bold text-light-on-surface m-0">
                     {t('bulkUpload.step1Title')}
                   </h3>
                 </div>
-                <p style={{ fontSize: '13.5px', color: 'var(--text-muted)', margin: 0, lineHeight: 1.5 }}>
+                <p className="font-body text-body-sm text-light-on-surface-variant m-0 leading-relaxed">
                   {t('bulkUpload.step1Desc')}
                 </p>
               </div>
@@ -540,45 +430,25 @@ export const LabBulkUploadPage: React.FC = () => {
                 type="button"
                 onClick={handleDownloadTemplate}
                 disabled={downloading}
-                className="btn btn-secondary"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  fontSize: '14px',
-                  fontWeight: 700,
-                  padding: '11px 20px',
-                  borderRadius: '10px',
-                  backgroundColor: '#ffffff',
-                  border: '1.5px solid #107C41',
-                  color: '#107C41',
-                  cursor: downloading ? 'not-allowed' : 'pointer',
-                  boxShadow: 'var(--shadow-sm)',
-                  flexShrink: 0,
-                }}
+                className="inline-flex items-center justify-center gap-2 min-h-[42px] px-5 py-2.5 rounded-sm border border-stage-emerald-border bg-stage-emerald-bg text-stage-emerald-text font-label text-label-lg font-semibold hover:opacity-90 disabled:opacity-50 shrink-0 transition-opacity"
               >
-                <Download size={18} />
-                <span>{downloading ? 'Downloading...' : t('bulkUpload.downloadTemplateBtn')}</span>
+                <AppIcon name="download" size="md" />
+                <span>
+                  {downloading
+                    ? t('bulkUpload.downloading', 'Downloading...')
+                    : t('bulkUpload.downloadTemplateBtn')}
+                </span>
               </button>
             </div>
-          </div>
+          </BentoCard>
 
-          {/* Step 2 Card: Upload Spreadsheet File */}
-          <div className="card" style={{ padding: '24px', borderRadius: '16px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
-              <span
-                style={{
-                  fontSize: '11px',
-                  fontWeight: 800,
-                  backgroundColor: 'var(--primary-600)',
-                  color: '#ffffff',
-                  padding: '3px 10px',
-                  borderRadius: '6px',
-                }}
-              >
-                STEP 2
-              </span>
-              <h3 style={{ fontSize: '16px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
+          {/* Step 2: Upload Spreadsheet */}
+          <BentoCard padding="md">
+            <div className="flex items-center gap-2.5 mb-3.5">
+              <StageBadge variant="blue" size="sm" mono>
+                {t('bulkUpload.step2Tag', 'STEP 2')}
+              </StageBadge>
+              <h3 className="font-display text-title-md font-bold text-light-on-surface m-0">
                 {t('bulkUpload.step2Title')}
               </h3>
             </div>
@@ -588,58 +458,48 @@ export const LabBulkUploadPage: React.FC = () => {
               ref={fileInputRef}
               onChange={handleFileChange}
               accept=".xlsx,.xls"
-              style={{ display: 'none' }}
+              className="hidden"
             />
 
             <div
+              role="button"
+              tabIndex={0}
               onDragOver={handleDragOver}
               onDragLeave={handleDragLeave}
               onDrop={handleDrop}
               onClick={() => fileInputRef.current?.click()}
-              style={{
-                border: `2px dashed ${
-                  isDragging
-                    ? 'var(--primary-600)'
-                    : file
-                    ? '#059669'
-                    : 'var(--border-color)'
-                }`,
-                backgroundColor: isDragging
-                  ? 'rgba(37, 99, 235, 0.05)'
-                  : file
-                  ? 'rgba(5, 150, 105, 0.03)'
-                  : 'var(--bg-surface-hover)',
-                borderRadius: '16px',
-                padding: '36px 24px',
-                textAlign: 'center',
-                cursor: 'pointer',
-                transition: 'all 0.2s ease',
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  fileInputRef.current?.click();
+                }
               }}
+              className={`rounded-lg border-2 border-dashed p-7 sm:p-9 text-center cursor-pointer transition-all duration-state-change ${
+                isDragging
+                  ? 'border-light-primary bg-stage-blue-bg/60'
+                  : file
+                  ? 'border-success bg-stage-emerald-bg/40'
+                  : 'border-hairline-border bg-slate-well hover:border-light-primary/60'
+              }`}
             >
               <div
-                style={{
-                  width: '56px',
-                  height: '56px',
-                  borderRadius: '16px',
-                  backgroundColor: file ? '#ecfdf5' : 'var(--bg-surface)',
-                  color: file ? '#059669' : 'var(--text-muted)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  margin: '0 auto 14px',
-                  boxShadow: 'var(--shadow-sm)',
-                }}
+                className={`w-14 h-14 rounded-lg flex items-center justify-center mx-auto mb-3.5 shadow-bento ${
+                  file
+                    ? 'bg-stage-emerald-bg text-stage-emerald-text border border-stage-emerald-border'
+                    : 'bg-light-surface text-light-on-surface-variant border border-hairline-border'
+                }`}
               >
-                {file ? <CheckCircle2 size={30} /> : <UploadCloud size={30} />}
+                <AppIcon name={file ? 'check_circle' : 'cloud_upload'} size="xl" />
               </div>
 
               {file ? (
                 <div>
-                  <div style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text-main)', marginBottom: '6px' }}>
+                  <div className="font-display text-title-sm font-bold text-light-on-surface mb-1">
                     {file.name}
                   </div>
-                  <div style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '12px' }}>
-                    {(file.size / 1024).toFixed(1)} KB • {file.name.endsWith('.xlsx') ? 'OpenXML Workbook' : 'Excel BIFF8'}
+                  <div className="font-mono text-label-md text-light-on-surface-variant mb-3">
+                    {(file.size / 1024).toFixed(1)} KB ·{' '}
+                    {file.name.endsWith('.xlsx') ? 'OpenXML Workbook' : 'Excel BIFF8'}
                   </div>
                   <button
                     type="button"
@@ -647,199 +507,130 @@ export const LabBulkUploadPage: React.FC = () => {
                       e.stopPropagation();
                       fileInputRef.current?.click();
                     }}
-                    className="btn btn-secondary btn-sm"
-                    style={{ fontSize: '12px', fontWeight: 700, borderRadius: '8px' }}
+                    className="ui-btn-secondary"
                   >
                     {t('bulkUpload.changeFile')}
                   </button>
                 </div>
               ) : (
                 <div>
-                  <div style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-main)', marginBottom: '6px' }}>
+                  <div className="font-display text-title-sm font-semibold text-light-on-surface mb-1">
                     {t('bulkUpload.dragDropText')}
                   </div>
-                  <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
+                  <div className="font-body text-body-sm text-light-on-surface-variant">
                     {t('bulkUpload.fileLimitText')}
                   </div>
                 </div>
               )}
             </div>
-          </div>
+          </BentoCard>
 
-          {/* Step 3: Validation & Import Results */}
+          {/* Step 3: Validating Spinner */}
           {validating && (
-            <div
-              className="card"
-              style={{
-                padding: '28px',
-                borderRadius: '16px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '12px',
-                color: 'var(--text-muted)',
-                fontSize: '14px',
-              }}
-            >
-              <RefreshCw size={20} className="animate-spin" />
-              <span>{t('bulkUpload.validating')}</span>
-            </div>
+            <BentoCard padding="md" className="flex items-center justify-center gap-3 py-8 text-light-on-surface-variant">
+              <AppIcon name="progress_activity" size="xl" className="animate-spin text-light-primary" />
+              <span className="font-body text-body-md">{t('bulkUpload.validating')}</span>
+            </BentoCard>
           )}
 
           {/* Validation Success Card */}
           {validationResult?.valid && (
-            <div
-              className="card"
-              style={{
-                padding: '24px',
-                borderRadius: '16px',
-                backgroundColor: '#f0fdf4',
-                border: '1.5px solid #a7f3d0',
-              }}
+            <BentoCard
+              padding="md"
+              className="border-stage-emerald-border bg-stage-emerald-bg/35"
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: '#065f46', marginBottom: '16px' }}>
-                <CheckCircle2 size={22} />
-                <h3 style={{ fontSize: '16px', fontWeight: 800, margin: 0 }}>
+              <div className="flex items-center gap-2.5 text-stage-emerald-text mb-4">
+                <AppIcon name="check_circle" size="xl" />
+                <h3 className="font-display text-title-md font-bold m-0">
                   {t('bulkUpload.validationSuccess')}
                 </h3>
               </div>
 
-              {/* Counts Grid */}
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-                  gap: '14px',
-                  marginBottom: '24px',
-                }}
-              >
-                <div style={{ padding: '14px', backgroundColor: '#ffffff', borderRadius: '12px', border: '1px solid #d1fae5' }}>
-                  <div style={{ fontSize: '12px', fontWeight: 700, color: '#059669', marginBottom: '4px' }}>
-                    {t('bulkUpload.summary.technicians')}
-                  </div>
-                  <div style={{ fontSize: '24px', fontWeight: 800, color: '#065f46' }}>
-                    {validationResult.counts.technicians}
-                  </div>
-                </div>
-
-                <div style={{ padding: '14px', backgroundColor: '#ffffff', borderRadius: '12px', border: '1px solid #dbeafe' }}>
-                  <div style={{ fontSize: '12px', fontWeight: 700, color: '#2563eb', marginBottom: '4px' }}>
-                    {t('bulkUpload.summary.doctors')}
-                  </div>
-                  <div style={{ fontSize: '24px', fontWeight: 800, color: '#1e40af' }}>
-                    {validationResult.counts.doctors}
-                  </div>
-                </div>
-
-                <div style={{ padding: '14px', backgroundColor: '#ffffff', borderRadius: '12px', border: '1px solid #fef3c7' }}>
-                  <div style={{ fontSize: '12px', fontWeight: 700, color: '#d97706', marginBottom: '4px' }}>
-                    {t('bulkUpload.summary.processAreas')}
-                  </div>
-                  <div style={{ fontSize: '24px', fontWeight: 800, color: '#92400e' }}>
-                    {validationResult.counts.processAreas}
-                  </div>
-                </div>
-
-                <div style={{ padding: '14px', backgroundColor: '#ffffff', borderRadius: '12px', border: '1px solid #ede9fe' }}>
-                  <div style={{ fontSize: '12px', fontWeight: 700, color: '#7c3aed', marginBottom: '4px' }}>
-                    {t('bulkUpload.summary.processes')}
-                  </div>
-                  <div style={{ fontSize: '24px', fontWeight: 800, color: '#5b21b6' }}>
-                    {validationResult.counts.processes}
-                  </div>
-                </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 mb-5">
+                <KpiStatCard
+                  label={t('bulkUpload.summary.technicians')}
+                  value={validationResult.counts.technicians}
+                  icon="groups"
+                  variant="emerald"
+                />
+                <KpiStatCard
+                  label={t('bulkUpload.summary.doctors')}
+                  value={validationResult.counts.doctors}
+                  icon="how_to_reg"
+                  variant="blue"
+                />
+                <KpiStatCard
+                  label={t('bulkUpload.summary.processAreas')}
+                  value={validationResult.counts.processAreas}
+                  icon="layers"
+                  variant="amber"
+                />
+                <KpiStatCard
+                  label={t('bulkUpload.summary.processes')}
+                  value={validationResult.counts.processes}
+                  icon="settings_suggest"
+                  variant="violet"
+                />
               </div>
 
-              {/* Import Action Button */}
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
+              <div className="flex justify-end">
                 <button
                   type="button"
                   onClick={handleImport}
                   disabled={importing}
-                  className="btn btn-primary"
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '10px',
-                    fontSize: '14px',
-                    fontWeight: 700,
-                    padding: '12px 28px',
-                    borderRadius: '10px',
-                    boxShadow: 'var(--shadow-md)',
-                  }}
+                  className="ui-btn-primary"
                 >
                   {importing ? (
                     <>
-                      <RefreshCw size={16} className="animate-spin" />
+                      <AppIcon name="progress_activity" size="md" className="animate-spin" />
                       <span>{t('bulkUpload.importing')}</span>
                     </>
                   ) : (
                     <>
                       <span>{t('bulkUpload.importBtn')}</span>
-                      <ArrowRight size={17} />
+                      <AppIcon name="arrow_forward" size="md" />
                     </>
                   )}
                 </button>
               </div>
-            </div>
+            </BentoCard>
           )}
 
-          {/* Validation Errors Card */}
+          {/* Validation Errors Card + Paginated Error Table */}
           {validationResult && !validationResult.valid && (
-            <div
-              className="card"
-              style={{
-                borderRadius: '16px',
-                border: '1.5px solid #fecaca',
-                backgroundColor: '#fff1f2',
-                padding: '24px',
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  marginBottom: '14px',
-                  flexWrap: 'wrap',
-                  gap: '12px',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: '#991b1b' }}>
-                  <AlertTriangle size={22} />
-                  <h3 style={{ fontSize: '16px', fontWeight: 800, margin: 0 }}>
-                    {t('bulkUpload.validationErrorsTitle', { count: validationResult.errors.length })}
+            <BentoCard padding="md" className="border-stage-rose-border bg-stage-rose-bg/25 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 text-stage-rose-text">
+                  <AppIcon name="warning" size="xl" />
+                  <h3 className="font-display text-title-md font-bold m-0">
+                    {t('bulkUpload.validationErrorsTitle', {
+                      count: validationResult.errors.length,
+                    })}
                   </h3>
                 </div>
 
-                {/* Sheet Tabs */}
-                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                <div className="flex flex-wrap gap-1.5">
                   {['ALL', 'Technician', 'Doctor', 'Process Area', 'Process'].map((sheet) => {
                     const count =
                       sheet === 'ALL'
                         ? validationResult.errors.length
                         : validationResult.errors.filter((e) => e.sheet === sheet).length;
                     if (sheet !== 'ALL' && count === 0) return null;
+                    const active = selectedSheetFilter === sheet;
 
                     return (
                       <button
                         key={sheet}
                         type="button"
-                        onClick={() => setSelectedSheetFilter(sheet)}
-                        style={{
-                          padding: '4px 10px',
-                          fontSize: '12px',
-                          fontWeight: 700,
-                          borderRadius: '8px',
-                          border:
-                            selectedSheetFilter === sheet
-                              ? '1.5px solid #991b1b'
-                              : '1px solid #fecaca',
-                          backgroundColor:
-                            selectedSheetFilter === sheet ? '#991b1b' : '#ffffff',
-                          color: selectedSheetFilter === sheet ? '#ffffff' : '#991b1b',
-                          cursor: 'pointer',
+                        onClick={() => {
+                          setSelectedSheetFilter(sheet);
+                          setErrorPage(1);
                         }}
+                        className={`min-h-[32px] px-2.5 py-1 rounded-full font-label text-label-md font-semibold border transition-colors ${
+                          active
+                            ? 'bg-light-error text-white border-transparent'
+                            : 'bg-light-surface text-stage-rose-text border-stage-rose-border hover:bg-stage-rose-bg'
+                        }`}
                       >
                         {sheet} ({count})
                       </button>
@@ -848,106 +639,107 @@ export const LabBulkUploadPage: React.FC = () => {
                 </div>
               </div>
 
-              <p style={{ fontSize: '13px', color: '#7f1d1d', margin: '0 0 16px' }}>
+              <p className="font-body text-body-sm text-stage-rose-text m-0">
                 {t('bulkUpload.validationErrorsDesc')}
               </p>
 
-              {/* Errors Table */}
-              <div
-                style={{
-                  maxHeight: '320px',
-                  overflowY: 'auto',
-                  backgroundColor: '#ffffff',
-                  borderRadius: '12px',
-                  border: '1px solid #fecaca',
+              <DataTableShell
+                isEmpty={filteredErrors.length === 0}
+                pagination={{
+                  currentPage: errorPage,
+                  totalPages: errorTotalPages,
+                  totalItems: filteredErrors.length,
+                  pageSize: errorPageSize,
+                  pageSizeOptions: [10, 25, 50, 100],
+                  onPageChange: (p) => setErrorPage(p),
+                  onPageSizeChange: (sz) => {
+                    setErrorPageSize(sz);
+                    setErrorPage(1);
+                  },
                 }}
+                mobileCards={paginatedErrors.map((err, idx) => (
+                  <div key={idx} className="p-3.5 space-y-1.5 bg-light-surface">
+                    <div className="flex items-center justify-between gap-2">
+                      <StageBadge variant={getSheetVariant(err.sheet)} size="sm">
+                        {err.sheet}
+                      </StageBadge>
+                      <span className="font-mono text-label-md font-bold text-stage-rose-text">
+                        #{err.row}
+                      </span>
+                    </div>
+                    <div className="font-body text-body-sm font-semibold text-light-on-surface">
+                      {err.column}
+                      {err.value && (
+                        <span className="font-mono text-label-sm text-light-on-surface-variant ml-1.5">
+                          ("{err.value}")
+                        </span>
+                      )}
+                    </div>
+                    <div className="font-body text-body-sm text-stage-rose-text">{err.message}</div>
+                  </div>
+                ))}
               >
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                <table className="w-full min-w-[600px] border-collapse text-left">
                   <thead>
-                    <tr style={{ backgroundColor: '#fff5f5', borderBottom: '1.5px solid #fee2e2' }}>
-                      <th style={{ padding: '10px 14px', textAlign: 'left', fontWeight: 700, color: '#991b1b' }}>
+                    <tr className="bg-slate-well border-b border-hairline-border">
+                      <th className="px-4 py-2.5 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
                         {t('bulkUpload.table.sheet')}
                       </th>
-                      <th style={{ padding: '10px 14px', textAlign: 'center', fontWeight: 700, color: '#991b1b', width: '70px' }}>
+                      <th className="px-4 py-2.5 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center w-20">
                         {t('bulkUpload.table.row')}
                       </th>
-                      <th style={{ padding: '10px 14px', textAlign: 'left', fontWeight: 700, color: '#991b1b' }}>
+                      <th className="px-4 py-2.5 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
                         {t('bulkUpload.table.column')}
                       </th>
-                      <th style={{ padding: '10px 14px', textAlign: 'left', fontWeight: 700, color: '#991b1b' }}>
+                      <th className="px-4 py-2.5 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
                         {t('bulkUpload.table.issue')}
                       </th>
                     </tr>
                   </thead>
-                  <tbody>
-                    {filteredErrors.map((err, idx) => {
-                      const badge = getSheetBadgeColor(err.sheet);
-                      return (
-                        <tr
-                          key={idx}
-                          style={{
-                            borderBottom: idx < filteredErrors.length - 1 ? '1px solid #fee2e2' : 'none',
-                          }}
-                        >
-                          <td style={{ padding: '10px 14px' }}>
-                            <span
-                              style={{
-                                display: 'inline-block',
-                                padding: '2px 8px',
-                                borderRadius: '6px',
-                                fontSize: '11px',
-                                fontWeight: 700,
-                                backgroundColor: badge.bg,
-                                color: badge.text,
-                                border: `1px solid ${badge.border}`,
-                              }}
-                            >
-                              {err.sheet}
+                  <tbody className="divide-y divide-hairline-border">
+                    {paginatedErrors.map((err, idx) => (
+                      <tr key={idx} className="hover:bg-slate-well/60 transition-colors">
+                        <td className="px-4 py-2.5">
+                          <StageBadge variant={getSheetVariant(err.sheet)} size="sm">
+                            {err.sheet}
+                          </StageBadge>
+                        </td>
+                        <td className="px-4 py-2.5 text-center font-mono text-body-sm font-bold text-stage-rose-text tabular-nums">
+                          #{err.row}
+                        </td>
+                        <td className="px-4 py-2.5 font-body text-body-sm font-semibold text-light-on-surface">
+                          {err.column}
+                          {err.value && (
+                            <span className="font-mono text-label-sm text-light-on-surface-variant ml-1.5">
+                              ("{err.value}")
                             </span>
-                          </td>
-                          <td style={{ padding: '10px 14px', textAlign: 'center', fontWeight: 700, color: '#7f1d1d' }}>
-                            #{err.row}
-                          </td>
-                          <td style={{ padding: '10px 14px', fontWeight: 600, color: 'var(--text-main)' }}>
-                            {err.column}
-                            {err.value && (
-                              <span style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginLeft: '6px' }}>
-                                ("{err.value}")
-                              </span>
-                            )}
-                          </td>
-                          <td style={{ padding: '10px 14px', color: '#991b1b' }}>
-                            {err.message}
-                          </td>
-                        </tr>
-                      );
-                    })}
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5 font-body text-body-sm text-stage-rose-text">
+                          {err.message}
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
-              </div>
+              </DataTableShell>
 
-              {/* Re-validate button */}
-              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '16px' }}>
+              <div className="flex justify-end">
                 <button
                   type="button"
                   onClick={() => runValidation()}
                   disabled={validating}
-                  className="btn btn-secondary"
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    fontSize: '13px',
-                    fontWeight: 700,
-                    padding: '9px 18px',
-                    borderRadius: '9px',
-                  }}
+                  className="ui-btn-secondary"
                 >
-                  <RefreshCw size={14} className={validating ? 'animate-spin' : ''} />
-                  <span>Re-Validate File</span>
+                  <AppIcon
+                    name="refresh"
+                    size="md"
+                    className={validating ? 'animate-spin' : ''}
+                  />
+                  <span>{t('bulkUpload.revalidateBtn', 'Re-Validate File')}</span>
                 </button>
               </div>
-            </div>
+            </BentoCard>
           )}
         </div>
       )}

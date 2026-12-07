@@ -4,21 +4,19 @@ import api from '../../services/api';
 import { useAuth } from '../../core/context/AuthContext';
 import { useToast } from '../../core/context/ToastContext';
 import { SearchableSelect, SearchableSelectOption } from '../../components/common/SearchableSelect';
-import { Tooltip } from '../../components/common/Tooltip';
-import { Pagination } from '../../components/common/Pagination';
 import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
-import { formatDate } from '../../core/utils/dateUtils';
 import {
-  Layers,
-  Plus,
-  Search,
-  Building2,
-  Trash2,
-  Edit2,
-  X,
-  Workflow,
-  AlertTriangle,
-} from 'lucide-react';
+  ActionWellButton,
+  DataTableShell,
+  IconWell,
+  KpiStatCard,
+  ModalShell,
+  PageHeader,
+  StageBadge,
+  TableFilterBar,
+} from '../../components/ui';
+import { formatDate } from '../../core/utils/dateUtils';
+import { Building2, Edit2, Layers, Plus, Trash2, Workflow } from 'lucide-react';
 
 interface ProcessAreaRecord {
   id: string;
@@ -116,11 +114,6 @@ export const LabProcessAreasPage: React.FC = () => {
     fetchAreas();
   }, [selectedBranchFilter]);
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    fetchAreas();
-  };
-
   // Branch Options for Select
   const branchOptions: SearchableSelectOption[] = useMemo(() => {
     const options: SearchableSelectOption[] = [
@@ -182,10 +175,10 @@ export const LabProcessAreasPage: React.FC = () => {
   const validateForm = () => {
     const errors: { [key: string]: string } = {};
     if (!formData.name.trim()) {
-      errors.name = 'Area name is required';
+      errors.name = t('labProcessAreas.errors.nameRequired', 'Area name is required');
     }
     if (isTenantAdmin && !formData.branchId) {
-      errors.branchId = 'Branch selection is required';
+      errors.branchId = t('labProcessAreas.errors.branchRequired', 'Branch selection is required');
     }
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
@@ -263,472 +256,372 @@ export const LabProcessAreasPage: React.FC = () => {
     return areas.reduce((sum, a) => sum + (a._count?.processes || 0), 0);
   }, [areas]);
 
+  const branchScopeDisplay = isLabAdmin
+    ? areas[0]?.branch?.name || t('labProcessAreas.assignedBranch', 'Assigned Branch')
+    : selectedBranchFilter === 'all'
+    ? t('labProcessAreas.allBranches')
+    : branches.find((b) => b.id === selectedBranchFilter)?.name ||
+      t('labProcessAreas.branchFallback', 'Branch');
+
+  const closeFormModal = () => {
+    if (submitting) return;
+    setShowCreateModal(false);
+    setEditingArea(null);
+  };
+
   return (
-    <div>
-      {/* Top Header */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '24px', flexWrap: 'wrap', gap: '16px' }}>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
-            <div
-              style={{
-                width: '38px',
-                height: '38px',
-                borderRadius: '10px',
-                backgroundColor: 'var(--badge-primary-bg)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--primary-600)',
-              }}
-            >
-              <Layers size={20} />
-            </div>
-            <h1 style={{ fontSize: '24px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
-              {t('labProcessAreas.pageTitle')}
-            </h1>
-          </div>
-          <p style={{ fontSize: '14px', color: 'var(--text-muted)', margin: 0 }}>
-            {t('labProcessAreas.pageDesc')}
-          </p>
-        </div>
-
-        {/* Action Button: Lab Admin and Tenant Admin can create */}
-        <button
-          onClick={openCreateModal}
-          className="btn btn-primary"
-          style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 18px', fontWeight: 600 }}
-        >
-          <Plus size={18} />
-          <span>{t('labProcessAreas.createBtn')}</span>
-        </button>
-      </div>
-
-      {/* Stats Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', marginBottom: '24px' }}>
-        <div className="card" style={{ padding: '18px 20px', display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div style={{ width: '44px', height: '44px', borderRadius: '12px', backgroundColor: 'var(--badge-info-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--blue-500)' }}>
-            <Layers size={22} />
-          </div>
-          <div>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              {t('labProcessAreas.stats.totalAreas')}
-            </div>
-            <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-heading)' }}>
-              {areas.length}
-            </div>
-          </div>
-        </div>
-
-        <div className="card" style={{ padding: '18px 20px', display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div style={{ width: '44px', height: '44px', borderRadius: '12px', backgroundColor: 'var(--badge-success-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--emerald-500)' }}>
-            <Workflow size={22} />
-          </div>
-          <div>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              {t('labProcessAreas.stats.activeProcesses')}
-            </div>
-            <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-heading)' }}>
-              {totalLinkedProcesses}
-            </div>
-          </div>
-        </div>
-
-        <div className="card" style={{ padding: '18px 20px', display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div style={{ width: '44px', height: '44px', borderRadius: '12px', backgroundColor: 'var(--badge-warning-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--amber-500)' }}>
-            <Building2 size={22} />
-          </div>
-          <div>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              {t('labProcessAreas.stats.branchScope')}
-            </div>
-            <div style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-heading)' }}>
-              {isLabAdmin ? (areas[0]?.branch?.name || 'Assigned Branch') : (selectedBranchFilter === 'all' ? t('labProcessAreas.allBranches') : branches.find((b) => b.id === selectedBranchFilter)?.name || 'Branch')}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Filter and Search Bar */}
-      <div className="card" style={{ padding: '16px 20px', marginBottom: '20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap' }}>
-        <form onSubmit={handleSearchSubmit} className="filter-search-fluid" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <div style={{ position: 'relative', width: '100%' }}>
-            <Search size={17} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-            <input
-              type="text"
-              className="input"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t('labProcessAreas.searchPlaceholder')}
-              style={{ paddingLeft: '38px', width: '100%' }}
-            />
-          </div>
-        </form>
-
-        {isTenantAdmin && branches.length > 0 && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-              {t('labProcessAreas.filterBranch')}:
-            </span>
-            <div className="filter-select-fluid">
-              <SearchableSelect
-                options={branchOptions}
-                value={selectedBranchFilter}
-                onChange={(val) => {
-                  setSelectedBranchFilter(val);
-                  setCurrentPage(1);
-                }}
-              />
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Data Table Card */}
-      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-        <div className="table-responsive">
-          <table className="table" style={{ width: '100%', minWidth: '720px', borderCollapse: 'collapse', textAlign: 'left', tableLayout: 'auto' }}>
-            <thead>
-              <tr style={{ backgroundColor: 'var(--table-th-bg)', borderBottom: '1px solid var(--border-color)' }}>
-                <th style={{ padding: '10px 12px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  {t('labProcessAreas.table.name')}
-                </th>
-                <th style={{ padding: '10px 12px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  {t('labProcessAreas.table.description')}
-                </th>
-                {isTenantAdmin && (
-                  <th style={{ padding: '10px 12px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                    {t('labProcessAreas.table.branch')}
-                  </th>
-                )}
-                <th style={{ padding: '10px 12px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  {t('labProcessAreas.table.processesCount')}
-                </th>
-                <th style={{ padding: '10px 12px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  {t('labProcessAreas.table.created')}
-                </th>
-                <th style={{ padding: '10px 12px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', textAlign: 'right' }}>
-                  {t('labProcessAreas.table.actions')}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={isTenantAdmin ? 6 : 5} style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                    {t('common.loading')}
-                  </td>
-                </tr>
-              ) : paginatedAreas.length === 0 ? (
-                <tr>
-                  <td colSpan={isTenantAdmin ? 6 : 5} style={{ padding: '50px 20px', textAlign: 'center' }}>
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
-                      <Layers size={36} style={{ color: 'var(--text-muted)', opacity: 0.6 }} />
-                      <div style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                        {t('labProcessAreas.table.noAreasTitle')}
-                      </div>
-                      <p style={{ fontSize: '13px', color: 'var(--text-muted)', maxWidth: '400px', margin: 0 }}>
-                        {t('labProcessAreas.table.noAreasDesc')}
-                      </p>
-                      <button onClick={openCreateModal} className="btn btn-primary" style={{ marginTop: '10px' }}>
-                        {t('labProcessAreas.table.createFirstBtn')}
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                paginatedAreas.map((area) => (
-                  <tr key={area.id} style={{ borderBottom: '1px solid var(--border-color)', transition: 'background-color 0.15s ease' }}>
-                    <td style={{ padding: '10px 12px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        <div
-                          style={{
-                            width: '32px',
-                            height: '32px',
-                            borderRadius: '8px',
-                            backgroundColor: 'var(--badge-primary-bg)',
-                            color: 'var(--primary-600)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            fontWeight: 700,
-                            fontSize: '13px',
-                          }}
-                        >
-                          {area.name.charAt(0).toUpperCase()}
-                        </div>
-                        <span style={{ fontWeight: 600, color: 'var(--text-heading)', fontSize: '13.5px' }}>
-                          {area.name}
-                        </span>
-                      </div>
-                    </td>
-                    <td style={{ padding: '10px 12px', color: 'var(--text-muted)', fontSize: '13px', maxWidth: '280px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {area.description || '—'}
-                    </td>
-                    {isTenantAdmin && (
-                      <td style={{ padding: '10px 12px', fontSize: '13px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-main)' }}>
-                          <Building2 size={14} style={{ color: 'var(--text-muted)' }} />
-                          <span>{area.branch?.name || '—'}</span>
-                        </div>
-                      </td>
-                    )}
-                    <td style={{ padding: '10px 12px', fontSize: '13px' }}>
-                      <span
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          padding: '4px 10px',
-                          borderRadius: '12px',
-                          fontSize: '12px',
-                          fontWeight: 700,
-                          backgroundColor: area._count.processes > 0 ? 'var(--badge-info-bg)' : 'var(--bg-surface-muted)',
-                          color: area._count.processes > 0 ? 'var(--blue-500)' : 'var(--text-muted)',
-                        }}
-                      >
-                        <Workflow size={12} />
-                        {area._count.processes}
-                      </span>
-                    </td>
-                    <td style={{ padding: '10px 12px', fontSize: '13px', color: 'var(--text-muted)' }}>
-                      {formatDate(area.createdAt)}
-                    </td>
-                    <td style={{ padding: '10px 12px', textAlign: 'right' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px' }}>
-                        {/* Edit Button: Lab Admin & Tenant Admin */}
-                        <Tooltip content={t('labProcessAreas.table.editTooltip')}>
-                          <button
-                            onClick={() => openEditModal(area)}
-                            className="btn-icon"
-                            style={{
-                              width: '32px',
-                              height: '32px',
-                              borderRadius: '8px',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              border: '1px solid var(--border-color)',
-                              backgroundColor: 'var(--bg-card)',
-                              color: 'var(--text-main)',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            <Edit2 size={14} />
-                          </button>
-                        </Tooltip>
-
-                        {/* Delete Button: Tenant Admin ONLY */}
-                        {isTenantAdmin && (
-                          <Tooltip content={t('labProcessAreas.table.deleteTooltip')}>
-                            <button
-                              onClick={() => setDeletingArea(area)}
-                              className="btn-icon"
-                              style={{
-                                width: '32px',
-                                height: '32px',
-                                borderRadius: '8px',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                border: '1px solid var(--badge-danger-border, #fecdd3)',
-                                backgroundColor: 'var(--badge-danger-bg)',
-                                color: 'var(--badge-danger-text)',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </Tooltip>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Pagination Bar */}
-        {filteredAreas.length > 0 && (
-          <Pagination
-            currentPage={currentPage}
-            totalPages={totalPages}
-            pageSize={pageSize}
-            totalItems={filteredAreas.length}
-            onPageChange={setCurrentPage}
-            onPageSizeChange={(size) => {
-              setPageSize(size);
-              setCurrentPage(1);
-            }}
-          />
-        )}
-      </div>
-
-      {/* Create / Edit Modal */}
-      {(showCreateModal || editingArea) && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.55)',
-            backdropFilter: 'blur(2px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000,
-            padding: '20px',
-          }}
-        >
-          <div
-            className="card"
-            style={{
-              width: '100%',
-              maxWidth: '520px',
-              padding: 0,
-              overflow: 'hidden',
-              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.25)',
-            }}
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        title={t('labProcessAreas.pageTitle')}
+        subtitle={t('labProcessAreas.pageDesc')}
+        leadingIcon={<IconWell icon="layers" variant="blue" size="lg" iconSize="lg" />}
+        onRefresh={fetchAreas}
+        refreshing={loading}
+        actions={
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="ui-btn-primary whitespace-nowrap"
           >
-            {/* Modal Header */}
-            <div
-              style={{
-                padding: '20px 24px',
-                borderBottom: '1px solid var(--border-color)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-              }}
-            >
-              <div>
-                <h2 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-heading)', margin: 0 }}>
-                  {editingArea
-                    ? t('labProcessAreas.modal.editTitle')
-                    : t('labProcessAreas.modal.createTitle')}
-                </h2>
-                <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
-                  {editingArea
-                    ? t('labProcessAreas.modal.editSubtitle')
-                    : t('labProcessAreas.modal.createSubtitle')}
-                </p>
+            <Plus size={16} />
+            <span>{t('labProcessAreas.createBtn')}</span>
+          </button>
+        }
+      />
+
+      {/* KPI Strip */}
+      <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <KpiStatCard
+          label={t('labProcessAreas.stats.totalAreas')}
+          value={areas.length}
+          icon="layers"
+          variant="blue"
+        />
+        <KpiStatCard
+          label={t('labProcessAreas.stats.activeProcesses')}
+          value={totalLinkedProcesses}
+          icon="account_tree"
+          variant="emerald"
+        />
+        <KpiStatCard
+          label={t('labProcessAreas.stats.branchScope')}
+          value={
+            <span className="font-headline text-headline-sm sm:text-headline-md leading-tight break-words">
+              {branchScopeDisplay}
+            </span>
+          }
+          icon="domain"
+          variant="amber"
+        />
+      </section>
+
+      {/* Filter Toolbar */}
+      <TableFilterBar
+        searchValue={search}
+        onSearchChange={(val) => {
+          setSearch(val);
+          setCurrentPage(1);
+        }}
+        searchPlaceholder={t('labProcessAreas.searchPlaceholder')}
+        dropdownFilters={
+          isTenantAdmin && branches.length > 0 ? (
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
+              <span className="font-label text-label-md text-light-on-surface-variant whitespace-nowrap">
+                {t('labProcessAreas.filterBranch')}:
+              </span>
+              <div className="w-full sm:w-64">
+                <SearchableSelect
+                  options={branchOptions}
+                  value={selectedBranchFilter}
+                  onChange={(val) => {
+                    setSelectedBranchFilter(val);
+                    setCurrentPage(1);
+                  }}
+                />
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowCreateModal(false);
-                  setEditingArea(null);
-                }}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: 'var(--text-muted)',
-                  cursor: 'pointer',
-                  padding: '4px',
-                }}
-              >
-                <X size={20} />
-              </button>
             </div>
+          ) : undefined
+        }
+      />
 
-            {/* Modal Form */}
-            <form onSubmit={editingArea ? handleEditSubmit : handleCreateSubmit} style={{ padding: '24px' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-                {/* Name */}
-                <div>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)', marginBottom: '6px' }}>
-                    {t('labProcessAreas.modal.name')} *
-                  </label>
-                  <input
-                    type="text"
-                    className="input"
-                    value={formData.name}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    placeholder={t('labProcessAreas.modal.namePlaceholder')}
-                    style={{ width: '100%', borderColor: formErrors.name ? 'var(--badge-danger-text)' : undefined }}
-                  />
-                  {formErrors.name && (
-                    <span style={{ fontSize: '12px', color: 'var(--badge-danger-text)', marginTop: '4px', display: 'block' }}>
-                      {formErrors.name}
-                    </span>
-                  )}
+      {/* Responsive Table + Mobile Cards + Rule-11 Pagination */}
+      <DataTableShell
+        loading={loading}
+        isEmpty={paginatedAreas.length === 0}
+        emptyState={{
+          icon: 'layers',
+          title: t('labProcessAreas.table.noAreasTitle'),
+          description: t('labProcessAreas.table.noAreasDesc'),
+          action: (
+            <button type="button" onClick={openCreateModal} className="ui-btn-primary">
+              <Plus size={16} />
+              <span>{t('labProcessAreas.table.createFirstBtn')}</span>
+            </button>
+          ),
+        }}
+        pagination={{
+          currentPage,
+          totalPages,
+          pageSize,
+          pageSizeOptions: [10, 25, 50, 100],
+          totalItems: filteredAreas.length,
+          onPageChange: setCurrentPage,
+          onPageSizeChange: (size) => {
+            setPageSize(size);
+            setCurrentPage(1);
+          },
+        }}
+        mobileCards={
+          <div className="divide-y divide-hairline-border">
+            {paginatedAreas.map((area) => (
+              <div key={area.id} className="p-4 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-md bg-stage-blue-bg text-stage-blue-text flex items-center justify-center font-label text-label-lg font-bold shrink-0">
+                      {area.name.charAt(0).toUpperCase()}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-body text-body-md font-semibold text-light-on-surface break-words">
+                        {area.name}
+                      </div>
+                      <div className="font-body text-body-sm text-light-on-surface-variant line-clamp-2 mt-0.5">
+                        {area.description || '—'}
+                      </div>
+                    </div>
+                  </div>
+                  <StageBadge
+                    variant={area._count.processes > 0 ? 'blue' : 'slate'}
+                    size="sm"
+                    mono
+                  >
+                    <Workflow size={11} className="inline mr-1" />
+                    {area._count.processes}
+                  </StageBadge>
                 </div>
 
-                {/* Description */}
-                <div>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)', marginBottom: '6px' }}>
-                    {t('labProcessAreas.modal.description')}
-                  </label>
-                  <textarea
-                    className="input"
-                    rows={3}
-                    value={formData.description}
-                    onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                    placeholder={t('labProcessAreas.modal.descriptionPlaceholder')}
-                    style={{ width: '100%', resize: 'vertical' }}
-                  />
-                </div>
-
-                {/* Branch Selection (Tenant Admin only) */}
-                {isTenantAdmin && (
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)', marginBottom: '6px' }}>
-                      {t('labProcessAreas.modal.branch')} *
-                    </label>
-                    <SearchableSelect
-                      options={modalBranchOptions}
-                      value={formData.branchId}
-                      onChange={(val) => setFormData({ ...formData, branchId: val })}
-                      placeholder={t('labProcessAreas.modal.branchPlaceholder')}
-                    />
-                    {formErrors.branchId && (
-                      <span style={{ fontSize: '12px', color: 'var(--badge-danger-text)', marginTop: '4px', display: 'block' }}>
-                        {formErrors.branchId}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-hairline-border">
+                  <div className="flex flex-wrap items-center gap-3 font-body text-body-sm text-light-on-surface-variant">
+                    {isTenantAdmin && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <Building2 size={13} />
+                        <span>{area.branch?.name || '—'}</span>
                       </span>
+                    )}
+                    <span>{formatDate(area.createdAt)}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <ActionWellButton
+                      icon={<Edit2 size={15} />}
+                      variant="slate"
+                      label={t('labProcessAreas.table.editTooltip')}
+                      onClick={() => openEditModal(area)}
+                    />
+                    {isTenantAdmin && (
+                      <ActionWellButton
+                        icon={<Trash2 size={15} />}
+                        variant="rose"
+                        label={t('labProcessAreas.table.deleteTooltip')}
+                        onClick={() => setDeletingArea(area)}
+                      />
                     )}
                   </div>
-                )}
+                </div>
               </div>
-
-              {/* Modal Actions */}
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'flex-end',
-                  gap: '12px',
-                  marginTop: '28px',
-                  paddingTop: '16px',
-                  borderTop: '1px solid var(--border-color)',
-                }}
-              >
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => {
-                    setShowCreateModal(false);
-                    setEditingArea(null);
-                  }}
-                  disabled={submitting}
-                >
-                  {t('labProcessAreas.modal.cancel')}
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={submitting}
-                  style={{ minWidth: '120px' }}
-                >
-                  {submitting
-                    ? t('labProcessAreas.modal.submitting')
-                    : editingArea
-                    ? t('labProcessAreas.modal.submitEdit')
-                    : t('labProcessAreas.modal.submitCreate')}
-                </button>
-              </div>
-            </form>
+            ))}
           </div>
-        </div>
-      )}
+        }
+      >
+        <table className="w-full min-w-[720px] border-collapse text-left">
+          <thead>
+            <tr className="bg-slate-well border-b border-hairline-border">
+              <th className="px-4 py-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                {t('labProcessAreas.table.name')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                {t('labProcessAreas.table.description')}
+              </th>
+              {isTenantAdmin && (
+                <th className="px-4 py-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                  {t('labProcessAreas.table.branch')}
+                </th>
+              )}
+              <th className="px-4 py-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                {t('labProcessAreas.table.processesCount')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                {t('labProcessAreas.table.created')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-right">
+                {t('labProcessAreas.table.actions')}
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-hairline-border">
+            {paginatedAreas.map((area) => (
+              <tr key={area.id} className="hover:bg-slate-well/40 transition-colors">
+                <td className="px-4 py-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-md bg-stage-blue-bg text-stage-blue-text flex items-center justify-center font-label text-label-md font-bold shrink-0">
+                      {area.name.charAt(0).toUpperCase()}
+                    </div>
+                    <span className="font-body text-body-md font-semibold text-light-on-surface">
+                      {area.name}
+                    </span>
+                  </div>
+                </td>
+                <td className="px-4 py-3 font-body text-body-sm text-light-on-surface-variant max-w-[280px] truncate">
+                  {area.description || '—'}
+                </td>
+                {isTenantAdmin && (
+                  <td className="px-4 py-3 font-body text-body-sm text-light-on-surface">
+                    <div className="inline-flex items-center gap-1.5">
+                      <Building2 size={14} className="text-light-on-surface-variant shrink-0" />
+                      <span>{area.branch?.name || '—'}</span>
+                    </div>
+                  </td>
+                )}
+                <td className="px-4 py-3">
+                  <StageBadge
+                    variant={area._count.processes > 0 ? 'blue' : 'slate'}
+                    size="sm"
+                    mono
+                  >
+                    <Workflow size={12} className="inline mr-1" />
+                    {area._count.processes}
+                  </StageBadge>
+                </td>
+                <td className="px-4 py-3 font-body text-body-sm text-light-on-surface-variant tabular-nums">
+                  {formatDate(area.createdAt)}
+                </td>
+                <td className="px-4 py-3 text-right">
+                  <div className="inline-flex items-center justify-end gap-1.5">
+                    <ActionWellButton
+                      icon={<Edit2 size={14} />}
+                      variant="slate"
+                      label={t('labProcessAreas.table.editTooltip')}
+                      onClick={() => openEditModal(area)}
+                    />
+                    {isTenantAdmin && (
+                      <ActionWellButton
+                        icon={<Trash2 size={14} />}
+                        variant="rose"
+                        label={t('labProcessAreas.table.deleteTooltip')}
+                        onClick={() => setDeletingArea(area)}
+                      />
+                    )}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </DataTableShell>
+
+      {/* Create / Edit Modal */}
+      <ModalShell
+        isOpen={Boolean(showCreateModal || editingArea)}
+        onClose={closeFormModal}
+        disableClose={submitting}
+        size="md"
+        icon={<Layers size={18} />}
+        iconVariant="blue"
+        title={
+          editingArea
+            ? t('labProcessAreas.modal.editTitle')
+            : t('labProcessAreas.modal.createTitle')
+        }
+        subtitle={
+          editingArea
+            ? t('labProcessAreas.modal.editSubtitle')
+            : t('labProcessAreas.modal.createSubtitle')
+        }
+        footer={
+          <>
+            <button
+              type="button"
+              className="ui-btn-secondary"
+              onClick={closeFormModal}
+              disabled={submitting}
+            >
+              {t('labProcessAreas.modal.cancel')}
+            </button>
+            <button
+              type="submit"
+              form="process-area-form"
+              className="ui-btn-primary min-w-[120px]"
+              disabled={submitting}
+            >
+              {submitting
+                ? t('labProcessAreas.modal.submitting')
+                : editingArea
+                ? t('labProcessAreas.modal.submitEdit')
+                : t('labProcessAreas.modal.submitCreate')}
+            </button>
+          </>
+        }
+      >
+        <form
+          id="process-area-form"
+          onSubmit={editingArea ? handleEditSubmit : handleCreateSubmit}
+          className="space-y-4"
+        >
+          <div>
+            <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+              {t('labProcessAreas.modal.name')} *
+            </label>
+            <input
+              type="text"
+              className={`ui-input ${formErrors.name ? 'border-light-error' : ''}`}
+              value={formData.name}
+              onChange={(e) => {
+                setFormData({ ...formData, name: e.target.value });
+                if (formErrors.name) setFormErrors({ ...formErrors, name: '' });
+              }}
+              placeholder={t('labProcessAreas.modal.namePlaceholder')}
+            />
+            {formErrors.name && (
+              <span className="block font-body text-body-sm text-stage-rose-text mt-1">
+                {formErrors.name}
+              </span>
+            )}
+          </div>
+
+          <div>
+            <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+              {t('labProcessAreas.modal.description')}
+            </label>
+            <textarea
+              className="ui-textarea resize-y"
+              rows={3}
+              value={formData.description}
+              onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+              placeholder={t('labProcessAreas.modal.descriptionPlaceholder')}
+            />
+          </div>
+
+          {isTenantAdmin && (
+            <div>
+              <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                {t('labProcessAreas.modal.branch')} *
+              </label>
+              <SearchableSelect
+                options={modalBranchOptions}
+                value={formData.branchId}
+                onChange={(val) => {
+                  setFormData({ ...formData, branchId: val });
+                  if (formErrors.branchId) setFormErrors({ ...formErrors, branchId: '' });
+                }}
+                placeholder={t('labProcessAreas.modal.branchPlaceholder')}
+              />
+              {formErrors.branchId && (
+                <span className="block font-body text-body-sm text-stage-rose-text mt-1">
+                  {formErrors.branchId}
+                </span>
+              )}
+            </div>
+          )}
+        </form>
+      </ModalShell>
 
       {/* Delete Confirmation & Restriction Modal (Tenant Admin Only) */}
       <DeleteConfirmationModal

@@ -212,27 +212,15 @@ export const OdontogramTeethChart: React.FC<OdontogramTeethChartProps> = ({
     return (
       <div
         key={toothNum}
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          gap: '4px',
-          padding: '2px 3px',
-          cursor: 'pointer',
-        }}
+        className="flex flex-col items-center gap-1 px-[3px] py-[2px] cursor-pointer"
         onClick={() => onToothClick && onToothClick(toothNum)}
       >
         <div
-          style={{
-            fontSize: '12px',
-            fontWeight: 700,
-            color: isToothSelected ? '#0284c7' : '#334155',
-            letterSpacing: '0.02em',
-            padding: '2px 4px',
-            borderRadius: '4px',
-            backgroundColor: isToothSelected ? 'rgba(2, 132, 199, 0.12)' : 'transparent',
-            userSelect: 'none',
-          }}
+          className={`font-mono text-label-md font-bold tracking-wide px-1.5 py-0.5 rounded-xs select-none transition-colors ${
+            isToothSelected
+              ? 'text-light-primary bg-stage-blue-bg'
+              : 'text-light-on-surface bg-transparent'
+          }`}
         >
           {toothNum}
         </div>
@@ -446,7 +434,7 @@ export const OdontogramTeethChart: React.FC<OdontogramTeethChartProps> = ({
           style={{
             width: '1px',
             height: '90px',
-            backgroundColor: '#cbd5e1',
+            backgroundColor: 'var(--ui-border-hairline, #cbd5e1)',
             margin: '0 4px',
           }}
         />
@@ -467,7 +455,7 @@ export const OdontogramTeethChart: React.FC<OdontogramTeethChartProps> = ({
 
   return (
     <div
-      className="wo-odontogram-chart-scroll"
+      className="wo-odontogram-chart-scroll bento-thin-scroll"
       style={{
         width: '100%',
         overflowX: 'auto',
@@ -495,7 +483,7 @@ export const OdontogramTeethChart: React.FC<OdontogramTeethChartProps> = ({
                 width: '92%',
                 maxWidth: '740px',
                 height: '1px',
-                backgroundColor: '#cbd5e1',
+                backgroundColor: 'var(--ui-border-hairline, #cbd5e1)',
                 margin: '2px 0',
               }}
             />
@@ -511,7 +499,7 @@ export const OdontogramTeethChart: React.FC<OdontogramTeethChartProps> = ({
                 width: '80%',
                 maxWidth: '500px',
                 height: '1px',
-                backgroundColor: '#cbd5e1',
+                backgroundColor: 'var(--ui-border-hairline, #cbd5e1)',
                 margin: '2px 0',
               }}
             />
@@ -527,7 +515,7 @@ export const OdontogramTeethChart: React.FC<OdontogramTeethChartProps> = ({
                   fontSize: '11px',
                   fontWeight: 700,
                   textTransform: 'uppercase',
-                  color: '#64748b',
+                  color: 'var(--ui-text-secondary, #64748b)',
                   textAlign: 'center',
                   marginBottom: '4px',
                   letterSpacing: '0.05em',
@@ -544,7 +532,7 @@ export const OdontogramTeethChart: React.FC<OdontogramTeethChartProps> = ({
                   fontSize: '11px',
                   fontWeight: 700,
                   textTransform: 'uppercase',
-                  color: '#64748b',
+                  color: 'var(--ui-text-secondary, #64748b)',
                   textAlign: 'center',
                   marginBottom: '4px',
                   letterSpacing: '0.05em',
@@ -560,7 +548,7 @@ export const OdontogramTeethChart: React.FC<OdontogramTeethChartProps> = ({
                 width: '92%',
                 maxWidth: '740px',
                 height: '1px',
-                backgroundColor: '#cbd5e1',
+                backgroundColor: 'var(--ui-border-hairline, #cbd5e1)',
                 margin: '4px auto',
               }}
             />
@@ -571,7 +559,7 @@ export const OdontogramTeethChart: React.FC<OdontogramTeethChartProps> = ({
                   fontSize: '11px',
                   fontWeight: 700,
                   textTransform: 'uppercase',
-                  color: '#64748b',
+                  color: 'var(--ui-text-secondary, #64748b)',
                   textAlign: 'center',
                   marginBottom: '4px',
                   letterSpacing: '0.05em',
@@ -588,7 +576,7 @@ export const OdontogramTeethChart: React.FC<OdontogramTeethChartProps> = ({
                   fontSize: '11px',
                   fontWeight: 700,
                   textTransform: 'uppercase',
-                  color: '#64748b',
+                  color: 'var(--ui-text-secondary, #64748b)',
                   textAlign: 'center',
                   marginBottom: '4px',
                   letterSpacing: '0.05em',
@@ -675,7 +663,7 @@ export const OdontogramTeethChart: React.FC<OdontogramTeethChartProps> = ({
 
       <style>{`
         .tooth-surface-path:hover {
-          stroke: #0284c7 !important;
+          stroke: var(--ui-accent-primary, #2563eb) !important;
           stroke-width: 1.5 !important;
           opacity: 0.85;
         }

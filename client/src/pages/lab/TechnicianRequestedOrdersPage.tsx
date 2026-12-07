@@ -1,30 +1,54 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  Clock,
-  Plus,
-  Search,
-  CircleDot,
-  PlayCircle,
-  ShieldCheck,
-  CheckCircle2,
-  XCircle,
-  Loader2,
-  RefreshCw,
-  Eye,
-  Calendar,
-  Layers,
-} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { useToast } from '../../core/context/ToastContext';
 import { SearchableSelect } from '../../components/common/SearchableSelect';
 import { Tooltip } from '../../components/common/Tooltip';
 import { ToothIcon } from '../../components/common/ToothIcon';
-import { Pagination } from '../../components/common/Pagination';
 import { workOrderService, WorkOrderListItem } from '../../services/workOrderService';
 import { TechnicianCreateWorkOrderModal } from '../../components/lab/TechnicianCreateWorkOrderModal';
 import { ViewWorkOrderModal } from '../../components/lab/ViewWorkOrderModal';
 import { formatDate } from '../../core/utils/dateUtils';
+import {
+  PageHeader,
+  TableFilterBar,
+  DataTableShell,
+  StageBadge,
+  ActionWellButton,
+  AppIcon,
+  type StageVariant,
+} from '../../components/ui';
+
+const getRequestedStatusMeta = (
+  status: string,
+  t: TFunction,
+): { label: string; variant: StageVariant } => {
+  switch (status) {
+    case 'CREATED':
+      return { label: t('enums.workOrderStatus.CREATED', 'Created'), variant: 'slate' };
+    case 'ASSIGNED':
+      return { label: t('enums.workOrderStatus.ASSIGNED', 'Assigned'), variant: 'blue' };
+    case 'IN_PROGRESS':
+      return { label: t('enums.workOrderStatus.IN_PROGRESS', 'In Progress'), variant: 'amber' };
+    case 'INTERNAL_VERIFICATION':
+      return {
+        label: t('enums.workOrderStatus.INTERNAL_VERIFICATION', 'Internal Verification'),
+        variant: 'violet',
+      };
+    case 'EXTERNAL_VERIFICATION':
+      return {
+        label: t('enums.workOrderStatus.EXTERNAL_VERIFICATION', 'External Verification'),
+        variant: 'violet',
+      };
+    case 'COMPLETED':
+      return { label: t('enums.workOrderStatus.COMPLETED', 'Completed'), variant: 'emerald' };
+    case 'CANCELLED':
+      return { label: t('enums.workOrderStatus.CANCELLED', 'Cancelled'), variant: 'rose' };
+    default:
+      return { label: status, variant: 'slate' };
+  }
+};
 
 export const TechnicianRequestedOrdersPage: React.FC = () => {
   const navigate = useNavigate();
@@ -67,10 +91,7 @@ export const TechnicianRequestedOrdersPage: React.FC = () => {
     } catch (err) {
       console.error('Failed to load requested work orders', err);
       toast.error(
-        t(
-          'technician.errors.loadOrdersFailed',
-          'Failed to load requested work orders',
-        ),
+        t('technician.errors.loadOrdersFailed', 'Failed to load requested work orders'),
       );
     } finally {
       setLoading(false);
@@ -85,242 +106,99 @@ export const TechnicianRequestedOrdersPage: React.FC = () => {
     return () => clearTimeout(timer);
   }, [fetchRequestedOrders]);
 
-  // Status badge styling helper
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'CREATED':
-        return {
-          label: t('enums.workOrderStatus.CREATED', 'Created'),
-          bg: 'rgba(107, 114, 128, 0.12)',
-          color: '#6b7280',
-          icon: <CircleDot size={12} />,
-        };
-      case 'ASSIGNED':
-        return {
-          label: t('enums.workOrderStatus.ASSIGNED', 'Assigned'),
-          bg: 'rgba(59, 130, 246, 0.12)',
-          color: '#3b82f6',
-          icon: <Clock size={12} />,
-        };
-      case 'IN_PROGRESS':
-        return {
-          label: t('enums.workOrderStatus.IN_PROGRESS', 'In Progress'),
-          bg: 'rgba(245, 158, 11, 0.12)',
-          color: '#f59e0b',
-          icon: <PlayCircle size={12} />,
-        };
-      case 'INTERNAL_VERIFICATION':
-        return {
-          label: t(
-            'enums.workOrderStatus.INTERNAL_VERIFICATION',
-            'Internal Verification',
-          ),
-          bg: 'rgba(139, 92, 246, 0.12)',
-          color: '#8b5cf6',
-          icon: <ShieldCheck size={12} />,
-        };
-      case 'EXTERNAL_VERIFICATION':
-        return {
-          label: t(
-            'enums.workOrderStatus.EXTERNAL_VERIFICATION',
-            'External Verification',
-          ),
-          bg: 'rgba(99, 102, 241, 0.12)',
-          color: '#6366f1',
-          icon: <ShieldCheck size={12} />,
-        };
-      case 'COMPLETED':
-        return {
-          label: t('enums.workOrderStatus.COMPLETED', 'Completed'),
-          bg: 'rgba(16, 185, 129, 0.12)',
-          color: '#10b981',
-          icon: <CheckCircle2 size={12} />,
-        };
-      case 'CANCELLED':
-        return {
-          label: t('enums.workOrderStatus.CANCELLED', 'Cancelled'),
-          bg: 'rgba(239, 68, 68, 0.12)',
-          color: '#ef4444',
-          icon: <XCircle size={12} />,
-        };
-      default:
-        return {
-          label: status,
-          bg: 'var(--badge-neutral-bg, rgba(100, 116, 139, 0.1))',
-          color: 'var(--text-muted)',
-          icon: <CircleDot size={12} />,
-        };
-    }
-  };
-
   const statusOptions = useMemo(
     () => [
-      {
-        value: 'ALL',
-        label: t('technician.requestedOrders.allStatuses', 'All Statuses'),
-      },
-      {
-        value: 'CREATED',
-        label: t('enums.workOrderStatus.CREATED', 'Created'),
-      },
-      {
-        value: 'ASSIGNED',
-        label: t('enums.workOrderStatus.ASSIGNED', 'Assigned'),
-      },
-      {
-        value: 'IN_PROGRESS',
-        label: t('enums.workOrderStatus.IN_PROGRESS', 'In Progress'),
-      },
+      { value: 'ALL', label: t('technician.requestedOrders.allStatuses', 'All Statuses') },
+      { value: 'CREATED', label: t('enums.workOrderStatus.CREATED', 'Created') },
+      { value: 'ASSIGNED', label: t('enums.workOrderStatus.ASSIGNED', 'Assigned') },
+      { value: 'IN_PROGRESS', label: t('enums.workOrderStatus.IN_PROGRESS', 'In Progress') },
       {
         value: 'INTERNAL_VERIFICATION',
-        label: t(
-          'enums.workOrderStatus.INTERNAL_VERIFICATION',
-          'Internal Verification',
-        ),
+        label: t('enums.workOrderStatus.INTERNAL_VERIFICATION', 'Internal Verification'),
       },
       {
         value: 'EXTERNAL_VERIFICATION',
-        label: t(
-          'enums.workOrderStatus.EXTERNAL_VERIFICATION',
-          'External Verification',
-        ),
+        label: t('enums.workOrderStatus.EXTERNAL_VERIFICATION', 'External Verification'),
       },
-      {
-        value: 'COMPLETED',
-        label: t('enums.workOrderStatus.COMPLETED', 'Completed'),
-      },
+      { value: 'COMPLETED', label: t('enums.workOrderStatus.COMPLETED', 'Completed') },
     ],
     [t],
   );
 
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      {/* ─── PAGE HEADER ─────────────────────────────────────────── */}
-      <div
-        className="technician-page-header"
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'flex-start',
-          flexWrap: 'wrap',
-          gap: '16px',
-        }}
-      >
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div
-              style={{
-                width: '40px',
-                height: '40px',
-                borderRadius: '10px',
-                backgroundColor: 'rgba(37, 99, 235, 0.1)',
-                color: 'var(--primary-color)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Clock size={22} />
-            </div>
-            <div>
-              <h1
-                style={{
-                  fontSize: '24px',
-                  fontWeight: 800,
-                  color: 'var(--text-heading)',
-                  margin: 0,
-                  fontFamily: 'var(--font-heading)',
-                }}
-              >
-                {t('technician.requestedOrders.title', 'Requested Orders')}
-              </h1>
-              <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-muted)' }}>
-                {t(
-                  'technician.requestedOrders.subtitle',
-                  'Track and manage dental work orders you requested',
-                )}
-              </p>
-            </div>
-          </div>
-        </div>
+  const renderRowActions = (wo: WorkOrderListItem) => {
+    const hasOdontogram =
+      (wo.odontogram?._count?.diagnostics || 0) + (wo.odontogram?._count?.treatments || 0) > 0;
 
-        {/* Action: Create Request */}
-        <button
-          type="button"
-          onClick={() => setIsCreateModalOpen(true)}
-          className="btn btn-primary technician-create-btn"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            fontWeight: 700,
-            padding: '10px 18px',
-            borderRadius: '10px',
-          }}
-        >
-          <Plus size={18} />
-          <span>
-            {t('technician.requestedOrders.newRequestBtn', 'New Request')}
-          </span>
-        </button>
+    return (
+      <div className="inline-flex items-center gap-1.5">
+        <Tooltip content={t('technician.requestedOrders.table.viewDetails', 'View Details')}>
+          <ActionWellButton
+            icon="visibility"
+            variant="blue"
+            label={t('technician.requestedOrders.table.viewDetails', 'View Details')}
+            onClick={() => setOrderToView(wo)}
+          />
+        </Tooltip>
+
+        <Tooltip content={t('workOrders.table.odontogramTooltip')}>
+          <button
+            type="button"
+            onClick={() => navigate(`/lab/work-orders/${wo.id}/odontogram`)}
+            aria-label={t('workOrders.table.odontogramTooltip')}
+            className={`${
+              hasOdontogram ? 'ui-action-well-blue' : 'ui-action-well-slate'
+            } min-h-[36px] min-w-[36px] sm:min-h-[32px] sm:min-w-[32px]`}
+          >
+            <ToothIcon size={15} />
+          </button>
+        </Tooltip>
       </div>
+    );
+  };
 
-      {/* ─── SEARCH & FILTER CONTROLS ───────────────────────────── */}
-      <div
-        className="technician-filter-bar"
-        style={{
-          backgroundColor: 'var(--bg-card)',
-          borderRadius: '14px',
-          border: '1px solid var(--border-color)',
-          padding: '16px 20px',
-          display: 'flex',
-          gap: '16px',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
+  return (
+    <div className="flex flex-col gap-5">
+      {/* Page Header */}
+      <PageHeader
+        leadingIcon="pending_actions"
+        title={t('technician.requestedOrders.title', 'Requested Orders')}
+        subtitle={t(
+          'technician.requestedOrders.subtitle',
+          'Track and manage dental work orders you requested',
+        )}
+        badge={{
+          label: `${totalOrders} ${t('common.total', 'Total')}`,
+          variant: 'blue',
+          showDot: true,
         }}
-      >
-        {/* Search Bar */}
-        <div className="technician-search-bar filter-search-fluid" style={{ maxWidth: '460px' }}>
-          <Search
-            size={16}
-            style={{
-              position: 'absolute',
-              left: '12px',
-              top: '50%',
-              transform: 'translateY(-50%)',
-              color: 'var(--text-muted)',
-              pointerEvents: 'none',
-            }}
-          />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setCurrentPage(1);
-            }}
-            placeholder={t(
-              'technician.requestedOrders.searchPlaceholder',
-              'Search by folio, patient, doctor, box...',
-            )}
-            style={{
-              width: '100%',
-              padding: '9px 12px 9px 36px',
-              borderRadius: '8px',
-              border: '1px solid var(--border-color)',
-              backgroundColor: 'var(--bg-card)',
-              color: 'var(--text-main)',
-              fontSize: '13px',
-              fontFamily: 'inherit',
-            }}
-          />
-        </div>
+        elevated
+        onRefresh={fetchRequestedOrders}
+        refreshing={loading}
+        actions={
+          <button
+            type="button"
+            onClick={() => setIsCreateModalOpen(true)}
+            className="ui-btn-primary"
+          >
+            <AppIcon name="add" size="md" />
+            <span>{t('technician.requestedOrders.newRequestBtn', 'New Request')}</span>
+          </button>
+        }
+      />
 
-        {/* Filters Group */}
-        <div className="technician-filters-group" style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
-          {/* Status Filter */}
-          <div className="technician-status-select-wrap filter-select-fluid">
+      {/* Search & Filter Bar */}
+      <TableFilterBar
+        searchValue={search}
+        onSearchChange={(val) => {
+          setSearch(val);
+          setCurrentPage(1);
+        }}
+        searchPlaceholder={t(
+          'technician.requestedOrders.searchPlaceholder',
+          'Search by folio, patient, doctor, box...',
+        )}
+        topRightActions={
+          <div className="min-w-[190px] sm:w-[220px]">
             <SearchableSelect
               options={statusOptions}
               value={selectedStatus}
@@ -331,475 +209,228 @@ export const TechnicianRequestedOrdersPage: React.FC = () => {
               placeholder={t('technician.requestedOrders.allStatuses', 'All Statuses')}
             />
           </div>
+        }
+      />
 
-          {/* Refresh Button */}
-          <Tooltip content={t('common.refresh', 'Refresh')}>
+      {/* Table + Mobile Cards + Rule-11 Pagination */}
+      <DataTableShell
+        loading={loading}
+        isEmpty={orders.length === 0}
+        emptyState={{
+          icon: 'pending_actions',
+          title: t('technician.requestedOrders.noOrdersFound', 'No requested orders found'),
+          description: t(
+            'technician.requestedOrders.noOrdersDesc',
+            'You have not submitted any work order requests yet, or none match your search.',
+          ),
+          action: (
             <button
               type="button"
-              onClick={() => fetchRequestedOrders()}
-              className="btn btn-secondary"
-              disabled={loading}
-              style={{
-                padding: '8px 12px',
-                borderRadius: '8px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
+              onClick={() => setIsCreateModalOpen(true)}
+              className="ui-btn-primary"
             >
-              <RefreshCw size={15} className={loading ? 'spinner' : ''} />
+              <AppIcon name="add" size="md" />
+              <span>
+                {t('technician.requestedOrders.submitFirstRequest', 'Submit New Request')}
+              </span>
             </button>
-          </Tooltip>
-        </div>
-      </div>
-
-      {/* ─── DATA TABLE ─────────────────────────────────────────── */}
-      <div
-        className="technician-table-wrapper"
-        style={{
-          backgroundColor: 'var(--bg-card)',
-          borderRadius: '14px',
-          border: '1px solid var(--border-color)',
-          overflow: 'hidden',
-          marginBottom: '20px',
+          ),
         }}
+        pagination={{
+          currentPage,
+          totalPages,
+          totalItems: totalOrders,
+          pageSize,
+          pageSizeOptions: [10, 25, 50, 100],
+          onPageChange: (p) => setCurrentPage(p),
+          onPageSizeChange: (sz) => {
+            setPageSize(sz);
+            setCurrentPage(1);
+          },
+        }}
+        mobileCards={orders.map((wo) => {
+          const statusMeta = getRequestedStatusMeta(wo.status, t);
+
+          return (
+            <div key={wo.id} className="p-4 space-y-3 bg-light-surface">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-mono text-body-md font-bold text-light-primary tabular-nums">
+                      {wo.folioNumber}
+                    </span>
+                    {wo.boxNumber && (
+                      <StageBadge variant="slate" size="sm" mono>
+                        Box: {wo.boxNumber}
+                      </StageBadge>
+                    )}
+                    {wo.fileNumber && (
+                      <StageBadge variant="slate" size="sm" mono>
+                        File: {wo.fileNumber}
+                      </StageBadge>
+                    )}
+                  </div>
+                  <p className="font-display text-title-sm font-semibold text-light-on-surface mt-1 truncate">
+                    {wo.patient || '—'}
+                  </p>
+                  <p className="font-body text-body-sm text-light-on-surface-variant truncate">
+                    {wo.doctor?.name || '—'}
+                    {wo.doctor?.clinicName ? ` · ${wo.doctor.clinicName}` : ''}
+                  </p>
+                </div>
+                <StageBadge variant={statusMeta.variant} showDot size="sm">
+                  {statusMeta.label}
+                </StageBadge>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-hairline-border text-body-sm">
+                <div>
+                  <span className="block text-label-sm uppercase font-semibold text-light-on-surface-variant">
+                    {t('technician.requestedOrders.table.prosthesis', 'PROSTHESIS TYPE')}
+                  </span>
+                  <span className="font-medium text-light-on-surface truncate block">
+                    {wo.prosthesisType?.name || '—'}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-label-sm uppercase font-semibold text-light-on-surface-variant">
+                    {t('technician.requestedOrders.table.color', 'COLOR')}
+                  </span>
+                  <span className="font-mono text-body-sm font-semibold text-light-on-surface">
+                    {wo.color || '—'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-hairline-border flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1 font-mono text-label-md text-light-on-surface-variant tabular-nums">
+                  <AppIcon name="calendar_today" size="sm" />
+                  {formatDate(wo.createdAt)}
+                </span>
+                {renderRowActions(wo)}
+              </div>
+            </div>
+          );
+        })}
       >
-        <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
-          <table style={{ width: '100%', minWidth: '700px', borderCollapse: 'collapse', textAlign: 'left' }}>
-            <thead>
-              <tr
-                style={{
-                  borderBottom: '1px solid var(--border-color)',
-                  backgroundColor: 'var(--table-th-bg, var(--bg-surface))',
-                }}
-              >
-                <th
-                  style={{
-                    padding: '12px 18px',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    letterSpacing: '0.05em',
-                    color: 'var(--text-muted)',
-                  }}
-                >
-                  {t('technician.requestedOrders.table.folio', 'FOLIO')}
-                </th>
-                <th
-                  style={{
-                    padding: '12px 18px',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    letterSpacing: '0.05em',
-                    color: 'var(--text-muted)',
-                  }}
-                >
-                  {t('technician.requestedOrders.table.patient', 'PATIENT')}
-                </th>
-                <th
-                  style={{
-                    padding: '12px 18px',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    letterSpacing: '0.05em',
-                    color: 'var(--text-muted)',
-                  }}
-                >
-                  {t('technician.requestedOrders.table.doctor', 'DOCTOR')}
-                </th>
-                <th
-                  style={{
-                    padding: '12px 18px',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    letterSpacing: '0.05em',
-                    color: 'var(--text-muted)',
-                  }}
-                >
-                  {t('technician.requestedOrders.table.prosthesis', 'PROSTHESIS TYPE')}
-                </th>
-                <th
-                  style={{
-                    padding: '12px 18px',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    letterSpacing: '0.05em',
-                    color: 'var(--text-muted)',
-                  }}
-                >
-                  {t('technician.requestedOrders.table.color', 'COLOR')}
-                </th>
-                <th
-                  style={{
-                    padding: '12px 18px',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    letterSpacing: '0.05em',
-                    color: 'var(--text-muted)',
-                  }}
-                >
-                  {t('technician.requestedOrders.table.status', 'STATUS')}
-                </th>
-                <th
-                  style={{
-                    padding: '12px 18px',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    letterSpacing: '0.05em',
-                    color: 'var(--text-muted)',
-                  }}
-                >
-                  {t('technician.requestedOrders.table.requestedDate', 'REQUESTED DATE')}
-                </th>
-                <th
-                  style={{
-                    padding: '12px 18px',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    letterSpacing: '0.05em',
-                    color: 'var(--text-muted)',
-                    textAlign: 'right',
-                  }}
-                >
-                  {t('technician.requestedOrders.table.actions', 'ACTIONS')}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={8} style={{ padding: '48px 0', textAlign: 'center' }}>
-                    <div
-                      style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        gap: '10px',
-                        color: 'var(--text-muted)',
-                      }}
-                    >
-                      <Loader2 size={24} className="spinner" />
-                      <span style={{ fontSize: '13px' }}>{t('common.loading', 'Loading...')}</span>
-                    </div>
-                  </td>
-                </tr>
-              ) : orders.length === 0 ? (
-                <tr>
-                  <td colSpan={8} style={{ padding: '60px 20px', textAlign: 'center' }}>
-                    <div
-                      style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        gap: '12px',
-                        maxWidth: '420px',
-                        margin: '0 auto',
-                      }}
-                    >
-                      <div
-                        style={{
-                          width: '48px',
-                          height: '48px',
-                          borderRadius: '12px',
-                          backgroundColor: 'rgba(37, 99, 235, 0.08)',
-                          color: 'var(--primary-color)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}
-                      >
-                        <Clock size={24} />
-                      </div>
-                      <h3
-                        style={{
-                          fontSize: '16px',
-                          fontWeight: 700,
-                          color: 'var(--text-heading)',
-                          margin: 0,
-                        }}
-                      >
-                        {t(
-                          'technician.requestedOrders.noOrdersFound',
-                          'No requested orders found',
-                        )}
-                      </h3>
-                      <p
-                        style={{
-                          fontSize: '13px',
-                          color: 'var(--text-muted)',
-                          margin: 0,
-                          lineHeight: 1.5,
-                        }}
-                      >
-                        {t(
-                          'technician.requestedOrders.noOrdersDesc',
-                          'You have not submitted any work order requests yet, or none match your search.',
-                        )}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => setIsCreateModalOpen(true)}
-                        className="btn btn-primary"
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          fontWeight: 600,
-                          fontSize: '13px',
-                          marginTop: '6px',
-                        }}
-                      >
-                        <Plus size={15} />
-                        <span>
-                          {t(
-                            'technician.requestedOrders.submitFirstRequest',
-                            'Submit New Request',
+        <table className="w-full min-w-[780px] border-collapse text-left">
+          <thead>
+            <tr className="bg-slate-well border-b border-hairline-border">
+              <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                {t('technician.requestedOrders.table.folio', 'FOLIO')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                {t('technician.requestedOrders.table.patient', 'PATIENT')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                {t('technician.requestedOrders.table.doctor', 'DOCTOR')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                {t('technician.requestedOrders.table.prosthesis', 'PROSTHESIS TYPE')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                {t('technician.requestedOrders.table.color', 'COLOR')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                {t('technician.requestedOrders.table.status', 'STATUS')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                {t('technician.requestedOrders.table.requestedDate', 'REQUESTED DATE')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant text-right">
+                {t('technician.requestedOrders.table.actions', 'ACTIONS')}
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-hairline-border">
+            {orders.map((wo) => {
+              const statusMeta = getRequestedStatusMeta(wo.status, t);
+
+              return (
+                <tr key={wo.id} className="hover:bg-slate-well/60 transition-colors">
+                  <td className="px-4 py-3.5 align-middle">
+                    <div className="flex flex-col items-start gap-1">
+                      <span className="font-mono text-body-md font-bold text-light-primary tabular-nums">
+                        {wo.folioNumber}
+                      </span>
+                      {(wo.boxNumber || wo.fileNumber) && (
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {wo.boxNumber && (
+                            <StageBadge variant="slate" size="sm" mono>
+                              Box: {wo.boxNumber}
+                            </StageBadge>
                           )}
-                        </span>
-                      </button>
+                          {wo.fileNumber && (
+                            <StageBadge variant="slate" size="sm" mono>
+                              File: {wo.fileNumber}
+                            </StageBadge>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </td>
+
+                  <td className="px-4 py-3.5 align-middle">
+                    <span className="font-body text-body-md font-semibold text-light-on-surface">
+                      {wo.patient || '—'}
+                    </span>
+                  </td>
+
+                  <td className="px-4 py-3.5 align-middle">
+                    <div className="font-body text-body-md font-medium text-light-on-surface">
+                      {wo.doctor?.name || '—'}
+                    </div>
+                    {wo.doctor?.clinicName && (
+                      <div className="font-body text-label-sm text-light-on-surface-variant mt-0.5">
+                        {wo.doctor.clinicName}
+                      </div>
+                    )}
+                  </td>
+
+                  <td className="px-4 py-3.5 align-middle">
+                    <div className="inline-flex items-center gap-1.5 font-body text-body-md font-medium text-light-on-surface">
+                      <AppIcon name="layers" size="md" className="text-light-on-surface-variant" />
+                      <span>{wo.prosthesisType?.name || '—'}</span>
+                    </div>
+                  </td>
+
+                  <td className="px-4 py-3.5 align-middle">
+                    <StageBadge variant="slate" size="sm" mono>
+                      {wo.color || '—'}
+                    </StageBadge>
+                  </td>
+
+                  <td className="px-4 py-3.5 align-middle">
+                    <StageBadge variant={statusMeta.variant} showDot size="sm">
+                      {statusMeta.label}
+                    </StageBadge>
+                  </td>
+
+                  <td className="px-4 py-3.5 align-middle">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-label-md text-light-on-surface-variant whitespace-nowrap tabular-nums">
+                      <AppIcon name="calendar_today" size="sm" />
+                      <span>{formatDate(wo.createdAt)}</span>
+                    </span>
+                  </td>
+
+                  <td className="px-4 py-3.5 align-middle text-right">
+                    {renderRowActions(wo)}
+                  </td>
                 </tr>
-              ) : (
-                orders.map((wo) => {
-                  const badge = getStatusBadge(wo.status);
+              );
+            })}
+          </tbody>
+        </table>
+      </DataTableShell>
 
-                  return (
-                    <tr
-                      key={wo.id}
-                      style={{
-                        borderBottom: '1px solid var(--border-color)',
-                        transition: 'background-color 0.15s ease',
-                      }}
-                      className="table-row-hover"
-                    >
-                      {/* Folio */}
-                      <td style={{ padding: '14px 18px', verticalAlign: 'middle' }}>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                          <span
-                            style={{
-                              fontFamily: 'monospace',
-                              fontWeight: 800,
-                              fontSize: '13px',
-                              color: 'var(--primary-color)',
-                            }}
-                          >
-                            {wo.folioNumber}
-                          </span>
-                          <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                            {wo.boxNumber && (
-                              <span
-                                style={{
-                                  fontSize: '10px',
-                                  padding: '1px 5px',
-                                  borderRadius: '4px',
-                                  backgroundColor: 'rgba(100, 116, 139, 0.12)',
-                                  color: 'var(--text-muted)',
-                                  fontWeight: 600,
-                                }}
-                              >
-                                Box: {wo.boxNumber}
-                              </span>
-                            )}
-                            {wo.fileNumber && (
-                              <span
-                                style={{
-                                  fontSize: '10px',
-                                  padding: '1px 5px',
-                                  borderRadius: '4px',
-                                  backgroundColor: 'rgba(100, 116, 139, 0.12)',
-                                  color: 'var(--text-muted)',
-                                  fontWeight: 600,
-                                }}
-                              >
-                                File: {wo.fileNumber}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* Patient */}
-                      <td style={{ padding: '14px 18px', verticalAlign: 'middle' }}>
-                        <div style={{ fontWeight: 600, fontSize: '13px', color: 'var(--text-main)' }}>
-                          {wo.patient || '---'}
-                        </div>
-                      </td>
-
-                      {/* Doctor */}
-                      <td style={{ padding: '14px 18px', verticalAlign: 'middle' }}>
-                        <div style={{ fontWeight: 600, fontSize: '13px', color: 'var(--text-main)' }}>
-                          {wo.doctor?.name || '---'}
-                        </div>
-                        {wo.doctor?.clinicName && (
-                          <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                            {wo.doctor.clinicName}
-                          </div>
-                        )}
-                      </td>
-
-                      {/* Prosthesis Type */}
-                      <td style={{ padding: '14px 18px', verticalAlign: 'middle' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <Layers size={13} style={{ color: 'var(--text-muted)' }} />
-                          <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)' }}>
-                            {wo.prosthesisType?.name || '---'}
-                          </span>
-                        </div>
-                      </td>
-
-                      {/* Color */}
-                      <td style={{ padding: '14px 18px', verticalAlign: 'middle' }}>
-                        <span
-                          style={{
-                            fontSize: '11px',
-                            fontWeight: 600,
-                            padding: '3px 8px',
-                            borderRadius: '6px',
-                            backgroundColor: 'var(--bg-surface)',
-                            border: '1px solid var(--border-color)',
-                            color: 'var(--text-main)',
-                          }}
-                        >
-                          {wo.color || '---'}
-                        </span>
-                      </td>
-
-                      {/* Status */}
-                      <td style={{ padding: '14px 18px', verticalAlign: 'middle' }}>
-                        <span
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '5px',
-                            fontSize: '11px',
-                            fontWeight: 700,
-                            padding: '3px 9px',
-                            borderRadius: '20px',
-                            backgroundColor: badge.bg,
-                            color: badge.color,
-                          }}
-                        >
-                          {badge.icon}
-                          <span>{badge.label}</span>
-                        </span>
-                      </td>
-
-                      {/* Requested Date */}
-                      <td style={{ padding: '14px 18px', verticalAlign: 'middle' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                          <Calendar size={12} style={{ color: 'var(--text-muted)' }} />
-                          <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                            {formatDate(wo.createdAt)}
-                          </span>
-                        </div>
-                      </td>
-
-                      {/* Actions */}
-                      <td style={{ padding: '14px 18px', verticalAlign: 'middle', textAlign: 'right' }}>
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                          <Tooltip
-                            content={t(
-                              'technician.requestedOrders.table.viewDetails',
-                              'View Details',
-                            )}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => setOrderToView(wo)}
-                              className="btn-icon"
-                              style={{
-                                background: 'none',
-                                border: 'none',
-                                color: 'var(--primary-color)',
-                                cursor: 'pointer',
-                                padding: '6px',
-                                borderRadius: '6px',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                              }}
-                            >
-                              <Eye size={17} />
-                            </button>
-                          </Tooltip>
-
-                          <Tooltip content={t('workOrders.table.odontogramTooltip')}>
-                            <button
-                              type="button"
-                              onClick={() => navigate(`/lab/work-orders/${wo.id}/odontogram`)}
-                              className="btn-icon"
-                              aria-label={t('workOrders.table.odontogramTooltip')}
-                              style={{
-                                background:
-                                  (wo.odontogram?._count?.diagnostics || 0) +
-                                    (wo.odontogram?._count?.treatments || 0) >
-                                  0
-                                    ? 'rgba(2, 132, 199, 0.1)'
-                                    : 'none',
-                                border: 'none',
-                                color:
-                                  (wo.odontogram?._count?.diagnostics || 0) +
-                                    (wo.odontogram?._count?.treatments || 0) >
-                                  0
-                                    ? '#0284c7'
-                                    : 'var(--primary-color)',
-                                cursor: 'pointer',
-                                padding: '6px',
-                                borderRadius: '6px',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                              }}
-                            >
-                              <ToothIcon size={16} />
-                            </button>
-                          </Tooltip>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* ─── PAGINATION ─────────────────────────────────────────── */}
-        {!loading && totalOrders > 0 && (
-          <div
-            style={{
-              padding: '14px 20px',
-              borderTop: '1px solid var(--border-color)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '12px',
-            }}
-          >
-            <Pagination
-              currentPage={currentPage}
-              totalPages={totalPages}
-              totalItems={totalOrders}
-              pageSize={pageSize}
-              onPageChange={(p) => setCurrentPage(p)}
-              onPageSizeChange={(sz) => {
-                setPageSize(sz);
-                setCurrentPage(1);
-              }}
-            />
-          </div>
-        )}
-      </div>
-
-      {/* ─── CREATE REQUEST MODAL ─────────────────────────────────── */}
+      {/* Create Request Modal */}
       <TechnicianCreateWorkOrderModal
         isOpen={isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}
         onSuccess={fetchRequestedOrders}
       />
 
-      {/* ─── VIEW WORK ORDER MODAL ────────────────────────────────── */}
+      {/* View Work Order Modal */}
       <ViewWorkOrderModal
         workOrder={orderToView}
         isOpen={Boolean(orderToView)}

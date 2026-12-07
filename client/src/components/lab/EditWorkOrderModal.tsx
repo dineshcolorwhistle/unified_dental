@@ -1,31 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import {
-  X,
-  Plus,
-  Trash2,
-  Pencil,
-  ChevronUp,
-  ChevronDown,
-  Clock,
-  Loader2,
-  ShieldCheck,
-  MessageSquare,
-  Send,
-  Save,
-  AlertCircle,
-  CheckCircle2,
-  Lock,
-  RotateCcw,
-  DollarSign,
-  PlusCircle,
-  PlayCircle,
-  XCircle,
-  CircleDot,
-} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { UserRoleBadge } from '../common/UserRoleBadge';
 import { VerificationBadge } from '../common/VerificationBadge';
-import { Wrench } from 'lucide-react';
 import { useToast } from '../../core/context/ToastContext';
 import { useAuth } from '../../core/context/AuthContext';
 import { SearchableSelect } from '../common/SearchableSelect';
@@ -41,7 +17,15 @@ import {
 } from '../../services/workOrderService';
 import { doctorService, DoctorListItem } from '../../services/doctor.service';
 import { paymentMethodService, PaymentMethodItem } from '../../services/paymentMethodService';
-import { formatDateTime, formatCurrency } from '../../core/utils/dateUtils';
+import { formatDateTime } from '../../core/utils/dateUtils';
+import {
+  ModalShell,
+  BentoCard,
+  StageBadge,
+  AlertBanner,
+  AppIcon,
+  type StageVariant,
+} from '../ui';
 
 export interface ProcessEditItem {
   id?: string;
@@ -320,16 +304,13 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
 
   // Payment Status
   let paymentStatusKey = 'statusPending';
-  let paymentStatusColor = 'var(--text-muted)';
-  let paymentStatusBg = 'var(--bg-surface)';
+  let paymentStatusVariant: StageVariant = 'slate';
   if (totalReceivedNum >= totalQuoteNum && totalQuoteNum > 0) {
     paymentStatusKey = 'statusPaid';
-    paymentStatusColor = '#10b981';
-    paymentStatusBg = 'rgba(16, 185, 129, 0.12)';
+    paymentStatusVariant = 'emerald';
   } else if (totalReceivedNum > 0) {
     paymentStatusKey = 'statusPartiallyPaid';
-    paymentStatusColor = '#f59e0b';
-    paymentStatusBg = 'rgba(245, 158, 11, 0.12)';
+    paymentStatusVariant = 'amber';
   }
 
   // Options
@@ -363,9 +344,9 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
           label: tech.name,
           group: t('roles.groups.technicians', 'Technicians'),
           badge: t('roles.technician', 'Technician'),
-          badgeBg: 'rgba(2, 132, 199, 0.12)',
-          badgeColor: '#0284c7',
-          icon: <Wrench size={12} style={{ color: '#0284c7', flexShrink: 0 }} />,
+          badgeBg: 'rgba(37, 99, 235, 0.12)',
+          badgeColor: '#2563eb',
+          icon: <AppIcon name="build" size="sm" className="text-light-primary shrink-0" />,
         });
       }
     });
@@ -378,9 +359,9 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
           label: admin.name,
           group: t('roles.groups.administrators', 'Lab Administrators'),
           badge: t('roles.labAdmin', 'Lab Admin'),
-          badgeBg: 'rgba(79, 70, 229, 0.12)',
-          badgeColor: '#4338ca',
-          icon: <ShieldCheck size={12} style={{ color: '#4338ca', flexShrink: 0 }} />,
+          badgeBg: 'rgba(124, 58, 237, 0.12)',
+          badgeColor: '#7c3aed',
+          icon: <AppIcon name="verified_user" size="sm" className="text-light-secondary shrink-0" />,
         });
       }
     });
@@ -394,9 +375,9 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
     label: admin.name,
     group: t('roles.groups.administrators', 'Lab Administrators'),
     badge: t('roles.labAdmin', 'Lab Admin'),
-    badgeBg: 'rgba(79, 70, 229, 0.12)',
-    badgeColor: '#4338ca',
-    icon: <ShieldCheck size={12} style={{ color: '#4338ca', flexShrink: 0 }} />,
+    badgeBg: 'rgba(124, 58, 237, 0.12)',
+    badgeColor: '#7c3aed',
+    icon: <AppIcon name="verified_user" size="sm" className="text-light-secondary shrink-0" />,
   }));
 
   // Combined options (Technicians + Lab Admins) for initial Add Step state
@@ -807,453 +788,294 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
 
   const isCreatedStatus = workOrder?.status === 'CREATED';
 
-  const getStatusBg = (status: string) => {
+  const getProcessStageVariant = (status: string): StageVariant => {
     switch (status) {
-      case 'IN_PROGRESS': return 'rgba(37, 99, 235, 0.1)';
-      case 'PAUSED': return 'rgba(245, 158, 11, 0.1)';
-      case 'COMPLETED': return 'rgba(16, 185, 129, 0.1)';
-      case 'FAILED': return 'rgba(239, 68, 68, 0.1)';
-      default: return 'var(--bg-surface)';
+      case 'IN_PROGRESS':
+        return 'blue';
+      case 'PAUSED':
+        return 'amber';
+      case 'COMPLETED':
+        return 'emerald';
+      case 'FAILED':
+      case 'CANCELLED':
+        return 'rose';
+      default:
+        return 'slate';
     }
   };
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'IN_PROGRESS': return 'var(--primary-600)';
-      case 'PAUSED': return '#d97706';
-      case 'COMPLETED': return '#10b981';
-      case 'FAILED': return 'var(--rose-500)';
-      default: return 'var(--text-muted)';
-    }
-  };
-
-  const getStatusBorder = (status: string) => {
-    switch (status) {
-      case 'IN_PROGRESS': return 'rgba(37, 99, 235, 0.3)';
-      case 'PAUSED': return 'rgba(245, 158, 11, 0.3)';
-      case 'COMPLETED': return 'rgba(16, 185, 129, 0.3)';
-      case 'FAILED': return 'rgba(239, 68, 68, 0.3)';
-      default: return 'var(--border-color)';
-    }
-  };
-
-  // Helper for Work Order Status Badge in Modal Header (Top-Right)
-  const getWorkOrderStatusBadge = (status: string) => {
+  const getWorkOrderStatusMeta = (
+    status: string,
+  ): { label: string; variant: StageVariant } => {
     switch (status) {
       case 'CREATED':
-        return {
-          label: t('enums.workOrderStatus.CREATED', 'Created'),
-          bg: 'rgba(107, 114, 128, 0.12)',
-          color: '#6b7280',
-          border: 'rgba(107, 114, 128, 0.3)',
-          icon: <CircleDot size={12} />,
-        };
+        return { label: t('enums.workOrderStatus.CREATED', 'Created'), variant: 'slate' };
       case 'ASSIGNED':
-        return {
-          label: t('enums.workOrderStatus.ASSIGNED', 'Assigned'),
-          bg: 'rgba(59, 130, 246, 0.12)',
-          color: '#3b82f6',
-          border: 'rgba(59, 130, 246, 0.3)',
-          icon: <Clock size={12} />,
-        };
+        return { label: t('enums.workOrderStatus.ASSIGNED', 'Assigned'), variant: 'blue' };
       case 'IN_PROGRESS':
-        return {
-          label: t('enums.workOrderStatus.IN_PROGRESS', 'In Progress'),
-          bg: 'rgba(245, 158, 11, 0.12)',
-          color: '#f59e0b',
-          border: 'rgba(245, 158, 11, 0.3)',
-          icon: <PlayCircle size={12} />,
-        };
+        return { label: t('enums.workOrderStatus.IN_PROGRESS', 'In Progress'), variant: 'amber' };
       case 'INTERNAL_VERIFICATION':
         return {
           label: t('enums.workOrderStatus.INTERNAL_VERIFICATION', 'Internal Verification'),
-          bg: 'rgba(139, 92, 246, 0.12)',
-          color: '#8b5cf6',
-          border: 'rgba(139, 92, 246, 0.3)',
-          icon: <ShieldCheck size={12} />,
+          variant: 'violet',
         };
       case 'EXTERNAL_VERIFICATION':
         return {
           label: t('enums.workOrderStatus.EXTERNAL_VERIFICATION', 'External Verification'),
-          bg: 'rgba(99, 102, 241, 0.12)',
-          color: '#6366f1',
-          border: 'rgba(99, 102, 241, 0.3)',
-          icon: <ShieldCheck size={12} />,
+          variant: 'violet',
         };
       case 'COMPLETED':
-        return {
-          label: t('enums.workOrderStatus.COMPLETED', 'Completed'),
-          bg: 'rgba(16, 185, 129, 0.12)',
-          color: '#10b981',
-          border: 'rgba(16, 185, 129, 0.3)',
-          icon: <CheckCircle2 size={12} />,
-        };
+        return { label: t('enums.workOrderStatus.COMPLETED', 'Completed'), variant: 'emerald' };
       case 'FAILED':
-        return {
-          label: t('enums.workOrderStatus.FAILED', 'Failed'),
-          bg: 'rgba(239, 68, 68, 0.12)',
-          color: '#ef4444',
-          border: 'rgba(239, 68, 68, 0.3)',
-          icon: <AlertCircle size={12} />,
-        };
+        return { label: t('enums.workOrderStatus.FAILED', 'Failed'), variant: 'rose' };
       case 'CANCELLED':
-        return {
-          label: t('enums.workOrderStatus.CANCELLED', 'Cancelled'),
-          bg: 'rgba(239, 68, 68, 0.12)',
-          color: '#ef4444',
-          border: 'rgba(239, 68, 68, 0.3)',
-          icon: <XCircle size={12} />,
-        };
+        return { label: t('enums.workOrderStatus.CANCELLED', 'Cancelled'), variant: 'rose' };
       default:
-        return {
-          label: status,
-          bg: 'var(--bg-surface)',
-          color: 'var(--text-muted)',
-          border: 'var(--border-color)',
-          icon: <CircleDot size={12} />,
-        };
+        return { label: status, variant: 'slate' };
     }
   };
 
-  // Helper for Process Step Status Badge in Tab 2 (View-only for admin, all verification & production non-editable)
-  const renderStatusBadge = (status: string) => {
-    let icon = <CircleDot size={12} />;
-    if (status === 'COMPLETED') icon = <CheckCircle2 size={12} />;
-    else if (status === 'IN_PROGRESS') icon = <PlayCircle size={12} />;
-    else if (status === 'PAUSED') icon = <Clock size={12} />;
-    else if (status === 'FAILED') icon = <AlertCircle size={12} />;
-    else if (status === 'CANCELLED') icon = <XCircle size={12} />;
+  const renderStatusBadge = (status: string) => (
+    <Tooltip
+      content={t(
+        'workOrders.editModal.processStatusReadOnly',
+        'Process status is view-only and managed by technicians/verification workflow',
+      )}
+    >
+      <div className="shrink-0">
+        <StageBadge variant={getProcessStageVariant(status)} showDot size="sm">
+          {t(`enums.processStatus.${status}`, status.replace('_', ' '))}
+        </StageBadge>
+      </div>
+    </Tooltip>
+  );
 
-    return (
-      <Tooltip
-        content={t(
-          'workOrders.editModal.processStatusReadOnly',
-          'Process status is view-only and managed by technicians/verification workflow'
-        )}
-      >
-        <div
-          style={{
-            width: '135px',
-            flexShrink: 0,
-            fontSize: '12px',
-            fontWeight: 700,
-            color: getStatusColor(status),
-            backgroundColor: getStatusBg(status),
-            padding: '6px 10px',
-            borderRadius: '8px',
-            textAlign: 'center',
-            border: `1px solid ${getStatusBorder(status)}`,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '6px',
-            cursor: 'default',
-            userSelect: 'none',
-          }}
-        >
-          {icon}
-          <span>{t(`enums.processStatus.${status}`, status.replace('_', ' '))}</span>
-        </div>
-      </Tooltip>
-    );
-  };
+  const woStatusMeta = getWorkOrderStatusMeta(workOrder.status);
 
   return (
-    <div className="modal-overlay" style={{ zIndex: 1060 }}>
-      <div
-        className="modal-content"
-        style={{
-          maxWidth: '820px',
-          width: '95%',
-          maxHeight: '92vh',
-          display: 'flex',
-          flexDirection: 'column',
-          padding: 0,
-          borderRadius: '16px',
-          overflow: 'hidden',
-          backgroundColor: 'var(--bg-card)',
-          border: '1px solid var(--border-color)',
-          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
-        }}
-      >
-        {/* ─── MODAL HEADER ─── */}
-        <div
-          className="modal-header"
-          style={{
-            padding: '16px 24px',
-            borderBottom: '1px solid var(--border-color)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            backgroundColor: 'var(--bg-surface)',
-          }}
-        >
-          <div>
-            <h2 style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
-              {t('workOrders.editModal.titleWithFolio', {
-                folio: workOrder.folioNumber?.replace(/^#/, '') || '',
-                defaultValue: `#${workOrder.folioNumber?.replace(/^#/, '')} – Edit`,
-              })}
-            </h2>
-            <p style={{ margin: '2px 0 0', fontSize: '12px', color: 'var(--text-muted)' }}>
-              {t('workOrders.editModal.subtitle', 'Edit existing dental lab work order details')}
-            </p>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+    <>
+      <ModalShell
+        isOpen={isOpen}
+        onClose={onClose}
+        title={t('workOrders.editModal.titleWithFolio', {
+          folio: workOrder.folioNumber?.replace(/^#/, '') || '',
+          defaultValue: `#${workOrder.folioNumber?.replace(/^#/, '')} – Edit`,
+        })}
+        subtitle={t('workOrders.editModal.subtitle', 'Edit existing dental lab work order details')}
+        icon="edit_note"
+        iconVariant="blue"
+        size="2xl"
+        zIndex={1060}
+        disableClose={submitting}
+        headerBadge={
+          <div className="flex flex-wrap items-center gap-1.5">
             {workOrder.repetitionActive && (
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  padding: '4px 10px',
-                  borderRadius: '999px',
-                  fontSize: '11px',
-                  fontWeight: 800,
-                  backgroundColor: 'rgba(139, 92, 246, 0.12)',
-                  color: '#7c3aed',
-                  border: '1px solid rgba(139, 92, 246, 0.3)',
-                }}
-              >
-                <RotateCcw size={11} />
-                <span>
+              <StageBadge variant="violet" size="sm">
+                <span className="inline-flex items-center gap-1">
+                  <AppIcon name="repeat" size="sm" />
                   {t('repetition.activeAlertTitle', {
                     count: workOrder.repetitionCount || 1,
                     defaultValue: `Repetition Active (Cycle #${workOrder.repetitionCount || 1})`,
                   })}
                 </span>
-              </span>
+              </StageBadge>
             )}
             {!workOrder.repetitionActive && (workOrder.repetitionCount || 0) > 0 && (
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  padding: '4px 10px',
-                  borderRadius: '999px',
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  backgroundColor: 'rgba(139, 92, 246, 0.1)',
-                  color: '#7c3aed',
-                  border: '1px solid rgba(139, 92, 246, 0.25)',
-                }}
-              >
-                <RotateCcw size={11} />
-                <span>
+              <StageBadge variant="violet" size="sm">
+                <span className="inline-flex items-center gap-1">
+                  <AppIcon name="repeat" size="sm" />
                   {t('repetition.repeatedBadge', {
                     count: workOrder.repetitionCount,
                     defaultValue: `Repeated (${workOrder.repetitionCount}x)`,
                   })}
                 </span>
-              </span>
+              </StageBadge>
             )}
-            {/* WO Status in Top-Right Corner */}
-            {(() => {
-              const statusCfg = getWorkOrderStatusBadge(workOrder.status);
-              return (
-                <div
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '5px 12px',
-                    borderRadius: '999px',
-                    fontSize: '12px',
-                    fontWeight: 700,
-                    backgroundColor: statusCfg.bg,
-                    color: statusCfg.color,
-                    border: `1px solid ${statusCfg.border}`,
-                  }}
-                  title={t('workOrders.statusCalculatedTooltip', 'Work Order status derived from process workflow')}
-                >
-                  {statusCfg.icon}
-                  <span>{statusCfg.label}</span>
-                </div>
-              );
-            })()}
-
+            <Tooltip
+              content={t(
+                'workOrders.statusCalculatedTooltip',
+                'Work Order status derived from process workflow',
+              )}
+            >
+              <span className="inline-block">
+                <StageBadge variant={woStatusMeta.variant} showDot size="sm">
+                  {woStatusMeta.label}
+                </StageBadge>
+              </span>
+            </Tooltip>
+          </div>
+        }
+        bodyClassName="p-0 flex flex-col min-h-[420px]"
+        footer={
+          <div className="w-full flex flex-wrap items-center justify-between gap-2.5">
             <button
               type="button"
-              onClick={onClose}
-              className="btn-icon"
-              style={{
-                width: '32px',
-                height: '32px',
-                borderRadius: '8px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--text-muted)',
-                backgroundColor: 'transparent',
-                border: 'none',
-                cursor: 'pointer',
+              className="ui-btn-secondary"
+              onClick={() => {
+                if (activeTab > 1) {
+                  setActiveTab((prev) => (prev - 1) as 1 | 2);
+                } else {
+                  onClose();
+                }
               }}
+              disabled={submitting}
             >
-              <X size={20} />
+              {activeTab > 1
+                ? t('workOrders.editModal.backBtn', 'Back')
+                : t('common.cancel', 'Cancel')}
             </button>
-          </div>
-        </div>
 
-        {/* ─── TAB NAVIGATION (Matching Screenshot) ─── */}
-        <div
-          className="tabs-header-scrollable"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '0 24px',
-            borderBottom: '1px solid var(--border-color)',
-            backgroundColor: 'var(--bg-surface)',
-          }}
-        >
-          {/* Tab 1 */}
+            <div className="flex flex-wrap items-center gap-2">
+              {reworkMode ? (
+                <button
+                  type="button"
+                  onClick={handleInitiateRework}
+                  disabled={submitting || reworkSelectedProcessIds.length === 0}
+                  className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 rounded-sm bg-light-error text-white font-label text-label-lg font-semibold hover:opacity-90 disabled:opacity-50 transition-opacity"
+                >
+                  <AppIcon
+                    name={submitting ? 'progress_activity' : 'rotate_left'}
+                    size="md"
+                    className={submitting ? 'animate-spin' : ''}
+                  />
+                  <span>
+                    {t('rework.initiateBtn', 'Initiate Rework')} (
+                    {reworkSelectedProcessIds.length})
+                  </span>
+                </button>
+              ) : isCreatedStatus ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleSubmit('save')}
+                    className="ui-btn-secondary"
+                    disabled={submitting || isCompletedOrder}
+                  >
+                    {submitting && submittingAction === 'save' ? (
+                      <AppIcon name="progress_activity" size="md" className="animate-spin" />
+                    ) : (
+                      <span>{t('workOrders.editModal.save', 'Save')}</span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSubmit('saveAndAssign')}
+                    className="ui-btn-primary"
+                    disabled={submitting || isCompletedOrder}
+                  >
+                    {submitting && submittingAction === 'saveAndAssign' ? (
+                      <AppIcon name="progress_activity" size="md" className="animate-spin" />
+                    ) : (
+                      <>
+                        <AppIcon name="verified_user" size="md" />
+                        <span>{t('workOrders.editModal.saveAndAssign', 'Save & Assign')}</span>
+                      </>
+                    )}
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => handleSubmit('save')}
+                  className="ui-btn-primary"
+                  disabled={submitting || isCompletedOrder}
+                >
+                  {submitting ? (
+                    <AppIcon name="progress_activity" size="md" className="animate-spin" />
+                  ) : (
+                    <>
+                      <AppIcon name="save" size="md" />
+                      <span>{t('workOrders.editModal.saveChanges', 'Save Changes')}</span>
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+          </div>
+        }
+      >
+        {/* Tab Navigation */}
+        <div className="flex items-center gap-2 px-4 sm:px-6 border-b border-hairline-border bg-slate-well overflow-x-auto no-scrollbar whitespace-nowrap shrink-0">
           <button
             type="button"
             onClick={() => setActiveTab(1)}
-            style={{
-              padding: '14px 16px',
-              fontSize: '13px',
-              fontWeight: 700,
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              border: 'none',
-              borderBottom: activeTab === 1 ? '2px solid var(--primary-600)' : '2px solid transparent',
-              color: activeTab === 1 ? 'var(--primary-600)' : 'var(--text-muted)',
-              backgroundColor: 'transparent',
-              cursor: 'pointer',
-              transition: 'all 0.15s ease',
-            }}
+            className={`px-3.5 py-3.5 font-label text-label-lg font-semibold inline-flex items-center gap-2 border-b-2 transition-colors ${
+              activeTab === 1
+                ? 'border-light-primary text-light-primary'
+                : 'border-transparent text-light-on-surface-variant hover:text-light-on-surface'
+            }`}
           >
-            {t('workOrders.tabs.orderDetails', '1. Order Details')}
+            <span>{t('workOrders.tabs.orderDetails', '1. Order Details')}</span>
           </button>
 
-          {/* Tab 2 with Badge */}
           <button
             type="button"
             onClick={() => setActiveTab(2)}
-            style={{
-              padding: '14px 16px',
-              fontSize: '13px',
-              fontWeight: 700,
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              border: 'none',
-              borderBottom: activeTab === 2 ? '2px solid var(--primary-600)' : '2px solid transparent',
-              color: activeTab === 2 ? 'var(--primary-600)' : 'var(--text-muted)',
-              backgroundColor: 'transparent',
-              cursor: 'pointer',
-              transition: 'all 0.15s ease',
-            }}
+            className={`px-3.5 py-3.5 font-label text-label-lg font-semibold inline-flex items-center gap-2 border-b-2 transition-colors ${
+              activeTab === 2
+                ? 'border-light-primary text-light-primary'
+                : 'border-transparent text-light-on-surface-variant hover:text-light-on-surface'
+            }`}
           >
-            {t('workOrders.tabs.processSteps', '2. Process Steps')}
-            <span
-              style={{
-                fontSize: '11px',
-                fontWeight: 800,
-                padding: '2px 7px',
-                borderRadius: '999px',
-                backgroundColor: activeTab === 2 ? 'rgba(37, 99, 235, 0.12)' : 'var(--badge-neutral-bg)',
-                color: activeTab === 2 ? 'var(--primary-600)' : 'var(--text-muted)',
-              }}
-            >
+            <span>{t('workOrders.tabs.processSteps', '2. Process Steps')}</span>
+            <StageBadge variant={activeTab === 2 ? 'blue' : 'slate'} size="sm" mono>
               {processList.length}
-            </span>
+            </StageBadge>
           </button>
 
-          {/* Tab 3 */}
           <button
             type="button"
             onClick={() => setActiveTab(3)}
-            style={{
-              padding: '14px 16px',
-              fontSize: '13px',
-              fontWeight: 700,
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              border: 'none',
-              borderBottom: activeTab === 3 ? '2px solid var(--primary-600)' : '2px solid transparent',
-              color: activeTab === 3 ? 'var(--primary-600)' : 'var(--text-muted)',
-              backgroundColor: 'transparent',
-              cursor: 'pointer',
-              transition: 'all 0.15s ease',
-            }}
+            className={`px-3.5 py-3.5 font-label text-label-lg font-semibold inline-flex items-center gap-2 border-b-2 transition-colors ${
+              activeTab === 3
+                ? 'border-light-primary text-light-primary'
+                : 'border-transparent text-light-on-surface-variant hover:text-light-on-surface'
+            }`}
           >
-            {t('workOrders.tabs.payments', '3. Payments')}
+            <span>{t('workOrders.tabs.payments', '3. Payments')}</span>
           </button>
         </div>
 
-        {/* ─── MODAL SCROLLABLE BODY ─── */}
-        <div
-          ref={modalBodyRef}
-          className="modal-body"
-          style={{
-            padding: '22px 24px',
-            overflowY: 'auto',
-            minHeight: '440px',
-            flex: 1,
-            backgroundColor: 'var(--bg-app)',
-          }}
-        >
+        {/* Modal Scrollable Inner Body */}
+        <div ref={modalBodyRef} className="p-4 sm:p-6 flex-1">
           {loadingFresh ? (
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                padding: '60px 0',
-                gap: '12px',
-              }}
-            >
-              <Loader2 className="spinner" size={32} style={{ color: 'var(--primary-600)' }} />
-              <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
+            <div className="flex flex-col items-center justify-center py-14 gap-3 text-light-on-surface-variant">
+              <AppIcon
+                name="progress_activity"
+                size="xl"
+                className="animate-spin text-light-primary"
+              />
+              <span className="font-body text-body-sm">
                 {t('common.loading', 'Loading details...')}
               </span>
             </div>
           ) : (
             <>
               {isCompletedOrder && (
-                <div
-                  style={{
-                    padding: '12px 16px',
-                    borderRadius: '10px',
-                    backgroundColor: 'rgba(239, 68, 68, 0.08)',
-                    border: '1px solid rgba(239, 68, 68, 0.25)',
-                    color: 'var(--rose-600, #dc2626)',
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '10px',
-                    marginBottom: '16px',
-                  }}
-                >
-                  <AlertCircle size={18} style={{ flexShrink: 0 }} />
-                  <span>
-                    {t(
+                <div className="mb-4">
+                  <AlertBanner
+                    variant="danger"
+                    icon="error"
+                    description={t(
                       'workOrders.editModal.completedViewOnlyNotice',
                       'This Work Order has been completed and is view-only. Modifications are disabled.',
                     )}
-                  </span>
+                  />
                 </div>
               )}
-              {/* ══════════════════════════════════════════════════════════════
-                  TAB 1: ORDER DETAILS & NOTES ACCORDION
-              ══════════════════════════════════════════════════════════════ */}
+
+              {/* TAB 1: ORDER DETAILS & NOTES ACCORDION */}
               {activeTab === 1 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <div className="flex flex-col gap-4">
                   {/* Doctor & Patient */}
-                  <div className="form-grid-2" style={{ gap: '16px' }}>
-                    <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label" style={{ fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="flex items-center justify-between font-label text-label-md font-semibold text-light-on-surface mb-1.5">
                         <span>{t('workOrders.form.doctor', 'Doctor')}</span>
-                        <span style={{ fontSize: '11px', fontWeight: 500, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                          <Lock size={11} /> {t('common.readOnly', 'Read-only')}
+                        <span className="text-label-sm font-medium text-light-on-surface-variant inline-flex items-center gap-1">
+                          <AppIcon name="lock" size="sm" />
+                          {t('common.readOnly', 'Read-only')}
                         </span>
                       </label>
                       <SearchableSelect
@@ -1262,18 +1084,22 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                         onChange={() => {}}
                         disabled={true}
                         placeholder={t('workOrders.form.selectDoctor', 'Select a doctor')}
-                        searchPlaceholder={t('workOrders.form.searchDoctor', 'Search doctor or clinic...')}
+                        searchPlaceholder={t(
+                          'workOrders.form.searchDoctor',
+                          'Search doctor or clinic...',
+                        )}
                         style={{ cursor: 'not-allowed', opacity: 0.85 }}
                       />
                     </div>
 
-                    <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label" style={{ fontWeight: 600 }}>
-                        {t('workOrders.form.patient', 'Patient')} <span style={{ color: 'var(--rose-500, #ef4444)' }}>*</span>
+                    <div>
+                      <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                        {t('workOrders.form.patient', 'Patient')}{' '}
+                        <span className="text-light-error">*</span>
                       </label>
                       <input
                         type="text"
-                        className={`form-input ${errors.patient ? 'has-error' : ''}`}
+                        className={`ui-input ${errors.patient ? 'border-light-error' : ''}`}
                         placeholder={t('workOrders.form.patientPlaceholder', 'Enter patient name...')}
                         value={patient}
                         disabled={isCompletedOrder}
@@ -1289,7 +1115,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                         }}
                       />
                       {errors.patient && (
-                        <span className="form-error" style={{ fontSize: '11px', color: 'var(--rose-500)', marginTop: '4px', display: 'block' }}>
+                        <span className="text-label-md text-light-error mt-1 block">
                           {errors.patient}
                         </span>
                       )}
@@ -1297,27 +1123,27 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                   </div>
 
                   {/* File Number & Box Number */}
-                  <div className="form-grid-2" style={{ gap: '16px' }}>
-                    <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label" style={{ fontWeight: 600 }}>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
                         {t('workOrders.form.fileNumber', 'File Number')}
                       </label>
                       <input
                         type="text"
-                        className="form-input"
+                        className="ui-input"
                         placeholder="e.g., EXP-2026-004"
                         value={fileNumber}
                         onChange={(e) => setFileNumber(e.target.value)}
                       />
                     </div>
 
-                    <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label" style={{ fontWeight: 600 }}>
+                    <div>
+                      <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
                         {t('workOrders.form.boxNumber', 'Box Number')}
                       </label>
                       <input
                         type="text"
-                        className="form-input"
+                        className="ui-input"
                         placeholder="e.g., BX-12"
                         value={boxNumber}
                         onChange={(e) => setBoxNumber(e.target.value)}
@@ -1325,25 +1151,26 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Delivery Date & Prosthesis Type (Prosthesis Non-editable) */}
-                  <div className="form-grid-2" style={{ gap: '16px' }}>
-                    <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label" style={{ fontWeight: 600 }}>
+                  {/* Delivery Date & Prosthesis Type */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
                         {t('workOrders.form.deliveryDate', 'Delivery Date')}
                       </label>
                       <input
                         type="date"
-                        className="form-input"
+                        className="ui-input"
                         value={deliveryDate}
                         onChange={(e) => setDeliveryDate(e.target.value)}
                       />
                     </div>
 
-                    <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label" style={{ fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <div>
+                      <label className="flex items-center justify-between font-label text-label-md font-semibold text-light-on-surface mb-1.5">
                         <span>{t('workOrders.form.prosthesisType', 'Prosthesis Type')}</span>
-                        <span style={{ fontSize: '11px', fontWeight: 500, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                          <Lock size={11} /> {t('common.readOnly', 'Read-only')}
+                        <span className="text-label-sm font-medium text-light-on-surface-variant inline-flex items-center gap-1">
+                          <AppIcon name="lock" size="sm" />
+                          {t('common.readOnly', 'Read-only')}
                         </span>
                       </label>
                       <SearchableSelect
@@ -1351,22 +1178,28 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                         value={prosthesisTypeId}
                         onChange={() => {}}
                         disabled={true}
-                        placeholder={t('workOrders.form.selectProsthesisType', 'Select prosthesis type...')}
-                        searchPlaceholder={t('workOrders.form.searchProsthesis', 'Search prosthesis type...')}
+                        placeholder={t(
+                          'workOrders.form.selectProsthesisType',
+                          'Select prosthesis type...',
+                        )}
+                        searchPlaceholder={t(
+                          'workOrders.form.searchProsthesis',
+                          'Search prosthesis type...',
+                        )}
                         style={{ cursor: 'not-allowed', opacity: 0.85 }}
                       />
                     </div>
                   </div>
 
                   {/* Color / Shade */}
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label" style={{ fontWeight: 600 }}>
+                  <div>
+                    <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
                       {t('workOrders.form.color', 'Color / Shade')}{' '}
-                      <span style={{ color: 'var(--rose-500)' }}>*</span>
+                      <span className="text-light-error">*</span>
                     </label>
                     <input
                       type="text"
-                      className="form-input"
+                      className="ui-input"
                       placeholder="e.g., A1, 2M2, Bleach"
                       value={color}
                       onChange={(e) => {
@@ -1379,21 +1212,19 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                       }}
                     />
                     {errors.color && (
-                      <p style={{ color: 'var(--rose-500)', fontSize: '12px', margin: '4px 0 0' }}>
-                        {errors.color}
-                      </p>
+                      <p className="text-light-error text-label-md mt-1 m-0">{errors.color}</p>
                     )}
                   </div>
 
                   {/* Clinical Specifications */}
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label" style={{ fontWeight: 600 }}>
+                  <div>
+                    <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
                       {t('workOrders.form.specification', 'Clinical Specification / Instructions')}{' '}
-                      <span style={{ color: 'var(--rose-500)' }}>*</span>
+                      <span className="text-light-error">*</span>
                     </label>
                     <textarea
                       rows={2}
-                      className="form-input"
+                      className="ui-textarea resize-y"
                       placeholder="e.g., Translucent incisal edge, high polish finish..."
                       value={specification}
                       onChange={(e) => {
@@ -1404,257 +1235,124 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                           return copy;
                         });
                       }}
-                      style={{ resize: 'vertical' }}
                     />
                     {errors.specification && (
-                      <p style={{ color: 'var(--rose-500)', fontSize: '12px', margin: '4px 0 0' }}>
+                      <p className="text-light-error text-label-md mt-1 m-0">
                         {errors.specification}
                       </p>
                     )}
                   </div>
 
-                  {/* ─── NOTES HISTORY ACCORDION (Requirement 5) ─── */}
-                  <div
-                    style={{
-                      border: '1px solid var(--border-color)',
-                      borderRadius: '12px',
-                      backgroundColor: 'var(--bg-card)',
-                      overflow: 'hidden',
-                      marginTop: '6px',
-                    }}
-                  >
-                    {/* Accordion Header */}
+                  {/* Notes History Accordion */}
+                  <div className="border border-hairline-border rounded-lg bg-light-surface overflow-hidden mt-1">
                     <button
                       type="button"
                       onClick={() => setIsNotesAccordionOpen((prev) => !prev)}
-                      style={{
-                        width: '100%',
-                        padding: '14px 18px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        border: 'none',
-                        background: 'transparent',
-                        cursor: 'pointer',
-                        textAlign: 'left',
-                        backgroundColor: 'var(--bg-surface)',
-                      }}
+                      className="w-full px-4 py-3.5 flex items-center justify-between bg-slate-well hover:bg-slate-well/80 transition-colors text-left"
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        <div
-                          style={{
-                            width: '28px',
-                            height: '28px',
-                            borderRadius: '8px',
-                            backgroundColor: 'rgba(37, 99, 235, 0.12)',
-                            color: 'var(--primary-600)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                        >
-                          <MessageSquare size={16} />
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-7 h-7 rounded-sm bg-stage-blue-bg text-stage-blue-text flex items-center justify-center">
+                          <AppIcon name="speaker_notes" size="md" />
                         </div>
-                        <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-heading)' }}>
+                        <span className="font-display text-title-sm font-bold text-light-on-surface">
                           {t('workOrders.editModal.notesAccordionTitle', 'Notes & History')}
                         </span>
-                        <span
-                          style={{
-                            fontSize: '11px',
-                            fontWeight: 800,
-                            padding: '2px 8px',
-                            borderRadius: '999px',
-                            backgroundColor: 'rgba(37, 99, 235, 0.1)',
-                            color: 'var(--primary-600)',
-                          }}
-                        >
+                        <StageBadge variant="blue" size="sm" mono>
                           {notesList.length}
-                        </span>
+                        </StageBadge>
                       </div>
 
-                      <div style={{ color: 'var(--text-muted)' }}>
-                        {isNotesAccordionOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
-                      </div>
+                      <AppIcon
+                        name={isNotesAccordionOpen ? 'expand_less' : 'expand_more'}
+                        size="lg"
+                        className="text-light-on-surface-variant"
+                      />
                     </button>
 
-                    {/* Accordion Content */}
                     {isNotesAccordionOpen && (
-                      <div
-                        style={{
-                          padding: '16px 18px',
-                          borderTop: '1px solid var(--border-color)',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: '14px',
-                          backgroundColor: 'var(--bg-card)',
-                        }}
-                      >
-                        {/* Inline Add Note Form */}
-                        <form onSubmit={handlePostNote} style={{ display: 'flex', gap: '10px' }}>
+                      <div className="p-4 border-t border-hairline-border flex flex-col gap-3.5 bg-light-surface">
+                        <form onSubmit={handlePostNote} className="flex flex-col sm:flex-row gap-2.5">
                           <input
                             type="text"
-                            className="form-input"
-                            placeholder={t('workOrders.editModal.newNotePlaceholder', 'Write a note or clinical update...')}
+                            className="ui-input flex-1"
+                            placeholder={t(
+                              'workOrders.editModal.newNotePlaceholder',
+                              'Write a note or clinical update...',
+                            )}
                             value={newNoteText}
                             onChange={(e) => setNewNoteText(e.target.value)}
                             disabled={addingNote}
-                            style={{ flex: 1, fontSize: '13px' }}
                           />
                           <button
                             type="submit"
-                            className="btn btn-primary"
+                            className="ui-btn-primary shrink-0"
                             disabled={addingNote || !newNoteText.trim()}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '6px',
-                              fontWeight: 700,
-                              fontSize: '13px',
-                              whiteSpace: 'nowrap',
-                              padding: '8px 14px',
-                            }}
                           >
-                            {addingNote ? (
-                              <Loader2 size={14} className="spinner" />
-                            ) : (
-                              <Send size={14} />
-                            )}
+                            <AppIcon
+                              name={addingNote ? 'progress_activity' : 'send'}
+                              size="md"
+                              className={addingNote ? 'animate-spin' : ''}
+                            />
                             <span>{t('workOrders.editModal.addNoteBtn', 'Post Note')}</span>
                           </button>
                         </form>
 
-                        {/* Existing Notes Timeline */}
                         {notesList.length === 0 ? (
-                          <p
-                            style={{
-                              fontSize: '12px',
-                              fontStyle: 'italic',
-                              color: 'var(--text-muted)',
-                              textAlign: 'center',
-                              margin: '8px 0',
-                            }}
-                          >
-                            {t('workOrders.editModal.noNotesRecorded', 'No notes recorded yet for this work order.')}
+                          <p className="font-body text-label-md italic text-light-on-surface-variant text-center my-2">
+                            {t(
+                              'workOrders.editModal.noNotesRecorded',
+                              'No notes recorded yet for this work order.',
+                            )}
                           </p>
                         ) : (
-                          <div
-                            style={{
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: '10px',
-                              maxHeight: '220px',
-                              overflowY: 'auto',
-                              paddingRight: '4px',
-                            }}
-                          >
+                          <div className="flex flex-col gap-2.5 max-h-56 overflow-y-auto bento-thin-scroll pr-1">
                             {notesList.map((item) => {
-                              const isAuthor = item.userId === user?.id || (item.user && item.user.id === user?.id);
+                              const isAuthor =
+                                item.userId === user?.id || (item.user && item.user.id === user?.id);
                               const canEditOrDelete = isAdmin || isAuthor;
                               const isEditing = editingNoteId === item.id;
 
                               return (
                                 <div
                                   key={item.id}
-                                  style={{
-                                    padding: '10px 14px',
-                                    borderRadius: '8px',
-                                    backgroundColor: 'var(--bg-surface)',
-                                    border: '1px solid var(--border-color)',
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    gap: '6px',
-                                  }}
+                                  className="p-3 rounded-md bg-slate-well border border-hairline-border flex flex-col gap-1.5"
                                 >
-                                  <div
-                                    style={{
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      justifyContent: 'space-between',
-                                    }}
-                                  >
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                      <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-heading)' }}>
+                                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="font-body text-label-md font-bold text-light-on-surface">
                                         {item.user?.name || t('common.user', 'User')}
                                       </span>
                                       {isAuthor && (
-                                        <span
-                                          style={{
-                                            fontSize: '10px',
-                                            fontWeight: 700,
-                                            padding: '1px 5px',
-                                            borderRadius: '4px',
-                                            backgroundColor: 'rgba(37, 99, 235, 0.1)',
-                                            color: 'var(--primary-600)',
-                                          }}
-                                        >
+                                        <StageBadge variant="blue" size="sm">
                                           {t('common.you', 'You')}
-                                        </span>
+                                        </StageBadge>
                                       )}
                                     </div>
 
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                      <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                                    <div className="flex items-center gap-2">
+                                      <span className="font-mono text-label-sm text-light-on-surface-variant tabular-nums">
                                         {formatDateTime(item.createdAt)}
                                       </span>
 
-                                      {/* Role-based Edit & Delete (Admin can edit/delete all; Technician only own notes) */}
                                       {canEditOrDelete && !isEditing && (
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
+                                        <div className="flex items-center gap-1">
                                           <Tooltip content={t('common.edit', 'Edit')}>
                                             <button
                                               type="button"
-                                              className="btn-icon"
                                               onClick={() => handleStartEditNote(item)}
-                                              style={{
-                                                width: '24px',
-                                                height: '24px',
-                                                borderRadius: '4px',
-                                                display: 'flex',
-                                                alignItems: 'center',
-                                                justifyContent: 'center',
-                                                color: 'var(--text-muted)',
-                                                backgroundColor: 'transparent',
-                                                border: 'none',
-                                                cursor: 'pointer',
-                                              }}
-                                              onMouseEnter={(e) => {
-                                                e.currentTarget.style.color = 'var(--primary-600)';
-                                                e.currentTarget.style.backgroundColor = 'rgba(37, 99, 235, 0.08)';
-                                              }}
-                                              onMouseLeave={(e) => {
-                                                e.currentTarget.style.color = 'var(--text-muted)';
-                                                e.currentTarget.style.backgroundColor = 'transparent';
-                                              }}
+                                              className="ui-action-well-blue min-h-[26px] min-w-[26px]"
                                             >
-                                              <Pencil size={12} />
+                                              <AppIcon name="edit" size="sm" />
                                             </button>
                                           </Tooltip>
 
                                           <Tooltip content={t('common.delete', 'Delete')}>
                                             <button
                                               type="button"
-                                              className="btn-icon"
                                               onClick={() => setNoteToDelete(item)}
-                                              style={{
-                                                width: '24px',
-                                                height: '24px',
-                                                borderRadius: '4px',
-                                                display: 'flex',
-                                                alignItems: 'center',
-                                                justifyContent: 'center',
-                                                color: 'var(--rose-500)',
-                                                backgroundColor: 'transparent',
-                                                border: 'none',
-                                                cursor: 'pointer',
-                                              }}
-                                              onMouseEnter={(e) => {
-                                                e.currentTarget.style.backgroundColor = 'rgba(239, 68, 68, 0.08)';
-                                              }}
-                                              onMouseLeave={(e) => {
-                                                e.currentTarget.style.backgroundColor = 'transparent';
-                                              }}
+                                              className="ui-action-well-rose min-h-[26px] min-w-[26px]"
                                             >
-                                              <Trash2 size={12} />
+                                              <AppIcon name="delete" size="sm" />
                                             </button>
                                           </Tooltip>
                                         </div>
@@ -1663,53 +1361,46 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                                   </div>
 
                                   {isEditing ? (
-                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '2px' }}>
+                                    <div className="flex flex-col gap-2 mt-1">
                                       <textarea
                                         rows={2}
-                                        className="form-input"
+                                        className="ui-textarea text-body-sm resize-y"
                                         value={editingNoteText}
                                         onChange={(e) => setEditingNoteText(e.target.value)}
                                         disabled={savingNoteId === item.id}
-                                        style={{ fontSize: '12px', resize: 'vertical' }}
                                         autoFocus
                                       />
-                                      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '6px' }}>
+                                      <div className="flex justify-end gap-2">
                                         <button
                                           type="button"
-                                          className="btn btn-secondary btn-sm"
+                                          className="ui-btn-secondary min-h-[32px] px-2.5 py-1 text-label-md"
                                           onClick={handleCancelEditNote}
                                           disabled={savingNoteId === item.id}
-                                          style={{ padding: '4px 8px', fontSize: '11px' }}
                                         >
-                                          <X size={12} />
+                                          <AppIcon name="close" size="sm" />
                                           <span>{t('common.cancel', 'Cancel')}</span>
                                         </button>
                                         <button
                                           type="button"
-                                          className="btn btn-primary btn-sm"
+                                          className="ui-btn-primary min-h-[32px] px-3 py-1 text-label-md"
                                           onClick={() => handleSaveEditNote(item.id)}
                                           disabled={savingNoteId === item.id || !editingNoteText.trim()}
-                                          style={{ padding: '4px 10px', fontSize: '11px', fontWeight: 700 }}
                                         >
-                                          {savingNoteId === item.id ? (
-                                            <Loader2 size={12} className="spinner" />
-                                          ) : (
-                                            <CheckCircle2 size={12} />
-                                          )}
+                                          <AppIcon
+                                            name={
+                                              savingNoteId === item.id ? 'progress_activity' : 'check'
+                                            }
+                                            size="sm"
+                                            className={
+                                              savingNoteId === item.id ? 'animate-spin' : ''
+                                            }
+                                          />
                                           <span>{t('common.save', 'Save')}</span>
                                         </button>
                                       </div>
                                     </div>
                                   ) : (
-                                    <p
-                                      style={{
-                                        fontSize: '13px',
-                                        color: 'var(--text-main)',
-                                        margin: 0,
-                                        whiteSpace: 'pre-wrap',
-                                        lineHeight: 1.4,
-                                      }}
-                                    >
+                                    <p className="font-body text-body-sm text-light-on-surface m-0 whitespace-pre-wrap leading-relaxed">
                                       {item.note}
                                     </p>
                                   )}
@@ -1724,564 +1415,389 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                 </div>
               )}
 
-              {/* ══════════════════════════════════════════════════════════════
-                  TAB 2: PROCESS STEPS (Matching Screenshot)
-              ══════════════════════════════════════════════════════════════ */}
+              {/* TAB 2: PROCESS STEPS */}
               {activeTab === 2 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                <div className="flex flex-col gap-3.5">
                   {/* Rework Mode Alert Banner */}
                   {reworkMode && (
-                    <div
-                      style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '10px',
-                        padding: '12px 16px',
-                        borderRadius: '10px',
-                        backgroundColor: 'rgba(239, 68, 68, 0.1)',
-                        border: '1px solid rgba(239, 68, 68, 0.25)',
-                        color: 'var(--rose-600)',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        <AlertCircle size={18} style={{ flexShrink: 0 }} />
-                        <div style={{ fontSize: '13px', fontWeight: 600 }}>
-                          {t('rework.selectStepsInstruction', 'Select the completed production steps that require rework. Technicians will be notified to redo the selected steps.')}
+                    <div className="p-3.5 rounded-lg bg-stage-rose-bg border border-stage-rose-border text-stage-rose-text flex flex-col gap-2.5">
+                      <div className="flex items-start gap-2.5">
+                        <AppIcon name="error" size="lg" className="shrink-0 mt-0.5" />
+                        <div className="font-body text-body-sm font-semibold">
+                          {t(
+                            'rework.selectStepsInstruction',
+                            'Select the completed production steps that require rework. Technicians will be notified to redo the selected steps.',
+                          )}
                         </div>
                       </div>
                       <div>
                         <label
                           htmlFor="edit-wo-rework-notes"
-                          style={{
-                            display: 'block',
-                            fontSize: '11px',
-                            fontWeight: 700,
-                            color: 'var(--rose-600)',
-                            marginBottom: '4px',
-                          }}
+                          className="block font-label text-label-sm font-bold uppercase tracking-wider mb-1"
                         >
                           {t('rework.notesLabel', 'Rework Notes (Optional)')}
                         </label>
                         <input
                           id="edit-wo-rework-notes"
                           type="text"
-                          className="form-input"
+                          className="ui-input"
                           value={reworkNotes}
                           onChange={(e) => setReworkNotes(e.target.value)}
-                          placeholder={t('rework.notesPlaceholder', 'Specify what needs to be corrected...')}
-                          style={{ fontSize: '13px', backgroundColor: 'var(--bg-card)' }}
+                          placeholder={t(
+                            'rework.notesPlaceholder',
+                            'Specify what needs to be corrected...',
+                          )}
                         />
                       </div>
                     </div>
                   )}
 
-                  {/* Top Bar: Title & Count & Add Process Button */}
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <h3 style={{ fontSize: '15px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
+                  {/* Top Bar */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <h3 className="font-display text-title-sm font-bold text-light-on-surface m-0">
                         {t('workOrders.processAssignmentTitle', 'Process Steps Assignment')}
                       </h3>
-                      <span
-                        style={{
-                          fontSize: '12px',
-                          fontWeight: 800,
-                          padding: '2px 8px',
-                          borderRadius: '999px',
-                          backgroundColor: 'rgba(37, 99, 235, 0.12)',
-                          color: 'var(--primary-600)',
-                        }}
-                      >
+                      <StageBadge variant="blue" size="sm" mono>
                         {processList.length}
-                      </span>
+                      </StageBadge>
                     </div>
 
                     {!showAddProcess && !reworkMode && (
                       <button
                         type="button"
                         onClick={handleOpenAddProcess}
-                        className="btn btn-secondary btn-sm"
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          fontWeight: 700,
-                        }}
+                        className="ui-btn-secondary min-h-[36px] px-3 py-1.5 text-label-md"
                       >
-                        <Plus size={14} />
+                        <AppIcon name="add" size="md" />
                         <span>{t('workOrders.addProcessBtn', 'Add Process')}</span>
                       </button>
                     )}
                   </div>
 
-                  {/* Process Step Cards List (Rendered at top) */}
                   {processList.length === 0 ? (
-                    <div
-                      style={{
-                        padding: '36px 16px',
-                        textAlign: 'center',
-                        backgroundColor: 'var(--bg-card)',
-                        borderRadius: '12px',
-                        border: '1px dashed var(--border-color)',
-                      }}
-                    >
-                      <Clock size={32} style={{ color: 'var(--text-muted)', marginBottom: '8px', opacity: 0.5 }} />
-                      <p style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)', margin: '0 0 4px' }}>
+                    <div className="p-9 text-center bg-slate-well rounded-lg border border-dashed border-hairline-border flex flex-col items-center gap-2">
+                      <AppIcon
+                        name="schedule"
+                        size="xl"
+                        className="text-light-on-surface-variant opacity-60"
+                      />
+                      <p className="font-display text-title-sm font-semibold text-light-on-surface m-0">
                         {t('workOrders.noProcesses', 'No process steps added yet')}
                       </p>
                     </div>
                   ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <div className="flex flex-col gap-2.5">
                       {processList.map((step, idx) => {
                         const isExt = step.processType === 'EXTERNAL_VERIFICATION';
-                        const isInt = step.processType === 'INTERNAL_VERIFICATION' || step.isVerification;
-                        // Technician dropdown is editable ONLY when status is Not Started
+                        const isInt =
+                          step.processType === 'INTERNAL_VERIFICATION' || step.isVerification;
                         const isStepNotStarted = !step.status || step.status === 'NOT_STARTED';
                         const isStepStarted = !isStepNotStarted;
                         const isStarted = isStepStarted;
 
-                        // Highlight currently ongoing / active process step
                         const isCurrentProcess = idx === currentProcessIndex;
                         const isOngoing = step.status === 'IN_PROGRESS';
                         const isPaused = step.status === 'PAUSED';
 
-                          const currentAssigneeName =
-                            technicians.find((t) => t.id === step.technicianId)?.name ||
-                            labAdmins.find((a) => a.id === step.technicianId)?.name ||
-                            step.technicianName;
+                        const currentAssigneeName =
+                          technicians.find((tItem) => tItem.id === step.technicianId)?.name ||
+                          labAdmins.find((a) => a.id === step.technicianId)?.name ||
+                          step.technicianName;
 
-                          // Filter existing process assignee options based on process type:
-                          // - Internal Verification: All Admins
-                          // - Production: All Technicians and Admins
-                          const stepAssigneeOptions = isInt
-                            ? internalVerificationOptions.some((o) => o.value === step.technicianId)
-                              ? internalVerificationOptions
-                              : step.technicianId
-                              ? [
-                                  ...internalVerificationOptions,
-                                  {
-                                    value: step.technicianId,
-                                    label: currentAssigneeName || step.technicianId,
-                                    badge: t('labUsers.labAdmin', 'Lab Admin'),
-                                  },
-                                ]
-                              : internalVerificationOptions
-                            : productionOptions.some((o) => o.value === step.technicianId)
-                            ? productionOptions
+                        const stepAssigneeOptions = isInt
+                          ? internalVerificationOptions.some((o) => o.value === step.technicianId)
+                            ? internalVerificationOptions
                             : step.technicianId
                             ? [
-                                ...productionOptions,
+                                ...internalVerificationOptions,
                                 {
                                   value: step.technicianId,
                                   label: currentAssigneeName || step.technicianId,
-                                  badge: t('labUsers.technician', 'Technician'),
+                                  badge: t('labUsers.labAdmin', 'Lab Admin'),
                                 },
                               ]
-                            : productionOptions;
+                            : internalVerificationOptions
+                          : productionOptions.some((o) => o.value === step.technicianId)
+                          ? productionOptions
+                          : step.technicianId
+                          ? [
+                              ...productionOptions,
+                              {
+                                value: step.technicianId,
+                                label: currentAssigneeName || step.technicianId,
+                                badge: t('labUsers.technician', 'Technician'),
+                              },
+                            ]
+                          : productionOptions;
 
-                          return (
-                            <div
-                              key={step.tempId}
-                              className="process-edit-item-row"
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '12px',
-                                padding: isCurrentProcess ? '12px 14px' : '10px 14px',
-                                backgroundColor: isCurrentProcess ? 'rgba(37, 99, 235, 0.06)' : 'var(--bg-card)',
-                                border: isCurrentProcess
-                                  ? '2px solid var(--primary-600)'
-                                  : isExt
-                                  ? '1px solid rgba(13, 148, 136, 0.35)'
-                                  : isInt
-                                  ? '1px solid rgba(245, 158, 11, 0.35)'
-                                  : '1px solid var(--border-color)',
-                                borderLeft: isCurrentProcess
-                                  ? '6px solid var(--primary-600)'
-                                  : isExt
-                                  ? '4px solid #0d9488'
-                                  : isInt
-                                  ? '4px solid #f59e0b'
-                                  : '1px solid var(--border-color)',
-                                borderRadius: '10px',
-                                boxShadow: isCurrentProcess
-                                  ? '0 4px 18px -2px rgba(37, 99, 235, 0.22), 0 0 0 1px rgba(37, 99, 235, 0.18)'
-                                  : 'none',
-                                transition: 'all 0.15s ease',
-                              }}
-                            >
-                              {/* Sequence Circle */}
+                        return (
+                          <div
+                            key={step.tempId}
+                            className={`flex flex-col sm:flex-row sm:items-center gap-3 rounded-md transition-all ${
+                              isCurrentProcess
+                                ? 'p-3.5 bg-stage-blue-bg/50 border-2 border-light-primary border-l-[6px] shadow-bento'
+                                : isExt
+                                ? 'p-3 bg-light-surface border border-teal-500/40 border-l-4 border-l-teal-500'
+                                : isInt
+                                ? 'p-3 bg-light-surface border border-warning/40 border-l-4 border-l-warning'
+                                : 'p-3 bg-light-surface border border-hairline-border'
+                            }`}
+                          >
+                            <div className="flex items-center gap-3 min-w-0 flex-1">
                               <div
-                                style={{
-                                  width: '28px',
-                                  height: '28px',
-                                  borderRadius: '50%',
-                                  backgroundColor: isCurrentProcess
-                                    ? 'var(--primary-600)'
+                                className={`w-7 h-7 rounded-full flex items-center justify-center font-mono text-label-md font-bold shrink-0 ${
+                                  isCurrentProcess
+                                    ? 'bg-light-primary text-white ring-4 ring-light-primary/20'
                                     : isExt
-                                    ? 'rgba(13, 148, 136, 0.15)'
+                                    ? 'bg-teal-500/15 text-teal-600'
                                     : isInt
-                                    ? 'rgba(245, 158, 11, 0.15)'
-                                    : 'rgba(37, 99, 235, 0.15)',
-                                  color: isCurrentProcess
-                                    ? '#ffffff'
-                                    : isExt
-                                    ? '#0d9488'
-                                    : isInt
-                                    ? '#d97706'
-                                    : 'var(--primary-600)',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  fontSize: '12px',
-                                  fontWeight: 800,
-                                  flexShrink: 0,
-                                  boxShadow: isCurrentProcess ? '0 0 0 3px rgba(37, 99, 235, 0.28)' : 'none',
-                                }}
+                                    ? 'bg-stage-amber-bg text-stage-amber-text'
+                                    : 'bg-stage-blue-bg text-stage-blue-text'
+                                }`}
                               >
                                 {idx + 1}
                               </div>
 
-                              {/* Process Name & Badges */}
-                              <div style={{ flex: 1, minWidth: 0 }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                                  <div
-                                    style={{
-                                      fontSize: isCurrentProcess ? '14px' : '13px',
-                                      fontWeight: isCurrentProcess ? 800 : 700,
-                                      color: isCurrentProcess ? 'var(--primary-600)' : 'var(--text-heading)',
-                                      whiteSpace: 'nowrap',
-                                      overflow: 'hidden',
-                                      textOverflow: 'ellipsis',
-                                    }}
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span
+                                    className={`font-body truncate ${
+                                      isCurrentProcess
+                                        ? 'text-body-md font-bold text-light-primary'
+                                        : 'text-body-md font-semibold text-light-on-surface'
+                                    }`}
                                   >
                                     {step.processName}
-                                  </div>
+                                  </span>
 
-                                  {/* Highlight Badge for Current Process */}
                                   {isCurrentProcess && (
-                                    <span
-                                      style={{
-                                        fontSize: '10px',
-                                        fontWeight: 800,
-                                        color: isPaused ? '#d97706' : 'var(--primary-600)',
-                                        backgroundColor: isPaused ? 'rgba(245, 158, 11, 0.12)' : 'rgba(37, 99, 235, 0.12)',
-                                        border: isPaused ? '1px solid rgba(245, 158, 11, 0.35)' : '1px solid rgba(37, 99, 235, 0.35)',
-                                        padding: '2px 8px',
-                                        borderRadius: '999px',
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        gap: '5px',
-                                        letterSpacing: '0.02em',
-                                        textTransform: 'uppercase',
-                                        flexShrink: 0,
-                                        boxShadow: isPaused ? 'none' : '0 1px 3px rgba(37, 99, 235, 0.15)',
-                                      }}
+                                    <StageBadge
+                                      variant={isPaused ? 'amber' : 'blue'}
+                                      showDot
+                                      size="sm"
                                     >
-                                      <span
-                                        style={{
-                                          width: '6px',
-                                          height: '6px',
-                                          borderRadius: '50%',
-                                          backgroundColor: isPaused ? '#d97706' : 'var(--primary-600)',
-                                          boxShadow: isPaused ? 'none' : '0 0 6px var(--primary-600)',
-                                        }}
-                                      />
-                                      <span>
-                                        {isOngoing
-                                          ? t('workOrders.editModal.currentOngoingProcess', 'In Progress (Current)')
-                                          : isPaused
-                                          ? t('workOrders.editModal.currentPausedProcess', 'Paused (Current)')
-                                          : t('workOrders.editModal.currentProcess', 'Current Process')}
-                                      </span>
-                                    </span>
+                                      {isOngoing
+                                        ? t(
+                                            'workOrders.editModal.currentOngoingProcess',
+                                            'In Progress (Current)',
+                                          )
+                                        : isPaused
+                                        ? t(
+                                            'workOrders.editModal.currentPausedProcess',
+                                            'Paused (Current)',
+                                          )
+                                        : t(
+                                            'workOrders.editModal.currentProcess',
+                                            'Current Process',
+                                          )}
+                                    </StageBadge>
                                   )}
 
-                                  {/* Rework Active Badge */}
                                   {step.reworkActive && (
-                                    <span
-                                      style={{
-                                        fontSize: '10px',
-                                        fontWeight: 800,
-                                        color: '#ef4444',
-                                        backgroundColor: 'rgba(239, 68, 68, 0.12)',
-                                        border: '1px solid rgba(239, 68, 68, 0.35)',
-                                        padding: '2px 8px',
-                                        borderRadius: '999px',
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        gap: '4px',
-                                        flexShrink: 0,
-                                      }}
-                                    >
-                                      <RotateCcw size={10} />
-                                      <span>
+                                    <StageBadge variant="rose" size="sm">
+                                      <span className="inline-flex items-center gap-1">
+                                        <AppIcon name="rotate_left" size="sm" />
                                         {t('rework.activeAlertTitle', {
                                           count: step.reworkCount || 1,
-                                          defaultValue: `Rework Active (Cycle #${step.reworkCount || 1})`,
+                                          defaultValue: `Rework Active (Cycle #${
+                                            step.reworkCount || 1
+                                          })`,
                                         })}
                                       </span>
-                                    </span>
+                                    </StageBadge>
                                   )}
 
-                                  {/* Rework History Count Badge */}
                                   {!step.reworkActive && (step.reworkCount || 0) > 0 && (
-                                    <span
-                                      style={{
-                                        fontSize: '10px',
-                                        fontWeight: 700,
-                                        color: '#d97706',
-                                        backgroundColor: 'rgba(245, 158, 11, 0.12)',
-                                        border: '1px solid rgba(245, 158, 11, 0.3)',
-                                        padding: '2px 7px',
-                                        borderRadius: '999px',
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        gap: '4px',
-                                        flexShrink: 0,
-                                      }}
-                                    >
-                                      <RotateCcw size={10} />
-                                      <span>
+                                    <StageBadge variant="amber" size="sm">
+                                      <span className="inline-flex items-center gap-1">
+                                        <AppIcon name="rotate_left" size="sm" />
                                         {t('rework.repeatedBadge', {
                                           count: step.reworkCount,
                                           defaultValue: `Reworked (${step.reworkCount}x)`,
                                         })}
                                       </span>
-                                    </span>
+                                    </StageBadge>
                                   )}
 
-                                  {/* Rework Selection Checkbox (beside process name) */}
-                                  {reworkMode && step.status === 'COMPLETED' && !step.isVerification && step.processType === 'PRODUCTION' && (
-                                    <label
-                                      style={{
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        gap: '5px',
-                                        padding: '3px 8px',
-                                        borderRadius: '6px',
-                                        backgroundColor: reworkSelectedProcessIds.includes(step.id || step.processId || '')
-                                          ? 'rgba(239, 68, 68, 0.12)'
-                                          : 'var(--bg-surface)',
-                                        border: reworkSelectedProcessIds.includes(step.id || step.processId || '')
-                                          ? '1.5px solid var(--rose-500)'
-                                          : '1px solid var(--border-color)',
-                                        color: reworkSelectedProcessIds.includes(step.id || step.processId || '')
-                                          ? 'var(--rose-600)'
-                                          : 'var(--text-muted)',
-                                        fontWeight: 700,
-                                        fontSize: '11px',
-                                        cursor: 'pointer',
-                                        userSelect: 'none',
-                                        transition: 'all 0.15s ease',
-                                        flexShrink: 0,
-                                      }}
-                                    >
-                                      <input
-                                        type="checkbox"
-                                        checked={reworkSelectedProcessIds.includes(step.id || step.processId || '')}
-                                        onChange={(e) => {
-                                          const id = step.id || step.processId || '';
-                                          if (e.target.checked) {
-                                            setReworkSelectedProcessIds((prev) => [...prev, id]);
-                                          } else {
-                                            setReworkSelectedProcessIds((prev) => prev.filter((x) => x !== id));
-                                          }
-                                        }}
-                                        style={{ accentColor: 'var(--rose-600)', width: '14px', height: '14px', cursor: 'pointer' }}
-                                      />
-                                      <span>{t('rework.checkboxLabel', 'Rework')}</span>
-                                    </label>
-                                  )}
+                                  {reworkMode &&
+                                    step.status === 'COMPLETED' &&
+                                    !step.isVerification &&
+                                    step.processType === 'PRODUCTION' && (
+                                      <label
+                                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm font-label text-label-md font-bold cursor-pointer select-none border transition-colors ${
+                                          reworkSelectedProcessIds.includes(
+                                            step.id || step.processId || '',
+                                          )
+                                            ? 'bg-stage-rose-bg border-light-error text-stage-rose-text'
+                                            : 'bg-slate-well border-hairline-border text-light-on-surface-variant'
+                                        }`}
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          checked={reworkSelectedProcessIds.includes(
+                                            step.id || step.processId || '',
+                                          )}
+                                          onChange={(e) => {
+                                            const id = step.id || step.processId || '';
+                                            if (e.target.checked) {
+                                              setReworkSelectedProcessIds((prev) => [...prev, id]);
+                                            } else {
+                                              setReworkSelectedProcessIds((prev) =>
+                                                prev.filter((x) => x !== id),
+                                              );
+                                            }
+                                          }}
+                                          className="ui-checkbox"
+                                        />
+                                        <span>{t('rework.checkboxLabel', 'Rework')}</span>
+                                      </label>
+                                    )}
                                 </div>
-                                <div style={{ marginTop: '3px' }}>
-                                  <VerificationBadge type={step.processType} isVerification={step.isVerification} />
+                                <div className="mt-0.5">
+                                  <VerificationBadge
+                                    type={step.processType}
+                                    isVerification={step.isVerification}
+                                  />
                                 </div>
                               </div>
+                            </div>
 
-                              {/* Assignee Selector:
-                                  - External verification: Doctor (read-only)
-                                  - Started process: Technician locked (read-only)
-                                  - Not Started process: Editable dropdown
-                              */}
-                              <div className="process-edit-assignee-col" style={{ width: '210px', flexShrink: 0 }}>
-                                {isExt ? (
-                                  <div style={{ display: 'flex', alignItems: 'center', height: '38px', padding: '0 10px', borderRadius: '8px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-color)' }}>
-                                    <UserRoleBadge
-                                      role="doctor"
-                                      name={selectedDoctor ? selectedDoctor.name : t('workOrders.assignedDoctor', 'Assigned Doctor')}
+                            {/* Assignee Selector */}
+                            <div className="w-full sm:w-[215px] shrink-0">
+                              {isExt ? (
+                                <div className="flex items-center min-h-[38px] px-2.5 rounded-sm bg-slate-well border border-hairline-border">
+                                  <UserRoleBadge
+                                    role="doctor"
+                                    name={
+                                      selectedDoctor
+                                        ? selectedDoctor.name
+                                        : t('workOrders.assignedDoctor', 'Assigned Doctor')
+                                    }
+                                  />
+                                </div>
+                              ) : isStepStarted ? (
+                                <Tooltip
+                                  content={t(
+                                    'workOrders.editModal.cannotChangeStartedTech',
+                                    'Assigned technician cannot be changed after process has started',
+                                  )}
+                                >
+                                  <div className="flex items-center gap-1.5 px-2.5 min-h-[38px] rounded-sm bg-slate-well border border-hairline-border text-label-md font-semibold text-light-on-surface cursor-not-allowed">
+                                    <AppIcon
+                                      name="lock"
+                                      size="sm"
+                                      className="text-light-on-surface-variant shrink-0"
                                     />
+                                    <span className="truncate">
+                                      {currentAssigneeName || t('common.unassigned', 'Unassigned')}
+                                    </span>
                                   </div>
-                                ) : isStepStarted ? (
-                                  <Tooltip content={t('workOrders.editModal.cannotChangeStartedTech', 'Assigned technician cannot be changed after process has started')}>
-                                    <div
-                                      style={{
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        gap: '6px',
-                                        padding: '7px 10px',
-                                        borderRadius: '8px',
-                                        backgroundColor: 'var(--bg-surface)',
-                                        border: '1px solid var(--border-color)',
-                                        fontSize: '12px',
-                                        fontWeight: 600,
-                                        color: 'var(--text-main)',
-                                        cursor: 'not-allowed',
-                                      }}
-                                    >
-                                      <Lock size={13} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
-                                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                        {currentAssigneeName || t('common.unassigned', 'Unassigned')}
-                                      </span>
-                                    </div>
-                                  </Tooltip>
-                                ) : isInt ? (
-                                  <SearchableSelect
-                                    options={stepAssigneeOptions}
-                                    value={step.technicianId || ''}
-                                    onChange={(val) => updateProcessTechnician(idx, val)}
-                                    placeholder={t('workOrders.selectAdmin', 'Select administrator...')}
-                                    searchPlaceholder={t('workOrders.searchAdmin', 'Search admin...')}
-                                    style={{ fontSize: '12px' }}
-                                  />
-                                ) : (
-                                  <SearchableSelect
-                                    options={stepAssigneeOptions}
-                                    value={step.technicianId || ''}
-                                    onChange={(val) => updateProcessTechnician(idx, val)}
-                                    placeholder={t('workOrders.form.selectTechnicianOrAdmin', 'Select technician or admin...')}
-                                    searchPlaceholder={t('workOrders.form.searchTechOrAdmin', 'Search technician or admin...')}
-                                    style={{ fontSize: '12px' }}
-                                  />
-                                )}
-                              </div>
-
-                              {/* Process Status (View-only for admin across all process types) */}
-                              {renderStatusBadge(step.status)}
-
-                              {/* Action Buttons: Up, Down, Delete (Hidden in reworkMode) */}
-                              {!reworkMode && (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
-                              <Tooltip content={t('common.moveUp', 'Move Up')}>
-                                <button
-                                  type="button"
-                                  className="btn-icon"
-                                  disabled={idx === 0 || isStarted}
-                                  onClick={() => moveProcess(idx, 'up')}
-                                  style={{
-                                    width: '26px',
-                                    height: '26px',
-                                    borderRadius: '6px',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    border: '1px solid var(--border-color)',
-                                    backgroundColor: 'var(--bg-surface)',
-                                    color: idx === 0 || isStarted ? 'var(--text-disabled)' : 'var(--text-main)',
-                                    cursor: idx === 0 || isStarted ? 'not-allowed' : 'pointer',
-                                  }}
-                                >
-                                  <ChevronUp size={14} />
-                                </button>
-                              </Tooltip>
-
-                              <Tooltip content={t('common.moveDown', 'Move Down')}>
-                                <button
-                                  type="button"
-                                  className="btn-icon"
-                                  disabled={idx === processList.length - 1 || isStarted}
-                                  onClick={() => moveProcess(idx, 'down')}
-                                  style={{
-                                    width: '26px',
-                                    height: '26px',
-                                    borderRadius: '6px',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    border: '1px solid var(--border-color)',
-                                    backgroundColor: 'var(--bg-surface)',
-                                    color:
-                                      idx === processList.length - 1 || isStarted
-                                        ? 'var(--text-disabled)'
-                                        : 'var(--text-main)',
-                                    cursor: idx === processList.length - 1 || isStarted ? 'not-allowed' : 'pointer',
-                                  }}
-                                >
-                                  <ChevronDown size={14} />
-                                </button>
-                              </Tooltip>
-
-                              {/* Delete Button (Locked once started) */}
-                              {isStarted ? (
-                                <Tooltip content={t('workOrders.editModal.cannotDeleteStarted', 'Cannot delete a process that has already started')}>
-                                  <button
-                                    type="button"
-                                    disabled
-                                    style={{
-                                      width: '26px',
-                                      height: '26px',
-                                      borderRadius: '6px',
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      justifyContent: 'center',
-                                      border: '1px solid var(--border-color)',
-                                      backgroundColor: 'var(--bg-surface)',
-                                      color: 'var(--text-disabled)',
-                                      cursor: 'not-allowed',
-                                    }}
-                                  >
-                                    <Trash2 size={13} />
-                                  </button>
                                 </Tooltip>
+                              ) : isInt ? (
+                                <SearchableSelect
+                                  options={stepAssigneeOptions}
+                                  value={step.technicianId || ''}
+                                  onChange={(val) => updateProcessTechnician(idx, val)}
+                                  placeholder={t(
+                                    'workOrders.selectAdmin',
+                                    'Select administrator...',
+                                  )}
+                                  searchPlaceholder={t('workOrders.searchAdmin', 'Search admin...')}
+                                  style={{ fontSize: '12px' }}
+                                />
                               ) : (
-                                <Tooltip content={t('common.delete', 'Delete')}>
-                                  <button
-                                    type="button"
-                                    className="btn-icon"
-                                    onClick={() => removeProcess(idx)}
-                                    style={{
-                                      width: '26px',
-                                      height: '26px',
-                                      borderRadius: '6px',
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      justifyContent: 'center',
-                                      border: '1px solid var(--border-color)',
-                                      backgroundColor: 'var(--bg-surface)',
-                                      color: 'var(--rose-500)',
-                                      cursor: 'pointer',
-                                    }}
-                                  >
-                                    <Trash2 size={13} />
-                                  </button>
-                                </Tooltip>
+                                <SearchableSelect
+                                  options={stepAssigneeOptions}
+                                  value={step.technicianId || ''}
+                                  onChange={(val) => updateProcessTechnician(idx, val)}
+                                  placeholder={t(
+                                    'workOrders.form.selectTechnicianOrAdmin',
+                                    'Select technician or admin...',
+                                  )}
+                                  searchPlaceholder={t(
+                                    'workOrders.form.searchTechOrAdmin',
+                                    'Search technician or admin...',
+                                  )}
+                                  style={{ fontSize: '12px' }}
+                                />
                               )}
                             </div>
-                            )}
+
+                            <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                              {renderStatusBadge(step.status)}
+
+                              {!reworkMode && (
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <Tooltip content={t('common.moveUp', 'Move Up')}>
+                                    <button
+                                      type="button"
+                                      disabled={idx === 0 || isStarted}
+                                      onClick={() => moveProcess(idx, 'up')}
+                                      className={`ui-action-well-slate min-h-[30px] min-w-[30px] ${
+                                        idx === 0 || isStarted ? 'opacity-40 cursor-not-allowed' : ''
+                                      }`}
+                                    >
+                                      <AppIcon name="keyboard_arrow_up" size="md" />
+                                    </button>
+                                  </Tooltip>
+
+                                  <Tooltip content={t('common.moveDown', 'Move Down')}>
+                                    <button
+                                      type="button"
+                                      disabled={idx === processList.length - 1 || isStarted}
+                                      onClick={() => moveProcess(idx, 'down')}
+                                      className={`ui-action-well-slate min-h-[30px] min-w-[30px] ${
+                                        idx === processList.length - 1 || isStarted
+                                          ? 'opacity-40 cursor-not-allowed'
+                                          : ''
+                                      }`}
+                                    >
+                                      <AppIcon name="keyboard_arrow_down" size="md" />
+                                    </button>
+                                  </Tooltip>
+
+                                  {isStarted ? (
+                                    <Tooltip
+                                      content={t(
+                                        'workOrders.editModal.cannotDeleteStarted',
+                                        'Cannot delete a process that has already started',
+                                      )}
+                                    >
+                                      <button
+                                        type="button"
+                                        disabled
+                                        className="ui-action-well-slate min-h-[30px] min-w-[30px] opacity-40 cursor-not-allowed"
+                                      >
+                                        <AppIcon name="delete" size="sm" />
+                                      </button>
+                                    </Tooltip>
+                                  ) : (
+                                    <Tooltip content={t('common.delete', 'Delete')}>
+                                      <button
+                                        type="button"
+                                        onClick={() => removeProcess(idx)}
+                                        className="ui-action-well-rose min-h-[30px] min-w-[30px]"
+                                      >
+                                        <AppIcon name="delete" size="sm" />
+                                      </button>
+                                    </Tooltip>
+                                  )}
+                                </div>
+                              )}
+                            </div>
                           </div>
                         );
                       })}
                     </div>
                   )}
 
-                  {/* ─── ADD PROCESS AT THE END OF THE LIST (Requirements 1 & 2) ─── */}
+                  {/* Add Process Inline Form */}
                   {showAddProcess && (
-                    <div
-                      ref={addProcessCardRef}
-                      style={{
-                        padding: '16px',
-                        backgroundColor: 'var(--bg-card)',
-                        border: '1px solid var(--border-color)',
-                        borderRadius: '12px',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '12px',
-                        marginTop: '4px',
-                        boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.05)',
-                      }}
-                    >
-                      <div className="form-grid-2" style={{ gap: '14px' }}>
+                    <BentoCard ref={addProcessCardRef} padding="md" className="mt-1 space-y-3">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                         <div>
-                          <label className="form-label" style={{ fontSize: '12px', fontWeight: 600 }}>
+                          <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
                             {t('workOrders.selectProcess', 'Select Process')}
                           </label>
                           <SearchableSelect
@@ -2289,16 +1805,21 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                             value={newProcessId}
                             onChange={handleSelectNewProcess}
                             placeholder={t('workOrders.chooseProcessPlaceholder', 'Choose process...')}
-                            searchPlaceholder={t('workOrders.searchProcesses', 'Search processes...')}
+                            searchPlaceholder={t(
+                              'workOrders.searchProcesses',
+                              'Search processes...',
+                            )}
                           />
                         </div>
 
                         <div>
-                          <label className="form-label" style={{ fontSize: '12px', fontWeight: 600 }}>
+                          <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
                             {t('workOrders.assignTechnician', 'Assign Technician / Admin')}
                           </label>
                           {(() => {
-                            const selectedProc = availableProcesses.find((p) => p.id === newProcessId);
+                            const selectedProc = availableProcesses.find(
+                              (p) => p.id === newProcessId,
+                            );
                             const isExt =
                               selectedProc?.type === 'EXTERNAL_VERIFICATION' ||
                               selectedProc?.name?.toLowerCase().includes('external');
@@ -2311,14 +1832,12 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                                 <input
                                   type="text"
                                   readOnly
-                                  className="form-input"
-                                  value={selectedDoctor ? selectedDoctor.name : t('workOrders.assignedDoctor', 'Assigned Doctor')}
-                                  style={{
-                                    backgroundColor: 'var(--bg-surface)',
-                                    cursor: 'default',
-                                    fontWeight: 600,
-                                    fontSize: '12px',
-                                  }}
+                                  className="ui-input bg-slate-well cursor-default font-semibold text-body-sm"
+                                  value={
+                                    selectedDoctor
+                                      ? selectedDoctor.name
+                                      : t('workOrders.assignedDoctor', 'Assigned Doctor')
+                                  }
                                 />
                               );
                             }
@@ -2329,7 +1848,10 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                                   options={internalVerificationOptions}
                                   value={newProcessTechnicianId}
                                   onChange={(val) => setNewProcessTechnicianId(val)}
-                                  placeholder={t('workOrders.selectAdmin', 'Select administrator...')}
+                                  placeholder={t(
+                                    'workOrders.selectAdmin',
+                                    'Select administrator...',
+                                  )}
                                   searchPlaceholder={t('workOrders.searchAdmin', 'Search admin...')}
                                   style={{ fontSize: '12px' }}
                                 />
@@ -2342,21 +1864,32 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                                   options={productionOptions}
                                   value={newProcessTechnicianId}
                                   onChange={(val) => setNewProcessTechnicianId(val)}
-                                  placeholder={t('workOrders.form.selectTechnicianOrAdmin', 'Select technician or admin...')}
-                                  searchPlaceholder={t('workOrders.form.searchTechOrAdmin', 'Search technician or admin...')}
+                                  placeholder={t(
+                                    'workOrders.form.selectTechnicianOrAdmin',
+                                    'Select technician or admin...',
+                                  )}
+                                  searchPlaceholder={t(
+                                    'workOrders.form.searchTechOrAdmin',
+                                    'Search technician or admin...',
+                                  )}
                                   style={{ fontSize: '12px' }}
                                 />
                               );
                             }
 
-                            // Initially before a process is selected: display all technicians and admins (Requirement 2)
                             return (
                               <SearchableSelect
                                 options={allAssigneeOptions}
                                 value={newProcessTechnicianId}
                                 onChange={(val) => setNewProcessTechnicianId(val)}
-                                placeholder={t('workOrders.form.selectTechnicianOrAdmin', 'Select technician or admin...')}
-                                searchPlaceholder={t('workOrders.form.searchTechOrAdmin', 'Search technician or admin...')}
+                                placeholder={t(
+                                  'workOrders.form.selectTechnicianOrAdmin',
+                                  'Select technician or admin...',
+                                )}
+                                searchPlaceholder={t(
+                                  'workOrders.form.searchTechOrAdmin',
+                                  'Search technician or admin...',
+                                )}
                                 style={{ fontSize: '12px' }}
                               />
                             );
@@ -2364,10 +1897,10 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                         </div>
                       </div>
 
-                      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                      <div className="flex justify-end gap-2">
                         <button
                           type="button"
-                          className="btn btn-secondary btn-sm"
+                          className="ui-btn-secondary"
                           onClick={() => {
                             setShowAddProcess(false);
                             setNewProcessId('');
@@ -2378,855 +1911,472 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                         </button>
                         <button
                           type="button"
-                          className="btn btn-primary btn-sm"
+                          className="ui-btn-primary"
                           onClick={handleAddProcess}
-                          style={{ fontWeight: 700 }}
                         >
                           {t('workOrders.addStep', 'Add Step')}
                         </button>
                       </div>
-                    </div>
+                    </BentoCard>
                   )}
 
-                  {/* Optional Bottom "+ Add Process" Button when list has items */}
-                  {!showAddProcess && processList.length > 0 && (
+                  {!showAddProcess && processList.length > 0 && !reworkMode && (
                     <button
                       type="button"
                       onClick={handleOpenAddProcess}
-                      className="btn btn-secondary btn-sm"
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                        fontWeight: 700,
-                        padding: '10px 16px',
-                        borderRadius: '10px',
-                        border: '1px dashed var(--border-color)',
-                        backgroundColor: 'var(--bg-surface)',
-                        width: '100%',
-                        marginTop: '4px',
-                      }}
+                      className="w-full flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 rounded-md border border-dashed border-hairline-border bg-slate-well hover:border-light-primary text-light-on-surface font-label text-label-md font-semibold transition-colors mt-1"
                     >
-                      <Plus size={15} />
+                      <AppIcon name="add" size="md" />
                       <span>{t('workOrders.addProcessBtn', 'Add Process')}</span>
                     </button>
                   )}
                 </div>
               )}
 
-              {/* ══════════════════════════════════════════════════════════════
-                  TAB 3: PAYMENTS
-              ══════════════════════════════════════════════════════════════ */}
+              {/* TAB 3: PAYMENTS */}
               {activeTab === 3 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-                  {/* Financial Summary Card */}
-                  <div
-                    style={{
-                      padding: '20px',
-                      backgroundColor: 'var(--bg-card)',
-                      border: '1px solid var(--border-color)',
-                      borderRadius: '12px',
-                    }}
-                  >
-                    <h3 style={{ fontSize: '14px', fontWeight: 800, color: 'var(--text-heading)', margin: '0 0 16px' }}>
+                <div className="flex flex-col gap-5">
+                  <BentoCard padding="md" className="bg-slate-well">
+                    <h3 className="font-display text-title-sm font-bold text-light-on-surface m-0 mb-3.5">
                       {t('workOrders.viewModal.financials', 'Financial Summary')}
                     </h3>
 
-                    <div className="form-grid-4" style={{ gap: '16px', alignItems: 'start' }}>
-                      {/* 1. Total Quote */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-start">
                       <div>
-                        <label
-                          style={{
-                            display: 'block',
-                            fontSize: '12px',
-                            fontWeight: 700,
-                            color: 'var(--text-muted)',
-                            textTransform: 'uppercase',
-                            letterSpacing: '0.04em',
-                            marginBottom: '8px',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
+                        <label className="block font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant mb-1.5">
                           {t('workOrders.form.totalQuote', 'Total Quote ($)')}
                         </label>
-                        <div style={{ position: 'relative' }}>
-                          <span style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', fontWeight: 700 }}>
+                        <div className="relative">
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-light-on-surface-variant font-mono font-bold pointer-events-none">
                             $
                           </span>
                           <input
                             type="number"
                             step="0.01"
                             min="0"
-                            className="form-input"
+                            className="ui-input pl-7 font-mono font-bold text-body-md"
                             value={totalQuote}
                             onChange={(e) => setTotalQuote(e.target.value)}
                             placeholder="0.00"
-                            style={{ paddingLeft: '28px', height: '42px', fontWeight: 700, fontSize: '15px' }}
                           />
                         </div>
                       </div>
 
-                      {/* 2. Total Received */}
                       <div>
-                        <label
-                          style={{
-                            display: 'block',
-                            fontSize: '12px',
-                            fontWeight: 700,
-                            color: 'var(--text-muted)',
-                            textTransform: 'uppercase',
-                            letterSpacing: '0.04em',
-                            marginBottom: '8px',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
+                        <label className="block font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant mb-1.5">
                           {t('workOrders.viewModal.paymentTab.receivedAmount', 'Total Received')}
                         </label>
-                        <div
-                          style={{
-                            height: '42px',
-                            padding: '0 14px',
-                            backgroundColor: 'var(--bg-surface)',
-                            border: '1px solid var(--border-color)',
-                            borderRadius: '8px',
-                            fontWeight: 800,
-                            color: '#10b981',
-                            fontSize: '15px',
-                            display: 'flex',
-                            alignItems: 'center',
-                          }}
-                        >
+                        <div className="min-h-[42px] px-3.5 bg-light-surface border border-hairline-border rounded-sm font-mono font-bold text-stage-emerald-text text-body-md flex items-center tabular-nums">
                           ${totalReceivedNum.toFixed(2)}
                         </div>
                       </div>
 
-                      {/* 3. Balance Due */}
                       <div>
-                        <label
-                          style={{
-                            display: 'block',
-                            fontSize: '12px',
-                            fontWeight: 700,
-                            color: 'var(--text-muted)',
-                            textTransform: 'uppercase',
-                            letterSpacing: '0.04em',
-                            marginBottom: '8px',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
+                        <label className="block font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant mb-1.5">
                           {t('workOrders.form.balanceDue', 'Balance Due')}
                         </label>
                         <div
-                          style={{
-                            height: '42px',
-                            padding: '0 14px',
-                            backgroundColor: 'var(--bg-surface)',
-                            border: '1px solid var(--border-color)',
-                            borderRadius: '8px',
-                            fontWeight: 800,
-                            color: balanceDue > 0 ? 'var(--rose-500)' : '#10b981',
-                            fontSize: '15px',
-                            display: 'flex',
-                            alignItems: 'center',
-                          }}
+                          className={`min-h-[42px] px-3.5 bg-light-surface border border-hairline-border rounded-sm font-mono font-bold text-body-md flex items-center tabular-nums ${
+                            balanceDue > 0 ? 'text-light-error' : 'text-stage-emerald-text'
+                          }`}
                         >
                           ${balanceDue.toFixed(2)}
                         </div>
                       </div>
 
-                      {/* 4. Payment Status */}
                       <div>
-                        <label
-                          style={{
-                            display: 'block',
-                            fontSize: '12px',
-                            fontWeight: 700,
-                            color: 'var(--text-muted)',
-                            textTransform: 'uppercase',
-                            letterSpacing: '0.04em',
-                            marginBottom: '8px',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
+                        <label className="block font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant mb-1.5">
                           {t('workOrders.viewModal.paymentTab.paymentStatus', 'Payment Status')}
                         </label>
-                        <div
-                          style={{
-                            height: '42px',
-                            padding: '0 12px',
-                            backgroundColor: 'var(--bg-surface)',
-                            border: '1px solid var(--border-color)',
-                            borderRadius: '8px',
-                            display: 'flex',
-                            alignItems: 'center',
-                          }}
-                        >
-                          <span
-                            style={{
-                              display: 'inline-block',
-                              fontSize: '12px',
-                              fontWeight: 800,
-                              padding: '4px 12px',
-                              borderRadius: '999px',
-                              backgroundColor: paymentStatusBg,
-                              color: paymentStatusColor,
-                            }}
-                          >
+                        <div className="min-h-[42px] px-3 bg-light-surface border border-hairline-border rounded-sm flex items-center">
+                          <StageBadge variant={paymentStatusVariant} showDot>
                             {t(`workOrders.viewModal.paymentTab.${paymentStatusKey}`)}
-                          </span>
+                          </StageBadge>
                         </div>
                       </div>
                     </div>
-                  </div>
+                  </BentoCard>
 
-                  {/* Payment Transactions Section (Add Payment similar to View WO) */}
+                  {/* Payment Transactions Section */}
                   <div>
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        marginBottom: '10px',
-                      }}
-                    >
-                      <span
-                        style={{
-                          fontSize: '12px',
-                          fontWeight: 800,
-                          color: 'var(--text-muted)',
-                          textTransform: 'uppercase',
-                          letterSpacing: '0.04em',
-                        }}
-                      >
-                        {t('workOrders.viewModal.paymentTab.paymentTransactions', 'PAYMENT TRANSACTIONS')}
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                      <span className="font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant">
+                        {t(
+                          'workOrders.viewModal.paymentTab.paymentTransactions',
+                          'PAYMENT TRANSACTIONS',
+                        )}
                       </span>
 
                       <button
                         type="button"
-                        className="btn btn-outline btn-sm"
+                        className="ui-btn-secondary min-h-[36px] px-3 py-1.5 text-label-md"
                         onClick={() => setIsRecordPaymentOpen(true)}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          fontWeight: 700,
-                          padding: '6px 14px',
-                        }}
                       >
-                        <PlusCircle size={14} />
-                        <span>{t('workOrders.viewModal.paymentTab.recordPaymentBtn', 'Record Payment')}</span>
+                        <AppIcon name="add_circle" size="md" className="text-light-primary" />
+                        <span>
+                          {t('workOrders.viewModal.paymentTab.recordPaymentBtn', 'Record Payment')}
+                        </span>
                       </button>
                     </div>
 
-                    <div
-                      className="table-responsive"
-                      style={{
-                        borderRadius: '12px',
-                        backgroundColor: 'var(--bg-card)',
-                        border: '1px solid var(--border-color)',
-                      }}
-                    >
-                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-                        <thead>
-                          <tr
-                            style={{
-                              backgroundColor: 'var(--bg-surface)',
-                              borderBottom: '1px solid var(--border-color)',
-                              textAlign: 'left',
-                            }}
-                          >
-                            <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)' }}>
-                              {t('workOrders.viewModal.paymentTab.paymentDate', 'Payment Date')}
-                            </th>
-                            <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)' }}>
-                              {t('workOrders.viewModal.paymentTab.receivedAmount', 'Received Amount')}
-                            </th>
-                            <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)' }}>
-                              {t('labPaymentMethods.fieldMethod', 'Payment Method')}
-                            </th>
-                            <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)' }}>
-                              {t('workOrders.viewModal.paymentTab.reference', 'Reference')}
-                            </th>
-                            <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)' }}>
-                              {t('workOrders.viewModal.paymentTab.notes', 'Notes')}
-                            </th>
-                            <th style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-muted)', textAlign: 'right' }}>
-                              {t('workOrders.viewModal.generalTab.status', 'Status')}
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {paymentsList.length === 0 ? (
-                            <tr>
-                              <td colSpan={6} style={{ textAlign: 'center', padding: '36px', color: 'var(--text-muted)' }}>
-                                {t('workOrders.viewModal.paymentTab.noTransactions', 'No payment transactions recorded yet.')}
-                              </td>
+                    <div className="rounded-md bg-light-surface border border-hairline-border overflow-hidden">
+                      <div className="hidden md:block overflow-x-auto">
+                        <table className="w-full min-w-[640px] border-collapse text-left">
+                          <thead>
+                            <tr className="bg-slate-well border-b border-hairline-border">
+                              <th className="px-4 py-2.5 font-label text-label-sm uppercase font-semibold text-light-on-surface-variant">
+                                {t('workOrders.viewModal.paymentTab.paymentDate', 'Payment Date')}
+                              </th>
+                              <th className="px-4 py-2.5 font-label text-label-sm uppercase font-semibold text-light-on-surface-variant">
+                                {t(
+                                  'workOrders.viewModal.paymentTab.receivedAmount',
+                                  'Received Amount',
+                                )}
+                              </th>
+                              <th className="px-4 py-2.5 font-label text-label-sm uppercase font-semibold text-light-on-surface-variant">
+                                {t('labPaymentMethods.fieldMethod', 'Payment Method')}
+                              </th>
+                              <th className="px-4 py-2.5 font-label text-label-sm uppercase font-semibold text-light-on-surface-variant">
+                                {t('workOrders.viewModal.paymentTab.reference', 'Reference')}
+                              </th>
+                              <th className="px-4 py-2.5 font-label text-label-sm uppercase font-semibold text-light-on-surface-variant">
+                                {t('workOrders.viewModal.paymentTab.notes', 'Notes')}
+                              </th>
+                              <th className="px-4 py-2.5 font-label text-label-sm uppercase font-semibold text-light-on-surface-variant text-right">
+                                {t('workOrders.viewModal.generalTab.status', 'Status')}
+                              </th>
                             </tr>
-                          ) : (
-                            paymentsList.map((item, idx) => (
-                              <tr
-                                key={item.id || idx}
-                                style={{
-                                  borderBottom: '1px solid var(--border-color)',
-                                  transition: 'background-color 0.15s ease',
-                                }}
-                              >
-                                <td style={{ padding: '14px 16px', color: 'var(--text-main)' }}>
-                                  {formatDateTime(item.createdAt)}
-                                </td>
-                                <td style={{ padding: '14px 16px', fontWeight: 700, color: '#10b981' }}>
-                                  ${Number(item.amount || 0).toFixed(2)}
-                                </td>
-                                <td style={{ padding: '14px 16px', color: 'var(--text-main)' }}>
-                                  {item.paymentMethod ? (
-                                    <span
-                                      style={{
-                                        display: 'inline-block',
-                                        fontSize: '11px',
-                                        fontWeight: 700,
-                                        padding: '2px 8px',
-                                        borderRadius: '6px',
-                                        backgroundColor: 'rgba(99, 102, 241, 0.1)',
-                                        color: 'var(--primary-600)',
-                                        border: '1px solid rgba(99, 102, 241, 0.25)',
-                                      }}
-                                    >
-                                      {item.paymentMethod}
-                                    </span>
-                                  ) : (
-                                    '—'
+                          </thead>
+                          <tbody className="divide-y divide-hairline-border">
+                            {paymentsList.length === 0 ? (
+                              <tr>
+                                <td
+                                  colSpan={6}
+                                  className="text-center py-9 px-4 font-body text-body-sm text-light-on-surface-variant"
+                                >
+                                  {t(
+                                    'workOrders.viewModal.paymentTab.noTransactions',
+                                    'No payment transactions recorded yet.',
                                   )}
                                 </td>
-                                <td style={{ padding: '14px 16px', color: 'var(--text-muted)', fontSize: '12px' }}>
-                                  {item.reference || '—'}
-                                </td>
-                                <td style={{ padding: '14px 16px', color: 'var(--text-muted)', fontSize: '12px', maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                  {item.notes || '—'}
-                                </td>
-                                <td style={{ padding: '14px 16px', textAlign: 'right' }}>
-                                  <span
-                                    style={{
-                                      display: 'inline-block',
-                                      fontSize: '11px',
-                                      fontWeight: 700,
-                                      padding: '3px 10px',
-                                      borderRadius: '999px',
-                                      backgroundColor: 'rgba(16, 185, 129, 0.12)',
-                                      color: '#10b981',
-                                      border: '1px solid rgba(16, 185, 129, 0.3)',
-                                    }}
-                                  >
-                                    {item.status || 'SETTLED'}
-                                  </span>
-                                </td>
                               </tr>
-                            ))
-                          )}
-                        </tbody>
-                      </table>
+                            ) : (
+                              paymentsList.map((item, idx) => (
+                                <tr
+                                  key={item.id || idx}
+                                  className="hover:bg-slate-well/60 transition-colors"
+                                >
+                                  <td className="px-4 py-3 font-mono text-label-md text-light-on-surface tabular-nums">
+                                    {formatDateTime(item.createdAt)}
+                                  </td>
+                                  <td className="px-4 py-3 font-mono font-bold text-stage-emerald-text tabular-nums">
+                                    ${Number(item.amount || 0).toFixed(2)}
+                                  </td>
+                                  <td className="px-4 py-3">
+                                    {item.paymentMethod ? (
+                                      <StageBadge variant="blue" size="sm">
+                                        {item.paymentMethod}
+                                      </StageBadge>
+                                    ) : (
+                                      <span className="text-light-on-surface-variant">—</span>
+                                    )}
+                                  </td>
+                                  <td className="px-4 py-3 font-mono text-label-md text-light-on-surface-variant">
+                                    {item.reference || '—'}
+                                  </td>
+                                  <td className="px-4 py-3 text-label-md text-light-on-surface-variant max-w-[200px] truncate">
+                                    {item.notes || '—'}
+                                  </td>
+                                  <td className="px-4 py-3 text-right">
+                                    <StageBadge variant="emerald" size="sm">
+                                      {item.status || 'SETTLED'}
+                                    </StageBadge>
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div className="md:hidden divide-y divide-hairline-border">
+                        {paymentsList.length === 0 ? (
+                          <div className="p-6 text-center font-body text-body-sm text-light-on-surface-variant">
+                            {t(
+                              'workOrders.viewModal.paymentTab.noTransactions',
+                              'No payment transactions recorded yet.',
+                            )}
+                          </div>
+                        ) : (
+                          paymentsList.map((item, idx) => (
+                            <div key={item.id || idx} className="p-3.5 space-y-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-mono font-bold text-stage-emerald-text tabular-nums">
+                                  ${Number(item.amount || 0).toFixed(2)}
+                                </span>
+                                <StageBadge variant="emerald" size="sm">
+                                  {item.status || 'SETTLED'}
+                                </StageBadge>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2 text-label-sm text-light-on-surface-variant font-mono">
+                                <span>{formatDateTime(item.createdAt)}</span>
+                                {item.paymentMethod && (
+                                  <StageBadge variant="blue" size="sm">
+                                    {item.paymentMethod}
+                                  </StageBadge>
+                                )}
+                                {item.reference && <span>· Ref: {item.reference}</span>}
+                              </div>
+                              {item.notes && (
+                                <div className="font-body text-label-md text-light-on-surface-variant">
+                                  {item.notes}
+                                </div>
+                              )}
+                            </div>
+                          ))
+                        )}
+                      </div>
                     </div>
                   </div>
 
                   {/* Payment Reference Numbers */}
-                  <div
-                    style={{
-                      padding: '20px',
-                      backgroundColor: 'var(--bg-card)',
-                      border: '1px solid var(--border-color)',
-                      borderRadius: '12px',
-                    }}
-                  >
-                    <label className="form-label" style={{ fontWeight: 600, marginBottom: '8px' }}>
+                  <BentoCard padding="md">
+                    <label className="block font-label text-label-md font-semibold text-light-on-surface mb-2">
                       {t('workOrders.form.paymentReferences', 'Payment Reference Numbers')}
                     </label>
 
-                    <form onSubmit={handleAddReference} style={{ display: 'flex', gap: '10px', marginBottom: '12px' }}>
+                    <form
+                      onSubmit={handleAddReference}
+                      className="flex flex-col sm:flex-row gap-2.5 mb-3"
+                    >
                       <input
                         type="text"
-                        className="form-input"
+                        className="ui-input flex-1"
                         placeholder="e.g. REC-9921, SPEI-002"
                         value={refInput}
                         onChange={(e) => setRefInput(e.target.value)}
-                        style={{ flex: 1 }}
                       />
                       <button
                         type="submit"
-                        className="btn btn-secondary"
+                        className="ui-btn-secondary shrink-0"
                         disabled={!refInput.trim()}
-                        style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 700 }}
                       >
-                        <Plus size={15} />
+                        <AppIcon name="add" size="md" />
                         <span>{t('workOrders.form.addReference', 'Add')}</span>
                       </button>
                     </form>
 
                     {paymentReferences.length === 0 ? (
-                      <p style={{ fontSize: '12px', fontStyle: 'italic', color: 'var(--text-muted)', margin: 0 }}>
+                      <p className="font-body text-label-md italic text-light-on-surface-variant m-0">
                         {t('workOrders.form.noReferencesAdded', 'No reference numbers added')}
                       </p>
                     ) : (
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                      <div className="flex flex-wrap gap-1.5">
                         {paymentReferences.map((ref) => (
                           <span
                             key={ref}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '6px',
-                              padding: '4px 10px',
-                              borderRadius: '6px',
-                              backgroundColor: 'var(--bg-surface)',
-                              border: '1px solid var(--border-color)',
-                              fontSize: '12px',
-                              fontWeight: 600,
-                              color: 'var(--text-main)',
-                            }}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-slate-well border border-hairline-border font-mono text-label-md font-semibold text-light-on-surface"
                           >
                             <span>{ref}</span>
                             <button
                               type="button"
                               onClick={() => handleRemoveReference(ref)}
-                              style={{
-                                background: 'none',
-                                border: 'none',
-                                color: 'var(--text-muted)',
-                                cursor: 'pointer',
-                                padding: 0,
-                                display: 'flex',
-                              }}
+                              className="text-light-on-surface-variant hover:text-light-error flex items-center"
                             >
-                              <X size={13} />
+                              <AppIcon name="close" size="sm" />
                             </button>
                           </span>
                         ))}
                       </div>
                     )}
-                  </div>
+                  </BentoCard>
                 </div>
               )}
             </>
           )}
         </div>
+      </ModalShell>
 
-        {/* ─── MODAL FOOTER (Matching Requirements 4 & Screenshot) ─── */}
-        <div
-          className="modal-footer"
-          style={{
-            padding: '16px 24px',
-            borderTop: '1px solid var(--border-color)',
-            backgroundColor: 'var(--bg-surface)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
-        >
-          {/* Back Button (matching screenshot left side) */}
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => {
-              if (activeTab > 1) {
-                setActiveTab((prev) => (prev - 1) as 1 | 2);
-              } else {
-                onClose();
-              }
-            }}
-            disabled={submitting}
-            style={{ fontWeight: 600, minWidth: '85px' }}
-          >
-            {activeTab > 1 ? t('workOrders.editModal.backBtn', 'Back') : t('common.cancel', 'Cancel')}
-          </button>
-
-          {/* Action Buttons (Save or Save & Save and Assign) */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            {/* If reworkMode: show Initiate Rework button */}
-            {reworkMode ? (
-              <button
-                type="button"
-                onClick={handleInitiateRework}
-                className="btn"
-                disabled={submitting || reworkSelectedProcessIds.length === 0}
-                style={{
-                  fontWeight: 700,
-                  minWidth: '140px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  backgroundColor: 'var(--rose-600)',
-                  borderColor: 'var(--rose-600)',
-                  color: '#ffffff',
-                }}
-              >
-                {submitting ? (
-                  <Loader2 size={16} className="spinner" />
-                ) : (
-                  <>
-                    <RotateCcw size={16} />
-                    <span>
-                      {t('rework.initiateBtn', 'Initiate Rework')} ({reworkSelectedProcessIds.length})
-                    </span>
-                  </>
-                )}
-              </button>
-            ) : isCreatedStatus ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => handleSubmit('save')}
-                  className="btn btn-secondary"
-                  disabled={submitting || isCompletedOrder}
-                  style={{ fontWeight: 700, minWidth: '90px' }}
-                >
-                  {submitting && submittingAction === 'save' ? (
-                    <Loader2 size={16} className="spinner" />
-                  ) : (
-                    t('workOrders.editModal.save', 'Save')
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleSubmit('saveAndAssign')}
-                  className="btn btn-primary"
-                  disabled={submitting || isCompletedOrder}
-                  style={{
-                    fontWeight: 700,
-                    minWidth: '130px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                  }}
-                >
-                  {submitting && submittingAction === 'saveAndAssign' ? (
-                    <Loader2 size={16} className="spinner" />
-                  ) : (
-                    <>
-                      <ShieldCheck size={16} />
-                      <span>{t('workOrders.editModal.saveAndAssign', 'Save & Assign')}</span>
-                    </>
-                  )}
-                </button>
-              </>
-            ) : (
-              /* Except CREATED: only Save button available */
-              <button
-                type="button"
-                onClick={() => handleSubmit('save')}
-                className="btn btn-primary"
-                disabled={submitting || isCompletedOrder}
-                style={{
-                  fontWeight: 700,
-                  minWidth: '110px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                }}
-              >
-                {submitting ? (
-                  <Loader2 size={16} className="spinner" />
-                ) : (
-                  <>
-                    <Save size={16} />
-                    <span>{t('workOrders.editModal.saveChanges', 'Save Changes')}</span>
-                  </>
-                )}
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* ─── CONFIRM ASSIGNMENT MODAL ─── */}
-      {showConfirmAssignModal && (
-        <div
-          className="modal-overlay"
-          style={{
-            zIndex: 1100,
-            backgroundColor: 'rgba(0, 0, 0, 0.5)',
-            backdropFilter: 'blur(2px)',
-          }}
-        >
-          <div
-            className="modal-content"
-            style={{
-              maxWidth: '460px',
-              width: '92%',
-              padding: 0,
-              borderRadius: '16px',
-              overflow: 'hidden',
-              backgroundColor: 'var(--bg-card)',
-              border: '1px solid var(--border-color)',
-              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.2)',
-            }}
-          >
-            {/* Header */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'flex-start',
-                justifyContent: 'space-between',
-                padding: '20px 24px 16px',
-                borderBottom: '1px solid var(--border-color)',
-              }}
+      {/* Confirm Assignment Modal */}
+      <ModalShell
+        isOpen={showConfirmAssignModal}
+        onClose={() => !submitting && setShowConfirmAssignModal(false)}
+        title={t('workOrders.confirmAssignment.title', 'Confirm Assignment')}
+        subtitle={t(
+          'workOrders.confirmAssignment.subtitle',
+          'Activate workflow and lock structure',
+        )}
+        icon="verified_user"
+        iconVariant="blue"
+        size="sm"
+        zIndex={1100}
+        disableClose={submitting}
+        footer={
+          <div className="w-full flex justify-end gap-2.5">
+            <button
+              type="button"
+              className="ui-btn-secondary"
+              disabled={submitting}
+              onClick={() => setShowConfirmAssignModal(false)}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <div
-                  style={{
-                    width: '34px',
-                    height: '34px',
-                    borderRadius: '8px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: 'rgba(2, 132, 199, 0.12)',
-                    color: '#0284c7',
-                  }}
-                >
-                  <ShieldCheck size={22} />
-                </div>
-                <div>
-                  <h3 style={{ fontSize: '17px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
-                    {t('workOrders.confirmAssignment.title', 'Confirm Assignment')}
-                  </h3>
-                  <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '2px 0 0' }}>
-                    {t('workOrders.confirmAssignment.subtitle', 'Activate workflow and lock structure')}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => !submitting && setShowConfirmAssignModal(false)}
-                className="btn-icon"
-                style={{
-                  width: '28px',
-                  height: '28px',
-                  borderRadius: '6px',
-                  border: 'none',
-                  background: 'transparent',
-                  color: 'var(--text-muted)',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {/* Content */}
-            <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <p style={{ fontSize: '14px', color: 'var(--text-main)', margin: 0, lineHeight: 1.5 }}>
-                {t(
-                  'workOrders.confirmAssignment.message',
-                  'Are you sure you want to assign these processes and activate this Work Order?'
-                )}
-              </p>
-
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: '10px',
-                  padding: '12px 14px',
-                  borderRadius: '10px',
-                  backgroundColor: 'rgba(245, 158, 11, 0.1)',
-                  border: '1px solid rgba(245, 158, 11, 0.25)',
-                }}
-              >
-                <AlertCircle size={18} style={{ color: '#d97706', flexShrink: 0, marginTop: '2px' }} />
-                <div style={{ fontSize: '12px', color: 'var(--text-main)', lineHeight: 1.4 }}>
-                  <strong style={{ color: '#d97706' }}>
-                    {t('workOrders.confirmAssignment.warningTitle', 'Warning:')}{' '}
-                  </strong>
-                  {t(
-                    'workOrders.confirmAssignment.warningText',
-                    'Activating this Work Order locks the process sequence structure. The first technician in the sequence will receive an instant notification.'
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Actions */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'flex-end',
-                gap: '10px',
-                padding: '16px 24px',
-                backgroundColor: 'var(--bg-surface)',
-                borderTop: '1px solid var(--border-color)',
-              }}
+              {t('common.cancel', 'Cancel')}
+            </button>
+            <button
+              type="button"
+              className="ui-btn-primary"
+              disabled={submitting}
+              onClick={() => executeSubmit('saveAndAssign')}
             >
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={submitting}
-                onClick={() => setShowConfirmAssignModal(false)}
-                style={{ fontWeight: 600 }}
-              >
-                {t('common.cancel', 'Cancel')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={submitting}
-                onClick={() => executeSubmit('saveAndAssign')}
-                style={{
-                  fontWeight: 700,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  backgroundColor: '#0284c7',
-                  borderColor: '#0284c7',
-                }}
-              >
-                {submitting ? (
-                  <>
-                    <Loader2 size={16} className="spinner" />
-                    <span>{t('common.saving', 'Saving...')}</span>
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle2 size={16} />
-                    <span>{t('workOrders.confirmAssignment.confirmBtn', 'Confirm & Activate')}</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ─── RECORD PAYMENT POPUP MODAL ─── */}
-      {isRecordPaymentOpen && (
-        <div className="modal-overlay" style={{ zIndex: 1080 }}>
-          <div
-            className="modal-content"
-            style={{
-              maxWidth: '440px',
-              padding: '24px',
-              backgroundColor: 'var(--bg-card)',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-              <div>
-                <h3 style={{ fontSize: '17px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
-                  {t('workOrders.viewModal.paymentTab.modalTitle', 'Record Payment')}
-                </h3>
-                <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '2px 0 0' }}>
-                  {t('workOrders.viewModal.paymentTab.modalSubtitle', 'Register a payment transaction for this work order')}
-                </p>
-              </div>
-              <button
-                type="button"
-                className="btn-icon"
-                onClick={() => setIsRecordPaymentOpen(false)}
-                style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--text-muted)' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleRecordPayment} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div>
-                <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-main)', display: 'block', marginBottom: '6px' }}>
-                  {t('workOrders.viewModal.paymentTab.amount', 'Received Amount')} *
-                </label>
-                <div style={{ position: 'relative' }}>
-                  <span style={{ position: 'absolute', left: '12px', top: '10px', color: 'var(--text-muted)', fontWeight: 700 }}>
-                    $
+              {submitting ? (
+                <>
+                  <AppIcon name="progress_activity" size="md" className="animate-spin" />
+                  <span>{t('common.saving', 'Saving...')}</span>
+                </>
+              ) : (
+                <>
+                  <AppIcon name="check_circle" size="md" />
+                  <span>
+                    {t('workOrders.confirmAssignment.confirmBtn', 'Confirm & Activate')}
                   </span>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    required
-                    className="form-input"
-                    value={recordPaymentAmount}
-                    onChange={(e) => setRecordPaymentAmount(e.target.value)}
-                    placeholder="0.00"
-                    style={{ paddingLeft: '28px', fontSize: '15px', fontWeight: 700 }}
-                    autoFocus
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-main)', display: 'block', marginBottom: '6px' }}>
-                  {t('labPaymentMethods.fieldMethod', 'Payment Method')}
-                </label>
-                <select
-                  className="form-input"
-                  value={recordPaymentMethod}
-                  onChange={(e) => setRecordPaymentMethod(e.target.value)}
-                  style={{ fontSize: '13px' }}
-                >
-                  <option value="">{t('common.select', 'Select payment method...')}</option>
-                  {paymentMethodSelectOptions.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-main)', display: 'block', marginBottom: '6px' }}>
-                  {t('workOrders.viewModal.paymentTab.reference', 'Reference / Receipt Folio (Optional)')}
-                </label>
-                <input
-                  type="text"
-                  className="form-input"
-                  value={recordPaymentReference}
-                  onChange={(e) => setRecordPaymentReference(e.target.value)}
-                  placeholder="e.g. REC-10293 or Card Ref"
-                />
-              </div>
-
-              <div>
-                <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-main)', display: 'block', marginBottom: '6px' }}>
-                  {t('workOrders.viewModal.paymentTab.notes', 'Notes')}
-                </label>
-                <textarea
-                  rows={2}
-                  className="form-input"
-                  value={recordPaymentNotes}
-                  onChange={(e) => setRecordPaymentNotes(e.target.value)}
-                  placeholder={t('workOrders.viewModal.paymentTab.notesPlaceholder', 'Enter notes or transaction details...')}
-                  style={{ resize: 'vertical', fontSize: '13px' }}
-                />
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setIsRecordPaymentOpen(false)}
-                  disabled={submittingRecordPayment}
-                >
-                  {t('common.cancel', 'Cancel')}
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={submittingRecordPayment || !recordPaymentAmount}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 700 }}
-                >
-                  {submittingRecordPayment ? <Loader2 size={15} className="spinner" /> : <PlusCircle size={15} />}
-                  <span>{t('workOrders.viewModal.paymentTab.recordPaymentBtn', 'Record Payment')}</span>
-                </button>
-              </div>
-            </form>
+                </>
+              )}
+            </button>
           </div>
-        </div>
-      )}
+        }
+      >
+        <div className="space-y-4">
+          <p className="font-body text-body-sm text-light-on-surface m-0 leading-relaxed">
+            {t(
+              'workOrders.confirmAssignment.message',
+              'Are you sure you want to assign these processes and activate this Work Order?',
+            )}
+          </p>
 
-      {/* ─── DELETE NOTE CONFIRMATION MODAL ─── */}
+          <AlertBanner
+            variant="warning"
+            title={t('workOrders.confirmAssignment.warningTitle', 'Warning:')}
+            description={t(
+              'workOrders.confirmAssignment.warningText',
+              'Activating this Work Order locks the process sequence structure. The first technician in the sequence will receive an instant notification.',
+            )}
+          />
+        </div>
+      </ModalShell>
+
+      {/* Record Payment Nested Modal */}
+      <ModalShell
+        isOpen={isRecordPaymentOpen}
+        onClose={() => setIsRecordPaymentOpen(false)}
+        title={t('workOrders.viewModal.paymentTab.modalTitle', 'Record Payment')}
+        subtitle={t(
+          'workOrders.viewModal.paymentTab.modalSubtitle',
+          'Register a payment transaction for this work order',
+        )}
+        icon="payments"
+        iconVariant="emerald"
+        size="sm"
+        zIndex={1100}
+      >
+        <form onSubmit={handleRecordPayment} className="flex flex-col gap-3.5">
+          <div>
+            <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+              {t('workOrders.viewModal.paymentTab.amount', 'Received Amount')} *
+            </label>
+            <div className="relative">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-light-on-surface-variant font-mono font-bold pointer-events-none">
+                $
+              </span>
+              <input
+                type="number"
+                step="0.01"
+                min="0.01"
+                required
+                className="ui-input pl-7 font-mono font-bold text-body-md"
+                value={recordPaymentAmount}
+                onChange={(e) => setRecordPaymentAmount(e.target.value)}
+                placeholder="0.00"
+                autoFocus
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+              {t('labPaymentMethods.fieldMethod', 'Payment Method')}
+            </label>
+            <select
+              className="ui-select"
+              value={recordPaymentMethod}
+              onChange={(e) => setRecordPaymentMethod(e.target.value)}
+            >
+              <option value="">{t('common.select', 'Select payment method...')}</option>
+              {paymentMethodSelectOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+              {t(
+                'workOrders.viewModal.paymentTab.reference',
+                'Reference / Receipt Folio (Optional)',
+              )}
+            </label>
+            <input
+              type="text"
+              className="ui-input"
+              value={recordPaymentReference}
+              onChange={(e) => setRecordPaymentReference(e.target.value)}
+              placeholder="e.g. REC-10293 or Card Ref"
+            />
+          </div>
+
+          <div>
+            <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+              {t('workOrders.viewModal.paymentTab.notes', 'Notes')}
+            </label>
+            <textarea
+              rows={2}
+              className="ui-textarea resize-y"
+              value={recordPaymentNotes}
+              onChange={(e) => setRecordPaymentNotes(e.target.value)}
+              placeholder={t(
+                'workOrders.viewModal.paymentTab.notesPlaceholder',
+                'Enter notes or transaction details...',
+              )}
+            />
+          </div>
+
+          <div className="flex justify-end gap-2.5 pt-2">
+            <button
+              type="button"
+              className="ui-btn-secondary"
+              onClick={() => setIsRecordPaymentOpen(false)}
+              disabled={submittingRecordPayment}
+            >
+              {t('common.cancel', 'Cancel')}
+            </button>
+            <button
+              type="submit"
+              className="ui-btn-primary"
+              disabled={submittingRecordPayment || !recordPaymentAmount}
+            >
+              <AppIcon
+                name={submittingRecordPayment ? 'progress_activity' : 'add_circle'}
+                size="md"
+                className={submittingRecordPayment ? 'animate-spin' : ''}
+              />
+              <span>
+                {t('workOrders.viewModal.paymentTab.recordPaymentBtn', 'Record Payment')}
+              </span>
+            </button>
+          </div>
+        </form>
+      </ModalShell>
+
       <DeleteConfirmationModal
         isOpen={Boolean(noteToDelete)}
         onClose={() => !deletingNote && setNoteToDelete(null)}
@@ -3241,6 +2391,6 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
         loading={deletingNote}
         zIndex={1250}
       />
-    </div>
+    </>
   );
 };

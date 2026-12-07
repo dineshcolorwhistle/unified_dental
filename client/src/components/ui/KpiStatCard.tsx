@@ -1,14 +1,19 @@
 import React from 'react';
-import { IconWell, StageBadge, type StageVariant } from './StageBadge';
+import {
+  IconWell,
+  StageBadge,
+  normalizeStageVariant,
+  type AlertOrStageVariant,
+} from './StageBadge';
 
 export interface KpiStatCardProps {
   label: string;
   value: React.ReactNode;
-  icon: string;
-  variant?: StageVariant;
+  icon: React.ReactNode;
+  variant?: AlertOrStageVariant;
   pill?: {
     label: React.ReactNode;
-    variant?: StageVariant;
+    variant?: AlertOrStageVariant;
   };
   footerLeft?: React.ReactNode;
   footerRight?: React.ReactNode;
@@ -31,6 +36,7 @@ export const KpiStatCard: React.FC<KpiStatCardProps> = ({
   className = '',
 }) => {
   const hasFooter = footerLeft !== undefined || footerRight !== undefined;
+  const normalizedVariant = normalizeStageVariant(variant);
   const interactiveClasses = onClick
     ? 'cursor-pointer hover:border-light-primary/50 hover:shadow-md active:scale-[0.99]'
     : '';
@@ -56,7 +62,7 @@ export const KpiStatCard: React.FC<KpiStatCardProps> = ({
         <span className="font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider truncate">
           {label}
         </span>
-        <IconWell icon={icon} variant={variant} size="md" iconSize="md" />
+        <IconWell icon={icon} variant={normalizedVariant} size="md" iconSize="md" />
       </div>
 
       <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -64,7 +70,7 @@ export const KpiStatCard: React.FC<KpiStatCardProps> = ({
           {value}
         </span>
         {pill && (
-          <StageBadge variant={pill.variant || variant} size="md" bordered={false} mono>
+          <StageBadge variant={pill.variant || normalizedVariant} size="md" bordered={false} mono>
             {pill.label}
           </StageBadge>
         )}

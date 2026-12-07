@@ -2,6 +2,24 @@ import React from 'react';
 import { AppIcon, type AppIconSize } from './AppIcon';
 
 export type StageVariant = 'blue' | 'amber' | 'violet' | 'emerald' | 'rose' | 'slate';
+export type AlertOrStageVariant = StageVariant | 'info' | 'warning' | 'danger' | 'success';
+
+const VARIANT_ALIAS_MAP: Record<AlertOrStageVariant, StageVariant> = {
+  blue: 'blue',
+  amber: 'amber',
+  violet: 'violet',
+  emerald: 'emerald',
+  rose: 'rose',
+  slate: 'slate',
+  info: 'blue',
+  warning: 'amber',
+  danger: 'rose',
+  success: 'emerald',
+};
+
+export function normalizeStageVariant(variant: AlertOrStageVariant = 'slate'): StageVariant {
+  return VARIANT_ALIAS_MAP[variant] || 'slate';
+}
 
 interface StageTokenStyle {
   bg: string;
@@ -60,7 +78,7 @@ export const STAGE_STYLES: Record<StageVariant, StageTokenStyle> = {
 };
 
 export interface StageBadgeProps {
-  variant?: StageVariant;
+  variant?: AlertOrStageVariant;
   children: React.ReactNode;
   showDot?: boolean;
   bordered?: boolean;
@@ -81,7 +99,7 @@ export const StageBadge: React.FC<StageBadgeProps> = ({
   mono = false,
   className = '',
 }) => {
-  const tokens = STAGE_STYLES[variant];
+  const tokens = STAGE_STYLES[normalizeStageVariant(variant)];
   const sizeClass =
     size === 'sm' ? 'px-2 py-0.5 text-label-sm' : 'px-2.5 py-1 text-label-md font-medium';
 
@@ -98,8 +116,8 @@ export const StageBadge: React.FC<StageBadgeProps> = ({
 };
 
 export interface IconWellProps {
-  icon: string;
-  variant?: StageVariant;
+  icon: React.ReactNode;
+  variant?: AlertOrStageVariant;
   size?: 'sm' | 'md' | 'lg';
   iconSize?: AppIconSize;
   filled?: boolean;
@@ -123,20 +141,24 @@ export const IconWell: React.FC<IconWellProps> = ({
   filled = false,
   className = '',
 }) => {
-  const tokens = STAGE_STYLES[variant];
+  const tokens = STAGE_STYLES[normalizeStageVariant(variant)];
   return (
     <span
       className={`inline-flex items-center justify-center shrink-0 ${WELL_SIZES[size]} ${tokens.bg} ${tokens.text} ${className}`.trim()}
     >
-      <AppIcon name={icon} size={iconSize} filled={filled} />
+      {typeof icon === 'string' ? (
+        <AppIcon name={icon} size={iconSize} filled={filled} />
+      ) : (
+        icon
+      )}
     </span>
   );
 };
 
 export interface ActionWellButtonProps
   extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
-  icon: string;
-  variant?: StageVariant;
+  icon: React.ReactNode;
+  variant?: AlertOrStageVariant;
   label: string;
 }
 
@@ -151,7 +173,7 @@ export const ActionWellButton: React.FC<ActionWellButtonProps> = ({
   type = 'button',
   ...rest
 }) => {
-  const tokens = STAGE_STYLES[variant];
+  const tokens = STAGE_STYLES[normalizeStageVariant(variant)];
   return (
     <button
       type={type}
@@ -160,7 +182,7 @@ export const ActionWellButton: React.FC<ActionWellButtonProps> = ({
       className={`${tokens.actionWell} min-h-[36px] min-w-[36px] sm:min-h-[32px] sm:min-w-[32px] ${className}`.trim()}
       {...rest}
     >
-      <AppIcon name={icon} size="md" />
+      {typeof icon === 'string' ? <AppIcon name={icon} size="md" /> : icon}
     </button>
   );
 };

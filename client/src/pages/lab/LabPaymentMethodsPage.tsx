@@ -4,26 +4,23 @@ import api from '../../services/api';
 import { useAuth } from '../../core/context/AuthContext';
 import { useToast } from '../../core/context/ToastContext';
 import { SearchableSelect } from '../../components/common/SearchableSelect';
-import { Tooltip } from '../../components/common/Tooltip';
-import { Pagination } from '../../components/common/Pagination';
 import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
+import {
+  ActionWellButton,
+  DataTableShell,
+  IconWell,
+  KpiStatCard,
+  ModalShell,
+  PageHeader,
+  StageBadge,
+  TableFilterBar,
+  type StageFilterOption,
+} from '../../components/ui';
 import { formatDate } from '../../core/utils/dateUtils';
-import {
-  CreditCard,
-  Plus,
-  Search,
-  Building2,
-  Trash2,
-  Edit2,
-  X,
-  AlertTriangle,
-  CheckCircle2,
-  XCircle,
-} from 'lucide-react';
-import {
-  paymentMethodService,
-  PaymentMethodItem,
-} from '../../services/paymentMethodService';
+import { Building2, CheckCircle2, CreditCard, Edit2, Plus, Trash2, XCircle } from 'lucide-react';
+import { paymentMethodService, PaymentMethodItem } from '../../services/paymentMethodService';
+
+type PaymentStatusFilter = 'all' | 'active' | 'inactive';
 
 export const LabPaymentMethodsPage: React.FC = () => {
   const { t } = useTranslation();
@@ -34,6 +31,7 @@ export const LabPaymentMethodsPage: React.FC = () => {
   const [branches, setBranches] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<PaymentStatusFilter>('all');
   const [selectedBranchFilter, setSelectedBranchFilter] = useState(user?.activeBranchId || '');
 
   // Pagination
@@ -92,7 +90,10 @@ export const LabPaymentMethodsPage: React.FC = () => {
       setMethods(list);
     } catch (err: any) {
       console.error('Failed to fetch payment methods', err);
-      toast.error(err?.response?.data?.message || t('labPaymentMethods.alerts.loadFailed', 'Failed to load payment methods'));
+      toast.error(
+        err?.response?.data?.message ||
+          t('labPaymentMethods.alerts.loadFailed', 'Failed to load payment methods'),
+      );
     } finally {
       setLoading(false);
     }
@@ -101,16 +102,6 @@ export const LabPaymentMethodsPage: React.FC = () => {
   useEffect(() => {
     fetchMethods();
   }, [selectedBranchFilter]);
-
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    fetchMethods();
-  };
-
-  const handleResetSearch = () => {
-    setSearch('');
-    setTimeout(() => fetchMethods(), 0);
-  };
 
   // Open Create Modal
   const handleOpenCreateModal = () => {
@@ -166,11 +157,19 @@ export const LabPaymentMethodsPage: React.FC = () => {
       }
 
       await paymentMethodService.create(payload);
-      toast.success(t('labPaymentMethods.alerts.createSuccess', { name: formData.name, defaultValue: `Payment method "${formData.name}" created successfully` }));
+      toast.success(
+        t('labPaymentMethods.alerts.createSuccess', {
+          name: formData.name,
+          defaultValue: `Payment method "${formData.name}" created successfully`,
+        }),
+      );
       setShowCreateModal(false);
       fetchMethods();
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || t('labPaymentMethods.alerts.createFailed', 'Failed to create payment method'));
+      toast.error(
+        err?.response?.data?.message ||
+          t('labPaymentMethods.alerts.createFailed', 'Failed to create payment method'),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -193,11 +192,19 @@ export const LabPaymentMethodsPage: React.FC = () => {
       }
 
       await paymentMethodService.update(editingMethod.id, payload);
-      toast.success(t('labPaymentMethods.alerts.updateSuccess', { name: formData.name, defaultValue: `Payment method "${formData.name}" updated successfully` }));
+      toast.success(
+        t('labPaymentMethods.alerts.updateSuccess', {
+          name: formData.name,
+          defaultValue: `Payment method "${formData.name}" updated successfully`,
+        }),
+      );
       setEditingMethod(null);
       fetchMethods();
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || t('labPaymentMethods.alerts.updateFailed', 'Failed to update payment method'));
+      toast.error(
+        err?.response?.data?.message ||
+          t('labPaymentMethods.alerts.updateFailed', 'Failed to update payment method'),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -210,7 +217,13 @@ export const LabPaymentMethodsPage: React.FC = () => {
     setSubmitting(true);
     try {
       const res = await paymentMethodService.delete(deletingMethod.id);
-      toast.success(res.message || t('labPaymentMethods.alerts.deleteSuccess', { name: deletingMethod.name, defaultValue: `Payment method "${deletingMethod.name}" deleted` }));
+      toast.success(
+        res.message ||
+          t('labPaymentMethods.alerts.deleteSuccess', {
+            name: deletingMethod.name,
+            defaultValue: `Payment method "${deletingMethod.name}" deleted`,
+          }),
+      );
       setDeletingMethod(null);
       fetchMethods();
     } finally {
@@ -218,16 +231,27 @@ export const LabPaymentMethodsPage: React.FC = () => {
     }
   };
 
-  // Filter & Paginate
+  // Stats & Filter & Paginate
+  const activeCount = useMemo(() => methods.filter((m) => m.isActive).length, [methods]);
+  const inactiveCount = useMemo(() => methods.filter((m) => !m.isActive).length, [methods]);
+
   const filteredMethods = useMemo(() => {
-    if (!search.trim()) return methods;
-    const term = search.toLowerCase();
-    return methods.filter(
-      (m) =>
-        m.name.toLowerCase().includes(term) ||
-        (m.description && m.description.toLowerCase().includes(term)),
-    );
-  }, [methods, search]);
+    let list = methods;
+    if (statusFilter === 'active') {
+      list = list.filter((m) => m.isActive);
+    } else if (statusFilter === 'inactive') {
+      list = list.filter((m) => !m.isActive);
+    }
+    if (search.trim()) {
+      const term = search.toLowerCase();
+      list = list.filter(
+        (m) =>
+          m.name.toLowerCase().includes(term) ||
+          (m.description && m.description.toLowerCase().includes(term)),
+      );
+    }
+    return list;
+  }, [methods, statusFilter, search]);
 
   const totalPages = Math.ceil(filteredMethods.length / pageSize) || 1;
   const paginatedMethods = useMemo(() => {
@@ -249,88 +273,108 @@ export const LabPaymentMethodsPage: React.FC = () => {
     }));
   }, [branches]);
 
+  const stageFilterOptions: StageFilterOption<PaymentStatusFilter>[] = [
+    { key: 'all', label: t('common.all', 'All'), count: methods.length, variant: 'blue' },
+    {
+      key: 'active',
+      label: t('common.active', 'Active'),
+      count: activeCount,
+      variant: 'emerald',
+    },
+    {
+      key: 'inactive',
+      label: t('common.inactive', 'Inactive'),
+      count: inactiveCount,
+      variant: 'rose',
+    },
+  ];
+
+  const isFormOpen = Boolean(showCreateModal || editingMethod);
+  const closeFormModal = () => {
+    if (submitting) return;
+    setShowCreateModal(false);
+    setEditingMethod(null);
+  };
+
   return (
-    <div>
-      {/* ─── PAGE HEADER ─── */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          marginBottom: '24px',
-          flexWrap: 'wrap',
-          gap: '16px',
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        title={t('labPaymentMethods.title', 'Payment Methods')}
+        subtitle={t(
+          'labPaymentMethods.subtitle',
+          'Configure payment methods available for lab branches and transactions',
+        )}
+        badge={{
+          label: String(filteredMethods.length),
+          variant: 'blue',
+          showDot: false,
         }}
-      >
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
-            <div
-              style={{
-                width: '38px',
-                height: '38px',
-                borderRadius: '10px',
-                backgroundColor: 'rgba(37, 99, 235, 0.12)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--primary-600)',
-              }}
-            >
-              <CreditCard size={20} />
-            </div>
-            <h1 style={{ fontSize: '24px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
-              {t('labPaymentMethods.title', 'Payment Methods')}
-            </h1>
-            <span
-              style={{
-                fontSize: '12px',
-                fontWeight: 700,
-                padding: '2px 8px',
-                borderRadius: '999px',
-                backgroundColor: 'rgba(37, 99, 235, 0.12)',
-                color: 'var(--primary-600)',
-              }}
-            >
-              {filteredMethods.length}
-            </span>
-          </div>
-          <p style={{ fontSize: '14px', color: 'var(--text-muted)', margin: 0 }}>
-            {t(
-              'labPaymentMethods.subtitle',
-              'Configure payment methods available for lab branches and transactions',
-            )}
-          </p>
-        </div>
+        leadingIcon={<IconWell icon="payments" variant="blue" size="lg" iconSize="lg" />}
+        onRefresh={fetchMethods}
+        refreshing={loading}
+        actions={
+          <button
+            type="button"
+            onClick={handleOpenCreateModal}
+            className="ui-btn-primary whitespace-nowrap"
+          >
+            <Plus size={16} />
+            <span>{t('labPaymentMethods.addBtn', 'Add Payment Method')}</span>
+          </button>
+        }
+      />
 
-        <button
-          type="button"
-          onClick={handleOpenCreateModal}
-          className="btn btn-primary"
-          style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontWeight: 700 }}
-        >
-          <Plus size={16} />
-          <span>{t('labPaymentMethods.addBtn', 'Add Payment Method')}</span>
-        </button>
-      </div>
+      {/* KPI Strip */}
+      <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <KpiStatCard
+          label={t('labPaymentMethods.stats.total', 'Total Methods')}
+          value={methods.length}
+          icon="payments"
+          variant="blue"
+          onClick={() => {
+            setStatusFilter('all');
+            setCurrentPage(1);
+          }}
+        />
+        <KpiStatCard
+          label={t('common.active', 'Active')}
+          value={activeCount}
+          icon="check_circle"
+          variant="emerald"
+          onClick={() => {
+            setStatusFilter('active');
+            setCurrentPage(1);
+          }}
+        />
+        <KpiStatCard
+          label={t('common.inactive', 'Inactive')}
+          value={inactiveCount}
+          icon="cancel"
+          variant="rose"
+          onClick={() => {
+            setStatusFilter('inactive');
+            setCurrentPage(1);
+          }}
+        />
+      </section>
 
-      {/* ─── FILTERS & SEARCH BAR ─── */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: '14px',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          marginBottom: '20px',
-          backgroundColor: 'var(--bg-card)',
-          padding: '16px',
-          borderRadius: '12px',
-          border: '1px solid var(--border-color)',
+      {/* Filter Toolbar */}
+      <TableFilterBar<PaymentStatusFilter>
+        searchValue={search}
+        onSearchChange={(val) => {
+          setSearch(val);
+          setCurrentPage(1);
         }}
-      >
-        <div className="filter-bar-fluid">
-          {isTenantAdmin && (
-            <div className="filter-select-fluid">
+        searchPlaceholder={t('labPaymentMethods.searchPlaceholder', 'Search payment methods...')}
+        stageFilters={stageFilterOptions}
+        activeStage={statusFilter}
+        onStageChange={(val) => {
+          setStatusFilter(val);
+          setCurrentPage(1);
+        }}
+        dropdownFilters={
+          isTenantAdmin ? (
+            <div className="w-full sm:w-64">
               <SearchableSelect
                 options={branchOptions}
                 value={selectedBranchFilter}
@@ -341,493 +385,314 @@ export const LabPaymentMethodsPage: React.FC = () => {
                 placeholder={t('common.selectBranch', 'Select Branch')}
               />
             </div>
-          )}
+          ) : undefined
+        }
+      />
 
-          <form onSubmit={handleSearchSubmit} className="filter-search-fluid" style={{ display: 'flex', gap: '8px' }}>
-            <div style={{ position: 'relative', width: '100%' }}>
-              <input
-                type="text"
-                className="form-input"
-                placeholder={t('labPaymentMethods.searchPlaceholder', 'Search payment methods...')}
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                style={{ paddingLeft: '34px' }}
-              />
-              <Search
-                size={16}
-                style={{
-                  position: 'absolute',
-                  left: '10px',
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                  color: 'var(--text-muted)',
-                }}
-              />
-              {search && (
-                <button
-                  type="button"
-                  onClick={handleResetSearch}
-                  style={{
-                    position: 'absolute',
-                    right: '10px',
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    background: 'none',
-                    border: 'none',
-                    color: 'var(--text-muted)',
-                    cursor: 'pointer',
-                    padding: 0,
-                  }}
-                >
-                  <X size={14} />
-                </button>
-              )}
-            </div>
-          </form>
-        </div>
-      </div>
-
-      {/* ─── TABLE VIEW ─── */}
-      <div
-        className="card"
-        style={{
-          padding: 0,
-          backgroundColor: 'var(--bg-card)',
-          borderRadius: '12px',
-          border: '1px solid var(--border-color)',
-          overflow: 'hidden',
+      {/* Responsive Table + Mobile Cards + Rule-11 Pagination */}
+      <DataTableShell
+        loading={loading}
+        isEmpty={paginatedMethods.length === 0}
+        emptyState={{
+          icon: 'payments',
+          title: t('labPaymentMethods.noRecords', 'No payment methods found.'),
+          action: (
+            <button type="button" onClick={handleOpenCreateModal} className="ui-btn-primary">
+              <Plus size={16} />
+              <span>{t('labPaymentMethods.addBtn', 'Add Payment Method')}</span>
+            </button>
+          ),
         }}
+        pagination={{
+          currentPage,
+          totalPages,
+          pageSize,
+          pageSizeOptions: [10, 25, 50, 100],
+          totalItems: filteredMethods.length,
+          onPageChange: setCurrentPage,
+          onPageSizeChange: (s) => {
+            setPageSize(s);
+            setCurrentPage(1);
+          },
+        }}
+        mobileCards={
+          <div className="divide-y divide-hairline-border">
+            {paginatedMethods.map((m) => (
+              <div key={m.id} className="p-4 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-md bg-stage-blue-bg text-stage-blue-text flex items-center justify-center shrink-0">
+                      <CreditCard size={17} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-body text-body-md font-semibold text-light-on-surface break-words">
+                        {m.name}
+                      </div>
+                      <div className="font-body text-body-sm text-light-on-surface-variant line-clamp-2 mt-0.5">
+                        {m.description || '—'}
+                      </div>
+                    </div>
+                  </div>
+                  <StageBadge variant={m.isActive ? 'emerald' : 'rose'} size="sm" showDot>
+                    {m.isActive ? t('common.active', 'Active') : t('common.inactive', 'Inactive')}
+                  </StageBadge>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-hairline-border">
+                  <div className="flex flex-wrap items-center gap-3 font-body text-body-sm text-light-on-surface-variant">
+                    {m.branch && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <Building2 size={13} />
+                        <span>
+                          {m.branch.code ? `${m.branch.name} (${m.branch.code})` : m.branch.name}
+                        </span>
+                      </span>
+                    )}
+                    <span className="tabular-nums">{formatDate(m.createdAt)}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <ActionWellButton
+                      icon={<Edit2 size={15} />}
+                      variant="slate"
+                      label={t('common.edit', 'Edit')}
+                      onClick={() => handleOpenEditModal(m)}
+                    />
+                    <ActionWellButton
+                      icon={<Trash2 size={15} />}
+                      variant="rose"
+                      label={t('common.delete', 'Delete')}
+                      onClick={() => setDeletingMethod(m)}
+                    />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        }
       >
-        <div className="table-responsive" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', width: '100%' }}>
-          <table className="table" style={{ width: '100%', minWidth: '760px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
+        <table className="w-full min-w-[760px] border-collapse text-left">
           <thead>
-            <tr
-              style={{
-                backgroundColor: 'var(--bg-surface)',
-                borderBottom: '1px solid var(--border-color)',
-              }}
-            >
-              <th style={{ padding: '14px 18px', fontWeight: 700, color: 'var(--text-muted)' }}>
+            <tr className="bg-slate-well border-b border-hairline-border">
+              <th className="px-4 py-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
                 {t('labPaymentMethods.columns.name', 'Method Name')}
               </th>
-              <th style={{ padding: '14px 18px', fontWeight: 700, color: 'var(--text-muted)' }}>
+              <th className="px-4 py-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
                 {t('labPaymentMethods.columns.description', 'Description')}
               </th>
-              <th style={{ padding: '14px 18px', fontWeight: 700, color: 'var(--text-muted)' }}>
+              <th className="px-4 py-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
                 {t('labPaymentMethods.columns.branch', 'Branch')}
               </th>
-              <th style={{ padding: '14px 18px', fontWeight: 700, color: 'var(--text-muted)', textAlign: 'center' }}>
+              <th className="px-4 py-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-center">
                 {t('labPaymentMethods.columns.status', 'Status')}
               </th>
-              <th style={{ padding: '14px 18px', fontWeight: 700, color: 'var(--text-muted)' }}>
+              <th className="px-4 py-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
                 {t('labPaymentMethods.columns.createdAt', 'Created At')}
               </th>
-              <th style={{ padding: '14px 18px', fontWeight: 700, color: 'var(--text-muted)', textAlign: 'right' }}>
+              <th className="px-4 py-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-right">
                 {t('common.actions', 'Actions')}
               </th>
             </tr>
           </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td colSpan={6} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-                  {t('common.loading', 'Loading...')}
-                </td>
-              </tr>
-            ) : paginatedMethods.length === 0 ? (
-              <tr>
-                <td colSpan={6} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-                  <CreditCard size={32} style={{ opacity: 0.4, marginBottom: '8px' }} />
-                  <div>{t('labPaymentMethods.noRecords', 'No payment methods found.')}</div>
-                </td>
-              </tr>
-            ) : (
-              paginatedMethods.map((m) => (
-                <tr
-                  key={m.id}
-                  style={{
-                    borderBottom: '1px solid var(--border-color)',
-                    transition: 'background-color 0.15s ease',
-                  }}
-                >
-                  <td style={{ padding: '14px 18px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <div
-                        style={{
-                          width: '32px',
-                          height: '32px',
-                          borderRadius: '8px',
-                          backgroundColor: 'rgba(37, 99, 235, 0.1)',
-                          color: 'var(--primary-600)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          flexShrink: 0,
-                        }}
-                      >
-                        <CreditCard size={16} />
-                      </div>
-                      <span style={{ fontWeight: 700, color: 'var(--text-heading)', fontSize: '14px' }}>
-                        {m.name}
-                      </span>
+          <tbody className="divide-y divide-hairline-border">
+            {paginatedMethods.map((m) => (
+              <tr key={m.id} className="hover:bg-slate-well/40 transition-colors">
+                <td className="px-4 py-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-md bg-stage-blue-bg text-stage-blue-text flex items-center justify-center shrink-0">
+                      <CreditCard size={15} />
                     </div>
-                  </td>
-                  <td style={{ padding: '14px 18px', color: 'var(--text-muted)' }}>
-                    {m.description || '—'}
-                  </td>
-                  <td style={{ padding: '14px 18px' }}>
-                    {m.branch ? (
-                      <span
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '5px',
-                          padding: '3px 8px',
-                          borderRadius: '6px',
-                          backgroundColor: 'var(--bg-surface)',
-                          border: '1px solid var(--border-color)',
-                          fontSize: '12px',
-                          fontWeight: 600,
-                        }}
-                      >
-                        <Building2 size={13} style={{ color: 'var(--text-muted)' }} />
-                        <span>{m.branch.code ? `${m.branch.name} (${m.branch.code})` : m.branch.name}</span>
-                      </span>
-                    ) : (
-                      <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>—</span>
-                    )}
-                  </td>
-                  <td style={{ padding: '14px 18px', textAlign: 'center' }}>
-                    <span
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        padding: '3px 10px',
-                        borderRadius: '999px',
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        backgroundColor: m.isActive ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.12)',
-                        color: m.isActive ? '#10b981' : '#ef4444',
-                        border: m.isActive ? '1px solid rgba(16, 185, 129, 0.25)' : '1px solid rgba(239, 68, 68, 0.25)',
-                      }}
-                    >
-                      {m.isActive ? (
-                        <>
-                          <CheckCircle2 size={12} />
-                          <span>{t('common.active', 'Active')}</span>
-                        </>
-                      ) : (
-                        <>
-                          <XCircle size={12} />
-                          <span>{t('common.inactive', 'Inactive')}</span>
-                        </>
-                      )}
+                    <span className="font-body text-body-md font-semibold text-light-on-surface">
+                      {m.name}
                     </span>
-                  </td>
-                  <td style={{ padding: '14px 18px', color: 'var(--text-muted)' }}>
-                    {formatDate(m.createdAt)}
-                  </td>
-                  <td style={{ padding: '14px 18px', textAlign: 'right' }}>
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                      <Tooltip content={t('common.edit', 'Edit')}>
-                        <button
-                          type="button"
-                          className="btn-icon"
-                          onClick={() => handleOpenEditModal(m)}
-                          style={{
-                            width: '30px',
-                            height: '30px',
-                            borderRadius: '8px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            border: '1px solid var(--border-color)',
-                            backgroundColor: 'var(--bg-surface)',
-                            color: 'var(--text-main)',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          <Edit2 size={14} />
-                        </button>
-                      </Tooltip>
-
-                      <Tooltip content={t('common.delete', 'Delete')}>
-                        <button
-                          type="button"
-                          className="btn-icon"
-                          onClick={() => setDeletingMethod(m)}
-                          style={{
-                            width: '30px',
-                            height: '30px',
-                            borderRadius: '8px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            border: '1px solid var(--border-color)',
-                            backgroundColor: 'var(--bg-surface)',
-                            color: 'var(--rose-500)',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </Tooltip>
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
+                  </div>
+                </td>
+                <td className="px-4 py-3 font-body text-body-sm text-light-on-surface-variant max-w-[280px] truncate">
+                  {m.description || '—'}
+                </td>
+                <td className="px-4 py-3">
+                  {m.branch ? (
+                    <StageBadge variant="slate" size="sm">
+                      <Building2 size={12} className="inline mr-1" />
+                      {m.branch.code ? `${m.branch.name} (${m.branch.code})` : m.branch.name}
+                    </StageBadge>
+                  ) : (
+                    <span className="font-body text-body-sm text-light-on-surface-variant">—</span>
+                  )}
+                </td>
+                <td className="px-4 py-3 text-center">
+                  <StageBadge variant={m.isActive ? 'emerald' : 'rose'} size="sm">
+                    {m.isActive ? (
+                      <>
+                        <CheckCircle2 size={12} className="inline mr-1" />
+                        {t('common.active', 'Active')}
+                      </>
+                    ) : (
+                      <>
+                        <XCircle size={12} className="inline mr-1" />
+                        {t('common.inactive', 'Inactive')}
+                      </>
+                    )}
+                  </StageBadge>
+                </td>
+                <td className="px-4 py-3 font-body text-body-sm text-light-on-surface-variant tabular-nums">
+                  {formatDate(m.createdAt)}
+                </td>
+                <td className="px-4 py-3 text-right">
+                  <div className="inline-flex items-center justify-end gap-1.5">
+                    <ActionWellButton
+                      icon={<Edit2 size={14} />}
+                      variant="slate"
+                      label={t('common.edit', 'Edit')}
+                      onClick={() => handleOpenEditModal(m)}
+                    />
+                    <ActionWellButton
+                      icon={<Trash2 size={14} />}
+                      variant="rose"
+                      label={t('common.delete', 'Delete')}
+                      onClick={() => setDeletingMethod(m)}
+                    />
+                  </div>
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
-        </div>
+      </DataTableShell>
 
-        {filteredMethods.length > pageSize && (
-          <div style={{ padding: '14px 18px', borderTop: '1px solid var(--border-color)' }}>
-            <Pagination
-              currentPage={currentPage}
-              totalPages={totalPages}
-              onPageChange={(p) => setCurrentPage(p)}
-              pageSize={pageSize}
-              onPageSizeChange={(s) => {
-                setPageSize(s);
-                setCurrentPage(1);
+      {/* Create / Edit Modal */}
+      <ModalShell
+        isOpen={isFormOpen}
+        onClose={closeFormModal}
+        disableClose={submitting}
+        size="md"
+        zIndex={1070}
+        icon={<CreditCard size={18} />}
+        iconVariant="blue"
+        title={
+          editingMethod
+            ? t('labPaymentMethods.modals.editTitle', 'Edit Payment Method')
+            : t('labPaymentMethods.modals.createTitle', 'Add Payment Method')
+        }
+        subtitle={
+          editingMethod
+            ? t(
+                'labPaymentMethods.modals.editSubtitle',
+                'Modify details and status for this payment method',
+              )
+            : t(
+                'labPaymentMethods.modals.createSubtitle',
+                'Define a payment method for transactions and expenses',
+              )
+        }
+        footer={
+          <>
+            <button
+              type="button"
+              className="ui-btn-secondary"
+              onClick={closeFormModal}
+              disabled={submitting}
+            >
+              {t('common.cancel', 'Cancel')}
+            </button>
+            <button
+              type="submit"
+              form="payment-method-form"
+              className="ui-btn-primary"
+              disabled={submitting}
+            >
+              {editingMethod
+                ? t('common.saveChanges', 'Save Changes')
+                : t('common.save', 'Save')}
+            </button>
+          </>
+        }
+      >
+        <form
+          id="payment-method-form"
+          onSubmit={editingMethod ? handleEditSubmit : handleCreateSubmit}
+          className="space-y-4"
+        >
+          <div>
+            <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+              {t('labPaymentMethods.fields.name', 'Method Name')} *
+            </label>
+            <input
+              type="text"
+              className={`ui-input ${formErrors.name ? 'border-light-error' : ''}`}
+              placeholder={t(
+                'labPaymentMethods.placeholders.name',
+                'e.g. BBVA Transfer, Stripe, Cash',
+              )}
+              value={formData.name}
+              onChange={(e) => {
+                setFormData((p) => ({ ...p, name: e.target.value }));
+                if (formErrors.name) setFormErrors((prev) => ({ ...prev, name: '' }));
               }}
-              totalItems={filteredMethods.length}
+              autoFocus
+            />
+            {formErrors.name && (
+              <span className="block font-body text-body-sm text-stage-rose-text mt-1">
+                {formErrors.name}
+              </span>
+            )}
+          </div>
+
+          {isTenantAdmin && (
+            <div>
+              <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                {t('labPaymentMethods.fields.branch', 'Branch (Optional)')}
+              </label>
+              <SearchableSelect
+                options={modalBranchOptions}
+                value={formData.branchId}
+                onChange={(val) => setFormData((p) => ({ ...p, branchId: val }))}
+                placeholder={t(
+                  'labPaymentMethods.placeholders.branch',
+                  'Select branch or leave for all',
+                )}
+              />
+              {formErrors.branchId && (
+                <span className="block font-body text-body-sm text-stage-rose-text mt-1">
+                  {formErrors.branchId}
+                </span>
+              )}
+            </div>
+          )}
+
+          <div>
+            <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+              {t('labPaymentMethods.fields.description', 'Description (Optional)')}
+            </label>
+            <textarea
+              rows={2}
+              className="ui-textarea resize-y"
+              placeholder={t(
+                'labPaymentMethods.placeholders.description',
+                'Account numbers, notes, instructions...',
+              )}
+              value={formData.description}
+              onChange={(e) => setFormData((p) => ({ ...p, description: e.target.value }))}
             />
           </div>
-        )}
-      </div>
 
-      {/* ─── CREATE MODAL ─── */}
-      {showCreateModal && (
-        <div className="modal-overlay" style={{ zIndex: 1070 }}>
-          <div
-            className="modal-content"
-            style={{
-              maxWidth: '480px',
-              padding: '24px',
-              backgroundColor: 'var(--bg-card)',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
-              <div>
-                <h3 style={{ fontSize: '17px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
-                  {t('labPaymentMethods.modals.createTitle', 'Add Payment Method')}
-                </h3>
-                <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '2px 0 0' }}>
-                  {t('labPaymentMethods.modals.createSubtitle', 'Define a payment method for transactions and expenses')}
-                </p>
-              </div>
-              <button
-                type="button"
-                className="btn-icon"
-                onClick={() => setShowCreateModal(false)}
-                style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--text-muted)' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div>
-                <label className="form-label" style={{ fontWeight: 700, marginBottom: '6px' }}>
-                  {t('labPaymentMethods.fields.name', 'Method Name')} *
-                </label>
-                <input
-                  type="text"
-                  className={`form-input ${formErrors.name ? 'is-invalid' : ''}`}
-                  placeholder={t('labPaymentMethods.placeholders.name', 'e.g. BBVA Transfer, Stripe, Cash')}
-                  value={formData.name}
-                  onChange={(e) => setFormData((p) => ({ ...p, name: e.target.value }))}
-                  autoFocus
-                />
-                {formErrors.name && (
-                  <span style={{ fontSize: '11px', color: 'var(--rose-500)', marginTop: '4px', display: 'block' }}>
-                    {formErrors.name}
-                  </span>
-                )}
-              </div>
-
-              {isTenantAdmin && (
-                <div>
-                  <label className="form-label" style={{ fontWeight: 700, marginBottom: '6px' }}>
-                    {t('labPaymentMethods.fields.branch', 'Branch (Optional)')}
-                  </label>
-                  <SearchableSelect
-                    options={modalBranchOptions}
-                    value={formData.branchId}
-                    onChange={(val) => setFormData((p) => ({ ...p, branchId: val }))}
-                    placeholder={t('labPaymentMethods.placeholders.branch', 'Select branch or leave for all')}
-                  />
-                </div>
+          <label className="flex items-center gap-2.5 pt-1 cursor-pointer select-none min-h-[40px]">
+            <input
+              type="checkbox"
+              checked={formData.isActive}
+              onChange={(e) => setFormData((p) => ({ ...p, isActive: e.target.checked }))}
+              className="ui-checkbox cursor-pointer"
+            />
+            <span className="font-body text-body-sm font-semibold text-light-on-surface">
+              {t(
+                'labPaymentMethods.fields.isActive',
+                'Active (Available for payment selection)',
               )}
+            </span>
+          </label>
+        </form>
+      </ModalShell>
 
-              <div>
-                <label className="form-label" style={{ fontWeight: 700, marginBottom: '6px' }}>
-                  {t('labPaymentMethods.fields.description', 'Description (Optional)')}
-                </label>
-                <textarea
-                  rows={2}
-                  className="form-input"
-                  placeholder={t('labPaymentMethods.placeholders.description', 'Account numbers, notes, instructions...')}
-                  value={formData.description}
-                  onChange={(e) => setFormData((p) => ({ ...p, description: e.target.value }))}
-                  style={{ resize: 'vertical' }}
-                />
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
-                <input
-                  type="checkbox"
-                  id="create-isActive"
-                  checked={formData.isActive}
-                  onChange={(e) => setFormData((p) => ({ ...p, isActive: e.target.checked }))}
-                  style={{ width: '16px', height: '16px', accentColor: 'var(--primary-600)', cursor: 'pointer' }}
-                />
-                <label htmlFor="create-isActive" style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', cursor: 'pointer' }}>
-                  {t('labPaymentMethods.fields.isActive', 'Active (Available for payment selection)')}
-                </label>
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '12px' }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setShowCreateModal(false)}
-                  disabled={submitting}
-                >
-                  {t('common.cancel', 'Cancel')}
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={submitting}
-                  style={{ fontWeight: 700 }}
-                >
-                  {t('common.save', 'Save')}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ─── EDIT MODAL ─── */}
-      {editingMethod && (
-        <div className="modal-overlay" style={{ zIndex: 1070 }}>
-          <div
-            className="modal-content"
-            style={{
-              maxWidth: '480px',
-              padding: '24px',
-              backgroundColor: 'var(--bg-card)',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
-              <div>
-                <h3 style={{ fontSize: '17px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
-                  {t('labPaymentMethods.modals.editTitle', 'Edit Payment Method')}
-                </h3>
-                <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '2px 0 0' }}>
-                  {t('labPaymentMethods.modals.editSubtitle', 'Modify details and status for this payment method')}
-                </p>
-              </div>
-              <button
-                type="button"
-                className="btn-icon"
-                onClick={() => setEditingMethod(null)}
-                style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--text-muted)' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleEditSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div>
-                <label className="form-label" style={{ fontWeight: 700, marginBottom: '6px' }}>
-                  {t('labPaymentMethods.fields.name', 'Method Name')} *
-                </label>
-                <input
-                  type="text"
-                  className={`form-input ${formErrors.name ? 'is-invalid' : ''}`}
-                  value={formData.name}
-                  onChange={(e) => setFormData((p) => ({ ...p, name: e.target.value }))}
-                />
-                {formErrors.name && (
-                  <span style={{ fontSize: '11px', color: 'var(--rose-500)', marginTop: '4px', display: 'block' }}>
-                    {formErrors.name}
-                  </span>
-                )}
-              </div>
-
-              {isTenantAdmin && (
-                <div>
-                  <label className="form-label" style={{ fontWeight: 700, marginBottom: '6px' }}>
-                    {t('labPaymentMethods.fields.branch', 'Branch (Optional)')}
-                  </label>
-                  <SearchableSelect
-                    options={modalBranchOptions}
-                    value={formData.branchId}
-                    onChange={(val) => setFormData((p) => ({ ...p, branchId: val }))}
-                  />
-                </div>
-              )}
-
-              <div>
-                <label className="form-label" style={{ fontWeight: 700, marginBottom: '6px' }}>
-                  {t('labPaymentMethods.fields.description', 'Description (Optional)')}
-                </label>
-                <textarea
-                  rows={2}
-                  className="form-input"
-                  value={formData.description}
-                  onChange={(e) => setFormData((p) => ({ ...p, description: e.target.value }))}
-                  style={{ resize: 'vertical' }}
-                />
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
-                <input
-                  type="checkbox"
-                  id="edit-isActive"
-                  checked={formData.isActive}
-                  onChange={(e) => setFormData((p) => ({ ...p, isActive: e.target.checked }))}
-                  style={{ width: '16px', height: '16px', accentColor: 'var(--primary-600)', cursor: 'pointer' }}
-                />
-                <label htmlFor="edit-isActive" style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', cursor: 'pointer' }}>
-                  {t('labPaymentMethods.fields.isActive', 'Active (Available for payment selection)')}
-                </label>
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '12px' }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setEditingMethod(null)}
-                  disabled={submitting}
-                >
-                  {t('common.cancel', 'Cancel')}
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={submitting}
-                  style={{ fontWeight: 700 }}
-                >
-                  {t('common.saveChanges', 'Save Changes')}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ─── DELETE MODAL ─── */}
+      {/* Delete Confirmation Modal */}
       <DeleteConfirmationModal
         isOpen={Boolean(deletingMethod)}
         onClose={() => !submitting && setDeletingMethod(null)}
@@ -836,7 +701,9 @@ export const LabPaymentMethodsPage: React.FC = () => {
         entityName={deletingMethod?.name}
         message={t('labPaymentMethods.modals.deleteConfirm', {
           name: deletingMethod?.name || '',
-          defaultValue: `Are you sure you want to delete payment method "${deletingMethod?.name || ''}"? If it has linked transactions, it will be safely deactivated.`,
+          defaultValue: `Are you sure you want to delete payment method "${
+            deletingMethod?.name || ''
+          }"? If it has linked transactions, it will be safely deactivated.`,
         })}
         confirmText={t('common.delete', 'Delete')}
         loading={submitting}

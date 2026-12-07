@@ -4,28 +4,36 @@ import api from '../../services/api';
 import { useAuth } from '../../core/context/AuthContext';
 import { useToast } from '../../core/context/ToastContext';
 import { SearchableSelect, SearchableSelectOption } from '../../components/common/SearchableSelect';
-import { Tooltip } from '../../components/common/Tooltip';
-import { Pagination } from '../../components/common/Pagination';
 import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
+import {
+  ActionWellButton,
+  BentoCard,
+  DataTableShell,
+  IconWell,
+  KpiStatCard,
+  ModalShell,
+  PageHeader,
+  StageBadge,
+  TableFilterBar,
+  type StageFilterOption,
+} from '../../components/ui';
 import { formatDate } from '../../core/utils/dateUtils';
 import {
-  MessageSquare,
-  Plus,
-  Search,
   Building2,
-  Trash2,
-  Edit2,
-  X,
-  Copy,
-  Save,
+  Calendar,
   CheckCircle2,
-  XCircle,
+  Clipboard,
+  Copy,
+  Edit2,
   Eye,
   EyeOff,
-  AlertTriangle,
-  Clipboard,
-  Calendar,
+  MessageSquare,
+  Plus,
+  Save,
+  Trash2,
   User as UserIcon,
+  X,
+  XCircle,
 } from 'lucide-react';
 import {
   whatsappTemplateService,
@@ -95,16 +103,18 @@ const ALL_SUPPORTED_PLACEHOLDERS = [
   '{link_verificacion}',
 ];
 
+type TemplateStatusFilter = 'ALL' | WhatsappTemplateStatus;
+
 export const LabWhatsappTemplatesPage: React.FC = () => {
   const { t, i18n } = useTranslation();
-  const { user, isTenantAdmin } = useAuth();
+  const { isTenantAdmin } = useAuth();
   const { toast } = useToast();
 
   const [templates, setTemplates] = useState<WhatsappTemplateItem[]>([]);
   const [branches, setBranches] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | WhatsappTemplateStatus>('ALL');
+  const [statusFilter, setStatusFilter] = useState<TemplateStatusFilter>('ALL');
   const [selectedBranchFilter, setSelectedBranchFilter] = useState<string>('all');
 
   // Form & View State
@@ -186,16 +196,6 @@ export const LabWhatsappTemplatesPage: React.FC = () => {
     fetchTemplates();
   }, [selectedBranchFilter, statusFilter]);
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    fetchTemplates();
-  };
-
-  const handleResetSearch = () => {
-    setSearch('');
-    setTimeout(() => fetchTemplates(), 0);
-  };
-
   // Branch Options for Select
   const branchOptions: SearchableSelectOption[] = useMemo(() => {
     const options: SearchableSelectOption[] = [
@@ -207,17 +207,18 @@ export const LabWhatsappTemplatesPage: React.FC = () => {
     return options;
   }, [branches, t]);
 
-  // Status Options for SearchableSelect
-  const statusFilterOptions: SearchableSelectOption[] = useMemo(() => [
-    { value: 'ALL', label: t('labWhatsappTemplates.allStatuses', 'All Statuses') },
-    { value: 'ACTIVE', label: t('labWhatsappTemplates.active', 'Active') },
-    { value: 'INACTIVE', label: t('labWhatsappTemplates.inactive', 'Inactive') },
-  ], [t]);
+  const modalBranchOptions: SearchableSelectOption[] = useMemo(
+    () => branches.map((b) => ({ value: b.id, label: b.name })),
+    [branches],
+  );
 
-  const statusFormOptions: SearchableSelectOption[] = useMemo(() => [
-    { value: 'ACTIVE', label: t('labWhatsappTemplates.active', 'Active') },
-    { value: 'INACTIVE', label: t('labWhatsappTemplates.inactive', 'Inactive') },
-  ], [t]);
+  const statusFormOptions: SearchableSelectOption[] = useMemo(
+    () => [
+      { value: 'ACTIVE', label: t('labWhatsappTemplates.active', 'Active') },
+      { value: 'INACTIVE', label: t('labWhatsappTemplates.inactive', 'Inactive') },
+    ],
+    [t],
+  );
 
   // Open Create Form
   const handleOpenCreateForm = () => {
@@ -396,15 +397,23 @@ export const LabWhatsappTemplatesPage: React.FC = () => {
     );
   };
 
-  // Filtered & Paginated list
+  // Stats & Filtered list
+  const activeCount = useMemo(
+    () => templates.filter((item) => item.status === 'ACTIVE').length,
+    [templates],
+  );
+  const inactiveCount = useMemo(
+    () => templates.filter((item) => item.status === 'INACTIVE').length,
+    [templates],
+  );
+
   const filteredTemplates = useMemo(() => {
     let result = templates;
     if (search.trim()) {
       const q = search.toLowerCase().trim();
       result = result.filter(
-        (t) =>
-          t.name.toLowerCase().includes(q) ||
-          t.message.toLowerCase().includes(q),
+        (item) =>
+          item.name.toLowerCase().includes(q) || item.message.toLowerCase().includes(q),
       );
     }
     return result;
@@ -425,7 +434,10 @@ export const LabWhatsappTemplatesPage: React.FC = () => {
       .replace(/{workorder_number}|{numero_orden_trabajo}|{numero_orden}/gi, 'WO-2026-089')
       .replace(/{folio_number}|{numero_folio}/gi, 'FOL-7841')
       .replace(/{boxnumber}|{numero_caja}|{caja}/gi, isEs ? 'CAJA-04' : 'BOX-04')
-      .replace(/{verification_link}|{enlace_verificacion}|{link_verificacion}/gi, `${window.location.origin}/qr/sample-token`);
+      .replace(
+        /{verification_link}|{enlace_verificacion}|{link_verificacion}/gi,
+        `${window.location.origin}/qr/sample-token`,
+      );
   };
 
   // Helper to highlight placeholder tags in raw message display
@@ -438,17 +450,7 @@ export const LabWhatsappTemplatesPage: React.FC = () => {
         return (
           <span
             key={idx}
-            style={{
-              backgroundColor: '#dbeafe',
-              color: '#1d4ed8',
-              padding: '1px 6px',
-              borderRadius: '4px',
-              fontFamily: 'monospace',
-              fontWeight: 600,
-              fontSize: '12.5px',
-              margin: '0 2px',
-              display: 'inline-block',
-            }}
+            className="inline-block mx-0.5 px-1.5 py-0.5 rounded-sm bg-stage-blue-bg text-stage-blue-text font-mono font-semibold text-xs border border-stage-blue-border"
           >
             {part}
           </span>
@@ -458,160 +460,115 @@ export const LabWhatsappTemplatesPage: React.FC = () => {
     });
   };
 
+  const stageFilterOptions: StageFilterOption<TemplateStatusFilter>[] = [
+    { key: 'ALL', label: t('labWhatsappTemplates.allStatuses', 'All Statuses'), variant: 'blue' },
+    { key: 'ACTIVE', label: t('labWhatsappTemplates.active', 'Active'), variant: 'emerald' },
+    { key: 'INACTIVE', label: t('labWhatsappTemplates.inactive', 'Inactive'), variant: 'slate' },
+  ];
+
+  const detectedViewPlaceholders = viewingTemplate
+    ? ALL_SUPPORTED_PLACEHOLDERS.filter((p) =>
+        viewingTemplate.message.toLowerCase().includes(p.toLowerCase()),
+      )
+    : [];
+
   return (
-    <div>
-      {/* ─── PAGE HEADER ─── */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '16px',
-          marginBottom: '24px',
-        }}
-      >
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
-            <div
-              style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: '10px',
-                backgroundColor: 'var(--badge-primary-bg)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--primary-600)',
-              }}
-            >
-              <MessageSquare size={20} />
-            </div>
-            <h1 style={{ fontSize: '24px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
-              {t('labWhatsappTemplates.title', 'WhatsApp Templates')}
-            </h1>
-          </div>
-          <p style={{ fontSize: '14px', color: 'var(--text-muted)', margin: 0 }}>
-            {t(
-              'labWhatsappTemplates.description',
-              'Design and customize automated WhatsApp notification templates for cases and alerts.',
-            )}
-          </p>
-        </div>
-
-        {!showFormCard && (
-          <button
-            onClick={handleOpenCreateForm}
-            className="btn-primary"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '10px 18px',
-              fontWeight: 600,
-              borderRadius: '8px',
-              boxShadow: '0 2px 4px rgba(37, 99, 235, 0.2)',
-            }}
-          >
-            <Plus size={18} />
-            <span>{t('labWhatsappTemplates.createNew', 'Create New Template')}</span>
-          </button>
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        title={t('labWhatsappTemplates.title', 'WhatsApp Templates')}
+        subtitle={t(
+          'labWhatsappTemplates.description',
+          'Design and customize automated WhatsApp notification templates for cases and alerts.',
         )}
-      </div>
-
-      {/* ─── CREATE / EDIT TEMPLATE CARD (Matching Mockup) ─── */}
-      {showFormCard && (
-        <div
-          ref={formCardRef}
-          className="card"
-          style={{
-            marginBottom: '28px',
-            borderRadius: '12px',
-            border: '1px solid var(--border-color)',
-            boxShadow: '0 8px 24px -4px rgba(0, 0, 0, 0.08)',
-            backgroundColor: 'var(--bg-card)',
-            padding: '24px',
-            animation: 'fadeIn 0.2s ease-in-out',
-          }}
-        >
-          {/* Card Title */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: '20px',
-              paddingBottom: '16px',
-              borderBottom: '1px solid var(--border-color)',
-            }}
-          >
-            <h2
-              style={{
-                fontSize: '18px',
-                fontWeight: 700,
-                color: 'var(--text-heading)',
-                margin: 0,
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-              }}
+        leadingIcon={<IconWell icon="chat" variant="blue" size="lg" iconSize="lg" />}
+        onRefresh={fetchTemplates}
+        refreshing={loading}
+        actions={
+          !showFormCard ? (
+            <button
+              type="button"
+              onClick={handleOpenCreateForm}
+              className="ui-btn-primary whitespace-nowrap"
             >
-              <span style={{ color: 'var(--primary-600)', fontSize: '20px' }}>
-                {editingTemplate ? '✎' : '+'}
-              </span>
-              <span>
+              <Plus size={16} />
+              <span>{t('labWhatsappTemplates.createNew', 'Create New Template')}</span>
+            </button>
+          ) : undefined
+        }
+      />
+
+      {/* KPI Strip */}
+      <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <KpiStatCard
+          label={t('labWhatsappTemplates.stats.total', 'Total Templates')}
+          value={templates.length}
+          icon="chat"
+          variant="blue"
+          onClick={() => {
+            setStatusFilter('ALL');
+            setCurrentPage(1);
+          }}
+        />
+        <KpiStatCard
+          label={t('labWhatsappTemplates.active', 'Active')}
+          value={activeCount}
+          icon="check_circle"
+          variant="emerald"
+          onClick={() => {
+            setStatusFilter('ACTIVE');
+            setCurrentPage(1);
+          }}
+        />
+        <KpiStatCard
+          label={t('labWhatsappTemplates.inactive', 'Inactive')}
+          value={inactiveCount}
+          icon="cancel"
+          variant="slate"
+          onClick={() => {
+            setStatusFilter('INACTIVE');
+            setCurrentPage(1);
+          }}
+        />
+      </section>
+
+      {/* Inline Create / Edit Composer Card */}
+      {showFormCard && (
+        <BentoCard ref={formCardRef} padding="lg" className="space-y-5">
+          <div className="flex items-center justify-between gap-3 pb-4 border-b border-hairline-border">
+            <div className="flex items-center gap-3 min-w-0">
+              <IconWell
+                icon={editingTemplate ? 'edit' : 'add_comment'}
+                variant="blue"
+                size="md"
+              />
+              <h2 className="font-headline text-headline-sm sm:text-headline-md text-light-on-surface">
                 {editingTemplate
                   ? t('labWhatsappTemplates.editTemplate', 'Edit Template')
                   : t('labWhatsappTemplates.createNew', 'Create New Template')}
-              </span>
-            </h2>
+              </h2>
+            </div>
 
             <button
               type="button"
               onClick={handleCancelForm}
-              style={{
-                background: 'none',
-                border: 'none',
-                color: 'var(--text-muted)',
-                cursor: 'pointer',
-                padding: '4px',
-                display: 'flex',
-                alignItems: 'center',
-              }}
+              aria-label={t('common.close', 'Close')}
+              className="ui-btn-icon shrink-0"
             >
-              <X size={20} />
+              <X size={18} />
             </button>
           </div>
 
-          <form onSubmit={handleFormSubmit}>
-            {/* Row 1: Template Name & Status */}
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: isTenantAdmin
-                  ? 'repeat(auto-fit, minmax(220px, 1fr))'
-                  : 'repeat(auto-fit, minmax(240px, 1fr))',
-                gap: '20px',
-                marginBottom: '20px',
-              }}
-            >
-              {/* Template Name */}
+          <form onSubmit={handleFormSubmit} className="space-y-5">
+            {/* Row 1: Name, Status, Branch */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <div>
-                <label
-                  style={{
-                    display: 'block',
-                    fontSize: '13px',
-                    fontWeight: 700,
-                    color: 'var(--text-heading)',
-                    marginBottom: '8px',
-                  }}
-                >
+                <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
                   {t('labWhatsappTemplates.templateName', 'Template Name')}{' '}
-                  <span style={{ color: '#ef4444' }}>*</span>
+                  <span className="text-stage-rose-text">*</span>
                 </label>
                 <input
                   type="text"
-                  className="form-input"
+                  className={`ui-input ${formErrors.name ? 'border-light-error' : ''}`}
                   placeholder={t(
                     'labWhatsappTemplates.templateNamePlaceholder',
                     'e.g. External Verification Reminder',
@@ -621,34 +578,18 @@ export const LabWhatsappTemplatesPage: React.FC = () => {
                     setFormData({ ...formData, name: e.target.value });
                     if (formErrors.name) setFormErrors({ ...formErrors, name: '' });
                   }}
-                  style={{
-                    width: '100%',
-                    padding: '10px 14px',
-                    borderRadius: '8px',
-                    fontSize: '14px',
-                    borderColor: formErrors.name ? '#ef4444' : undefined,
-                  }}
                 />
                 {formErrors.name && (
-                  <p style={{ color: '#ef4444', fontSize: '12px', marginTop: '4px', margin: 0 }}>
+                  <p className="font-body text-body-sm text-stage-rose-text mt-1">
                     {formErrors.name}
                   </p>
                 )}
               </div>
 
-              {/* Status */}
               <div>
-                <label
-                  style={{
-                    display: 'block',
-                    fontSize: '13px',
-                    fontWeight: 700,
-                    color: 'var(--text-heading)',
-                    marginBottom: '8px',
-                  }}
-                >
+                <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
                   {t('labWhatsappTemplates.status', 'Status')}{' '}
-                  <span style={{ color: '#ef4444' }}>*</span>
+                  <span className="text-stage-rose-text">*</span>
                 </label>
                 <SearchableSelect
                   options={statusFormOptions}
@@ -660,64 +601,29 @@ export const LabWhatsappTemplatesPage: React.FC = () => {
                 />
               </div>
 
-              {/* Branch (Tenant Admin only) */}
               {isTenantAdmin && (
                 <div>
-                  <label
-                    style={{
-                      display: 'block',
-                      fontSize: '13px',
-                      fontWeight: 700,
-                      color: 'var(--text-heading)',
-                      marginBottom: '8px',
-                    }}
-                  >
+                  <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
                     {t('labWhatsappTemplates.branch', 'Branch')}
                   </label>
-                  <select
-                    className="form-input"
+                  <SearchableSelect
+                    options={modalBranchOptions}
                     value={formData.branchId}
-                    onChange={(e) => setFormData({ ...formData, branchId: e.target.value })}
-                    style={{
-                      width: '100%',
-                      padding: '10px 14px',
-                      borderRadius: '8px',
-                      fontSize: '14px',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {branches.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setFormData({ ...formData, branchId: val })}
+                    placeholder={t('labWhatsappTemplates.branch', 'Branch')}
+                  />
                 </div>
               )}
             </div>
 
             {/* Row 2: Message Textarea */}
-            <div style={{ marginBottom: '18px' }}>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  marginBottom: '8px',
-                }}
-              >
-                <label
-                  style={{
-                    fontSize: '13px',
-                    fontWeight: 700,
-                    color: 'var(--text-heading)',
-                    margin: 0,
-                  }}
-                >
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <label className="font-label text-label-md font-semibold text-light-on-surface">
                   {t('labWhatsappTemplates.message', 'Message')}{' '}
-                  <span style={{ color: '#ef4444' }}>*</span>
+                  <span className="text-stage-rose-text">*</span>
                 </label>
-                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
                   {t('labWhatsappTemplates.charCount', {
                     count: formData.message.length,
                     defaultValue: `Characters: ${formData.message.length}`,
@@ -728,7 +634,9 @@ export const LabWhatsappTemplatesPage: React.FC = () => {
               <textarea
                 ref={textareaRef}
                 rows={5}
-                className="form-input"
+                className={`ui-textarea resize-y leading-relaxed ${
+                  formErrors.message ? 'border-light-error' : ''
+                }`}
                 placeholder={t(
                   'labWhatsappTemplates.messagePlaceholder',
                   'Type your WhatsApp notification message here...',
@@ -738,43 +646,18 @@ export const LabWhatsappTemplatesPage: React.FC = () => {
                   setFormData({ ...formData, message: e.target.value });
                   if (formErrors.message) setFormErrors({ ...formErrors, message: '' });
                 }}
-                style={{
-                  width: '100%',
-                  padding: '12px 14px',
-                  borderRadius: '10px',
-                  fontSize: '14px',
-                  lineHeight: '1.6',
-                  fontFamily: 'inherit',
-                  resize: 'vertical',
-                  borderColor: formErrors.message ? '#ef4444' : undefined,
-                }}
               />
               {formErrors.message && (
-                <p style={{ color: '#ef4444', fontSize: '12px', marginTop: '4px', margin: 0 }}>
+                <p className="font-body text-body-sm text-stage-rose-text mt-1">
                   {formErrors.message}
                 </p>
               )}
             </div>
 
-            {/* Row 3: Placeholders Box (Matching the screenshot pixel-for-pixel) */}
-            <div
-              style={{
-                backgroundColor: 'var(--bg-surface-muted, #f8fafc)',
-                border: '1px solid var(--border-color)',
-                borderRadius: '10px',
-                padding: '14px 18px',
-                marginBottom: '24px',
-              }}
-            >
-              <div
-                style={{
-                  fontSize: '13px',
-                  color: 'var(--text-muted)',
-                  marginBottom: '10px',
-                  fontWeight: 500,
-                }}
-              >
-                <strong style={{ color: 'var(--text-heading)', fontWeight: 700 }}>
+            {/* Row 3: Dynamic Placeholder Chips */}
+            <div className="bg-slate-well border border-hairline-border rounded-md p-4 space-y-2.5">
+              <div className="font-body text-body-sm text-light-on-surface-variant">
+                <strong className="text-light-on-surface">
                   {t('labWhatsappTemplates.placeholdersTitle', 'Placeholders:')}
                 </strong>{' '}
                 <em>
@@ -782,36 +665,14 @@ export const LabWhatsappTemplatesPage: React.FC = () => {
                 </em>
               </div>
 
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+              <div className="flex flex-wrap gap-2">
                 {activePlaceholders.map(({ tag, hint }) => (
                   <button
                     key={tag}
                     type="button"
                     title={hint}
                     onClick={() => handleInsertPlaceholder(tag)}
-                    style={{
-                      backgroundColor: 'var(--bg-card, #ffffff)',
-                      border: '1px solid #bfdbfe',
-                      color: '#2563eb',
-                      padding: '5px 12px',
-                      borderRadius: '8px',
-                      fontSize: '13px',
-                      fontFamily: 'monospace',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      transition: 'all 0.15s ease',
-                      boxShadow: '0 1px 2px rgba(0, 0, 0, 0.03)',
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.backgroundColor = '#eff6ff';
-                      e.currentTarget.style.borderColor = '#3b82f6';
-                      e.currentTarget.style.transform = 'translateY(-1px)';
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.backgroundColor = 'var(--bg-card, #ffffff)';
-                      e.currentTarget.style.borderColor = '#bfdbfe';
-                      e.currentTarget.style.transform = 'translateY(0)';
-                    }}
+                    className="min-h-[36px] px-3 py-1 rounded-md bg-light-surface border border-stage-blue-border text-stage-blue-text font-mono text-xs font-semibold hover:bg-stage-blue-bg transition-colors"
                   >
                     {tag}
                   </button>
@@ -821,23 +682,11 @@ export const LabWhatsappTemplatesPage: React.FC = () => {
 
             {/* Optional Live WhatsApp Chat Bubble Preview */}
             {formData.message.trim() && (
-              <div style={{ marginBottom: '24px' }}>
+              <div className="space-y-2.5">
                 <button
                   type="button"
                   onClick={() => setShowPreview(!showPreview)}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: 'var(--primary-600)',
-                    fontSize: '12.5px',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: 0,
-                    marginBottom: '10px',
-                  }}
+                  className="inline-flex items-center gap-1.5 font-label text-label-md font-semibold text-light-primary hover:underline"
                 >
                   {showPreview ? <EyeOff size={14} /> : <Eye size={14} />}
                   <span>
@@ -849,47 +698,22 @@ export const LabWhatsappTemplatesPage: React.FC = () => {
 
                 {showPreview && (
                   <div
+                    className="rounded-lg p-4 sm:p-5 border border-gray-300 shadow-inner"
                     style={{
                       backgroundColor: '#e5ddd5',
                       backgroundImage:
                         'radial-gradient(#cfc6bc 1px, transparent 1px), radial-gradient(#cfc6bc 1px, #e5ddd5 1px)',
                       backgroundSize: '20px 20px',
-                      borderRadius: '12px',
-                      padding: '16px 20px',
-                      border: '1px solid #d1d5db',
-                      boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.06)',
                     }}
                   >
                     <div
-                      style={{
-                        backgroundColor: '#dcf8c6',
-                        color: '#111827',
-                        padding: '10px 14px',
-                        borderRadius: '10px 10px 2px 10px',
-                        maxWidth: '540px',
-                        marginLeft: 'auto',
-                        fontSize: '13.5px',
-                        lineHeight: '1.5',
-                        boxShadow: '0 1px 2px rgba(0,0,0,0.15)',
-                        position: 'relative',
-                        whiteSpace: 'pre-wrap',
-                        wordBreak: 'break-word',
-                      }}
+                      className="max-w-[540px] ml-auto p-3 rounded-[10px_10px_2px_10px] text-[13.5px] leading-relaxed shadow-sm whitespace-pre-wrap break-words"
+                      style={{ backgroundColor: '#dcf8c6', color: '#111827' }}
                     >
                       {getSimulatedPreviewText(formData.message)}
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'flex-end',
-                          gap: '3px',
-                          marginTop: '6px',
-                          fontSize: '11px',
-                          color: '#6b7280',
-                        }}
-                      >
+                      <div className="flex items-center justify-end gap-1 mt-1.5 text-[11px] text-gray-500">
                         <span>12:45 PM</span>
-                        <span style={{ color: '#3b82f6', fontWeight: 'bold' }}>✓✓</span>
+                        <span className="text-blue-500 font-bold">✓✓</span>
                       </div>
                     </div>
                   </div>
@@ -897,74 +721,19 @@ export const LabWhatsappTemplatesPage: React.FC = () => {
               </div>
             )}
 
-            {/* Action Buttons (Matching Screenshot) */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'flex-end',
-                gap: '12px',
-              }}
-            >
-              {/* Cancel Button (Red button with X) */}
+            {/* Action Buttons */}
+            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-3 border-t border-hairline-border">
               <button
                 type="button"
                 onClick={handleCancelForm}
                 disabled={submitting}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  backgroundColor: '#ef4444',
-                  color: '#ffffff',
-                  border: 'none',
-                  padding: '10px 20px',
-                  borderRadius: '8px',
-                  fontSize: '14px',
-                  fontWeight: 600,
-                  cursor: submitting ? 'not-allowed' : 'pointer',
-                  opacity: submitting ? 0.7 : 1,
-                  transition: 'background-color 0.15s ease',
-                  boxShadow: '0 2px 4px rgba(239, 68, 68, 0.2)',
-                }}
-                onMouseEnter={(e) => {
-                  if (!submitting) e.currentTarget.style.backgroundColor = '#dc2626';
-                }}
-                onMouseLeave={(e) => {
-                  if (!submitting) e.currentTarget.style.backgroundColor = '#ef4444';
-                }}
+                className="ui-btn-danger"
               >
                 <X size={16} />
                 <span>{t('labWhatsappTemplates.cancel', 'Cancel')}</span>
               </button>
 
-              {/* Submit Button (Blue button with Save icon) */}
-              <button
-                type="submit"
-                disabled={submitting}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  backgroundColor: '#2563eb',
-                  color: '#ffffff',
-                  border: 'none',
-                  padding: '10px 22px',
-                  borderRadius: '8px',
-                  fontSize: '14px',
-                  fontWeight: 600,
-                  cursor: submitting ? 'not-allowed' : 'pointer',
-                  opacity: submitting ? 0.7 : 1,
-                  transition: 'background-color 0.15s ease',
-                  boxShadow: '0 2px 6px rgba(37, 99, 235, 0.25)',
-                }}
-                onMouseEnter={(e) => {
-                  if (!submitting) e.currentTarget.style.backgroundColor = '#1d4ed8';
-                }}
-                onMouseLeave={(e) => {
-                  if (!submitting) e.currentTarget.style.backgroundColor = '#2563eb';
-                }}
-              >
+              <button type="submit" disabled={submitting} className="ui-btn-primary">
                 <Save size={16} />
                 <span>
                   {submitting
@@ -976,667 +745,370 @@ export const LabWhatsappTemplatesPage: React.FC = () => {
               </button>
             </div>
           </form>
-        </div>
+        </BentoCard>
       )}
 
-      {/* ─── SEARCH & FILTER BAR ─── */}
-      <div
-        className="card"
-        style={{
-          padding: '16px 20px',
-          marginBottom: '20px',
-          borderRadius: '12px',
-          border: '1px solid var(--border-color)',
-          backgroundColor: 'var(--bg-card)',
+      {/* Search & Status / Branch Filter Bar */}
+      <TableFilterBar<TemplateStatusFilter>
+        searchValue={search}
+        onSearchChange={(val) => {
+          setSearch(val);
+          setCurrentPage(1);
         }}
-      >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '14px',
-          }}
-        >
-          {/* Search Box */}
-          <form
-            onSubmit={handleSearchSubmit}
-            style={{
-              position: 'relative',
-              flex: '1 1 280px',
-              maxWidth: '450px',
-            }}
-          >
-            <input
-              type="text"
-              className="form-input"
-              placeholder={t(
-                'labWhatsappTemplates.searchPlaceholder',
-                'Search templates by name or content...',
-              )}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              style={{
-                width: '100%',
-                paddingLeft: '36px',
-                paddingRight: search ? '32px' : '14px',
-                borderRadius: '8px',
-                fontSize: '13.5px',
-              }}
-            />
-            <Search
-              size={16}
-              style={{
-                position: 'absolute',
-                left: '12px',
-                top: '50%',
-                transform: 'translateY(-50%)',
-                color: 'var(--text-muted)',
-              }}
-            />
-            {search && (
-              <button
-                type="button"
-                onClick={handleResetSearch}
-                style={{
-                  position: 'absolute',
-                  right: '10px',
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                  background: 'none',
-                  border: 'none',
-                  color: 'var(--text-muted)',
-                  cursor: 'pointer',
-                  padding: 0,
+        searchPlaceholder={t(
+          'labWhatsappTemplates.searchPlaceholder',
+          'Search templates by name or content...',
+        )}
+        stageFilters={stageFilterOptions}
+        activeStage={statusFilter}
+        onStageChange={(val) => {
+          setStatusFilter(val);
+          setCurrentPage(1);
+        }}
+        dropdownFilters={
+          isTenantAdmin ? (
+            <div className="w-full sm:w-64">
+              <SearchableSelect
+                options={branchOptions}
+                value={selectedBranchFilter}
+                onChange={(val) => {
+                  setSelectedBranchFilter(val);
+                  setCurrentPage(1);
                 }}
-              >
-                <X size={14} />
-              </button>
-            )}
-          </form>
-
-          {/* Filters on Right */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', flex: '1 1 auto', justifyContent: 'flex-end' }}>
-            {/* Status Filter */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <span style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>
-                {t('labWhatsappTemplates.status', 'Status')}:
-              </span>
-              <div className="filter-select-fluid">
-                <SearchableSelect
-                  options={statusFilterOptions}
-                  value={statusFilter}
-                  onChange={(val) => setStatusFilter(val as any)}
-                  placeholder={t('labWhatsappTemplates.allStatuses', 'All Statuses')}
-                />
-              </div>
+                placeholder={t('labWhatsappTemplates.allBranches', 'All Branches')}
+              />
             </div>
+          ) : undefined
+        }
+      />
 
-            {/* Branch Filter (Tenant Admin only) */}
-            {isTenantAdmin && (
-              <div className="filter-select-fluid">
-                <SearchableSelect
-                  options={branchOptions}
-                  value={selectedBranchFilter}
-                  onChange={(val) => setSelectedBranchFilter(val)}
-                  placeholder={t('labWhatsappTemplates.allBranches', 'All Branches')}
-                />
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* ─── DATA TABLE ─── */}
-      <div
-        style={{
-          backgroundColor: 'var(--bg-card)',
-          borderRadius: '12px',
-          border: '1px solid var(--border-color)',
-          overflow: 'hidden',
-          boxShadow: '0 2px 8px rgba(0, 0, 0, 0.04)',
+      {/* Responsive Templates Table + Mobile Cards + Rule-11 Pagination */}
+      <DataTableShell
+        loading={loading}
+        isEmpty={paginatedTemplates.length === 0}
+        emptyState={{
+          icon: 'chat',
+          title: t('labWhatsappTemplates.noTemplates', 'No WhatsApp templates found'),
+          description: t(
+            'labWhatsappTemplates.noTemplatesDesc',
+            'Create your first automated message template to send status updates and verification alerts.',
+          ),
+          action: !showFormCard ? (
+            <button type="button" onClick={handleOpenCreateForm} className="ui-btn-primary">
+              <Plus size={16} />
+              <span>{t('labWhatsappTemplates.createNew', 'Create New Template')}</span>
+            </button>
+          ) : undefined,
         }}
-      >
-        <div className="table-responsive" style={{ overflowX: 'auto' }}>
-          <table
-            className="table"
-            style={{
-              width: '100%',
-              minWidth: '820px',
-              borderCollapse: 'collapse',
-              textAlign: 'left',
-              fontSize: '13.5px',
-            }}
-          >
-            <thead>
-              <tr
-                style={{
-                  backgroundColor: 'var(--bg-surface)',
-                  borderBottom: '1px solid var(--border-color)',
-                }}
-              >
-                <th style={{ padding: '14px 18px', fontWeight: 700, color: 'var(--text-muted)' }}>
-                  {t('labWhatsappTemplates.templateName', 'Template Name')}
-                </th>
-                <th
-                  style={{
-                    padding: '14px 18px',
-                    fontWeight: 700,
-                    color: 'var(--text-muted)',
-                    textAlign: 'center',
-                    width: '120px',
-                  }}
-                >
-                  {t('labWhatsappTemplates.status', 'Status')}
-                </th>
-                <th style={{ padding: '14px 18px', fontWeight: 700, color: 'var(--text-muted)' }}>
-                  {t('labWhatsappTemplates.message', 'Message')}
-                </th>
-                {isTenantAdmin && (
-                  <th style={{ padding: '14px 18px', fontWeight: 700, color: 'var(--text-muted)' }}>
-                    {t('labWhatsappTemplates.branch', 'Branch')}
-                  </th>
-                )}
-                <th
-                  style={{
-                    padding: '14px 18px',
-                    fontWeight: 700,
-                    color: 'var(--text-muted)',
-                    width: '150px',
-                  }}
-                >
-                  {t('labWhatsappTemplates.lastUpdated', 'Last Updated')}
-                </th>
-                <th
-                  style={{
-                    padding: '14px 18px',
-                    fontWeight: 700,
-                    color: 'var(--text-muted)',
-                    textAlign: 'right',
-                    width: isTenantAdmin ? '160px' : '120px',
-                  }}
-                >
-                  {t('labWhatsappTemplates.actions', 'Actions')}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td
-                    colSpan={isTenantAdmin ? 6 : 5}
-                    style={{ textAlign: 'center', padding: '50px 20px', color: 'var(--text-muted)' }}
-                  >
-                    {t('common.loading', 'Loading...')}
-                  </td>
-                </tr>
-              ) : paginatedTemplates.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={isTenantAdmin ? 6 : 5}
-                    style={{
-                      textAlign: 'center',
-                      padding: '50px 20px',
-                      color: 'var(--text-muted)',
-                    }}
-                  >
-                    <MessageSquare size={36} style={{ opacity: 0.35, marginBottom: '10px' }} />
-                    <div style={{ fontWeight: 600, fontSize: '15px', color: 'var(--text-heading)' }}>
-                      {t('labWhatsappTemplates.noTemplates', 'No WhatsApp templates found')}
-                    </div>
-                    <p style={{ fontSize: '13px', margin: '6px 0 16px', maxWidth: '380px', marginLeft: 'auto', marginRight: 'auto' }}>
-                      {t(
-                        'labWhatsappTemplates.noTemplatesDesc',
-                        'Create your first automated message template to send status updates and verification alerts.',
-                      )}
-                    </p>
-                    {!showFormCard && (
-                      <button
-                        onClick={handleOpenCreateForm}
-                        className="btn-primary"
-                        style={{
-                          padding: '8px 16px',
-                          fontSize: '13px',
-                          borderRadius: '8px',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                        }}
-                      >
-                        <Plus size={16} />
-                        <span>{t('labWhatsappTemplates.createNew', 'Create New Template')}</span>
-                      </button>
+        pagination={{
+          currentPage,
+          totalPages,
+          pageSize,
+          pageSizeOptions: [10, 25, 50, 100],
+          totalItems: filteredTemplates.length,
+          onPageChange: setCurrentPage,
+          onPageSizeChange: (size) => {
+            setPageSize(size);
+            setCurrentPage(1);
+          },
+        }}
+        mobileCards={
+          <div className="divide-y divide-hairline-border">
+            {paginatedTemplates.map((item) => (
+              <div key={item.id} className="p-4 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-8 h-8 rounded-md bg-stage-blue-bg text-stage-blue-text flex items-center justify-center font-label text-xs font-bold shrink-0">
+                      WA
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setViewingTemplate(item)}
+                      className="text-left font-body text-body-md font-semibold text-light-on-surface hover:text-light-primary break-words"
+                    >
+                      {item.name}
+                    </button>
+                  </div>
+                  <StageBadge variant={item.status === 'ACTIVE' ? 'emerald' : 'slate'} size="sm">
+                    {item.status === 'ACTIVE' ? (
+                      <>
+                        <CheckCircle2 size={11} className="inline mr-1" />
+                        {t('labWhatsappTemplates.active', 'Active')}
+                      </>
+                    ) : (
+                      <>
+                        <XCircle size={11} className="inline mr-1" />
+                        {t('labWhatsappTemplates.inactive', 'Inactive')}
+                      </>
                     )}
-                  </td>
-                </tr>
-              ) : (
-                paginatedTemplates.map((item) => (
-                  <tr
-                    key={item.id}
-                    style={{
-                      borderBottom: '1px solid var(--border-color)',
-                      transition: 'background-color 0.15s ease',
-                    }}
-                  >
-                    {/* Name (Clickable to view) */}
-                    <td style={{ padding: '14px 18px', fontWeight: 600 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <div
-                          style={{
-                            width: '28px',
-                            height: '28px',
-                            borderRadius: '6px',
-                            backgroundColor: 'var(--badge-primary-bg)',
-                            color: 'var(--primary-600)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            fontWeight: 700,
-                            fontSize: '12px',
-                            flexShrink: 0,
-                          }}
-                        >
-                          WA
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setViewingTemplate(item)}
-                          style={{
-                            background: 'none',
-                            border: 'none',
-                            padding: 0,
-                            font: 'inherit',
-                            fontWeight: 600,
-                            color: 'var(--text-heading)',
-                            cursor: 'pointer',
-                            textAlign: 'left',
-                            transition: 'color 0.15s ease',
-                          }}
-                          onMouseEnter={(e) => {
-                            e.currentTarget.style.color = 'var(--primary-600)';
-                          }}
-                          onMouseLeave={(e) => {
-                            e.currentTarget.style.color = 'var(--text-heading)';
-                          }}
-                        >
-                          {item.name}
-                        </button>
-                      </div>
-                    </td>
+                  </StageBadge>
+                </div>
 
-                    {/* Status Badge */}
-                    <td style={{ padding: '14px 18px', textAlign: 'center' }}>
-                      <span
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                          padding: '3px 10px',
-                          borderRadius: '12px',
-                          fontSize: '12px',
-                          fontWeight: 700,
-                          backgroundColor:
-                            item.status === 'ACTIVE'
-                              ? 'var(--badge-success-bg, #dcfce7)'
-                              : 'var(--bg-surface-muted, #f1f5f9)',
-                          color:
-                            item.status === 'ACTIVE'
-                              ? 'var(--badge-success-text, #166534)'
-                              : 'var(--text-muted)',
-                        }}
-                      >
-                        {item.status === 'ACTIVE' ? (
-                          <CheckCircle2 size={12} />
-                        ) : (
-                          <XCircle size={12} />
-                        )}
+                <p className="font-body text-body-sm text-light-on-surface-variant line-clamp-2 leading-relaxed">
+                  {item.message}
+                </p>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-hairline-border">
+                  <div className="flex flex-wrap items-center gap-3 font-body text-xs text-light-on-surface-variant">
+                    {isTenantAdmin && (
+                      <span className="inline-flex items-center gap-1">
+                        <Building2 size={13} />
                         <span>
-                          {item.status === 'ACTIVE'
-                            ? t('labWhatsappTemplates.active', 'Active')
-                            : t('labWhatsappTemplates.inactive', 'Inactive')}
+                          {item.branch?.name ||
+                            t('labWhatsappTemplates.allBranches', 'All Branches')}
                         </span>
                       </span>
-                    </td>
-
-                    {/* Message Preview */}
-                    <td
-                      style={{
-                        padding: '14px 18px',
-                        color: 'var(--text-main)',
-                        maxWidth: '380px',
-                      }}
-                    >
-                      <div
-                        style={{
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          display: '-webkit-box',
-                          WebkitLineClamp: 2,
-                          WebkitBoxOrient: 'vertical',
-                          lineHeight: '1.45',
-                          fontSize: '13px',
-                        }}
-                      >
-                        {item.message}
-                      </div>
-                    </td>
-
-                    {/* Branch (Tenant Admin only) */}
-                    {isTenantAdmin && (
-                      <td style={{ padding: '14px 18px', fontSize: '13px', color: 'var(--text-muted)' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <Building2 size={14} />
-                          <span>{item.branch?.name || t('labWhatsappTemplates.allBranches', 'All Branches')}</span>
-                        </div>
-                      </td>
                     )}
-
-                    {/* Last Updated */}
-                    <td style={{ padding: '14px 18px', fontSize: '12.5px', color: 'var(--text-muted)' }}>
+                    <span className="tabular-nums">
                       {formatDate(item.updatedAt || item.createdAt)}
-                    </td>
+                    </span>
+                  </div>
 
-                    {/* Actions */}
-                    <td style={{ padding: '14px 18px', textAlign: 'right' }}>
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'flex-end',
-                          gap: '6px',
-                        }}
-                      >
-                        {/* 1. View Template */}
-                        <Tooltip content={t('labWhatsappTemplates.viewTemplate', 'View Template')}>
-                          <button
-                            type="button"
-                            onClick={() => setViewingTemplate(item)}
-                            className="btn-icon"
-                            style={{
-                              width: '32px',
-                              height: '32px',
-                              borderRadius: '8px',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              border: '1px solid var(--border-color)',
-                              backgroundColor: 'var(--bg-card)',
-                              color: 'var(--primary-600)',
-                              cursor: 'pointer',
-                              transition: 'all 0.15s ease',
-                            }}
-                          >
-                            <Eye size={14} />
-                          </button>
-                        </Tooltip>
-
-                        {/* 2. Edit Template */}
-                        <Tooltip content={t('common.edit', 'Edit')}>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEditForm(item)}
-                            className="btn-icon"
-                            style={{
-                              width: '32px',
-                              height: '32px',
-                              borderRadius: '8px',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              border: '1px solid var(--border-color)',
-                              backgroundColor: 'var(--bg-card)',
-                              color: 'var(--text-main)',
-                              cursor: 'pointer',
-                              transition: 'all 0.15s ease',
-                            }}
-                          >
-                            <Edit2 size={14} />
-                          </button>
-                        </Tooltip>
-
-                        {/* 3. Duplicate Template */}
-                        <Tooltip content={t('common.duplicate', 'Duplicate')}>
-                          <button
-                            type="button"
-                            onClick={() => handleDuplicate(item)}
-                            className="btn-icon"
-                            style={{
-                              width: '32px',
-                              height: '32px',
-                              borderRadius: '8px',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              border: '1px solid var(--border-color)',
-                              backgroundColor: 'var(--bg-card)',
-                              color: 'var(--text-muted)',
-                              cursor: 'pointer',
-                              transition: 'all 0.15s ease',
-                            }}
-                          >
-                            <Copy size={14} />
-                          </button>
-                        </Tooltip>
-
-                        {/* 4. Delete Template (TENANT ADMIN ONLY) */}
-                        {isTenantAdmin && (
-                          <Tooltip content={t('common.delete', 'Delete')}>
-                            <button
-                              type="button"
-                              onClick={() => setDeletingTemplate(item)}
-                              className="btn-icon"
-                              style={{
-                                width: '32px',
-                                height: '32px',
-                                borderRadius: '8px',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                border: '1px solid var(--badge-danger-border, #fecdd3)',
-                                backgroundColor: 'var(--badge-danger-bg, #fff1f2)',
-                                color: 'var(--badge-danger-text, #e11d48)',
-                                cursor: 'pointer',
-                                transition: 'all 0.15s ease',
-                              }}
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </Tooltip>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Pagination */}
-        {filteredTemplates.length > 0 && (
-          <Pagination
-            currentPage={currentPage}
-            totalPages={totalPages}
-            pageSize={pageSize}
-            totalItems={filteredTemplates.length}
-            onPageChange={setCurrentPage}
-            onPageSizeChange={(size) => {
-              setPageSize(size);
-              setCurrentPage(1);
-            }}
-          />
-        )}
-      </div>
-
-      {/* ─── VIEW TEMPLATE MODAL ─── */}
-      {viewingTemplate && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.6)',
-            backdropFilter: 'blur(3px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1050,
-            padding: '20px',
-          }}
-          onClick={() => setViewingTemplate(null)}
-        >
-          <div
-            className="card"
-            style={{
-              width: '100%',
-              maxWidth: '640px',
-              maxHeight: '90vh',
-              overflowY: 'auto',
-              borderRadius: '16px',
-              padding: '26px',
-              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
-              backgroundColor: 'var(--bg-card)',
-              border: '1px solid var(--border-color)',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Modal Header */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                paddingBottom: '16px',
-                borderBottom: '1px solid var(--border-color)',
-                marginBottom: '20px',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <div
-                  style={{
-                    width: '40px',
-                    height: '40px',
-                    borderRadius: '10px',
-                    backgroundColor: 'var(--badge-primary-bg)',
-                    color: 'var(--primary-600)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <MessageSquare size={20} />
-                </div>
-                <div>
-                  <h3
-                    style={{
-                      fontSize: '18px',
-                      fontWeight: 800,
-                      color: 'var(--text-heading)',
-                      margin: 0,
-                    }}
-                  >
-                    {viewingTemplate.name}
-                  </h3>
-                  <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                    {t('labWhatsappTemplates.viewModal.title', 'Template Details')}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <ActionWellButton
+                      icon={<Eye size={15} />}
+                      variant="blue"
+                      label={t('labWhatsappTemplates.viewTemplate', 'View Template')}
+                      onClick={() => setViewingTemplate(item)}
+                    />
+                    <ActionWellButton
+                      icon={<Edit2 size={15} />}
+                      variant="slate"
+                      label={t('common.edit', 'Edit')}
+                      onClick={() => handleOpenEditForm(item)}
+                    />
+                    <ActionWellButton
+                      icon={<Copy size={15} />}
+                      variant="slate"
+                      label={t('common.duplicate', 'Duplicate')}
+                      onClick={() => handleDuplicate(item)}
+                    />
+                    {isTenantAdmin && (
+                      <ActionWellButton
+                        icon={<Trash2 size={15} />}
+                        variant="rose"
+                        label={t('common.delete', 'Delete')}
+                        onClick={() => setDeletingTemplate(item)}
+                      />
+                    )}
+                  </div>
                 </div>
               </div>
+            ))}
+          </div>
+        }
+      >
+        <table className="w-full min-w-[820px] border-collapse text-left">
+          <thead>
+            <tr className="bg-slate-well border-b border-hairline-border">
+              <th className="px-4 py-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                {t('labWhatsappTemplates.templateName', 'Template Name')}
+              </th>
+              <th className="px-4 py-3 w-[130px] font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-center">
+                {t('labWhatsappTemplates.status', 'Status')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                {t('labWhatsappTemplates.message', 'Message')}
+              </th>
+              {isTenantAdmin && (
+                <th className="px-4 py-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                  {t('labWhatsappTemplates.branch', 'Branch')}
+                </th>
+              )}
+              <th className="px-4 py-3 w-[150px] font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                {t('labWhatsappTemplates.lastUpdated', 'Last Updated')}
+              </th>
+              <th className="px-4 py-3 w-[170px] font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-right">
+                {t('labWhatsappTemplates.actions', 'Actions')}
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-hairline-border">
+            {paginatedTemplates.map((item) => (
+              <tr key={item.id} className="hover:bg-slate-well/40 transition-colors">
+                <td className="px-4 py-3">
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-7 h-7 rounded-md bg-stage-blue-bg text-stage-blue-text flex items-center justify-center font-label text-xs font-bold shrink-0">
+                      WA
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setViewingTemplate(item)}
+                      className="text-left font-body text-body-md font-semibold text-light-on-surface hover:text-light-primary transition-colors"
+                    >
+                      {item.name}
+                    </button>
+                  </div>
+                </td>
 
+                <td className="px-4 py-3 text-center">
+                  <StageBadge variant={item.status === 'ACTIVE' ? 'emerald' : 'slate'} size="sm">
+                    {item.status === 'ACTIVE' ? (
+                      <>
+                        <CheckCircle2 size={12} className="inline mr-1" />
+                        {t('labWhatsappTemplates.active', 'Active')}
+                      </>
+                    ) : (
+                      <>
+                        <XCircle size={12} className="inline mr-1" />
+                        {t('labWhatsappTemplates.inactive', 'Inactive')}
+                      </>
+                    )}
+                  </StageBadge>
+                </td>
+
+                <td className="px-4 py-3 max-w-[380px]">
+                  <div className="font-body text-body-sm text-light-on-surface line-clamp-2 leading-relaxed">
+                    {item.message}
+                  </div>
+                </td>
+
+                {isTenantAdmin && (
+                  <td className="px-4 py-3 font-body text-body-sm text-light-on-surface-variant">
+                    <div className="inline-flex items-center gap-1.5">
+                      <Building2 size={14} className="shrink-0" />
+                      <span>
+                        {item.branch?.name ||
+                          t('labWhatsappTemplates.allBranches', 'All Branches')}
+                      </span>
+                    </div>
+                  </td>
+                )}
+
+                <td className="px-4 py-3 font-body text-body-sm text-light-on-surface-variant tabular-nums">
+                  {formatDate(item.updatedAt || item.createdAt)}
+                </td>
+
+                <td className="px-4 py-3 text-right">
+                  <div className="inline-flex items-center justify-end gap-1.5">
+                    <ActionWellButton
+                      icon={<Eye size={14} />}
+                      variant="blue"
+                      label={t('labWhatsappTemplates.viewTemplate', 'View Template')}
+                      onClick={() => setViewingTemplate(item)}
+                    />
+                    <ActionWellButton
+                      icon={<Edit2 size={14} />}
+                      variant="slate"
+                      label={t('common.edit', 'Edit')}
+                      onClick={() => handleOpenEditForm(item)}
+                    />
+                    <ActionWellButton
+                      icon={<Copy size={14} />}
+                      variant="slate"
+                      label={t('common.duplicate', 'Duplicate')}
+                      onClick={() => handleDuplicate(item)}
+                    />
+                    {isTenantAdmin && (
+                      <ActionWellButton
+                        icon={<Trash2 size={14} />}
+                        variant="rose"
+                        label={t('common.delete', 'Delete')}
+                        onClick={() => setDeletingTemplate(item)}
+                      />
+                    )}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </DataTableShell>
+
+      {/* View Template Modal */}
+      <ModalShell
+        isOpen={Boolean(viewingTemplate)}
+        onClose={() => setViewingTemplate(null)}
+        size="lg"
+        zIndex={1050}
+        icon={<MessageSquare size={18} />}
+        iconVariant="blue"
+        title={viewingTemplate?.name || ''}
+        subtitle={t('labWhatsappTemplates.viewModal.title', 'Template Details')}
+        footer={
+          viewingTemplate && (
+            <>
               <button
                 type="button"
+                className="ui-btn-secondary"
                 onClick={() => setViewingTemplate(null)}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: 'var(--text-muted)',
-                  cursor: 'pointer',
-                  padding: '4px',
-                  display: 'flex',
-                  alignItems: 'center',
+              >
+                {t('labWhatsappTemplates.viewModal.close', 'Close')}
+              </button>
+              <button
+                type="button"
+                className="ui-btn-primary"
+                onClick={() => {
+                  const target = viewingTemplate;
+                  setViewingTemplate(null);
+                  handleOpenEditForm(target);
                 }}
               >
-                <X size={20} />
+                <Edit2 size={14} />
+                <span>{t('labWhatsappTemplates.viewModal.edit', 'Edit Template')}</span>
               </button>
-            </div>
-
+            </>
+          )
+        }
+      >
+        {viewingTemplate && (
+          <div className="space-y-5">
             {/* Meta Info Grid */}
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
-                gap: '12px',
-                marginBottom: '20px',
-                padding: '14px 16px',
-                backgroundColor: 'var(--bg-surface-muted, #f8fafc)',
-                borderRadius: '10px',
-                border: '1px solid var(--border-color)',
-              }}
-            >
-              {/* Status */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3.5 bg-slate-well border border-hairline-border rounded-md">
               <div>
-                <span style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'block', fontWeight: 600, textTransform: 'uppercase' }}>
+                <span className="block font-label text-[11px] font-semibold text-light-on-surface-variant uppercase">
                   {t('labWhatsappTemplates.viewModal.status', 'Status')}
                 </span>
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    marginTop: '4px',
-                    padding: '2px 8px',
-                    borderRadius: '10px',
-                    fontSize: '11.5px',
-                    fontWeight: 700,
-                    backgroundColor:
-                      viewingTemplate.status === 'ACTIVE'
-                        ? 'var(--badge-success-bg, #dcfce7)'
-                        : 'var(--bg-surface-muted, #f1f5f9)',
-                    color:
-                      viewingTemplate.status === 'ACTIVE'
-                        ? 'var(--badge-success-text, #166534)'
-                        : 'var(--text-muted)',
-                  }}
-                >
-                  {viewingTemplate.status === 'ACTIVE' ? <CheckCircle2 size={11} /> : <XCircle size={11} />}
-                  <span>
-                    {viewingTemplate.status === 'ACTIVE'
-                      ? t('labWhatsappTemplates.active', 'Active')
-                      : t('labWhatsappTemplates.inactive', 'Inactive')}
-                  </span>
-                </span>
-              </div>
-
-              {/* Branch */}
-              <div>
-                <span style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'block', fontWeight: 600, textTransform: 'uppercase' }}>
-                  {t('labWhatsappTemplates.branch', 'Branch')}
-                </span>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '5px', marginTop: '4px', fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)' }}>
-                  <Building2 size={13} style={{ color: 'var(--text-muted)' }} />
-                  <span>{viewingTemplate.branch?.name || t('labWhatsappTemplates.allBranches', 'All Branches')}</span>
+                <div className="mt-1">
+                  <StageBadge
+                    variant={viewingTemplate.status === 'ACTIVE' ? 'emerald' : 'slate'}
+                    size="sm"
+                  >
+                    {viewingTemplate.status === 'ACTIVE' ? (
+                      <>
+                        <CheckCircle2 size={11} className="inline mr-1" />
+                        {t('labWhatsappTemplates.active', 'Active')}
+                      </>
+                    ) : (
+                      <>
+                        <XCircle size={11} className="inline mr-1" />
+                        {t('labWhatsappTemplates.inactive', 'Inactive')}
+                      </>
+                    )}
+                  </StageBadge>
                 </div>
               </div>
 
-              {/* Last Updated */}
               <div>
-                <span style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'block', fontWeight: 600, textTransform: 'uppercase' }}>
+                <span className="block font-label text-[11px] font-semibold text-light-on-surface-variant uppercase">
+                  {t('labWhatsappTemplates.branch', 'Branch')}
+                </span>
+                <div className="inline-flex items-center gap-1.5 mt-1 font-body text-body-sm font-semibold text-light-on-surface">
+                  <Building2 size={13} className="text-light-on-surface-variant shrink-0" />
+                  <span>
+                    {viewingTemplate.branch?.name ||
+                      t('labWhatsappTemplates.allBranches', 'All Branches')}
+                  </span>
+                </div>
+              </div>
+
+              <div>
+                <span className="block font-label text-[11px] font-semibold text-light-on-surface-variant uppercase">
                   {t('labWhatsappTemplates.lastUpdated', 'Last Updated')}
                 </span>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '5px', marginTop: '4px', fontSize: '12.5px', color: 'var(--text-main)' }}>
-                  <Calendar size={13} style={{ color: 'var(--text-muted)' }} />
+                <div className="inline-flex items-center gap-1.5 mt-1 font-body text-body-sm text-light-on-surface tabular-nums">
+                  <Calendar size={13} className="text-light-on-surface-variant shrink-0" />
                   <span>{formatDate(viewingTemplate.updatedAt || viewingTemplate.createdAt)}</span>
                 </div>
               </div>
 
-              {/* Created By */}
               {viewingTemplate.createdBy && (
                 <div>
-                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'block', fontWeight: 600, textTransform: 'uppercase' }}>
+                  <span className="block font-label text-[11px] font-semibold text-light-on-surface-variant uppercase">
                     {t('labWhatsappTemplates.viewModal.createdBy', 'Created By')}
                   </span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '5px', marginTop: '4px', fontSize: '12.5px', color: 'var(--text-main)' }}>
-                    <UserIcon size={13} style={{ color: 'var(--text-muted)' }} />
+                  <div className="inline-flex items-center gap-1.5 mt-1 font-body text-body-sm text-light-on-surface">
+                    <UserIcon size={13} className="text-light-on-surface-variant shrink-0" />
                     <span>{viewingTemplate.createdBy.name}</span>
                   </div>
                 </div>
@@ -1644,191 +1116,81 @@ export const LabWhatsappTemplatesPage: React.FC = () => {
             </div>
 
             {/* Message Body Section */}
-            <div style={{ marginBottom: '22px' }}>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  marginBottom: '8px',
-                }}
-              >
-                <label style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-heading)', margin: 0 }}>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-label text-label-md font-semibold text-light-on-surface">
                   {t('labWhatsappTemplates.viewModal.messageContent', 'Message Content')}
-                </label>
+                </span>
                 <button
                   type="button"
                   onClick={() => handleCopyMessage(viewingTemplate.message)}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    fontSize: '12px',
-                    color: 'var(--primary-600)',
-                    background: 'none',
-                    border: 'none',
-                    cursor: 'pointer',
-                    fontWeight: 600,
-                    padding: '2px 6px',
-                    borderRadius: '4px',
-                  }}
+                  className="inline-flex items-center gap-1 font-label text-xs font-semibold text-light-primary hover:underline px-2 py-1"
                 >
                   <Clipboard size={13} />
                   <span>{t('labWhatsappTemplates.viewModal.copyMessage', 'Copy Message')}</span>
                 </button>
               </div>
 
-              <div
-                style={{
-                  padding: '14px 16px',
-                  borderRadius: '10px',
-                  backgroundColor: 'var(--bg-card)',
-                  border: '1px solid var(--border-color)',
-                  fontSize: '13.5px',
-                  lineHeight: '1.6',
-                  color: 'var(--text-heading)',
-                  whiteSpace: 'pre-wrap',
-                  wordBreak: 'break-word',
-                }}
-              >
+              <div className="p-3.5 rounded-md bg-light-surface border border-hairline-border font-body text-body-sm text-light-on-surface leading-relaxed whitespace-pre-wrap break-words">
                 {renderHighlightedMessage(viewingTemplate.message)}
               </div>
             </div>
 
             {/* WhatsApp Simulated Live Preview */}
-            <div style={{ marginBottom: '24px' }}>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, color: 'var(--text-heading)', marginBottom: '8px' }}>
+            <div className="space-y-2">
+              <span className="block font-label text-label-md font-semibold text-light-on-surface">
                 {t('labWhatsappTemplates.viewModal.simulatedPreview', 'Simulated WhatsApp Preview')}
-              </label>
+              </span>
 
               <div
+                className="rounded-lg p-4 sm:p-5 border border-gray-300 shadow-inner"
                 style={{
                   backgroundColor: '#e5ddd5',
                   backgroundImage:
                     'radial-gradient(#cfc6bc 1px, transparent 1px), radial-gradient(#cfc6bc 1px, #e5ddd5 1px)',
                   backgroundSize: '20px 20px',
-                  borderRadius: '12px',
-                  padding: '18px 20px',
-                  border: '1px solid #d1d5db',
-                  boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.06)',
                 }}
               >
                 <div
-                  style={{
-                    backgroundColor: '#dcf8c6',
-                    color: '#111827',
-                    padding: '12px 16px',
-                    borderRadius: '10px 10px 2px 10px',
-                    maxWidth: '520px',
-                    marginLeft: 'auto',
-                    fontSize: '13.5px',
-                    lineHeight: '1.5',
-                    boxShadow: '0 1px 2px rgba(0,0,0,0.15)',
-                    position: 'relative',
-                    whiteSpace: 'pre-wrap',
-                    wordBreak: 'break-word',
-                  }}
+                  className="max-w-[520px] ml-auto p-3.5 rounded-[10px_10px_2px_10px] text-[13.5px] leading-relaxed shadow-sm whitespace-pre-wrap break-words"
+                  style={{ backgroundColor: '#dcf8c6', color: '#111827' }}
                 >
                   {getSimulatedPreviewText(viewingTemplate.message)}
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'flex-end',
-                      gap: '3px',
-                      marginTop: '6px',
-                      fontSize: '11px',
-                      color: '#6b7280',
-                    }}
-                  >
+                  <div className="flex items-center justify-end gap-1 mt-1.5 text-[11px] text-gray-500">
                     <span>12:45 PM</span>
-                    <span style={{ color: '#3b82f6', fontWeight: 'bold' }}>✓✓</span>
+                    <span className="text-blue-500 font-bold">✓✓</span>
                   </div>
                 </div>
               </div>
             </div>
 
             {/* Placeholders Detected */}
-            <div style={{ marginBottom: '24px' }}>
-              <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', display: 'block', marginBottom: '8px', textTransform: 'uppercase' }}>
+            <div className="space-y-2">
+              <span className="block font-label text-label-sm font-semibold text-light-on-surface-variant uppercase">
                 {t('labWhatsappTemplates.viewModal.placeholdersDetected', 'Placeholders In Use')}
               </span>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                {ALL_SUPPORTED_PLACEHOLDERS.filter((p) =>
-                  viewingTemplate.message.toLowerCase().includes(p.toLowerCase()),
-                ).map((tag) => (
-                  <span
-                    key={tag}
-                    style={{
-                      backgroundColor: '#eff6ff',
-                      border: '1px solid #bfdbfe',
-                      color: '#2563eb',
-                      padding: '3px 10px',
-                      borderRadius: '6px',
-                      fontSize: '12px',
-                      fontFamily: 'monospace',
-                      fontWeight: 600,
-                    }}
-                  >
-                    {tag}
-                  </span>
-                ))}
-                {ALL_SUPPORTED_PLACEHOLDERS.filter((p) =>
-                  viewingTemplate.message.toLowerCase().includes(p.toLowerCase()),
-                ).length === 0 && (
-                  <span style={{ fontSize: '12.5px', color: 'var(--text-muted)', fontStyle: 'italic' }}>
+              <div className="flex flex-wrap gap-1.5">
+                {detectedViewPlaceholders.length > 0 ? (
+                  detectedViewPlaceholders.map((tag) => (
+                    <span
+                      key={tag}
+                      className="px-2.5 py-1 rounded-sm bg-stage-blue-bg border border-stage-blue-border text-stage-blue-text font-mono text-xs font-semibold"
+                    >
+                      {tag}
+                    </span>
+                  ))
+                ) : (
+                  <span className="font-body text-body-sm text-light-on-surface-variant italic">
                     {t('labWhatsappTemplates.viewModal.noneDetected', 'No placeholders detected')}
                   </span>
                 )}
               </div>
             </div>
-
-            {/* Modal Actions */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'flex-end',
-                gap: '10px',
-                paddingTop: '16px',
-                borderTop: '1px solid var(--border-color)',
-              }}
-            >
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => setViewingTemplate(null)}
-                style={{ padding: '8px 18px', borderRadius: '8px', fontSize: '13.5px' }}
-              >
-                {t('labWhatsappTemplates.viewModal.close', 'Close')}
-              </button>
-
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={() => {
-                  const target = viewingTemplate;
-                  setViewingTemplate(null);
-                  handleOpenEditForm(target);
-                }}
-                style={{
-                  padding: '8px 20px',
-                  borderRadius: '8px',
-                  fontSize: '13.5px',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                }}
-              >
-                <Edit2 size={14} />
-                <span>{t('labWhatsappTemplates.viewModal.edit', 'Edit Template')}</span>
-              </button>
-            </div>
           </div>
-        </div>
-      )}
+        )}
+      </ModalShell>
 
-      {/* ─── DELETE CONFIRMATION MODAL (Tenant Admin Only) ─── */}
+      {/* Delete Confirmation Modal (Tenant Admin Only) */}
       <DeleteConfirmationModal
         isOpen={Boolean(isTenantAdmin && deletingTemplate)}
         onClose={() => !deleting && setDeletingTemplate(null)}
@@ -1837,7 +1199,9 @@ export const LabWhatsappTemplatesPage: React.FC = () => {
         entityName={deletingTemplate?.name}
         message={t('labWhatsappTemplates.deleteModal.message', {
           name: deletingTemplate?.name || '',
-          defaultValue: `Are you sure you want to delete template "${deletingTemplate?.name || ''}"? This action cannot be undone.`,
+          defaultValue: `Are you sure you want to delete template "${
+            deletingTemplate?.name || ''
+          }"? This action cannot be undone.`,
         })}
         confirmText={t('labWhatsappTemplates.deleteModal.confirm', 'Delete Template')}
         cancelText={t('labWhatsappTemplates.deleteModal.cancel', 'Cancel')}

@@ -5,24 +5,30 @@ import { useAuth } from '../../core/context/AuthContext';
 import { useToast } from '../../core/context/ToastContext';
 import { SearchableSelect, SearchableSelectOption } from '../../components/common/SearchableSelect';
 import { Tooltip } from '../../components/common/Tooltip';
-import { Pagination } from '../../components/common/Pagination';
 import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
+import {
+  ActionWellButton,
+  DataTableShell,
+  EmptyState,
+  IconWell,
+  KpiStatCard,
+  ModalShell,
+  PageHeader,
+  StageBadge,
+  TableFilterBar,
+} from '../../components/ui';
 import { formatDate, formatCurrency } from '../../core/utils/dateUtils';
 import {
-  Shapes,
-  Plus,
-  Search,
-  Building2,
-  Trash2,
-  Edit2,
-  X,
-  Workflow,
-  AlertTriangle,
-  ArrowUp,
   ArrowDown,
+  ArrowUp,
+  Building2,
+  Edit2,
   ListOrdered,
-  Layers,
-  Sparkles,
+  Plus,
+  Shapes,
+  Trash2,
+  Workflow,
+  X,
 } from 'lucide-react';
 
 interface ProcessAssignment {
@@ -116,8 +122,8 @@ export const LabProsthesisPage: React.FC = () => {
 
   // Fetch available processes for active branch
   const activeBranchId = isTenantAdmin
-    ? (formData.branchId || (selectedBranchFilter !== 'all' ? selectedBranchFilter : branches[0]?.id))
-    : (user?.activeBranchId || user?.availableBranches?.[0]?.id);
+    ? formData.branchId || (selectedBranchFilter !== 'all' ? selectedBranchFilter : branches[0]?.id)
+    : user?.activeBranchId || user?.availableBranches?.[0]?.id;
 
   useEffect(() => {
     const fetchProcesses = async () => {
@@ -163,11 +169,6 @@ export const LabProsthesisPage: React.FC = () => {
     fetchTypes();
   }, [selectedBranchFilter]);
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    fetchTypes();
-  };
-
   // Branch Options
   const branchOptions: SearchableSelectOption[] = useMemo(() => {
     const options: SearchableSelectOption[] = [
@@ -197,9 +198,9 @@ export const LabProsthesisPage: React.FC = () => {
     if (search.trim()) {
       const q = search.toLowerCase().trim();
       result = result.filter(
-        (t) =>
-          t.name.toLowerCase().includes(q) ||
-          (t.description && t.description.toLowerCase().includes(q)),
+        (item) =>
+          item.name.toLowerCase().includes(q) ||
+          (item.description && item.description.toLowerCase().includes(q)),
       );
     }
     return result;
@@ -294,10 +295,13 @@ export const LabProsthesisPage: React.FC = () => {
       errors.name = t('labProsthesisTypes.modal.nameRequired', 'Prosthesis name is required');
     }
     if (formData.price < 0) {
-      errors.price = 'Price cannot be negative';
+      errors.price = t('labProsthesisTypes.errors.priceNegative', 'Price cannot be negative');
     }
     if (isTenantAdmin && !formData.branchId) {
-      errors.branchId = 'Branch selection is required';
+      errors.branchId = t(
+        'labProsthesisTypes.errors.branchRequired',
+        'Branch selection is required',
+      );
     }
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
@@ -401,859 +405,652 @@ export const LabProsthesisPage: React.FC = () => {
   // Stats calculation
   const stats = useMemo(() => {
     const total = types.length;
-    const configuredCount = types.filter((t) => (t.processAssignments?.length || 0) > 0).length;
+    const configuredCount = types.filter((item) => (item.processAssignments?.length || 0) > 0).length;
     return { total, configuredCount };
   }, [types]);
 
+  const branchScopeDisplay = isLabAdmin
+    ? types[0]?.branch?.name || t('labProcessAreas.assignedBranch', 'Assigned Branch')
+    : selectedBranchFilter === 'all'
+    ? t('labProcessAreas.allBranches')
+    : branches.find((b) => b.id === selectedBranchFilter)?.name ||
+      t('labProcessAreas.branchFallback', 'Branch');
+
+  const closeFormModal = () => {
+    if (submitting) return;
+    setShowCreateModal(false);
+    setEditingType(null);
+  };
+
+  const renderWorkflowBadge = (item: ProsthesisTypeRecord) => {
+    if (item.processAssignments.length === 0) {
+      return (
+        <span className="font-body text-body-sm text-light-on-surface-variant italic">
+          {t('labProsthesisTypes.table.noStepsConfigured')}
+        </span>
+      );
+    }
+
+    return (
+      <Tooltip
+        position="top"
+        content={
+          <div className="p-1 min-w-[170px] max-w-[280px] whitespace-normal">
+            <div className="font-label text-[11px] font-bold uppercase tracking-wider text-sky-300 border-b border-white/15 pb-1 mb-1.5">
+              {t('labProsthesisTypes.table.assignedProcesses')} ({item.processAssignments.length})
+            </div>
+            <div className="flex flex-col gap-1">
+              {item.processAssignments.map((assignment, idx) => (
+                <div key={assignment.id} className="flex items-start gap-1.5 text-xs leading-snug">
+                  <span className="text-sky-400 font-bold min-w-[16px]">{idx + 1}.</span>
+                  <span className="text-slate-50">{assignment.process.name}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        }
+      >
+        <span className="cursor-pointer inline-flex">
+          <StageBadge variant="blue" size="sm" mono>
+            <Workflow size={12} className="inline mr-1" />
+            {item.processAssignments.length}{' '}
+            {t(
+              item.processAssignments.length === 1
+                ? 'labProsthesisTypes.table.step'
+                : 'labProsthesisTypes.table.steps',
+            )}
+          </StageBadge>
+        </span>
+      </Tooltip>
+    );
+  };
+
   return (
-    <div>
-      {/* Top Header */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '24px', flexWrap: 'wrap', gap: '16px' }}>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
-            <div
-              style={{
-                width: '38px',
-                height: '38px',
-                borderRadius: '10px',
-                backgroundColor: 'var(--badge-primary-bg)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--primary-600)',
-              }}
-            >
-              <Shapes size={20} />
-            </div>
-            <h1 style={{ fontSize: '24px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
-              {t('labProsthesisTypes.pageTitle')}
-            </h1>
-          </div>
-          <p style={{ fontSize: '14px', color: 'var(--text-muted)', margin: 0 }}>
-            {t('labProsthesisTypes.pageDesc')}
-          </p>
-        </div>
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        title={t('labProsthesisTypes.pageTitle')}
+        subtitle={t('labProsthesisTypes.pageDesc')}
+        leadingIcon={<IconWell icon="category" variant="blue" size="lg" iconSize="lg" />}
+        onRefresh={fetchTypes}
+        refreshing={loading}
+        actions={
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="ui-btn-primary whitespace-nowrap"
+          >
+            <Plus size={16} />
+            <span>{t('labProsthesisTypes.createBtn')}</span>
+          </button>
+        }
+      />
 
-        {/* Action Button */}
-        <button
-          onClick={openCreateModal}
-          className="btn btn-primary"
-          style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 18px', fontWeight: 600 }}
-        >
-          <Plus size={18} />
-          <span>{t('labProsthesisTypes.createBtn')}</span>
-        </button>
-      </div>
-
-      {/* Stats Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', marginBottom: '24px' }}>
-        <div className="card" style={{ padding: '18px 20px', display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div style={{ width: '44px', height: '44px', borderRadius: '12px', backgroundColor: 'var(--badge-info-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--blue-500)' }}>
-            <Shapes size={22} />
-          </div>
-          <div>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              {t('labProsthesisTypes.stats.totalTypes')}
-            </div>
-            <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-heading)' }}>
-              {stats.total}
-            </div>
-          </div>
-        </div>
-
-        <div className="card" style={{ padding: '18px 20px', display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div style={{ width: '44px', height: '44px', borderRadius: '12px', backgroundColor: 'var(--badge-success-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--emerald-500)' }}>
-            <Workflow size={22} />
-          </div>
-          <div>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              {t('labProsthesisTypes.stats.configuredRecipes')}
-            </div>
-            <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-heading)' }}>
+      {/* KPI Strip */}
+      <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <KpiStatCard
+          label={t('labProsthesisTypes.stats.totalTypes')}
+          value={stats.total}
+          icon="category"
+          variant="blue"
+        />
+        <KpiStatCard
+          label={t('labProsthesisTypes.stats.configuredRecipes')}
+          value={
+            <>
               {stats.configuredCount}{' '}
-              <span style={{ fontSize: '14px', fontWeight: 500, color: 'var(--text-muted)' }}>
+              <span className="font-body text-body-md font-medium text-light-on-surface-variant">
                 / {stats.total}
               </span>
-            </div>
-          </div>
-        </div>
-
-        <div className="card" style={{ padding: '18px 20px', display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div style={{ width: '44px', height: '44px', borderRadius: '12px', backgroundColor: 'var(--badge-warning-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--amber-500)' }}>
-            <Building2 size={22} />
-          </div>
-          <div>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              {t('labProsthesisTypes.stats.branchScope')}
-            </div>
-            <div style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-heading)' }}>
-              {isLabAdmin ? (types[0]?.branch?.name || 'Assigned Branch') : (selectedBranchFilter === 'all' ? t('labProcessAreas.allBranches') : branches.find((b) => b.id === selectedBranchFilter)?.name || 'Branch')}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Filter and Search Bar */}
-      <div className="card" style={{ padding: '16px 20px', marginBottom: '20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap' }}>
-        <form onSubmit={handleSearchSubmit} className="filter-search-fluid" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <div style={{ position: 'relative', width: '100%' }}>
-            <Search size={17} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-            <input
-              type="text"
-              className="input"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t('labProsthesisTypes.searchPlaceholder')}
-              style={{ paddingLeft: '38px', width: '100%' }}
-            />
-          </div>
-        </form>
-
-        {isTenantAdmin && branches.length > 0 && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-              {t('labProsthesisTypes.filterBranch')}:
+            </>
+          }
+          icon="account_tree"
+          variant="emerald"
+        />
+        <KpiStatCard
+          label={t('labProsthesisTypes.stats.branchScope')}
+          value={
+            <span className="font-headline text-headline-sm sm:text-headline-md leading-tight break-words">
+              {branchScopeDisplay}
             </span>
-            <div className="filter-select-fluid">
-              <SearchableSelect
-                options={branchOptions}
-                value={selectedBranchFilter}
-                onChange={(val) => {
-                  setSelectedBranchFilter(val);
-                  setCurrentPage(1);
-                }}
-              />
-            </div>
-          </div>
-        )}
-      </div>
+          }
+          icon="domain"
+          variant="amber"
+        />
+      </section>
 
-      {/* Data Table */}
-      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-        <div className="table-responsive">
-          <table className="table" style={{ width: '100%', minWidth: '820px', borderCollapse: 'collapse', textAlign: 'left', tableLayout: 'auto' }}>
-            <thead>
-              <tr style={{ backgroundColor: 'var(--table-th-bg)', borderBottom: '1px solid var(--border-color)' }}>
-                <th style={{ padding: '10px 12px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  {t('labProsthesisTypes.table.name')}
-                </th>
-                <th style={{ padding: '10px 12px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  {t('labProsthesisTypes.table.price')}
-                </th>
-                <th style={{ padding: '10px 12px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  {t('labProsthesisTypes.table.workflowSequence')}
-                </th>
-                {isTenantAdmin && (
-                  <th style={{ padding: '10px 12px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                    {t('labProsthesisTypes.table.branch')}
-                  </th>
-                )}
-                <th style={{ padding: '10px 12px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  {t('labProsthesisTypes.table.created')}
-                </th>
-                <th style={{ padding: '10px 12px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', textAlign: 'right' }}>
-                  {t('labProsthesisTypes.table.actions')}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={isTenantAdmin ? 6 : 5} style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                    {t('common.loading')}
-                  </td>
-                </tr>
-              ) : paginatedTypes.length === 0 ? (
-                <tr>
-                  <td colSpan={isTenantAdmin ? 6 : 5} style={{ padding: '50px 20px', textAlign: 'center' }}>
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
-                      <Shapes size={36} style={{ color: 'var(--text-muted)', opacity: 0.6 }} />
-                      <div style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                        {t('labProsthesisTypes.table.noTypesTitle')}
-                      </div>
-                      <p style={{ fontSize: '13px', color: 'var(--text-muted)', maxWidth: '400px', margin: 0 }}>
-                        {t('labProsthesisTypes.table.noTypesDesc')}
-                      </p>
-                      <button onClick={openCreateModal} className="btn btn-primary" style={{ marginTop: '10px' }}>
-                        {t('labProsthesisTypes.table.createFirstBtn')}
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                paginatedTypes.map((item) => (
-                  <tr key={item.id} style={{ borderBottom: '1px solid var(--border-color)', transition: 'background-color 0.15s ease' }}>
-                    <td style={{ padding: '10px 12px' }}>
-                      <div>
-                        <div style={{ fontWeight: 600, color: 'var(--text-heading)', fontSize: '13.5px' }}>
-                          {item.name}
-                        </div>
-                        {item.description && (
-                          <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                            {item.description}
-                          </div>
-                        )}
-                      </div>
-                    </td>
-                    <td style={{ padding: '10px 12px', fontSize: '13.5px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                      {formatCurrency(Number(item.price))}
-                    </td>
-                    <td style={{ padding: '10px 12px' }}>
-                      {item.processAssignments.length === 0 ? (
-                        <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontStyle: 'italic' }}>
-                          {t('labProsthesisTypes.table.noStepsConfigured')}
-                        </span>
-                      ) : (
-                        <Tooltip
-                          position="top"
-                          content={
-                            <div style={{ padding: '4px 2px', minWidth: '170px', maxWidth: '280px', whiteSpace: 'normal' }}>
-                              <div
-                                style={{
-                                  fontWeight: 700,
-                                  fontSize: '11px',
-                                  textTransform: 'uppercase',
-                                  letterSpacing: '0.04em',
-                                  color: '#93c5fd',
-                                  borderBottom: '1px solid rgba(255,255,255,0.15)',
-                                  paddingBottom: '4px',
-                                  marginBottom: '6px',
-                                }}
-                              >
-                                {t('labProsthesisTypes.table.assignedProcesses')} ({item.processAssignments.length})
-                              </div>
-                              <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                                {item.processAssignments.map((assignment, idx) => (
-                                  <div
-                                    key={assignment.id}
-                                    style={{
-                                      display: 'flex',
-                                      alignItems: 'flex-start',
-                                      gap: '6px',
-                                      fontSize: '12px',
-                                      lineHeight: 1.3,
-                                    }}
-                                  >
-                                    <span style={{ color: '#38bdf8', fontWeight: 700, fontSize: '11px', minWidth: '16px' }}>
-                                      {idx + 1}.
-                                    </span>
-                                    <span style={{ color: '#f8fafc' }}>
-                                      {assignment.process.name}
-                                    </span>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          }
-                        >
-                          <span
-                            className="badge"
-                            style={{
-                              cursor: 'pointer',
-                              padding: '4px 10px',
-                              borderRadius: '8px',
-                              fontSize: '12px',
-                              fontWeight: 600,
-                              backgroundColor: 'var(--badge-info-bg)',
-                              color: 'var(--blue-500)',
-                              border: '1px solid var(--border-color)',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '6px',
-                            }}
-                          >
-                            <Workflow size={13} />
-                            <span>
-                              {item.processAssignments.length}{' '}
-                              {t(item.processAssignments.length === 1 ? 'labProsthesisTypes.table.step' : 'labProsthesisTypes.table.steps')}
-                            </span>
-                          </span>
-                        </Tooltip>
-                      )}
-                    </td>
-                    {isTenantAdmin && (
-                      <td style={{ padding: '10px 12px', fontSize: '13px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-main)' }}>
-                          <Building2 size={14} style={{ color: 'var(--text-muted)' }} />
-                          <span>{item.branch?.name || '—'}</span>
-                        </div>
-                      </td>
-                    )}
-                    <td style={{ padding: '10px 12px', fontSize: '13px', color: 'var(--text-muted)' }}>
-                      {formatDate(item.createdAt)}
-                    </td>
-                    <td style={{ padding: '10px 12px', textAlign: 'right' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px' }}>
-                        {/* Edit Button: Lab Admin & Tenant Admin */}
-                        <Tooltip content={t('labProsthesisTypes.table.editTooltip')}>
-                          <button
-                            onClick={() => openEditModal(item)}
-                            className="btn-icon"
-                            style={{
-                              width: '32px',
-                              height: '32px',
-                              borderRadius: '8px',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              border: '1px solid var(--border-color)',
-                              backgroundColor: 'var(--bg-card)',
-                              color: 'var(--text-main)',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            <Edit2 size={14} />
-                          </button>
-                        </Tooltip>
-
-                        {/* Reorder Button */}
-                        {item.processAssignments.length > 1 && (
-                          <Tooltip content={t('labProsthesisTypes.table.reorderTooltip')}>
-                            <button
-                              onClick={() => openReorderModal(item)}
-                              className="btn-icon"
-                              style={{
-                                width: '32px',
-                                height: '32px',
-                                borderRadius: '8px',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                border: '1px solid var(--border-color)',
-                                backgroundColor: 'var(--badge-info-bg)',
-                                color: 'var(--blue-500)',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <ListOrdered size={14} />
-                            </button>
-                          </Tooltip>
-                        )}
-
-                        {/* Delete Button: Tenant Admin ONLY */}
-                        {isTenantAdmin && (
-                          <Tooltip content={t('labProsthesisTypes.table.deleteTooltip')}>
-                            <button
-                              onClick={() => setDeletingType(item)}
-                              className="btn-icon"
-                              style={{
-                                width: '32px',
-                                height: '32px',
-                                borderRadius: '8px',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                border: '1px solid var(--badge-danger-border, #fecdd3)',
-                                backgroundColor: 'var(--badge-danger-bg)',
-                                color: 'var(--badge-danger-text)',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </Tooltip>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Pagination */}
-        {filteredTypes.length > 0 && (
-          <Pagination
-            currentPage={currentPage}
-            totalPages={totalPages}
-            pageSize={pageSize}
-            totalItems={filteredTypes.length}
-            onPageChange={setCurrentPage}
-            onPageSizeChange={(size) => {
-              setPageSize(size);
-              setCurrentPage(1);
-            }}
-          />
-        )}
-      </div>
-
-      {/* Create / Edit Modal with Recipe Builder */}
-      {(showCreateModal || editingType) && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.55)',
-            backdropFilter: 'blur(2px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000,
-            padding: '20px',
-          }}
-        >
-          <div
-            className="card"
-            style={{
-              width: '100%',
-              maxWidth: '640px',
-              maxHeight: '90vh',
-              padding: 0,
-              display: 'flex',
-              flexDirection: 'column',
-              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.25)',
-            }}
-          >
-            {/* Modal Header */}
-            <div
-              style={{
-                padding: '20px 24px',
-                borderBottom: '1px solid var(--border-color)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-              }}
-            >
-              <div>
-                <h2 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-heading)', margin: 0 }}>
-                  {editingType
-                    ? t('labProsthesisTypes.modal.editTitle')
-                    : t('labProsthesisTypes.modal.createTitle')}
-                </h2>
-                <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
-                  {editingType
-                    ? t('labProsthesisTypes.modal.editSubtitle')
-                    : t('labProsthesisTypes.modal.createSubtitle')}
-                </p>
+      {/* Filter Toolbar */}
+      <TableFilterBar
+        searchValue={search}
+        onSearchChange={(val) => {
+          setSearch(val);
+          setCurrentPage(1);
+        }}
+        searchPlaceholder={t('labProsthesisTypes.searchPlaceholder')}
+        dropdownFilters={
+          isTenantAdmin && branches.length > 0 ? (
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
+              <span className="font-label text-label-md text-light-on-surface-variant whitespace-nowrap">
+                {t('labProsthesisTypes.filterBranch')}:
+              </span>
+              <div className="w-full sm:w-64">
+                <SearchableSelect
+                  options={branchOptions}
+                  value={selectedBranchFilter}
+                  onChange={(val) => {
+                    setSelectedBranchFilter(val);
+                    setCurrentPage(1);
+                  }}
+                />
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowCreateModal(false);
-                  setEditingType(null);
-                }}
-                style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px' }}
-              >
-                <X size={20} />
-              </button>
             </div>
+          ) : undefined
+        }
+      />
 
-            {/* Scrollable Form Body */}
-            <form
-              onSubmit={editingType ? handleEditSubmit : handleCreateSubmit}
-              style={{ padding: '24px', overflowY: 'auto', flex: 1 }}
-            >
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-                {/* Name */}
-                <div>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)', marginBottom: '6px' }}>
-                    {t('labProsthesisTypes.modal.name')} *
-                  </label>
-                  <input
-                    type="text"
-                    className="input"
-                    value={formData.name}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    placeholder={t('labProsthesisTypes.modal.namePlaceholder')}
-                    style={{ width: '100%', borderColor: formErrors.name ? 'var(--badge-danger-text)' : undefined }}
-                  />
-                  {formErrors.name && (
-                    <span style={{ fontSize: '12px', color: 'var(--badge-danger-text)', marginTop: '4px', display: 'block' }}>
-                      {formErrors.name}
-                    </span>
-                  )}
+      {/* Responsive Table + Mobile Cards + Rule-11 Pagination */}
+      <DataTableShell
+        loading={loading}
+        isEmpty={paginatedTypes.length === 0}
+        emptyState={{
+          icon: 'category',
+          title: t('labProsthesisTypes.table.noTypesTitle'),
+          description: t('labProsthesisTypes.table.noTypesDesc'),
+          action: (
+            <button type="button" onClick={openCreateModal} className="ui-btn-primary">
+              <Plus size={16} />
+              <span>{t('labProsthesisTypes.table.createFirstBtn')}</span>
+            </button>
+          ),
+        }}
+        pagination={{
+          currentPage,
+          totalPages,
+          pageSize,
+          pageSizeOptions: [10, 25, 50, 100],
+          totalItems: filteredTypes.length,
+          onPageChange: setCurrentPage,
+          onPageSizeChange: (size) => {
+            setPageSize(size);
+            setCurrentPage(1);
+          },
+        }}
+        mobileCards={
+          <div className="divide-y divide-hairline-border">
+            {paginatedTypes.map((item) => (
+              <div key={item.id} className="p-4 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="font-body text-body-md font-semibold text-light-on-surface break-words">
+                      {item.name}
+                    </div>
+                    {item.description && (
+                      <div className="font-body text-body-sm text-light-on-surface-variant mt-0.5 line-clamp-2">
+                        {item.description}
+                      </div>
+                    )}
+                  </div>
+                  <span className="font-display text-body-md font-bold text-light-on-surface tabular-nums shrink-0">
+                    {formatCurrency(Number(item.price))}
+                  </span>
                 </div>
 
-                {/* Price */}
-                <div>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)', marginBottom: '6px' }}>
-                    {t('labProsthesisTypes.modal.price')}
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    className="input"
-                    value={formData.price}
-                    onChange={(e) => setFormData({ ...formData, price: parseFloat(e.target.value) || 0 })}
-                    placeholder={t('labProsthesisTypes.modal.pricePlaceholder')}
-                    style={{ width: '100%' }}
-                  />
-                </div>
+                <div>{renderWorkflowBadge(item)}</div>
 
-                {/* Description */}
-                <div>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)', marginBottom: '6px' }}>
-                    {t('labProsthesisTypes.modal.description')}
-                  </label>
-                  <textarea
-                    className="input"
-                    rows={2}
-                    value={formData.description}
-                    onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                    placeholder={t('labProsthesisTypes.modal.descriptionPlaceholder')}
-                    style={{ width: '100%', resize: 'vertical' }}
-                  />
-                </div>
-
-                {/* Branch Selection (Tenant Admin) */}
-                {isTenantAdmin && (
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)', marginBottom: '6px' }}>
-                      {t('labProsthesisTypes.modal.branch')} *
-                    </label>
-                    <SearchableSelect
-                      options={modalBranchOptions}
-                      value={formData.branchId}
-                      onChange={(val) => setFormData({ ...formData, branchId: val })}
-                      placeholder={t('labProsthesisTypes.modal.branchPlaceholder')}
-                    />
-                    {formErrors.branchId && (
-                      <span style={{ fontSize: '12px', color: 'var(--badge-danger-text)', marginTop: '4px', display: 'block' }}>
-                        {formErrors.branchId}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-hairline-border">
+                  <div className="flex flex-wrap items-center gap-3 font-body text-body-sm text-light-on-surface-variant">
+                    {isTenantAdmin && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <Building2 size={13} />
+                        <span>{item.branch?.name || '—'}</span>
                       </span>
                     )}
+                    <span className="tabular-nums">{formatDate(item.createdAt)}</span>
                   </div>
-                )}
-
-                {/* ─── Workflow Recipe Builder Section ─── */}
-                <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '18px', marginTop: '6px' }}>
-                  <div style={{ marginBottom: '14px' }}>
-                    <div style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                      {t('labProsthesisTypes.modal.workflowRecipeTitle')}
-                    </div>
-                    <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                      {t('labProsthesisTypes.modal.workflowRecipeSubtitle')}
-                    </div>
-                  </div>
-
-                  {/* Add Step Picker Row */}
-                  <div style={{ display: 'flex', gap: '10px', marginBottom: '16px' }}>
-                    <div style={{ flex: 1 }}>
-                      <SearchableSelect
-                        options={processSelectOptions}
-                        value={selectedProcessToAdd}
-                        onChange={(val) => setSelectedProcessToAdd(val)}
-                        placeholder={t('labProsthesisTypes.modal.selectProcessPlaceholder')}
+                  <div className="flex items-center gap-2">
+                    <ActionWellButton
+                      icon={<Edit2 size={15} />}
+                      variant="slate"
+                      label={t('labProsthesisTypes.table.editTooltip')}
+                      onClick={() => openEditModal(item)}
+                    />
+                    {item.processAssignments.length > 1 && (
+                      <ActionWellButton
+                        icon={<ListOrdered size={15} />}
+                        variant="blue"
+                        label={t('labProsthesisTypes.table.reorderTooltip')}
+                        onClick={() => openReorderModal(item)}
                       />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleAddStep}
-                      disabled={!selectedProcessToAdd}
-                      className="btn btn-primary"
-                      style={{ whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: '6px' }}
-                    >
-                      <Plus size={16} />
-                      {t('labProsthesisTypes.modal.addStepBtn')}
-                    </button>
+                    )}
+                    {isTenantAdmin && (
+                      <ActionWellButton
+                        icon={<Trash2 size={15} />}
+                        variant="rose"
+                        label={t('labProsthesisTypes.table.deleteTooltip')}
+                        onClick={() => setDeletingType(item)}
+                      />
+                    )}
                   </div>
-
-                  {/* Step List */}
-                  {formData.processIds.length === 0 ? (
-                    <div
-                      style={{
-                        padding: '24px',
-                        textAlign: 'center',
-                        borderRadius: '8px',
-                        backgroundColor: 'var(--bg-surface-muted)',
-                        color: 'var(--text-muted)',
-                        fontSize: '13px',
-                      }}
-                    >
-                      {t('labProsthesisTypes.modal.noStepsAdded')}
-                    </div>
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                      {formData.processIds.map((procId, idx) => {
-                        const proc = getProcessById(procId);
-                        return (
-                          <div
-                            key={`${procId}-${idx}`}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              padding: '10px 14px',
-                              borderRadius: '8px',
-                              backgroundColor: 'var(--bg-card)',
-                              border: '1px solid var(--border-color)',
-                            }}
-                          >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                              <span
-                                style={{
-                                  width: '24px',
-                                  height: '24px',
-                                  borderRadius: '6px',
-                                  backgroundColor: 'var(--badge-primary-bg)',
-                                  color: 'var(--primary-600)',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  fontSize: '12px',
-                                  fontWeight: 800,
-                                }}
-                              >
-                                {idx + 1}
-                              </span>
-                              <div>
-                                <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)' }}>
-                                  {proc?.name || procId}
-                                </span>
-                                {proc?.processArea && (
-                                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', marginLeft: '8px' }}>
-                                    • {proc.processArea.name}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                              <button
-                                type="button"
-                                onClick={() => handleMoveStepUp(idx)}
-                                disabled={idx === 0}
-                                className="btn-icon"
-                                style={{
-                                  padding: '4px',
-                                  opacity: idx === 0 ? 0.3 : 1,
-                                  cursor: idx === 0 ? 'default' : 'pointer',
-                                }}
-                              >
-                                <ArrowUp size={15} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleMoveStepDown(idx)}
-                                disabled={idx === formData.processIds.length - 1}
-                                className="btn-icon"
-                                style={{
-                                  padding: '4px',
-                                  opacity: idx === formData.processIds.length - 1 ? 0.3 : 1,
-                                  cursor: idx === formData.processIds.length - 1 ? 'default' : 'pointer',
-                                }}
-                              >
-                                <ArrowDown size={15} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveStep(idx)}
-                                className="btn-icon"
-                                style={{
-                                  padding: '4px',
-                                  color: 'var(--rose-600, #e11d48)',
-                                  cursor: 'pointer',
-                                  marginLeft: '6px',
-                                }}
-                              >
-                                <X size={16} />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
                 </div>
               </div>
-
-              {/* Modal Actions */}
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'flex-end',
-                  gap: '12px',
-                  marginTop: '28px',
-                  paddingTop: '16px',
-                  borderTop: '1px solid var(--border-color)',
-                }}
-              >
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => {
-                    setShowCreateModal(false);
-                    setEditingType(null);
-                  }}
-                  disabled={submitting}
-                >
-                  {t('common.cancel')}
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={submitting}
-                  style={{ minWidth: '130px' }}
-                >
-                  {submitting
-                    ? t('labProsthesisTypes.modal.submitting')
-                    : editingType
-                    ? t('labProsthesisTypes.modal.submitEdit')
-                    : t('labProsthesisTypes.modal.submitCreate')}
-                </button>
-              </div>
-            </form>
+            ))}
           </div>
-        </div>
-      )}
+        }
+      >
+        <table className="w-full min-w-[820px] border-collapse text-left">
+          <thead>
+            <tr className="bg-slate-well border-b border-hairline-border">
+              <th className="px-4 py-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                {t('labProsthesisTypes.table.name')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                {t('labProsthesisTypes.table.price')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                {t('labProsthesisTypes.table.workflowSequence')}
+              </th>
+              {isTenantAdmin && (
+                <th className="px-4 py-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                  {t('labProsthesisTypes.table.branch')}
+                </th>
+              )}
+              <th className="px-4 py-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                {t('labProsthesisTypes.table.created')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-right">
+                {t('labProsthesisTypes.table.actions')}
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-hairline-border">
+            {paginatedTypes.map((item) => (
+              <tr key={item.id} className="hover:bg-slate-well/40 transition-colors">
+                <td className="px-4 py-3">
+                  <div className="font-body text-body-md font-semibold text-light-on-surface">
+                    {item.name}
+                  </div>
+                  {item.description && (
+                    <div className="font-body text-body-sm text-light-on-surface-variant mt-0.5 max-w-[300px] truncate">
+                      {item.description}
+                    </div>
+                  )}
+                </td>
+                <td className="px-4 py-3 font-display text-body-md font-bold text-light-on-surface tabular-nums">
+                  {formatCurrency(Number(item.price))}
+                </td>
+                <td className="px-4 py-3">{renderWorkflowBadge(item)}</td>
+                {isTenantAdmin && (
+                  <td className="px-4 py-3 font-body text-body-sm text-light-on-surface">
+                    <div className="inline-flex items-center gap-1.5">
+                      <Building2 size={14} className="text-light-on-surface-variant shrink-0" />
+                      <span>{item.branch?.name || '—'}</span>
+                    </div>
+                  </td>
+                )}
+                <td className="px-4 py-3 font-body text-body-sm text-light-on-surface-variant tabular-nums">
+                  {formatDate(item.createdAt)}
+                </td>
+                <td className="px-4 py-3 text-right">
+                  <div className="inline-flex items-center justify-end gap-1.5">
+                    <ActionWellButton
+                      icon={<Edit2 size={14} />}
+                      variant="slate"
+                      label={t('labProsthesisTypes.table.editTooltip')}
+                      onClick={() => openEditModal(item)}
+                    />
+                    {item.processAssignments.length > 1 && (
+                      <ActionWellButton
+                        icon={<ListOrdered size={14} />}
+                        variant="blue"
+                        label={t('labProsthesisTypes.table.reorderTooltip')}
+                        onClick={() => openReorderModal(item)}
+                      />
+                    )}
+                    {isTenantAdmin && (
+                      <ActionWellButton
+                        icon={<Trash2 size={14} />}
+                        variant="rose"
+                        label={t('labProsthesisTypes.table.deleteTooltip')}
+                        onClick={() => setDeletingType(item)}
+                      />
+                    )}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </DataTableShell>
 
-      {/* Dedicated Reorder Modal */}
-      {reorderingType && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.55)',
-            backdropFilter: 'blur(2px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000,
-            padding: '20px',
-          }}
-        >
-          <div
-            className="card"
-            style={{
-              width: '100%',
-              maxWidth: '520px',
-              padding: 0,
-              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.25)',
-              overflow: 'hidden',
-            }}
-          >
-            <div
-              style={{
-                padding: '20px 24px',
-                borderBottom: '1px solid var(--border-color)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-              }}
+      {/* Create / Edit Modal with Recipe Builder */}
+      <ModalShell
+        isOpen={Boolean(showCreateModal || editingType)}
+        onClose={closeFormModal}
+        disableClose={submitting}
+        size="lg"
+        icon={<Shapes size={18} />}
+        iconVariant="blue"
+        title={
+          editingType
+            ? t('labProsthesisTypes.modal.editTitle')
+            : t('labProsthesisTypes.modal.createTitle')
+        }
+        subtitle={
+          editingType
+            ? t('labProsthesisTypes.modal.editSubtitle')
+            : t('labProsthesisTypes.modal.createSubtitle')
+        }
+        footer={
+          <>
+            <button
+              type="button"
+              className="ui-btn-secondary"
+              onClick={closeFormModal}
+              disabled={submitting}
             >
-              <div>
-                <h3 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-heading)', margin: 0 }}>
-                  {t('labProsthesisTypes.reorderModal.title')}
-                </h3>
-                <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
-                  {t('labProsthesisTypes.reorderModal.subtitle', { name: reorderingType.name })}
-                </p>
+              {t('common.cancel')}
+            </button>
+            <button
+              type="submit"
+              form="prosthesis-type-form"
+              className="ui-btn-primary min-w-[130px]"
+              disabled={submitting}
+            >
+              {submitting
+                ? t('labProsthesisTypes.modal.submitting')
+                : editingType
+                ? t('labProsthesisTypes.modal.submitEdit')
+                : t('labProsthesisTypes.modal.submitCreate')}
+            </button>
+          </>
+        }
+      >
+        <form
+          id="prosthesis-type-form"
+          onSubmit={editingType ? handleEditSubmit : handleCreateSubmit}
+          className="space-y-4"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {/* Name */}
+            <div>
+              <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                {t('labProsthesisTypes.modal.name')} *
+              </label>
+              <input
+                type="text"
+                className={`ui-input ${formErrors.name ? 'border-light-error' : ''}`}
+                value={formData.name}
+                onChange={(e) => {
+                  setFormData({ ...formData, name: e.target.value });
+                  if (formErrors.name) setFormErrors({ ...formErrors, name: '' });
+                }}
+                placeholder={t('labProsthesisTypes.modal.namePlaceholder')}
+              />
+              {formErrors.name && (
+                <span className="block font-body text-body-sm text-stage-rose-text mt-1">
+                  {formErrors.name}
+                </span>
+              )}
+            </div>
+
+            {/* Price */}
+            <div>
+              <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                {t('labProsthesisTypes.modal.price')}
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                className={`ui-input tabular-nums ${formErrors.price ? 'border-light-error' : ''}`}
+                value={formData.price}
+                onChange={(e) =>
+                  setFormData({ ...formData, price: parseFloat(e.target.value) || 0 })
+                }
+                placeholder={t('labProsthesisTypes.modal.pricePlaceholder')}
+              />
+              {formErrors.price && (
+                <span className="block font-body text-body-sm text-stage-rose-text mt-1">
+                  {formErrors.price}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Description */}
+          <div>
+            <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+              {t('labProsthesisTypes.modal.description')}
+            </label>
+            <textarea
+              className="ui-textarea resize-y"
+              rows={2}
+              value={formData.description}
+              onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+              placeholder={t('labProsthesisTypes.modal.descriptionPlaceholder')}
+            />
+          </div>
+
+          {/* Branch Selection (Tenant Admin) */}
+          {isTenantAdmin && (
+            <div>
+              <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                {t('labProsthesisTypes.modal.branch')} *
+              </label>
+              <SearchableSelect
+                options={modalBranchOptions}
+                value={formData.branchId}
+                onChange={(val) => {
+                  setFormData({ ...formData, branchId: val });
+                  if (formErrors.branchId) setFormErrors({ ...formErrors, branchId: '' });
+                }}
+                placeholder={t('labProsthesisTypes.modal.branchPlaceholder')}
+              />
+              {formErrors.branchId && (
+                <span className="block font-body text-body-sm text-stage-rose-text mt-1">
+                  {formErrors.branchId}
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Workflow Recipe Builder Section */}
+          <div className="border-t border-hairline-border pt-4 space-y-3">
+            <div>
+              <h3 className="font-headline text-headline-sm text-light-on-surface">
+                {t('labProsthesisTypes.modal.workflowRecipeTitle')}
+              </h3>
+              <p className="font-body text-body-sm text-light-on-surface-variant">
+                {t('labProsthesisTypes.modal.workflowRecipeSubtitle')}
+              </p>
+            </div>
+
+            {/* Add Step Picker Row */}
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <div className="flex-1 min-w-0">
+                <SearchableSelect
+                  options={processSelectOptions}
+                  value={selectedProcessToAdd}
+                  onChange={(val) => setSelectedProcessToAdd(val)}
+                  placeholder={t('labProsthesisTypes.modal.selectProcessPlaceholder')}
+                />
               </div>
               <button
                 type="button"
-                onClick={() => setReorderingType(null)}
-                style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px' }}
+                onClick={handleAddStep}
+                disabled={!selectedProcessToAdd}
+                className="ui-btn-primary whitespace-nowrap shrink-0"
               >
-                <X size={20} />
+                <Plus size={16} />
+                <span>{t('labProsthesisTypes.modal.addStepBtn')}</span>
               </button>
             </div>
 
-            <div style={{ padding: '24px' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '24px' }}>
-                {reorderStepIds.map((procId, idx) => {
-                  const proc = getProcessById(procId) || reorderingType.processAssignments.find((a) => a.process.id === procId)?.process;
+            {/* Step List */}
+            {formData.processIds.length === 0 ? (
+              <EmptyState
+                icon="account_tree"
+                title={t('labProsthesisTypes.modal.noStepsAdded')}
+                className="py-6"
+              />
+            ) : (
+              <div className="space-y-2">
+                {formData.processIds.map((procId, idx) => {
+                  const proc = getProcessById(procId);
                   return (
                     <div
-                      key={`reorder-${procId}-${idx}`}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        padding: '12px 14px',
-                        borderRadius: '8px',
-                        backgroundColor: 'var(--bg-card)',
-                        border: '1px solid var(--border-color)',
-                      }}
+                      key={`${procId}-${idx}`}
+                      className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-md bg-light-surface border border-hairline-border"
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                        <span
-                          style={{
-                            width: '26px',
-                            height: '26px',
-                            borderRadius: '6px',
-                            backgroundColor: 'var(--badge-primary-bg)',
-                            color: 'var(--primary-600)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            fontSize: '13px',
-                            fontWeight: 800,
-                          }}
-                        >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-6 h-6 rounded-sm bg-stage-blue-bg text-stage-blue-text flex items-center justify-center font-label text-label-sm font-bold shrink-0">
                           {idx + 1}
                         </span>
-                        <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-heading)' }}>
-                          {proc?.name || procId}
-                        </span>
+                        <div className="min-w-0">
+                          <span className="font-body text-body-sm font-semibold text-light-on-surface break-words">
+                            {proc?.name || procId}
+                          </span>
+                          {proc?.processArea && (
+                            <span className="font-body text-body-sm text-light-on-surface-variant ml-2">
+                              • {proc.processArea.name}
+                            </span>
+                          )}
+                        </div>
                       </div>
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                      <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
-                          onClick={() => {
-                            if (idx === 0) return;
-                            const copy = [...reorderStepIds];
-                            const temp = copy[idx - 1];
-                            copy[idx - 1] = copy[idx];
-                            copy[idx] = temp;
-                            setReorderStepIds(copy);
-                          }}
+                          onClick={() => handleMoveStepUp(idx)}
                           disabled={idx === 0}
-                          className="btn-icon"
-                          style={{ padding: '5px', opacity: idx === 0 ? 0.3 : 1, cursor: idx === 0 ? 'default' : 'pointer' }}
+                          aria-label={t('common.moveUp', 'Move up')}
+                          className="w-9 h-9 rounded-md inline-flex items-center justify-center border border-hairline-border text-light-on-surface-variant hover:bg-slate-well disabled:opacity-30 disabled:cursor-not-allowed"
                         >
-                          <ArrowUp size={16} />
+                          <ArrowUp size={15} />
                         </button>
                         <button
                           type="button"
-                          onClick={() => {
-                            if (idx >= reorderStepIds.length - 1) return;
-                            const copy = [...reorderStepIds];
-                            const temp = copy[idx + 1];
-                            copy[idx + 1] = copy[idx];
-                            copy[idx] = temp;
-                            setReorderStepIds(copy);
-                          }}
-                          disabled={idx === reorderStepIds.length - 1}
-                          className="btn-icon"
-                          style={{ padding: '5px', opacity: idx === reorderStepIds.length - 1 ? 0.3 : 1, cursor: idx === reorderStepIds.length - 1 ? 'default' : 'pointer' }}
+                          onClick={() => handleMoveStepDown(idx)}
+                          disabled={idx === formData.processIds.length - 1}
+                          aria-label={t('common.moveDown', 'Move down')}
+                          className="w-9 h-9 rounded-md inline-flex items-center justify-center border border-hairline-border text-light-on-surface-variant hover:bg-slate-well disabled:opacity-30 disabled:cursor-not-allowed"
                         >
-                          <ArrowDown size={16} />
+                          <ArrowDown size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveStep(idx)}
+                          aria-label={t('common.remove', 'Remove')}
+                          className="w-9 h-9 rounded-md inline-flex items-center justify-center border border-stage-rose-border bg-stage-rose-bg text-stage-rose-text hover:opacity-85 ml-1"
+                        >
+                          <X size={15} />
                         </button>
                       </div>
                     </div>
                   );
                 })}
               </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '12px' }}>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => setReorderingType(null)}
-                  disabled={submitting}
-                >
-                  {t('common.cancel')}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleReorderSubmit}
-                  disabled={submitting}
-                  className="btn btn-primary"
-                  style={{ minWidth: '140px' }}
-                >
-                  {submitting
-                    ? t('labProsthesisTypes.reorderModal.reorderingBtn')
-                    : t('labProsthesisTypes.reorderModal.saveReorderBtn')}
-                </button>
-              </div>
-            </div>
+            )}
           </div>
-        </div>
-      )}
+        </form>
+      </ModalShell>
+
+      {/* Dedicated Reorder Modal */}
+      <ModalShell
+        isOpen={Boolean(reorderingType)}
+        onClose={() => !submitting && setReorderingType(null)}
+        disableClose={submitting}
+        size="md"
+        icon={<ListOrdered size={18} />}
+        iconVariant="blue"
+        title={t('labProsthesisTypes.reorderModal.title')}
+        subtitle={
+          reorderingType
+            ? t('labProsthesisTypes.reorderModal.subtitle', { name: reorderingType.name })
+            : undefined
+        }
+        footer={
+          <>
+            <button
+              type="button"
+              className="ui-btn-secondary"
+              onClick={() => setReorderingType(null)}
+              disabled={submitting}
+            >
+              {t('common.cancel')}
+            </button>
+            <button
+              type="button"
+              onClick={handleReorderSubmit}
+              disabled={submitting}
+              className="ui-btn-primary min-w-[140px]"
+            >
+              {submitting
+                ? t('labProsthesisTypes.reorderModal.reorderingBtn')
+                : t('labProsthesisTypes.reorderModal.saveReorderBtn')}
+            </button>
+          </>
+        }
+      >
+        {reorderingType && (
+          <div className="space-y-2">
+            {reorderStepIds.map((procId, idx) => {
+              const proc =
+                getProcessById(procId) ||
+                reorderingType.processAssignments.find((a) => a.process.id === procId)?.process;
+              return (
+                <div
+                  key={`reorder-${procId}-${idx}`}
+                  className="flex items-center justify-between gap-3 px-3.5 py-3 rounded-md bg-light-surface border border-hairline-border"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-7 h-7 rounded-sm bg-stage-blue-bg text-stage-blue-text flex items-center justify-center font-label text-label-md font-bold shrink-0">
+                      {idx + 1}
+                    </span>
+                    <span className="font-body text-body-md font-semibold text-light-on-surface break-words">
+                      {proc?.name || procId}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (idx === 0) return;
+                        const copy = [...reorderStepIds];
+                        const temp = copy[idx - 1];
+                        copy[idx - 1] = copy[idx];
+                        copy[idx] = temp;
+                        setReorderStepIds(copy);
+                      }}
+                      disabled={idx === 0}
+                      aria-label={t('common.moveUp', 'Move up')}
+                      className="w-9 h-9 rounded-md inline-flex items-center justify-center border border-hairline-border text-light-on-surface-variant hover:bg-slate-well disabled:opacity-30 disabled:cursor-not-allowed"
+                    >
+                      <ArrowUp size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (idx >= reorderStepIds.length - 1) return;
+                        const copy = [...reorderStepIds];
+                        const temp = copy[idx + 1];
+                        copy[idx + 1] = copy[idx];
+                        copy[idx] = temp;
+                        setReorderStepIds(copy);
+                      }}
+                      disabled={idx === reorderStepIds.length - 1}
+                      aria-label={t('common.moveDown', 'Move down')}
+                      className="w-9 h-9 rounded-md inline-flex items-center justify-center border border-hairline-border text-light-on-surface-variant hover:bg-slate-well disabled:opacity-30 disabled:cursor-not-allowed"
+                    >
+                      <ArrowDown size={15} />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </ModalShell>
 
       {/* Delete Confirmation & Restriction Modal (Tenant Admin Only) */}
       <DeleteConfirmationModal
@@ -1262,7 +1059,9 @@ export const LabProsthesisPage: React.FC = () => {
         onConfirm={handleDelete}
         title={t('labProsthesisTypes.deleteModal.title')}
         entityName={deletingType?.name}
-        message={t('labProsthesisTypes.deleteModal.confirm', { name: deletingType?.name || '' })}
+        message={t('labProsthesisTypes.deleteModal.confirm', {
+          name: deletingType?.name || '',
+        })}
         warning={t('labProsthesisTypes.deleteModal.warning')}
         confirmText={t('labProsthesisTypes.deleteModal.confirmBtn')}
         loading={submitting}

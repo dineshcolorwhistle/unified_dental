@@ -11,13 +11,24 @@ import {
 import api from '../../services/api';
 import { SearchableSelect, SearchableSelectOption } from '../../components/common/SearchableSelect';
 import { Tooltip } from '../../components/common/Tooltip';
-import { Pagination } from '../../components/common/Pagination';
 import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
 import { exportToCSV, type ExportColumnDef } from '../../core/utils/exportUtils';
 import { getTodayDateString } from '../../core/utils/dateUtils';
 import {
-  UserRound,
-  Users,
+  PageHeader,
+  KpiStatCard,
+  BentoCard,
+  SegmentedTabs,
+  TableFilterBar,
+  DataTableShell,
+  ModalShell,
+  StageBadge,
+  IconWell,
+  ActionWellButton,
+  AlertBanner,
+  EmptyState,
+} from '../../components/ui';
+import {
   Plus,
   Search,
   Building2,
@@ -27,17 +38,13 @@ import {
   XCircle,
   Edit2,
   Trash2,
-  X,
-  Clock,
   Layers,
-  Sparkles,
-  Link as LinkIcon,
-  ShieldCheck,
   Tag,
   UserPlus,
   UserMinus,
-  AlertTriangle,
   Download,
+  Users,
+  Link as LinkIcon,
 } from 'lucide-react';
 
 const COUNTRY_DIALING_CODES: SearchableSelectOption[] = [
@@ -266,7 +273,7 @@ export const LabDoctorsPage: React.FC = () => {
     [t],
   );
 
-  // Export Doctors to CSV (6 core fields with language-based dynamic headers)
+  // Export Doctors to CSV
   const handleExportDoctors = () => {
     if (doctors.length === 0) {
       toast.error(t('exportDoctors.noRecordsToast', 'No doctors available to export'));
@@ -309,7 +316,7 @@ export const LabDoctorsPage: React.FC = () => {
         t('exportDoctors.successToast', {
           count: doctors.length,
           defaultValue: `Exported ${doctors.length} doctor records successfully`,
-        })
+        }),
       );
     }
   };
@@ -391,9 +398,7 @@ export const LabDoctorsPage: React.FC = () => {
       const msg = err?.response?.data?.message || err.message;
       toast.error(
         msg,
-        editingDoctor
-          ? t('labDoctors.alerts.updateFailed')
-          : t('labDoctors.alerts.createFailed'),
+        editingDoctor ? t('labDoctors.alerts.updateFailed') : t('labDoctors.alerts.createFailed'),
       );
     } finally {
       setSubmittingDoctor(false);
@@ -408,7 +413,9 @@ export const LabDoctorsPage: React.FC = () => {
       toast.success(t('labDoctors.alerts.statusSuccess'));
       fetchDoctors();
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || err.message || t('labDoctors.alerts.statusFailed'));
+      toast.error(
+        err?.response?.data?.message || err.message || t('labDoctors.alerts.statusFailed'),
+      );
     }
   };
 
@@ -497,7 +504,9 @@ export const LabDoctorsPage: React.FC = () => {
       setDeletingGroup(null);
       fetchGroups();
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || err.message || t('labDoctors.alerts.deleteGroupFailed'));
+      toast.error(
+        err?.response?.data?.message || err.message || t('labDoctors.alerts.deleteGroupFailed'),
+      );
     } finally {
       setSubmittingGroup(false);
     }
@@ -524,7 +533,9 @@ export const LabDoctorsPage: React.FC = () => {
       toast.success(t('labDoctors.alerts.addMemberSuccess'));
       fetchGroups();
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || err.message || t('labDoctors.alerts.addMemberFailed'));
+      toast.error(
+        err?.response?.data?.message || err.message || t('labDoctors.alerts.addMemberFailed'),
+      );
     } finally {
       setUpdatingMembers(false);
     }
@@ -547,13 +558,15 @@ export const LabDoctorsPage: React.FC = () => {
       toast.success(t('labDoctors.alerts.removeMemberSuccess'));
       fetchGroups();
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || err.message || t('labDoctors.alerts.removeMemberFailed'));
+      toast.error(
+        err?.response?.data?.message || err.message || t('labDoctors.alerts.removeMemberFailed'),
+      );
     } finally {
       setUpdatingMembers(false);
     }
   };
 
-  // Available Doctors to Add to Group (excluding already members)
+  // Available Doctors to Add to Group
   const availableDoctorsToAdd: SearchableSelectOption[] = useMemo(() => {
     if (!managingGroup) return [];
     const memberIds = new Set(managingGroup.members.map((m) => m.doctor.id));
@@ -561,1373 +574,768 @@ export const LabDoctorsPage: React.FC = () => {
       .filter((d) => !memberIds.has(d.id))
       .map((d) => ({
         value: d.id,
-        label: `${d.name}${d.clinicName ? ` — ${d.clinicName}` : ''} (${d.type === 'LOCAL' ? t('labDoctors.typeLocal') : t('labDoctors.typeIntegrated')})`,
+        label: `${d.name}${d.clinicName ? ` — ${d.clinicName}` : ''} (${
+          d.type === 'LOCAL' ? t('labDoctors.typeLocal') : t('labDoctors.typeIntegrated')
+        })`,
       }));
   }, [doctors, managingGroup, t]);
 
   return (
-    <div style={{ paddingBottom: '40px' }}>
+    <div className="flex flex-col gap-5">
       {/* ─── Header & Top Actions ────────────────────────── */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'flex-start',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '16px',
-          marginBottom: '24px',
-        }}
-      >
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
-            <div
-              style={{
-                width: '38px',
-                height: '38px',
-                borderRadius: '10px',
-                backgroundColor: 'var(--badge-primary-bg)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--primary-600)',
-              }}
-            >
-              <UserRound size={22} />
-            </div>
-            <h1
-              style={{
-                fontSize: '24px',
-                fontWeight: 800,
-                color: 'var(--text-heading)',
-                margin: 0,
-                letterSpacing: '-0.02em',
-              }}
-            >
-              {t('labDoctors.pageTitle')}
-            </h1>
+      <PageHeader
+        title={t('labDoctors.pageTitle')}
+        subtitle={t('labDoctors.pageDesc')}
+        leadingIcon={<IconWell icon="stethoscope" variant="blue" size="md" />}
+        onRefresh={() => (activeTab === 'ALL_DOCTORS' ? fetchDoctors() : fetchGroups())}
+        refreshing={loading || loadingLists}
+        actions={
+          <div className="flex flex-wrap items-center gap-2.5">
+            {activeTab === 'ALL_DOCTORS' && (
+              <button
+                type="button"
+                className="ui-btn-secondary w-full sm:w-auto"
+                onClick={handleExportDoctors}
+                disabled={loading || doctors.length === 0}
+                title={t('exportDoctors.exportBtn', 'Export CSV')}
+              >
+                <Download size={15} />
+                <span>{t('exportDoctors.exportBtn', 'Export CSV')}</span>
+              </button>
+            )}
+
+            {isLabAdmin && activeTab === 'ALL_DOCTORS' && (
+              <button
+                type="button"
+                className="ui-btn-primary w-full sm:w-auto"
+                onClick={handleOpenCreateDoctor}
+              >
+                <Plus size={16} />
+                <span>{t('labDoctors.addDoctor')}</span>
+              </button>
+            )}
+
+            {activeTab === 'DOCTOR_LISTS' && (
+              <button
+                type="button"
+                className="ui-btn-primary w-full sm:w-auto"
+                onClick={handleOpenCreateGroup}
+              >
+                <Plus size={16} />
+                <span>{t('labDoctors.createGroup')}</span>
+              </button>
+            )}
           </div>
-          <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: 0, maxWidth: '650px' }}>
-            {t('labDoctors.pageDesc')}
-          </p>
-        </div>
+        }
+      />
 
-        {/* Primary Action Buttons */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          {activeTab === 'ALL_DOCTORS' && (
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={handleExportDoctors}
-              disabled={loading || doctors.length === 0}
-              title={t('exportDoctors.exportBtn', 'Export CSV')}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '8px 16px',
-                minHeight: '40px',
-              }}
-            >
-              <Download size={16} />
-              <span>{t('exportDoctors.exportBtn', 'Export CSV')}</span>
-            </button>
-          )}
-
-          {isLabAdmin && activeTab === 'ALL_DOCTORS' && (
-            <button
-              className="btn btn-primary"
-              onClick={handleOpenCreateDoctor}
-              style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 16px', minHeight: '40px' }}
-            >
-              <Plus size={16} />
-              <span>{t('labDoctors.addDoctor')}</span>
-            </button>
-          )}
-
-          {activeTab === 'DOCTOR_LISTS' && (
-            <button
-              className="btn btn-primary"
-              onClick={handleOpenCreateGroup}
-              style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 16px' }}
-            >
-              <Plus size={16} />
-              <span>{t('labDoctors.createGroup')}</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Tenant Admin notice for Doctor creation */}
+      {/* Tenant Admin notice */}
       {isTenantAdmin && activeTab === 'ALL_DOCTORS' && (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '12px',
-            backgroundColor: 'var(--bg-surface)',
-            border: '1px solid var(--border-color)',
-            borderRadius: '10px',
-            padding: '12px 16px',
-            marginBottom: '20px',
-            fontSize: '13px',
-            color: 'var(--text-muted)',
-          }}
-        >
-          <ShieldCheck size={18} style={{ color: 'var(--primary-600)', flexShrink: 0 }} />
-          <span>{t('labDoctors.tenantAdminCreationNotice')}</span>
-        </div>
+        <AlertBanner
+          variant="blue"
+          icon="verified_user"
+          message={t('labDoctors.tenantAdminCreationNotice')}
+        />
       )}
 
       {/* ─── KPI Summary Cards ───────────────────────────── */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-          gap: '14px',
-          marginBottom: '24px',
-        }}
-      >
-        <div
-          className="card"
-          style={{
-            padding: '16px 20px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '14px',
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <KpiStatCard
+          label={t('labDoctors.kpiTotalDoctors')}
+          value={kpiStats.total}
+          icon="stethoscope"
+          variant="blue"
+          onClick={() => {
+            setActiveTab('ALL_DOCTORS');
+            setSelectedStatusFilter('ALL');
+            setSelectedTypeFilter('ALL');
           }}
-        >
-          <div
-            style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '10px',
-              backgroundColor: 'var(--badge-primary-bg)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: 'var(--primary-600)',
-            }}
-          >
-            <UserRound size={20} />
-          </div>
-          <div>
-            <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-              {t('labDoctors.kpiTotalDoctors')}
-            </div>
-            <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-heading)', marginTop: '2px' }}>
-              {kpiStats.total}
-            </div>
-          </div>
-        </div>
-
-        <div
-          className="card"
-          style={{
-            padding: '16px 20px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '14px',
+        />
+        <KpiStatCard
+          label={t('labDoctors.kpiActiveDoctors')}
+          value={kpiStats.active}
+          icon="check_circle"
+          variant="emerald"
+          onClick={() => {
+            setActiveTab('ALL_DOCTORS');
+            setSelectedStatusFilter('ACTIVE');
           }}
-        >
-          <div
-            style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '10px',
-              backgroundColor: 'var(--badge-success-bg)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: 'var(--emerald-500)',
-            }}
-          >
-            <CheckCircle2 size={20} />
-          </div>
-          <div>
-            <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-              {t('labDoctors.kpiActiveDoctors')}
-            </div>
-            <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-heading)', marginTop: '2px' }}>
-              {kpiStats.active}
-            </div>
-          </div>
-        </div>
-
-        <div
-          className="card"
-          style={{
-            padding: '16px 20px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '14px',
+        />
+        <KpiStatCard
+          label={t('labDoctors.kpiLocalDoctors')}
+          value={kpiStats.local}
+          icon="sell"
+          variant="amber"
+          onClick={() => {
+            setActiveTab('ALL_DOCTORS');
+            setSelectedTypeFilter('LOCAL');
           }}
-        >
-          <div
-            style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '10px',
-              backgroundColor: 'rgba(20, 184, 166, 0.12)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#0d9488',
-            }}
-          >
-            <Tag size={20} />
-          </div>
-          <div>
-            <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-              {t('labDoctors.kpiLocalDoctors')}
-            </div>
-            <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-heading)', marginTop: '2px' }}>
-              {kpiStats.local}
-            </div>
-          </div>
-        </div>
-
-        <div
-          className="card"
-          style={{
-            padding: '16px 20px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '14px',
+        />
+        <KpiStatCard
+          label={t('labDoctors.kpiIntegratedDoctors')}
+          value={kpiStats.integrated}
+          icon="link"
+          variant="violet"
+          onClick={() => {
+            setActiveTab('ALL_DOCTORS');
+            setSelectedTypeFilter('INTEGRATED');
           }}
-        >
-          <div
-            style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '10px',
-              backgroundColor: 'rgba(129, 140, 248, 0.12)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#6366f1',
-            }}
-          >
-            <LinkIcon size={20} />
-          </div>
-          <div>
-            <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-              {t('labDoctors.kpiIntegratedDoctors')}
-            </div>
-            <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-heading)', marginTop: '2px' }}>
-              {kpiStats.integrated}
-            </div>
-          </div>
-        </div>
+        />
       </div>
 
       {/* ─── Main Tabs Navigation ────────────────────────── */}
-      <div
-        style={{
-          display: 'flex',
-          gap: '8px',
-          borderBottom: '1px solid var(--border-color)',
-          marginBottom: '20px',
-        }}
-      >
-        <button
-          type="button"
-          onClick={() => setActiveTab('ALL_DOCTORS')}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '10px 18px',
-            background: 'none',
-            border: 'none',
-            borderBottom: activeTab === 'ALL_DOCTORS' ? '2px solid var(--primary-600)' : '2px solid transparent',
-            color: activeTab === 'ALL_DOCTORS' ? 'var(--primary-600)' : 'var(--text-muted)',
-            fontWeight: activeTab === 'ALL_DOCTORS' ? 700 : 500,
-            fontSize: '14px',
-            cursor: 'pointer',
-            transition: 'all 0.15s ease',
-          }}
-        >
-          <UserRound size={16} />
-          <span>{t('labDoctors.tabAllDoctors')}</span>
-          <span
-            style={{
-              fontSize: '11px',
-              fontWeight: 700,
-              padding: '2px 7px',
-              borderRadius: '10px',
-              backgroundColor: activeTab === 'ALL_DOCTORS' ? 'var(--badge-primary-bg)' : 'var(--bg-surface)',
-              color: activeTab === 'ALL_DOCTORS' ? 'var(--primary-600)' : 'var(--text-muted)',
-            }}
-          >
-            {doctors.length}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('DOCTOR_LISTS')}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '10px 18px',
-            background: 'none',
-            border: 'none',
-            borderBottom: activeTab === 'DOCTOR_LISTS' ? '2px solid var(--primary-600)' : '2px solid transparent',
-            color: activeTab === 'DOCTOR_LISTS' ? 'var(--primary-600)' : 'var(--text-muted)',
-            fontWeight: activeTab === 'DOCTOR_LISTS' ? 700 : 500,
-            fontSize: '14px',
-            cursor: 'pointer',
-            transition: 'all 0.15s ease',
-          }}
-        >
-          <Layers size={16} />
-          <span>{t('labDoctors.tabDoctorLists')}</span>
-          <span
-            style={{
-              fontSize: '11px',
-              fontWeight: 700,
-              padding: '2px 7px',
-              borderRadius: '10px',
-              backgroundColor: activeTab === 'DOCTOR_LISTS' ? 'var(--badge-primary-bg)' : 'var(--bg-surface)',
-              color: activeTab === 'DOCTOR_LISTS' ? 'var(--primary-600)' : 'var(--text-muted)',
-            }}
-          >
-            {doctorLists.length}
-          </span>
-        </button>
-      </div>
+      <SegmentedTabs<'ALL_DOCTORS' | 'DOCTOR_LISTS'>
+        value={activeTab}
+        onChange={setActiveTab}
+        items={[
+          {
+            key: 'ALL_DOCTORS',
+            label: t('labDoctors.tabAllDoctors'),
+            icon: 'stethoscope',
+            count: doctors.length,
+            countVariant: 'blue',
+          },
+          {
+            key: 'DOCTOR_LISTS',
+            label: t('labDoctors.tabDoctorLists'),
+            icon: <Layers size={14} />,
+            count: doctorLists.length,
+            countVariant: 'violet',
+          },
+        ]}
+      />
 
       {/* ─── TAB 1: DOCTOR DIRECTORY ──────────────────────── */}
       {activeTab === 'ALL_DOCTORS' && (
-        <>
-          {/* Filter Bar */}
-          <div
-            className="card"
-            style={{
-              padding: '14px 18px',
-              marginBottom: '16px',
-              display: 'flex',
-              flexWrap: 'wrap',
-              gap: '12px',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-            }}
-          >
-            <div className="filter-bar-fluid">
-              {/* Live Search */}
-              <div className="filter-search-fluid">
-                <Search
-                  size={16}
-                  style={{
-                    position: 'absolute',
-                    left: '12px',
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    color: 'var(--text-muted)',
-                  }}
-                />
-                <input
-                  type="text"
-                  placeholder={t('labDoctors.searchPlaceholder')}
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className="input"
-                  style={{ paddingLeft: '36px', height: '38px', fontSize: '13px', width: '100%' }}
-                />
-                {search && (
-                  <button
-                    type="button"
-                    onClick={() => setSearch('')}
-                    style={{
-                      position: 'absolute',
-                      right: '10px',
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      background: 'none',
-                      border: 'none',
-                      color: 'var(--text-muted)',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <X size={14} />
-                  </button>
+        <div className="flex flex-col gap-4">
+          <TableFilterBar
+            searchValue={search}
+            onSearchChange={setSearch}
+            searchPlaceholder={t('labDoctors.searchPlaceholder')}
+            dropdownFilters={
+              <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+                {isTenantAdmin && (
+                  <div className="w-full sm:w-[200px]">
+                    <SearchableSelect
+                      options={branchOptions}
+                      value={selectedBranchFilter}
+                      onChange={setSelectedBranchFilter}
+                      placeholder={t('labDoctors.filterAllBranches')}
+                      icon={<Building2 size={14} />}
+                    />
+                  </div>
                 )}
-              </div>
 
-              {/* Branch Filter (Tenant Admin Only) */}
-              {isTenantAdmin && (
-                <div className="filter-select-fluid">
+                <div className="w-full sm:w-[165px]">
                   <SearchableSelect
-                    options={branchOptions}
-                    value={selectedBranchFilter}
-                    onChange={setSelectedBranchFilter}
-                    placeholder={t('labDoctors.filterAllBranches')}
-                    icon={<Building2 size={14} />}
+                    options={statusOptions}
+                    value={selectedStatusFilter}
+                    onChange={setSelectedStatusFilter}
+                    placeholder={t('labDoctors.filterAllStatus')}
                   />
                 </div>
-              )}
 
-              {/* Status Filter */}
-              <div className="filter-select-fluid">
-                <SearchableSelect
-                  options={statusOptions}
-                  value={selectedStatusFilter}
-                  onChange={setSelectedStatusFilter}
-                  placeholder={t('labDoctors.filterAllStatus')}
-                />
+                <div className="w-full sm:w-[175px]">
+                  <SearchableSelect
+                    options={typeOptions}
+                    value={selectedTypeFilter}
+                    onChange={setSelectedTypeFilter}
+                    placeholder={t('labDoctors.filterAllTypes')}
+                    icon={<Tag size={14} />}
+                  />
+                </div>
               </div>
+            }
+          />
 
-              {/* Doctor Type Filter */}
-              <div className="filter-select-fluid">
-                <SearchableSelect
-                  options={typeOptions}
-                  value={selectedTypeFilter}
-                  onChange={setSelectedTypeFilter}
-                  placeholder={t('labDoctors.filterAllTypes')}
-                  icon={<Tag size={14} />}
-                />
-              </div>
-            </div>
-          </div>
+          <DataTableShell
+            loading={loading}
+            isEmpty={!loading && paginatedDoctors.length === 0}
+            emptyState={{
+              icon: 'stethoscope',
+              title: t('labDoctors.emptyTitle'),
+              description: isTenantAdmin
+                ? t('labDoctors.emptyTenantAdminDesc')
+                : t('labDoctors.emptyDesc'),
+              action: isLabAdmin ? (
+                <button
+                  type="button"
+                  className="ui-btn-primary"
+                  onClick={handleOpenCreateDoctor}
+                >
+                  <Plus size={15} />
+                  <span>{t('labDoctors.emptyAction')}</span>
+                </button>
+              ) : undefined,
+            }}
+            pagination={
+              doctors.length > 0
+                ? {
+                    currentPage,
+                    totalPages: Math.ceil(doctors.length / pageSize) || 1,
+                    totalItems: doctors.length,
+                    pageSize,
+                    pageSizeOptions: [10, 25, 50, 100],
+                    onPageChange: setCurrentPage,
+                    onPageSizeChange: (sz) => {
+                      setPageSize(sz);
+                      setCurrentPage(1);
+                    },
+                  }
+                : undefined
+            }
+            mobileCards={paginatedDoctors.map((doc) => (
+              <div
+                key={doc.id}
+                className="rounded-xl border border-hairline-border bg-light-surface p-4 flex flex-col gap-3 shadow-bento"
+              >
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-lg bg-stage-blue-bg text-stage-blue-text flex items-center justify-center font-bold text-[13.5px] shrink-0">
+                      {doc.name.charAt(0).toUpperCase()}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-bold text-[14px] text-light-on-surface truncate">
+                        {doc.name}
+                      </div>
+                      {doc.specialization && (
+                        <div className="text-[11.5px] text-light-on-surface-variant truncate">
+                          {doc.specialization}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <StageBadge variant={doc.isActive ? 'emerald' : 'slate'} size="sm" showDot>
+                    {doc.isActive
+                      ? t('labDoctors.filterStatusActive')
+                      : t('labDoctors.filterStatusInactive')}
+                  </StageBadge>
+                </div>
 
-          {/* Doctors Table */}
-          <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-            <div className="table-responsive" style={{ overflowX: 'auto' }}>
-              <table className="table" style={{ width: '100%', minWidth: '820px', borderCollapse: 'collapse', textAlign: 'left' }}>
-                <thead>
-                  <tr
-                    style={{
-                      borderBottom: '1px solid var(--table-border)',
-                      backgroundColor: 'var(--table-th-bg)',
-                    }}
-                  >
-                    <th style={{ padding: '12px 18px', fontSize: '12px', fontWeight: 700, color: 'var(--table-th-text)' }}>
-                      {t('labDoctors.colDoctor')}
-                    </th>
-                    <th style={{ padding: '12px 18px', fontSize: '12px', fontWeight: 700, color: 'var(--table-th-text)' }}>
-                      {t('labDoctors.colClinic')}
-                    </th>
-                    <th style={{ padding: '12px 18px', fontSize: '12px', fontWeight: 700, color: 'var(--table-th-text)' }}>
-                      {t('labDoctors.colType')}
-                    </th>
-                    <th style={{ padding: '12px 18px', fontSize: '12px', fontWeight: 700, color: 'var(--table-th-text)' }}>
-                      {t('labDoctors.colContact')}
-                    </th>
-                    {isTenantAdmin && (
-                      <th style={{ padding: '12px 18px', fontSize: '12px', fontWeight: 700, color: 'var(--table-th-text)' }}>
-                        {t('labDoctors.colBranch')}
-                      </th>
+                <div className="flex flex-wrap items-center gap-2">
+                  <StageBadge variant={doc.type === 'LOCAL' ? 'emerald' : 'violet'} size="sm">
+                    {doc.type === 'LOCAL'
+                      ? t('labDoctors.typeLocal')
+                      : t('labDoctors.typeIntegrated')}
+                  </StageBadge>
+                  {doc.clinicName && (
+                    <span className="inline-flex items-center gap-1 text-[12px] text-light-on-surface">
+                      <Building2 size={12} className="opacity-65" />
+                      {doc.clinicName}
+                    </span>
+                  )}
+                  {isTenantAdmin && doc.branch && (
+                    <StageBadge variant="slate" size="sm">
+                      {doc.branch.name}
+                    </StageBadge>
+                  )}
+                </div>
+
+                {(doc.email || doc.phone) && (
+                  <div className="flex flex-wrap gap-3 text-[12px] text-light-on-surface-variant">
+                    {doc.email && (
+                      <span className="inline-flex items-center gap-1">
+                        <Mail size={12} />
+                        {doc.email}
+                      </span>
                     )}
-                    <th style={{ padding: '12px 18px', fontSize: '12px', fontWeight: 700, color: 'var(--table-th-text)' }}>
-                      {t('labDoctors.colStatus')}
-                    </th>
-                    <th style={{ padding: '12px 18px', fontSize: '12px', fontWeight: 700, color: 'var(--table-th-text)', textAlign: 'right' }}>
-                      {t('labDoctors.colActions')}
-                    </th>
+                    {doc.phone && (
+                      <span className="inline-flex items-center gap-1">
+                        <Phone size={12} />
+                        {doc.phone}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {doc.listMembers && doc.listMembers.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {doc.listMembers.map((m) => (
+                      <span
+                        key={m.doctorList.id}
+                        className="text-[10.5px] font-semibold px-2 py-0.5 rounded bg-light-surface-container-low border border-hairline-border text-light-on-surface-variant"
+                      >
+                        {m.doctorList.name}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-hairline-border">
+                  <ActionWellButton
+                    icon={doc.isActive ? <CheckCircle2 size={15} /> : <XCircle size={15} />}
+                    label={
+                      doc.isActive
+                        ? t('labDoctors.statusToggleActive')
+                        : t('labDoctors.statusToggleInactive')
+                    }
+                    variant={doc.isActive ? 'emerald' : 'slate'}
+                    onClick={() => handleToggleDoctorStatus(doc)}
+                    className="!min-h-[40px] !min-w-[40px]"
+                  />
+                  <ActionWellButton
+                    icon={<Edit2 size={15} />}
+                    label={t('labDoctors.editDoctor')}
+                    variant="blue"
+                    onClick={() => handleOpenEditDoctor(doc)}
+                    className="!min-h-[40px] !min-w-[40px]"
+                  />
+                  {isTenantAdmin && (
+                    <ActionWellButton
+                      icon={<Trash2 size={15} />}
+                      label={t('labDoctors.deleteDoctor')}
+                      variant="rose"
+                      onClick={() => setDeletingDoctor(doc)}
+                      className="!min-h-[40px] !min-w-[40px]"
+                    />
+                  )}
+                </div>
+              </div>
+            ))}
+          >
+            <div className="overflow-x-auto">
+              <table className="ui-data-table w-full min-w-[820px]">
+                <thead>
+                  <tr>
+                    <th>{t('labDoctors.colDoctor')}</th>
+                    <th>{t('labDoctors.colClinic')}</th>
+                    <th>{t('labDoctors.colType')}</th>
+                    <th>{t('labDoctors.colContact')}</th>
+                    {isTenantAdmin && <th>{t('labDoctors.colBranch')}</th>}
+                    <th>{t('labDoctors.colStatus')}</th>
+                    <th className="text-right">{t('labDoctors.colActions')}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {loading ? (
-                    <tr>
-                      <td colSpan={isTenantAdmin ? 7 : 6} style={{ padding: '48px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                          <Clock className="spin" size={18} />
-                          <span>{t('common.loading')}</span>
-                        </div>
-                      </td>
-                    </tr>
-                  ) : paginatedDoctors.length === 0 ? (
-                    <tr>
-                      <td colSpan={isTenantAdmin ? 7 : 6} style={{ padding: '48px 24px', textAlign: 'center' }}>
-                        <div
-                          style={{
-                            width: '48px',
-                            height: '48px',
-                            borderRadius: '12px',
-                            backgroundColor: 'var(--bg-surface)',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            color: 'var(--text-muted)',
-                            marginBottom: '12px',
-                          }}
-                        >
-                          <UserRound size={24} />
-                        </div>
-                        <h4 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-heading)', margin: '0 0 4px' }}>
-                          {t('labDoctors.emptyTitle')}
-                        </h4>
-                        <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: 0 }}>
-                          {isTenantAdmin
-                            ? t('labDoctors.emptyTenantAdminDesc')
-                            : t('labDoctors.emptyDesc')}
-                        </p>
-                        {isLabAdmin && (
-                          <button
-                            className="btn btn-primary"
-                            onClick={handleOpenCreateDoctor}
-                            style={{ marginTop: '16px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                          >
-                            <Plus size={14} />
-                            <span>{t('labDoctors.emptyAction')}</span>
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ) : (
-                    paginatedDoctors.map((doc) => (
-                      <tr
-                        key={doc.id}
-                        style={{
-                          borderBottom: '1px solid var(--table-border)',
-                          transition: 'background-color 0.15s ease',
-                        }}
-                        className="table-row-hover"
-                      >
-                        {/* Doctor Name & Specialization */}
-                        <td style={{ padding: '14px 18px' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                            <div
-                              style={{
-                                width: '34px',
-                                height: '34px',
-                                borderRadius: '8px',
-                                backgroundColor: 'var(--badge-primary-bg)',
-                                color: 'var(--primary-600)',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                fontWeight: 700,
-                                fontSize: '13px',
-                                flexShrink: 0,
-                              }}
-                            >
-                              {doc.name.charAt(0).toUpperCase()}
-                            </div>
-                            <div>
-                              <div style={{ fontWeight: 700, fontSize: '13px', color: 'var(--text-heading)' }}>
-                                {doc.name}
-                              </div>
-                              {doc.specialization && (
-                                <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                                  {doc.specialization}
-                                </div>
-                              )}
-                              {doc.listMembers && doc.listMembers.length > 0 && (
-                                <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', marginTop: '4px' }}>
-                                  {doc.listMembers.map((m) => (
-                                    <span
-                                      key={m.doctorList.id}
-                                      style={{
-                                        fontSize: '10px',
-                                        fontWeight: 600,
-                                        padding: '1px 6px',
-                                        borderRadius: '4px',
-                                        backgroundColor: 'var(--bg-surface)',
-                                        border: '1px solid var(--border-color)',
-                                        color: 'var(--text-muted)',
-                                      }}
-                                    >
-                                      {m.doctorList.name}
-                                    </span>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
+                  {paginatedDoctors.map((doc) => (
+                    <tr key={doc.id}>
+                      <td>
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-8 h-8 rounded-lg bg-stage-blue-bg text-stage-blue-text flex items-center justify-center font-bold text-[13px] shrink-0">
+                            {doc.name.charAt(0).toUpperCase()}
                           </div>
-                        </td>
-
-                        {/* Clinic Name */}
-                        <td style={{ padding: '14px 18px', fontSize: '13px', color: 'var(--text-main)' }}>
-                          {doc.clinicName ? (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <Building2 size={13} style={{ color: 'var(--text-muted)' }} />
-                              <span style={{ fontWeight: 500 }}>{doc.clinicName}</span>
+                          <div className="min-w-0">
+                            <div className="font-bold text-[13px] text-light-on-surface">
+                              {doc.name}
                             </div>
-                          ) : (
-                            <span style={{ color: 'var(--text-subtle)' }}>—</span>
-                          )}
-                        </td>
-
-                        {/* Doctor Type Badge: Local vs Integrated */}
-                        <td style={{ padding: '14px 18px' }}>
-                          {doc.type === 'LOCAL' ? (
-                            <span
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '5px',
-                                fontSize: '11px',
-                                fontWeight: 700,
-                                padding: '3px 9px',
-                                borderRadius: '6px',
-                                backgroundColor: 'rgba(20, 184, 166, 0.12)',
-                                color: '#0d9488',
-                                border: '1px solid rgba(20, 184, 166, 0.25)',
-                              }}
-                            >
-                              <span
-                                style={{
-                                  width: '6px',
-                                  height: '6px',
-                                  borderRadius: '50%',
-                                  backgroundColor: '#0d9488',
-                                }}
-                              />
-                              {t('labDoctors.typeLocal')}
-                            </span>
-                          ) : (
-                            <span
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '5px',
-                                fontSize: '11px',
-                                fontWeight: 700,
-                                padding: '3px 9px',
-                                borderRadius: '6px',
-                                backgroundColor: 'rgba(129, 140, 248, 0.12)',
-                                color: '#6366f1',
-                                border: '1px solid rgba(129, 140, 248, 0.25)',
-                              }}
-                            >
-                              <LinkIcon size={11} />
-                              {t('labDoctors.typeIntegrated')}
-                            </span>
-                          )}
-                        </td>
-
-                        {/* Contact Info */}
-                        <td style={{ padding: '14px 18px', fontSize: '12px', color: 'var(--text-muted)' }}>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                            {doc.email && (
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                <Mail size={12} style={{ color: 'var(--text-subtle)' }} />
-                                <span>{doc.email}</span>
+                            {doc.specialization && (
+                              <div className="text-[11px] text-light-on-surface-variant">
+                                {doc.specialization}
                               </div>
                             )}
-                            {doc.phone && (
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                <Phone size={12} style={{ color: 'var(--text-subtle)' }} />
-                                <span>{doc.phone}</span>
-                              </div>
-                            )}
-                            {!doc.email && !doc.phone && (
-                              <span style={{ color: 'var(--text-subtle)' }}>—</span>
-                            )}
-                          </div>
-                        </td>
-
-                        {/* Branch (Tenant Admin view) */}
-                        {isTenantAdmin && (
-                          <td style={{ padding: '14px 18px', fontSize: '12px' }}>
-                            {doc.branch ? (
-                              <span
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '4px',
-                                  padding: '2px 8px',
-                                  borderRadius: '6px',
-                                  backgroundColor: 'var(--bg-surface)',
-                                  border: '1px solid var(--border-color)',
-                                  color: 'var(--text-main)',
-                                  fontWeight: 600,
-                                  fontSize: '11px',
-                                }}
-                              >
-                                {doc.branch.name}
-                                {doc.branch.code && (
-                                  <span style={{ color: 'var(--text-muted)', fontSize: '10px' }}>
-                                    ({doc.branch.code})
+                            {doc.listMembers && doc.listMembers.length > 0 && (
+                              <div className="flex flex-wrap gap-1 mt-1">
+                                {doc.listMembers.map((m) => (
+                                  <span
+                                    key={m.doctorList.id}
+                                    className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-light-surface-container-low border border-hairline-border text-light-on-surface-variant"
+                                  >
+                                    {m.doctorList.name}
                                   </span>
-                                )}
-                              </span>
-                            ) : (
-                              <span style={{ color: 'var(--text-subtle)' }}>—</span>
+                                ))}
+                              </div>
                             )}
-                          </td>
+                          </div>
+                        </div>
+                      </td>
+
+                      <td className="text-[13px] text-light-on-surface">
+                        {doc.clinicName ? (
+                          <div className="flex items-center gap-1.5">
+                            <Building2 size={13} className="text-light-on-surface-variant shrink-0" />
+                            <span className="font-medium">{doc.clinicName}</span>
+                          </div>
+                        ) : (
+                          <span className="text-light-on-surface-variant/60">—</span>
                         )}
+                      </td>
 
-                        {/* Status */}
-                        <td style={{ padding: '14px 18px' }}>
-                          <span
-                            className={`badge ${doc.isActive ? 'badge--success' : 'badge--inactive'}`}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '5px',
-                              fontSize: '11px',
-                              fontWeight: 600,
-                              padding: '2px 8px',
-                              borderRadius: '6px',
-                            }}
-                          >
-                            <span
-                              style={{
-                                width: '5px',
-                                height: '5px',
-                                borderRadius: '50%',
-                                backgroundColor: doc.isActive ? 'var(--emerald-500)' : 'var(--text-muted)',
-                              }}
-                            />
-                            {doc.isActive
-                              ? t('labDoctors.filterStatusActive')
-                              : t('labDoctors.filterStatusInactive')}
-                          </span>
+                      <td>
+                        <StageBadge
+                          variant={doc.type === 'LOCAL' ? 'emerald' : 'violet'}
+                          size="sm"
+                          showDot={doc.type === 'LOCAL'}
+                        >
+                          {doc.type === 'LOCAL' ? (
+                            t('labDoctors.typeLocal')
+                          ) : (
+                            <span className="inline-flex items-center gap-1">
+                              <LinkIcon size={11} />
+                              <span>{t('labDoctors.typeIntegrated')}</span>
+                            </span>
+                          )}
+                        </StageBadge>
+                      </td>
+
+                      <td className="text-[12px] text-light-on-surface-variant">
+                        <div className="flex flex-col gap-0.5">
+                          {doc.email && (
+                            <div className="flex items-center gap-1.5">
+                              <Mail size={12} className="opacity-65 shrink-0" />
+                              <span>{doc.email}</span>
+                            </div>
+                          )}
+                          {doc.phone && (
+                            <div className="flex items-center gap-1.5">
+                              <Phone size={12} className="opacity-65 shrink-0" />
+                              <span>{doc.phone}</span>
+                            </div>
+                          )}
+                          {!doc.email && !doc.phone && (
+                            <span className="opacity-50">—</span>
+                          )}
+                        </div>
+                      </td>
+
+                      {isTenantAdmin && (
+                        <td>
+                          {doc.branch ? (
+                            <StageBadge variant="slate" size="sm">
+                              {doc.branch.name}
+                              {doc.branch.code ? ` (${doc.branch.code})` : ''}
+                            </StageBadge>
+                          ) : (
+                            <span className="text-light-on-surface-variant/60">—</span>
+                          )}
                         </td>
+                      )}
 
-                        {/* Actions */}
-                        <td style={{ padding: '14px 18px', textAlign: 'right' }}>
-                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                            {/* Toggle Active Status */}
-                            <Tooltip
-                              content={
+                      <td>
+                        <StageBadge variant={doc.isActive ? 'emerald' : 'slate'} size="sm" showDot>
+                          {doc.isActive
+                            ? t('labDoctors.filterStatusActive')
+                            : t('labDoctors.filterStatusInactive')}
+                        </StageBadge>
+                      </td>
+
+                      <td className="text-right">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <Tooltip
+                            content={
+                              doc.isActive
+                                ? t('labDoctors.statusToggleActive')
+                                : t('labDoctors.statusToggleInactive')
+                            }
+                          >
+                            <ActionWellButton
+                              icon={doc.isActive ? <CheckCircle2 size={14} /> : <XCircle size={14} />}
+                              label={
                                 doc.isActive
                                   ? t('labDoctors.statusToggleActive')
                                   : t('labDoctors.statusToggleInactive')
                               }
-                            >
-                              <button
-                                type="button"
-                                className="btn-icon"
-                                onClick={() => handleToggleDoctorStatus(doc)}
-                                style={{
-                                  width: '30px',
-                                  height: '30px',
-                                  borderRadius: '6px',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  color: doc.isActive ? 'var(--emerald-500)' : 'var(--text-muted)',
-                                  backgroundColor: 'var(--bg-surface)',
-                                  border: '1px solid var(--border-color)',
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                {doc.isActive ? <CheckCircle2 size={14} /> : <XCircle size={14} />}
-                              </button>
-                            </Tooltip>
+                              variant={doc.isActive ? 'emerald' : 'slate'}
+                              onClick={() => handleToggleDoctorStatus(doc)}
+                            />
+                          </Tooltip>
 
-                            {/* Edit Doctor */}
-                            <Tooltip content={t('labDoctors.editDoctor')}>
-                              <button
-                                type="button"
-                                className="btn-icon"
-                                onClick={() => handleOpenEditDoctor(doc)}
-                                style={{
-                                  width: '30px',
-                                  height: '30px',
-                                  borderRadius: '6px',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  color: 'var(--primary-600)',
-                                  backgroundColor: 'var(--bg-surface)',
-                                  border: '1px solid var(--border-color)',
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                <Edit2 size={14} />
-                              </button>
-                            </Tooltip>
+                          <Tooltip content={t('labDoctors.editDoctor')}>
+                            <ActionWellButton
+                              icon={<Edit2 size={14} />}
+                              label={t('labDoctors.editDoctor')}
+                              variant="blue"
+                              onClick={() => handleOpenEditDoctor(doc)}
+                            />
+                          </Tooltip>
 
-                            {/* Delete Doctor (Tenant Admin Only) */}
-                            {isTenantAdmin && (
-                              <Tooltip content={t('labDoctors.deleteDoctor')}>
-                                <button
-                                  type="button"
-                                  className="btn-icon"
-                                  onClick={() => setDeletingDoctor(doc)}
-                                  style={{
-                                    width: '30px',
-                                    height: '30px',
-                                    borderRadius: '6px',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    color: 'var(--rose-500)',
-                                    backgroundColor: 'var(--bg-surface)',
-                                    border: '1px solid var(--border-color)',
-                                    cursor: 'pointer',
-                                  }}
-                                >
-                                  <Trash2 size={14} />
-                                </button>
-                              </Tooltip>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))
-                  )}
+                          {isTenantAdmin && (
+                            <Tooltip content={t('labDoctors.deleteDoctor')}>
+                              <ActionWellButton
+                                icon={<Trash2 size={14} />}
+                                label={t('labDoctors.deleteDoctor')}
+                                variant="rose"
+                                onClick={() => setDeletingDoctor(doc)}
+                              />
+                            </Tooltip>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
-
-            {/* Pagination */}
-            {doctors.length > 0 && (
-              <div
-                style={{
-                  padding: '12px 18px',
-                  borderTop: '1px solid var(--table-border)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'flex-end',
-                }}
-              >
-                <Pagination
-                  currentPage={currentPage}
-                  totalPages={Math.ceil(doctors.length / pageSize) || 1}
-                  totalItems={doctors.length}
-                  pageSize={pageSize}
-                  onPageChange={setCurrentPage}
-                  onPageSizeChange={setPageSize}
-                />
-              </div>
-            )}
-          </div>
-        </>
+          </DataTableShell>
+        </div>
       )}
 
       {/* ─── TAB 2: DOCTOR GROUPS & LISTS ─────────────────── */}
       {activeTab === 'DOCTOR_LISTS' && (
-        <>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))',
-              gap: '16px',
-            }}
-          >
-            {loadingLists ? (
-              <div
-                className="card"
-                style={{
-                  gridColumn: '1 / -1',
-                  padding: '48px',
-                  textAlign: 'center',
-                  color: 'var(--text-muted)',
-                }}
-              >
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                  <Clock className="spin" size={18} />
-                  <span>{t('common.loading')}</span>
-                </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {loadingLists ? (
+            <BentoCard padding="lg" radius="xl" className="col-span-full text-center py-12">
+              <div className="inline-flex items-center gap-2 text-light-on-surface-variant text-[13.5px]">
+                <span>{t('common.loading')}</span>
               </div>
-            ) : doctorLists.length === 0 ? (
-              <div
-                className="card"
-                style={{
-                  gridColumn: '1 / -1',
-                  padding: '48px 24px',
-                  textAlign: 'center',
-                }}
-              >
-                <div
-                  style={{
-                    width: '48px',
-                    height: '48px',
-                    borderRadius: '12px',
-                    backgroundColor: 'var(--bg-surface)',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: 'var(--text-muted)',
-                    marginBottom: '12px',
-                  }}
-                >
-                  <Layers size={24} />
-                </div>
-                <h4 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-heading)', margin: '0 0 4px' }}>
-                  {t('labDoctors.emptyGroupsTitle')}
-                </h4>
-                <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: 0 }}>
-                  {t('labDoctors.emptyGroupsDesc')}
-                </p>
-                <button
-                  className="btn btn-primary"
-                  onClick={handleOpenCreateGroup}
-                  style={{ marginTop: '16px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                >
-                  <Plus size={14} />
-                  <span>{t('labDoctors.createGroup')}</span>
-                </button>
-              </div>
-            ) : (
-              doctorLists.map((list) => (
-                <div
-                  key={list.id}
-                  className="card"
-                  style={{
-                    padding: '20px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between',
-                    gap: '16px',
-                    transition: 'transform 0.15s ease, box-shadow 0.15s ease',
-                  }}
-                >
-                  <div>
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'flex-start',
-                        justifyContent: 'space-between',
-                        gap: '12px',
-                        marginBottom: '8px',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <div
-                          style={{
-                            width: '32px',
-                            height: '32px',
-                            borderRadius: '8px',
-                            backgroundColor: 'var(--badge-primary-bg)',
-                            color: 'var(--primary-600)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                        >
-                          <Layers size={16} />
-                        </div>
-                        <h3
-                          style={{
-                            fontSize: '15px',
-                            fontWeight: 700,
-                            color: 'var(--text-heading)',
-                            margin: 0,
-                          }}
-                        >
-                          {list.name}
-                        </h3>
-                      </div>
-
-                      <span
-                        style={{
-                          fontSize: '11px',
-                          fontWeight: 700,
-                          padding: '3px 8px',
-                          borderRadius: '12px',
-                          backgroundColor: 'var(--bg-surface)',
-                          border: '1px solid var(--border-color)',
-                          color: 'var(--text-main)',
-                        }}
-                      >
-                        {t('labDoctors.groupMembersCount', { count: list._count.members })}
-                      </span>
-                    </div>
-
-                    <p
-                      style={{
-                        fontSize: '12px',
-                        color: 'var(--text-muted)',
-                        margin: 0,
-                        lineHeight: 1.5,
-                        minHeight: '36px',
-                      }}
-                    >
-                      {list.description || <span style={{ color: 'var(--text-subtle)' }}>—</span>}
-                    </p>
-
-                    {/* Member Avatars Preview */}
-                    {list.members && list.members.length > 0 && (
-                      <div
-                        style={{
-                          marginTop: '12px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          flexWrap: 'wrap',
-                        }}
-                      >
-                        {list.members.map((m, idx) => (
-                          <span
-                            key={idx}
-                            style={{
-                              fontSize: '11px',
-                              fontWeight: 600,
-                              padding: '2px 8px',
-                              borderRadius: '6px',
-                              backgroundColor: 'var(--bg-surface)',
-                              color: 'var(--text-muted)',
-                              border: '1px solid var(--border-color)',
-                            }}
-                          >
-                            {m.doctor.name}
-                          </span>
-                        ))}
-                        {list._count.members > 5 && (
-                          <span
-                            style={{
-                              fontSize: '11px',
-                              fontWeight: 600,
-                              color: 'var(--text-subtle)',
-                            }}
-                          >
-                            +{list._count.members - 5}
-                          </span>
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Actions Footer */}
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      paddingTop: '12px',
-                      borderTop: '1px solid var(--border-color)',
-                    }}
+            </BentoCard>
+          ) : doctorLists.length === 0 ? (
+            <BentoCard padding="lg" radius="xl" className="col-span-full">
+              <EmptyState
+                icon={<Layers size={24} />}
+                title={t('labDoctors.emptyGroupsTitle')}
+                description={t('labDoctors.emptyGroupsDesc')}
+                action={
+                  <button
+                    type="button"
+                    className="ui-btn-primary"
+                    onClick={handleOpenCreateGroup}
                   >
-                    <button
-                      className="btn btn-secondary"
-                      onClick={() => handleOpenManageMembers(list)}
-                      style={{
-                        fontSize: '12px',
-                        padding: '6px 12px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                      }}
-                    >
-                      <Users size={13} />
-                      <span>{t('labDoctors.manageMembers')}</span>
-                    </button>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <Tooltip content={t('labDoctors.editGroup')}>
-                        <button
-                          type="button"
-                          className="btn-icon"
-                          onClick={() => handleOpenEditGroup(list)}
-                          style={{
-                            width: '28px',
-                            height: '28px',
-                            borderRadius: '6px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            color: 'var(--primary-600)',
-                            backgroundColor: 'var(--bg-surface)',
-                            border: '1px solid var(--border-color)',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          <Edit2 size={13} />
-                        </button>
-                      </Tooltip>
-
-                      <Tooltip content={t('labDoctors.deleteGroup')}>
-                        <button
-                          type="button"
-                          className="btn-icon"
-                          onClick={() => setDeletingGroup(list)}
-                          style={{
-                            width: '28px',
-                            height: '28px',
-                            borderRadius: '6px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            color: 'var(--rose-500)',
-                            backgroundColor: 'var(--bg-surface)',
-                            border: '1px solid var(--border-color)',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </Tooltip>
-                    </div>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </>
-      )}
-
-      {/* ─── MODAL: CREATE DOCTOR (LAB ADMIN ONLY) ─────────── */}
-      {showCreateDoctorModal && (
-        <div className="modal-overlay">
-          <div className="modal-content" style={{ maxWidth: '560px' }}>
-            <div className="modal-header">
-              <div>
-                <h3 style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text-heading)', margin: '0 0 4px' }}>
-                  {t('labDoctors.createModal.title')}
-                </h3>
-                <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: 0 }}>
-                  {t('labDoctors.createModal.subtitle')}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowCreateDoctorModal(false)}
-                className="btn-secondary btn-sm"
-                style={{ width: '32px', height: '32px', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: '8px' }}
+                    <Plus size={15} />
+                    <span>{t('labDoctors.createGroup')}</span>
+                  </button>
+                }
+              />
+            </BentoCard>
+          ) : (
+            doctorLists.map((list) => (
+              <BentoCard
+                key={list.id}
+                padding="md"
+                radius="xl"
+                className="flex flex-col justify-between gap-4 hover:shadow-md transition-all"
               >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveDoctor}>
-              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                {/* Notice that Doctor is created as Local */}
-                <div
-                  style={{
-                    backgroundColor: 'rgba(20, 184, 166, 0.08)',
-                    border: '1px solid rgba(20, 184, 166, 0.2)',
-                    borderRadius: '8px',
-                    padding: '10px 14px',
-                    fontSize: '12px',
-                    color: '#0d9488',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                  }}
-                >
-                  <Sparkles size={16} />
-                  <span>{t('labDoctors.createModal.typeLocalNotice')}</span>
-                </div>
-
-                {/* Doctor Name */}
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">{t('labDoctors.createModal.nameLabel')} <span style={{ color: 'var(--rose-500)' }}>*</span></label>
-                  <input
-                    type="text"
-                    required
-                    className="form-input"
-                    placeholder={t('labDoctors.createModal.namePlaceholder')}
-                    value={doctorFormData.name}
-                    onChange={(e) => setDoctorFormData({ ...doctorFormData, name: e.target.value })}
-                  />
-                </div>
-
-                {/* Clinic Name */}
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">{t('labDoctors.createModal.clinicLabel')}</label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    placeholder={t('labDoctors.createModal.clinicPlaceholder')}
-                    value={doctorFormData.clinicName}
-                    onChange={(e) => setDoctorFormData({ ...doctorFormData, clinicName: e.target.value })}
-                  />
-                </div>
-
-                {/* Specialization */}
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">{t('labDoctors.createModal.specializationLabel')}</label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    placeholder={t('labDoctors.createModal.specializationPlaceholder')}
-                    value={doctorFormData.specialization}
-                    onChange={(e) => setDoctorFormData({ ...doctorFormData, specialization: e.target.value })}
-                  />
-                </div>
-
-                {/* Email */}
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">{t('labDoctors.createModal.emailLabel')}</label>
-                  <input
-                    type="email"
-                    className="form-input"
-                    placeholder={t('labDoctors.createModal.emailPlaceholder')}
-                    value={doctorFormData.email}
-                    onChange={(e) => setDoctorFormData({ ...doctorFormData, email: e.target.value })}
-                  />
-                </div>
-
-                {/* Phone with Country Code */}
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">{t('labDoctors.createModal.phoneLabel')}</label>
-                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                    <div style={{ width: '90px', flexShrink: 0 }}>
-                      <SearchableSelect
-                        options={COUNTRY_DIALING_CODES}
-                        value={doctorFormData.phoneCountryCode}
-                        onChange={(val) => setDoctorFormData({ ...doctorFormData, phoneCountryCode: val })}
-                      />
+                <div>
+                  <div className="flex items-start justify-between gap-3 mb-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <IconWell icon={<Layers size={16} />} variant="blue" size="sm" />
+                      <h3 className="text-[15px] font-bold text-light-on-surface m-0 truncate">
+                        {list.name}
+                      </h3>
                     </div>
-                    <input
-                      type="tel"
-                      className="form-input"
-                      placeholder={t('labDoctors.createModal.phonePlaceholder')}
-                      value={doctorFormData.phoneNumber}
-                      onChange={(e) => setDoctorFormData({ ...doctorFormData, phoneNumber: e.target.value })}
-                      style={{ flex: 1 }}
-                    />
+
+                    <StageBadge variant="slate" size="sm" mono>
+                      {t('labDoctors.groupMembersCount', { count: list._count.members })}
+                    </StageBadge>
+                  </div>
+
+                  <p className="text-[12.5px] text-light-on-surface-variant m-0 leading-relaxed min-h-[36px]">
+                    {list.description || <span className="opacity-50">—</span>}
+                  </p>
+
+                  {list.members && list.members.length > 0 && (
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                      {list.members.map((m, idx) => (
+                        <span
+                          key={idx}
+                          className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-light-surface-container-low text-light-on-surface-variant border border-hairline-border"
+                        >
+                          {m.doctor.name}
+                        </span>
+                      ))}
+                      {list._count.members > 5 && (
+                        <span className="text-[11px] font-semibold text-light-on-surface-variant">
+                          +{list._count.members - 5}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between pt-3 border-t border-hairline-border gap-2">
+                  <button
+                    type="button"
+                    className="ui-btn-secondary !min-h-[36px] !px-3 !py-1.5 text-[12px]"
+                    onClick={() => handleOpenManageMembers(list)}
+                  >
+                    <Users size={13} />
+                    <span>{t('labDoctors.manageMembers')}</span>
+                  </button>
+
+                  <div className="flex items-center gap-1.5">
+                    <Tooltip content={t('labDoctors.editGroup')}>
+                      <ActionWellButton
+                        icon={<Edit2 size={13} />}
+                        label={t('labDoctors.editGroup')}
+                        variant="blue"
+                        onClick={() => handleOpenEditGroup(list)}
+                      />
+                    </Tooltip>
+
+                    <Tooltip content={t('labDoctors.deleteGroup')}>
+                      <ActionWellButton
+                        icon={<Trash2 size={13} />}
+                        label={t('labDoctors.deleteGroup')}
+                        variant="rose"
+                        onClick={() => setDeletingGroup(list)}
+                      />
+                    </Tooltip>
                   </div>
                 </div>
-
-                {/* Address */}
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">{t('labDoctors.createModal.addressLabel')}</label>
-                  <textarea
-                    className="form-input"
-                    rows={2}
-                    placeholder={t('labDoctors.createModal.addressPlaceholder')}
-                    value={doctorFormData.address}
-                    onChange={(e) => setDoctorFormData({ ...doctorFormData, address: e.target.value })}
-                    style={{ resize: 'vertical' }}
-                  />
-                </div>
-              </div>
-
-              <div className="modal-footer">
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setShowCreateDoctorModal(false)}
-                  disabled={submittingDoctor}
-                >
-                  {t('labDoctors.createModal.cancelBtn')}
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={submittingDoctor || !doctorFormData.name.trim()}
-                >
-                  {submittingDoctor ? t('common.loading') : t('labDoctors.createModal.submitBtn')}
-                </button>
-              </div>
-            </form>
-          </div>
+              </BentoCard>
+            ))
+          )}
         </div>
       )}
 
-      {/* ─── MODAL: EDIT DOCTOR ───────────────────────────── */}
-      {editingDoctor && (
-        <div className="modal-overlay">
-          <div className="modal-content" style={{ maxWidth: '560px' }}>
-            <div className="modal-header">
-              <div>
-                <h3 style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text-heading)', margin: '0 0 4px' }}>
-                  {t('labDoctors.editModal.title')}
-                </h3>
-                <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: 0 }}>
-                  {t('labDoctors.editModal.subtitle')}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEditingDoctor(null)}
-                className="btn-secondary btn-sm"
-                style={{ width: '32px', height: '32px', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: '8px' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveDoctor}>
-              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                {/* Doctor Name */}
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">{t('labDoctors.createModal.nameLabel')} <span style={{ color: 'var(--rose-500)' }}>*</span></label>
-                  <input
-                    type="text"
-                    required
-                    className="form-input"
-                    value={doctorFormData.name}
-                    onChange={(e) => setDoctorFormData({ ...doctorFormData, name: e.target.value })}
-                  />
-                </div>
-
-                {/* Clinic Name */}
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">{t('labDoctors.createModal.clinicLabel')}</label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    value={doctorFormData.clinicName}
-                    onChange={(e) => setDoctorFormData({ ...doctorFormData, clinicName: e.target.value })}
-                  />
-                </div>
-
-                {/* Specialization */}
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">{t('labDoctors.createModal.specializationLabel')}</label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    value={doctorFormData.specialization}
-                    onChange={(e) => setDoctorFormData({ ...doctorFormData, specialization: e.target.value })}
-                  />
-                </div>
-
-                {/* Email */}
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">{t('labDoctors.createModal.emailLabel')}</label>
-                  <input
-                    type="email"
-                    className="form-input"
-                    value={doctorFormData.email}
-                    onChange={(e) => setDoctorFormData({ ...doctorFormData, email: e.target.value })}
-                  />
-                </div>
-
-                {/* Phone */}
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">{t('labDoctors.createModal.phoneLabel')}</label>
-                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                    <div style={{ width: '90px', flexShrink: 0 }}>
-                      <SearchableSelect
-                        options={COUNTRY_DIALING_CODES}
-                        value={doctorFormData.phoneCountryCode}
-                        onChange={(val) => setDoctorFormData({ ...doctorFormData, phoneCountryCode: val })}
-                      />
-                    </div>
-                    <input
-                      type="tel"
-                      className="form-input"
-                      value={doctorFormData.phoneNumber}
-                      onChange={(e) => setDoctorFormData({ ...doctorFormData, phoneNumber: e.target.value })}
-                      style={{ flex: 1 }}
-                    />
-                  </div>
-                </div>
-
-                {/* Address */}
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">{t('labDoctors.createModal.addressLabel')}</label>
-                  <textarea
-                    className="form-input"
-                    rows={2}
-                    value={doctorFormData.address}
-                    onChange={(e) => setDoctorFormData({ ...doctorFormData, address: e.target.value })}
-                    style={{ resize: 'vertical' }}
-                  />
-                </div>
-              </div>
-
-              <div className="modal-footer">
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setEditingDoctor(null)}
-                  disabled={submittingDoctor}
-                >
-                  {t('labDoctors.editModal.cancelBtn')}
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={submittingDoctor || !doctorFormData.name.trim()}
-                >
-                  {submittingDoctor ? t('common.loading') : t('labDoctors.editModal.submitBtn')}
-                </button>
-              </div>
-            </form>
+      {/* ─── MODAL: CREATE / EDIT DOCTOR ──────────────────── */}
+      <ModalShell
+        isOpen={showCreateDoctorModal || Boolean(editingDoctor)}
+        onClose={() => {
+          if (submittingDoctor) return;
+          setShowCreateDoctorModal(false);
+          setEditingDoctor(null);
+        }}
+        title={
+          editingDoctor ? t('labDoctors.editModal.title') : t('labDoctors.createModal.title')
+        }
+        subtitle={
+          editingDoctor
+            ? t('labDoctors.editModal.subtitle')
+            : t('labDoctors.createModal.subtitle')
+        }
+        icon="stethoscope"
+        iconVariant="blue"
+        size="md"
+        zIndex={1100}
+        disableClose={submittingDoctor}
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row w-full justify-end gap-2.5">
+            <button
+              type="button"
+              className="ui-btn-secondary w-full sm:w-auto"
+              onClick={() => {
+                setShowCreateDoctorModal(false);
+                setEditingDoctor(null);
+              }}
+              disabled={submittingDoctor}
+            >
+              {editingDoctor
+                ? t('labDoctors.editModal.cancelBtn')
+                : t('labDoctors.createModal.cancelBtn')}
+            </button>
+            <button
+              type="submit"
+              form="lab-doctor-form"
+              className="ui-btn-primary w-full sm:w-auto"
+              disabled={submittingDoctor || !doctorFormData.name.trim()}
+            >
+              {submittingDoctor
+                ? t('common.loading')
+                : editingDoctor
+                  ? t('labDoctors.editModal.submitBtn')
+                  : t('labDoctors.createModal.submitBtn')}
+            </button>
           </div>
-        </div>
-      )}
+        }
+      >
+        <form
+          id="lab-doctor-form"
+          onSubmit={handleSaveDoctor}
+          className="flex flex-col gap-3.5"
+        >
+          {!editingDoctor && (
+            <AlertBanner
+              variant="emerald"
+              icon="auto_awesome"
+              message={t('labDoctors.createModal.typeLocalNotice')}
+            />
+          )}
+
+          {/* Doctor Name */}
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[12.5px] font-semibold text-light-on-surface">
+              {t('labDoctors.createModal.nameLabel')} <span className="text-stage-rose-text">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              className="ui-input"
+              placeholder={!editingDoctor ? t('labDoctors.createModal.namePlaceholder') : undefined}
+              value={doctorFormData.name}
+              onChange={(e) => setDoctorFormData({ ...doctorFormData, name: e.target.value })}
+            />
+          </div>
+
+          {/* Clinic Name */}
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[12.5px] font-semibold text-light-on-surface">
+              {t('labDoctors.createModal.clinicLabel')}
+            </label>
+            <input
+              type="text"
+              className="ui-input"
+              placeholder={!editingDoctor ? t('labDoctors.createModal.clinicPlaceholder') : undefined}
+              value={doctorFormData.clinicName}
+              onChange={(e) => setDoctorFormData({ ...doctorFormData, clinicName: e.target.value })}
+            />
+          </div>
+
+          {/* Specialization */}
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[12.5px] font-semibold text-light-on-surface">
+              {t('labDoctors.createModal.specializationLabel')}
+            </label>
+            <input
+              type="text"
+              className="ui-input"
+              placeholder={
+                !editingDoctor ? t('labDoctors.createModal.specializationPlaceholder') : undefined
+              }
+              value={doctorFormData.specialization}
+              onChange={(e) =>
+                setDoctorFormData({ ...doctorFormData, specialization: e.target.value })
+              }
+            />
+          </div>
+
+          {/* Email */}
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[12.5px] font-semibold text-light-on-surface">
+              {t('labDoctors.createModal.emailLabel')}
+            </label>
+            <input
+              type="email"
+              className="ui-input"
+              placeholder={!editingDoctor ? t('labDoctors.createModal.emailPlaceholder') : undefined}
+              value={doctorFormData.email}
+              onChange={(e) => setDoctorFormData({ ...doctorFormData, email: e.target.value })}
+            />
+          </div>
+
+          {/* Phone with Rule-6 Country Code */}
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[12.5px] font-semibold text-light-on-surface">
+              {t('labDoctors.createModal.phoneLabel')}
+            </label>
+            <div className="flex gap-2 items-center">
+              <div className="w-[90px] shrink-0">
+                <SearchableSelect
+                  options={COUNTRY_DIALING_CODES}
+                  value={doctorFormData.phoneCountryCode}
+                  onChange={(val) =>
+                    setDoctorFormData({ ...doctorFormData, phoneCountryCode: val })
+                  }
+                />
+              </div>
+              <input
+                type="tel"
+                className="ui-input flex-1 min-w-0"
+                placeholder={!editingDoctor ? t('labDoctors.createModal.phonePlaceholder') : undefined}
+                value={doctorFormData.phoneNumber}
+                onChange={(e) =>
+                  setDoctorFormData({ ...doctorFormData, phoneNumber: e.target.value })
+                }
+              />
+            </div>
+          </div>
+
+          {/* Address */}
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[12.5px] font-semibold text-light-on-surface">
+              {t('labDoctors.createModal.addressLabel')}
+            </label>
+            <textarea
+              className="ui-textarea min-h-[68px]"
+              rows={2}
+              placeholder={
+                !editingDoctor ? t('labDoctors.createModal.addressPlaceholder') : undefined
+              }
+              value={doctorFormData.address}
+              onChange={(e) => setDoctorFormData({ ...doctorFormData, address: e.target.value })}
+            />
+          </div>
+        </form>
+      </ModalShell>
 
       {/* ─── MODAL: DELETE DOCTOR ─────────────────────────── */}
       <DeleteConfirmationModal
@@ -1962,265 +1370,190 @@ export const LabDoctorsPage: React.FC = () => {
       />
 
       {/* ─── MODAL: CREATE / EDIT DOCTOR GROUP ─────────────── */}
-      {(showCreateGroupModal || editingGroup) && (
-        <div className="modal-overlay">
-          <div className="modal-content" style={{ maxWidth: '540px' }}>
-            <div className="modal-header">
-              <div>
-                <h3 style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text-heading)', margin: '0 0 4px' }}>
-                  {editingGroup
-                    ? t('labDoctors.editGroupModal.title')
-                    : t('labDoctors.createGroupModal.title')}
-                </h3>
-                <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: 0 }}>
-                  {editingGroup
-                    ? t('labDoctors.editGroupModal.subtitle')
-                    : t('labDoctors.createGroupModal.subtitle')}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowCreateGroupModal(false);
-                  setEditingGroup(null);
-                }}
-                className="btn-secondary btn-sm"
-                style={{ width: '32px', height: '32px', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: '8px' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
+      <ModalShell
+        isOpen={showCreateGroupModal || Boolean(editingGroup)}
+        onClose={() => {
+          if (submittingGroup) return;
+          setShowCreateGroupModal(false);
+          setEditingGroup(null);
+        }}
+        title={
+          editingGroup
+            ? t('labDoctors.editGroupModal.title')
+            : t('labDoctors.createGroupModal.title')
+        }
+        subtitle={
+          editingGroup
+            ? t('labDoctors.editGroupModal.subtitle')
+            : t('labDoctors.createGroupModal.subtitle')
+        }
+        icon={<Layers size={18} />}
+        iconVariant="violet"
+        size="md"
+        zIndex={1100}
+        disableClose={submittingGroup}
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row w-full justify-end gap-2.5">
+            <button
+              type="button"
+              className="ui-btn-secondary w-full sm:w-auto"
+              onClick={() => {
+                setShowCreateGroupModal(false);
+                setEditingGroup(null);
+              }}
+              disabled={submittingGroup}
+            >
+              {t('common.cancel')}
+            </button>
+            <button
+              type="submit"
+              form="lab-doctor-group-form"
+              className="ui-btn-primary w-full sm:w-auto"
+              disabled={submittingGroup || !groupFormData.name.trim()}
+            >
+              {submittingGroup
+                ? t('common.loading')
+                : editingGroup
+                  ? t('labDoctors.editGroupModal.submitBtn')
+                  : t('labDoctors.createGroupModal.submitBtn')}
+            </button>
+          </div>
+        }
+      >
+        <form
+          id="lab-doctor-group-form"
+          onSubmit={handleSaveGroup}
+          className="flex flex-col gap-3.5"
+        >
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[12.5px] font-semibold text-light-on-surface">
+              {t('labDoctors.createGroupModal.nameLabel')}{' '}
+              <span className="text-stage-rose-text">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              className="ui-input"
+              placeholder={t('labDoctors.createGroupModal.namePlaceholder')}
+              value={groupFormData.name}
+              onChange={(e) => setGroupFormData({ ...groupFormData, name: e.target.value })}
+            />
+          </div>
 
-            <form onSubmit={handleSaveGroup}>
-              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">{t('labDoctors.createGroupModal.nameLabel')} <span style={{ color: 'var(--rose-500)' }}>*</span></label>
-                  <input
-                    type="text"
-                    required
-                    className="form-input"
-                    placeholder={t('labDoctors.createGroupModal.namePlaceholder')}
-                    value={groupFormData.name}
-                    onChange={(e) => setGroupFormData({ ...groupFormData, name: e.target.value })}
-                  />
-                </div>
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[12.5px] font-semibold text-light-on-surface">
+              {t('labDoctors.createGroupModal.descLabel')}
+            </label>
+            <textarea
+              className="ui-textarea min-h-[68px]"
+              rows={2}
+              placeholder={t('labDoctors.createGroupModal.descPlaceholder')}
+              value={groupFormData.description}
+              onChange={(e) => setGroupFormData({ ...groupFormData, description: e.target.value })}
+            />
+          </div>
 
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">{t('labDoctors.createGroupModal.descLabel')}</label>
-                  <textarea
-                    className="form-input"
-                    rows={2}
-                    placeholder={t('labDoctors.createGroupModal.descPlaceholder')}
-                    value={groupFormData.description}
-                    onChange={(e) => setGroupFormData({ ...groupFormData, description: e.target.value })}
-                    style={{ resize: 'vertical' }}
-                  />
-                </div>
-
-                {/* Select Doctors for this List */}
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
-                    <label className="form-label" style={{ margin: 0 }}>
-                      {t('labDoctors.createGroupModal.selectDoctorsLabel')}{' '}
-                      <span style={{ fontSize: '11px', fontWeight: 600, color: 'var(--primary-600)', marginLeft: '4px' }}>
-                        ({t('labDoctors.createGroupModal.selectedCount', { count: selectedGroupDoctorIds.length })})
-                      </span>
-                    </label>
-                    <div style={{ display: 'flex', gap: '8px' }}>
-                      <button
-                        type="button"
-                        onClick={handleSelectAllGroupDoctors}
-                        style={{
-                          background: 'none',
-                          border: 'none',
-                          fontSize: '11px',
-                          fontWeight: 600,
-                          color: 'var(--primary-600)',
-                          cursor: 'pointer',
-                          padding: 0,
-                        }}
-                      >
-                        {t('labDoctors.createGroupModal.selectAll')}
-                      </button>
-                      <span style={{ color: 'var(--border-color)', fontSize: '11px' }}>|</span>
-                      <button
-                        type="button"
-                        onClick={handleDeselectAllGroupDoctors}
-                        style={{
-                          background: 'none',
-                          border: 'none',
-                          fontSize: '11px',
-                          fontWeight: 600,
-                          color: 'var(--text-muted)',
-                          cursor: 'pointer',
-                          padding: 0,
-                        }}
-                      >
-                        {t('labDoctors.createGroupModal.deselectAll')}
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Search Filter for Doctors */}
-                  <div style={{ position: 'relative', marginBottom: '8px' }}>
-                    <Search
-                      size={14}
-                      style={{
-                        position: 'absolute',
-                        left: '10px',
-                        top: '50%',
-                        transform: 'translateY(-50%)',
-                        color: 'var(--text-muted)',
-                        pointerEvents: 'none',
-                      }}
-                    />
-                    <input
-                      type="text"
-                      className="form-input"
-                      placeholder={t('labDoctors.createGroupModal.searchDoctorsPlaceholder')}
-                      value={groupDoctorSearch}
-                      onChange={(e) => setGroupDoctorSearch(e.target.value)}
-                      style={{ paddingLeft: '32px', fontSize: '13px', padding: '8px 12px 8px 32px' }}
-                    />
-                  </div>
-
-                  {/* Scrollable list of doctors */}
-                  <div
-                    style={{
-                      maxHeight: '200px',
-                      overflowY: 'auto',
-                      border: '1px solid var(--border-color)',
-                      borderRadius: '8px',
-                      backgroundColor: 'var(--bg-surface)',
-                    }}
-                  >
-                    {filteredGroupDoctors.length === 0 ? (
-                      <div style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '12px' }}>
-                        {selectableDoctors.length === 0
-                          ? t('labDoctors.createGroupModal.noDoctorsAvailable')
-                          : t('labDoctors.createGroupModal.noDoctorsFound')}
-                      </div>
-                    ) : (
-                      filteredGroupDoctors.map((doc) => {
-                        const isSelected = selectedGroupDoctorIds.includes(doc.id);
-                        return (
-                          <div
-                            key={doc.id}
-                            onClick={() => toggleDoctorSelection(doc.id)}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              padding: '8px 12px',
-                              borderBottom: '1px solid var(--border-subtle)',
-                              cursor: 'pointer',
-                              backgroundColor: isSelected ? 'var(--bg-surface-hover)' : 'transparent',
-                              transition: 'background-color 0.15s ease',
-                            }}
-                          >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-                              <input
-                                type="checkbox"
-                                checked={isSelected}
-                                onChange={() => {}}
-                                style={{ cursor: 'pointer', accentColor: 'var(--primary-600)' }}
-                              />
-                              <div
-                                style={{
-                                  width: '26px',
-                                  height: '26px',
-                                  borderRadius: '6px',
-                                  backgroundColor: 'var(--badge-primary-bg)',
-                                  color: 'var(--primary-600)',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  fontWeight: 700,
-                                  fontSize: '11px',
-                                  flexShrink: 0,
-                                }}
-                              >
-                                {doc.name.charAt(0).toUpperCase()}
-                              </div>
-                              <div style={{ minWidth: 0 }}>
-                                <div
-                                  style={{
-                                    fontSize: '13px',
-                                    fontWeight: 600,
-                                    color: 'var(--text-heading)',
-                                    whiteSpace: 'nowrap',
-                                    overflow: 'hidden',
-                                    textOverflow: 'ellipsis',
-                                  }}
-                                >
-                                  {doc.name}
-                                </div>
-                                <div
-                                  style={{
-                                    fontSize: '11px',
-                                    color: 'var(--text-muted)',
-                                    whiteSpace: 'nowrap',
-                                    overflow: 'hidden',
-                                    textOverflow: 'ellipsis',
-                                  }}
-                                >
-                                  {doc.clinicName || doc.specialization || (doc.branch ? doc.branch.name : '')}
-                                </div>
-                              </div>
-                            </div>
-
-                            <span
-                              style={{
-                                fontSize: '10px',
-                                fontWeight: 700,
-                                padding: '2px 6px',
-                                borderRadius: '4px',
-                                flexShrink: 0,
-                                backgroundColor:
-                                  doc.type === 'LOCAL'
-                                    ? 'rgba(20, 184, 166, 0.12)'
-                                    : 'rgba(129, 140, 248, 0.12)',
-                                color: doc.type === 'LOCAL' ? '#0d9488' : '#6366f1',
-                              }}
-                            >
-                              {doc.type === 'LOCAL' ? t('labDoctors.typeLocal') : t('labDoctors.typeIntegrated')}
-                            </span>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="modal-footer">
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-[12.5px] font-semibold text-light-on-surface">
+                {t('labDoctors.createGroupModal.selectDoctorsLabel')}{' '}
+                <span className="text-[11px] font-bold text-light-primary ml-1">
+                  ({t('labDoctors.createGroupModal.selectedCount', {
+                    count: selectedGroupDoctorIds.length,
+                  })})
+                </span>
+              </label>
+              <div className="flex items-center gap-2 text-[11.5px] font-semibold">
                 <button
                   type="button"
-                  className="btn btn-secondary"
-                  onClick={() => {
-                    setShowCreateGroupModal(false);
-                    setEditingGroup(null);
-                  }}
-                  disabled={submittingGroup}
+                  onClick={handleSelectAllGroupDoctors}
+                  className="text-light-primary hover:underline bg-transparent border-0 cursor-pointer p-0"
                 >
-                  {t('common.cancel')}
+                  {t('labDoctors.createGroupModal.selectAll')}
                 </button>
+                <span className="text-hairline-border">|</span>
                 <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={submittingGroup || !groupFormData.name.trim()}
+                  type="button"
+                  onClick={handleDeselectAllGroupDoctors}
+                  className="text-light-on-surface-variant hover:underline bg-transparent border-0 cursor-pointer p-0"
                 >
-                  {submittingGroup
-                    ? t('common.loading')
-                    : editingGroup
-                    ? t('labDoctors.editGroupModal.submitBtn')
-                    : t('labDoctors.createGroupModal.submitBtn')}
+                  {t('labDoctors.createGroupModal.deselectAll')}
                 </button>
               </div>
-            </form>
+            </div>
+
+            <div className="relative">
+              <Search
+                size={14}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-light-on-surface-variant pointer-events-none"
+              />
+              <input
+                type="text"
+                className="ui-input pl-9"
+                placeholder={t('labDoctors.createGroupModal.searchDoctorsPlaceholder')}
+                value={groupDoctorSearch}
+                onChange={(e) => setGroupDoctorSearch(e.target.value)}
+              />
+            </div>
+
+            <div className="max-h-[200px] overflow-y-auto bento-thin-scroll rounded-xl border border-hairline-border bg-light-surface-container-low divide-y divide-hairline-border">
+              {filteredGroupDoctors.length === 0 ? (
+                <div className="py-5 px-4 text-center text-[12px] text-light-on-surface-variant">
+                  {selectableDoctors.length === 0
+                    ? t('labDoctors.createGroupModal.noDoctorsAvailable')
+                    : t('labDoctors.createGroupModal.noDoctorsFound')}
+                </div>
+              ) : (
+                filteredGroupDoctors.map((doc) => {
+                  const isSelected = selectedGroupDoctorIds.includes(doc.id);
+                  return (
+                    <div
+                      key={doc.id}
+                      onClick={() => toggleDoctorSelection(doc.id)}
+                      className={`flex items-center justify-between gap-2.5 px-3 py-2 cursor-pointer transition-colors ${
+                        isSelected
+                          ? 'bg-stage-blue-bg/50'
+                          : 'hover:bg-slate-well/70'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <input
+                          type="checkbox"
+                          className="ui-checkbox"
+                          checked={isSelected}
+                          onChange={() => {}}
+                        />
+                        <div className="w-7 h-7 rounded-md bg-stage-blue-bg text-stage-blue-text flex items-center justify-center font-bold text-[11px] shrink-0">
+                          {doc.name.charAt(0).toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[13px] font-semibold text-light-on-surface truncate">
+                            {doc.name}
+                          </div>
+                          <div className="text-[11px] text-light-on-surface-variant truncate">
+                            {doc.clinicName ||
+                              doc.specialization ||
+                              (doc.branch ? doc.branch.name : '')}
+                          </div>
+                        </div>
+                      </div>
+
+                      <StageBadge
+                        variant={doc.type === 'LOCAL' ? 'emerald' : 'violet'}
+                        size="sm"
+                      >
+                        {doc.type === 'LOCAL'
+                          ? t('labDoctors.typeLocal')
+                          : t('labDoctors.typeIntegrated')}
+                      </StageBadge>
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        </form>
+      </ModalShell>
 
       {/* ─── MODAL: DELETE DOCTOR GROUP ─────────────────────── */}
       <DeleteConfirmationModal
@@ -2236,184 +1569,119 @@ export const LabDoctorsPage: React.FC = () => {
       />
 
       {/* ─── MODAL: MANAGE GROUP MEMBERS ───────────────────── */}
-      {managingGroup && (
-        <div className="modal-overlay">
-          <div className="modal-content" style={{ maxWidth: '580px' }}>
-            <div className="modal-header">
-              <div>
-                <h3 style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text-heading)', margin: '0 0 4px' }}>
-                  {t('labDoctors.manageMembersModal.title', { name: managingGroup.name })}
-                </h3>
-                <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: 0 }}>
-                  {t('labDoctors.manageMembersModal.subtitle')}
-                </p>
+      <ModalShell
+        isOpen={Boolean(managingGroup)}
+        onClose={() => setManagingGroup(null)}
+        title={t('labDoctors.manageMembersModal.title', {
+          name: managingGroup?.name || '',
+        })}
+        subtitle={t('labDoctors.manageMembersModal.subtitle')}
+        icon={<Users size={18} />}
+        iconVariant="blue"
+        size="md"
+        zIndex={1100}
+        footer={
+          <div className="flex w-full justify-end">
+            <button
+              type="button"
+              className="ui-btn-primary w-full sm:w-auto"
+              onClick={() => setManagingGroup(null)}
+            >
+              {t('labDoctors.manageMembersModal.doneBtn')}
+            </button>
+          </div>
+        }
+      >
+        {managingGroup && (
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[12.5px] font-semibold text-light-on-surface">
+                {t('labDoctors.manageMembersModal.addDoctorLabel')}
+              </label>
+              <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
+                <div className="flex-1 min-w-0">
+                  <SearchableSelect
+                    options={availableDoctorsToAdd}
+                    value={selectedDoctorToAdd}
+                    onChange={setSelectedDoctorToAdd}
+                    placeholder={t('labDoctors.manageMembersModal.selectDoctorPlaceholder')}
+                    icon={<UserPlus size={14} />}
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="ui-btn-primary shrink-0 w-full sm:w-auto"
+                  onClick={handleAddMemberToGroup}
+                  disabled={!selectedDoctorToAdd || updatingMembers}
+                >
+                  <Plus size={14} />
+                  <span>{t('common.create')}</span>
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setManagingGroup(null)}
-                className="btn-secondary btn-sm"
-                style={{ width: '32px', height: '32px', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: '8px' }}
-              >
-                <X size={18} />
-              </button>
             </div>
 
-            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-              {/* Add Member Row */}
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label">{t('labDoctors.manageMembersModal.addDoctorLabel')}</label>
-                <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-                  <div style={{ flex: 1 }}>
-                    <SearchableSelect
-                      options={availableDoctorsToAdd}
-                      value={selectedDoctorToAdd}
-                      onChange={setSelectedDoctorToAdd}
-                      placeholder={t('labDoctors.manageMembersModal.selectDoctorPlaceholder')}
-                      icon={<UserPlus size={14} />}
-                    />
-                  </div>
-                  <button
-                    className="btn btn-primary"
-                    onClick={handleAddMemberToGroup}
-                    disabled={!selectedDoctorToAdd || updatingMembers}
-                    style={{ flexShrink: 0, padding: '8px 14px' }}
-                  >
-                    <Plus size={14} />
-                    <span>{t('common.create')}</span>
-                  </button>
-                </div>
+            <div>
+              <div className="text-[11.5px] font-bold uppercase tracking-wider text-light-on-surface-variant mb-2">
+                {t('labDoctors.manageMembersModal.currentMembers', {
+                  count: managingGroup.members.length,
+                })}
               </div>
 
-              {/* Current Members List */}
-              <div>
-                <div
-                  style={{
-                    fontSize: '12px',
-                    fontWeight: 700,
-                    color: 'var(--text-muted)',
-                    textTransform: 'uppercase',
-                    marginBottom: '10px',
-                  }}
-                >
-                  {t('labDoctors.manageMembersModal.currentMembers', {
-                    count: managingGroup.members.length,
-                  })}
-                </div>
-
-                <div
-                  style={{
-                    maxHeight: '260px',
-                    overflowY: 'auto',
-                    border: '1px solid var(--border-color)',
-                    borderRadius: '8px',
-                    backgroundColor: 'var(--bg-surface)',
-                  }}
-                >
-                  {managingGroup.members.length === 0 ? (
-                    <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px' }}>
-                      {t('labDoctors.manageMembersModal.noMembers')}
-                    </div>
-                  ) : (
-                    managingGroup.members.map((m) => (
-                      <div
-                        key={m.doctor.id}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          padding: '10px 14px',
-                          borderBottom: '1px solid var(--border-color)',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                          <div
-                            style={{
-                              width: '28px',
-                              height: '28px',
-                              borderRadius: '6px',
-                              backgroundColor: 'var(--badge-primary-bg)',
-                              color: 'var(--primary-600)',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              fontWeight: 700,
-                              fontSize: '11px',
-                            }}
-                          >
-                            {m.doctor.name.charAt(0).toUpperCase()}
-                          </div>
-                          <div>
-                            <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)' }}>
-                              {m.doctor.name}
-                            </div>
-                            {m.doctor.clinicName && (
-                              <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                                {m.doctor.clinicName}
-                              </div>
-                            )}
-                          </div>
+              <div className="max-h-[260px] overflow-y-auto bento-thin-scroll rounded-xl border border-hairline-border bg-light-surface-container-low divide-y divide-hairline-border">
+                {managingGroup.members.length === 0 ? (
+                  <div className="py-6 px-4 text-center text-[13px] text-light-on-surface-variant">
+                    {t('labDoctors.manageMembersModal.noMembers')}
+                  </div>
+                ) : (
+                  managingGroup.members.map((m) => (
+                    <div
+                      key={m.doctor.id}
+                      className="flex items-center justify-between gap-2.5 px-3.5 py-2.5"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-7 h-7 rounded-md bg-stage-blue-bg text-stage-blue-text flex items-center justify-center font-bold text-[11px] shrink-0">
+                          {m.doctor.name.charAt(0).toUpperCase()}
                         </div>
-
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <span
-                            style={{
-                              fontSize: '10px',
-                              fontWeight: 700,
-                              padding: '2px 6px',
-                              borderRadius: '4px',
-                              backgroundColor:
-                                m.doctor.type === 'LOCAL'
-                                  ? 'rgba(20, 184, 166, 0.12)'
-                                  : 'rgba(129, 140, 248, 0.12)',
-                              color: m.doctor.type === 'LOCAL' ? '#0d9488' : '#6366f1',
-                            }}
-                          >
-                            {m.doctor.type === 'LOCAL'
-                              ? t('labDoctors.typeLocal')
-                              : t('labDoctors.typeIntegrated')}
-                          </span>
-
-                          <Tooltip content={t('labDoctors.manageMembersModal.removeDoctor')}>
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveMemberFromGroup(m.doctor.id)}
-                              disabled={updatingMembers}
-                              style={{
-                                width: '26px',
-                                height: '26px',
-                                borderRadius: '6px',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                color: 'var(--rose-500)',
-                                background: 'none',
-                                border: 'none',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <UserMinus size={14} />
-                            </button>
-                          </Tooltip>
+                        <div className="min-w-0">
+                          <div className="text-[13px] font-semibold text-light-on-surface truncate">
+                            {m.doctor.name}
+                          </div>
+                          {m.doctor.clinicName && (
+                            <div className="text-[11px] text-light-on-surface-variant truncate">
+                              {m.doctor.clinicName}
+                            </div>
+                          )}
                         </div>
                       </div>
-                    ))
-                  )}
-                </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <StageBadge
+                          variant={m.doctor.type === 'LOCAL' ? 'emerald' : 'violet'}
+                          size="sm"
+                        >
+                          {m.doctor.type === 'LOCAL'
+                            ? t('labDoctors.typeLocal')
+                            : t('labDoctors.typeIntegrated')}
+                        </StageBadge>
+
+                        <Tooltip content={t('labDoctors.manageMembersModal.removeDoctor')}>
+                          <ActionWellButton
+                            icon={<UserMinus size={14} />}
+                            label={t('labDoctors.manageMembersModal.removeDoctor')}
+                            variant="rose"
+                            onClick={() => handleRemoveMemberFromGroup(m.doctor.id)}
+                            disabled={updatingMembers}
+                          />
+                        </Tooltip>
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
-
-            <div className="modal-footer">
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => setManagingGroup(null)}
-              >
-                {t('labDoctors.manageMembersModal.doneBtn')}
-              </button>
-            </div>
           </div>
-        </div>
-      )}
+        )}
+      </ModalShell>
     </div>
   );
 };

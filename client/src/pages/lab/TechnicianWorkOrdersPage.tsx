@@ -1,21 +1,6 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import {
-  Search,
-  QrCode,
-  MessageSquare,
-  ClipboardList,
-  Eye,
-  RotateCcw,
-  Repeat,
-  Lock,
-  Layers,
-  Stethoscope,
-  Package,
-  Calendar,
-  Clock,
-} from 'lucide-react';
 import { useToast } from '../../core/context/ToastContext';
 import { useNotifications } from '../../core/context/NotificationContext';
 import { formatDate } from '../../core/utils/dateUtils';
@@ -29,6 +14,19 @@ import { QrCodeModal } from '../../components/lab/QrCodeModal';
 import { Tooltip } from '../../components/common/Tooltip';
 import { ToothIcon } from '../../components/common/ToothIcon';
 import { Pagination } from '../../components/common/Pagination';
+import {
+  PageHeader,
+  TableFilterBar,
+  BentoCard,
+  StageBadge,
+  ActionWellButton,
+  EmptyState,
+  AppIcon,
+  type StageVariant,
+  type StageFilterOption,
+} from '../../components/ui';
+
+type FilterTabKey = 'ALL' | 'NOT_STARTED' | 'IN_PROGRESS_PAUSED' | 'COMPLETED';
 
 const formatDurationDisplay = (totalSec: number) => {
   const mins = Math.floor(totalSec / 60);
@@ -40,6 +38,7 @@ export const TechnicianWorkOrdersPage: React.FC = () => {
   const navigate = useNavigate();
   const { t } = useTranslation();
   const { toast } = useToast();
+  const { socket } = useNotifications();
 
   const [orders, setOrders] = useState<WorkOrderListItem[]>([]);
   const [totalOrders, setTotalOrders] = useState(0);
@@ -49,15 +48,13 @@ export const TechnicianWorkOrdersPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
 
   const [search, setSearch] = useState('');
-  const [activeFilter, setActiveFilter] = useState<'ALL' | 'NOT_STARTED' | 'IN_PROGRESS_PAUSED' | 'COMPLETED'>('ALL');
+  const [activeFilter, setActiveFilter] = useState<FilterTabKey>('ALL');
   const [unreadChatFilter, setUnreadChatFilter] = useState(false);
 
   const [selectedWorkOrderId, setSelectedWorkOrderId] = useState<string | null>(null);
   const [chatWorkOrder, setChatWorkOrder] = useState<WorkOrderListItem | null>(null);
   const [unreadChatCounts, setUnreadChatCounts] = useState<Record<string, number>>({});
   const [qrWorkOrder, setQrWorkOrder] = useState<WorkOrderListItem | null>(null);
-
-  const { socket } = useNotifications();
 
   // Socket listener for real-time incoming chat messages
   useEffect(() => {
@@ -76,36 +73,47 @@ export const TechnicianWorkOrdersPage: React.FC = () => {
     };
   }, [socket]);
 
-  const fetchOrders = useCallback(async (silent = false) => {
-    try {
-      if (!silent) setLoading(true);
-      const res = await workOrderService.getTechnicianWorkOrders({
-        search: search.trim() || undefined,
-        status: activeFilter === 'ALL' ? undefined : activeFilter,
-        hasUnreadChat: unreadChatFilter ? true : undefined,
-        page: currentPage,
-        limit: pageSize,
-      });
-      const items = res.data || [];
-      setOrders(items);
-      setTotalOrders(res.meta?.total ?? items.length);
-      setTotalPages(Math.max(1, res.meta?.totalPages ?? 1));
+  const fetchOrders = useCallback(
+    async (silent = false) => {
+      try {
+        if (!silent) setLoading(true);
+        const res = await workOrderService.getTechnicianWorkOrders({
+          search: search.trim() || undefined,
+          status: activeFilter === 'ALL' ? undefined : activeFilter,
+          hasUnreadChat: unreadChatFilter ? true : undefined,
+          page: currentPage,
+          limit: pageSize,
+        });
+        const items = res.data || [];
+        setOrders(items);
+        setTotalOrders(res.meta?.total ?? items.length);
+        setTotalPages(Math.max(1, res.meta?.totalPages ?? 1));
 
-      if (items.length > 0) {
-        const ids = items.map((o: any) => o.id);
-        workOrderService.getUnreadChatCounts(ids).then((counts) => {
-          setUnreadChatCounts(counts || {});
-        }).catch(() => {});
+        if (items.length > 0) {
+          const ids = items.map((o: any) => o.id);
+          workOrderService
+            .getUnreadChatCounts(ids)
+            .then((counts) => {
+              setUnreadChatCounts(counts || {});
+            })
+            .catch(() => {});
+        }
+      } catch (err: any) {
+        console.error('Failed to load technician work orders:', err);
+        if (!silent) {
+          toast.error(
+            err?.response?.data?.message ||
+              t('technician.errors.loadOrdersFailed', {
+                defaultValue: 'Failed to load work orders',
+              }),
+          );
+        }
+      } finally {
+        if (!silent) setLoading(false);
       }
-    } catch (err: any) {
-      console.error('Failed to load technician work orders:', err);
-      if (!silent) {
-        toast.error(err?.response?.data?.message || t('technician.errors.loadOrdersFailed', { defaultValue: 'Failed to load work orders' }));
-      }
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  }, [search, activeFilter, unreadChatFilter, currentPage, pageSize, toast, t]);
+    },
+    [search, activeFilter, unreadChatFilter, currentPage, pageSize, toast, t],
+  );
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -138,206 +146,124 @@ export const TechnicianWorkOrdersPage: React.FC = () => {
     };
   }, [socket, fetchOrders]);
 
-  const filterTabs: Array<{ key: 'ALL' | 'NOT_STARTED' | 'IN_PROGRESS_PAUSED' | 'COMPLETED'; label: string }> = [
-    { key: 'ALL', label: t('technician.filters.allAssigned', { defaultValue: 'All Assigned' }) },
-    { key: 'NOT_STARTED', label: t('technician.filters.notStarted', { defaultValue: 'Not Started' }) },
-    { key: 'IN_PROGRESS_PAUSED', label: t('technician.filters.inProgressPaused', { defaultValue: 'In Progress / Paused' }) },
-    { key: 'COMPLETED', label: t('technician.filters.completed', { defaultValue: 'Completed' }) },
-  ];
+  const totalUnreadOrdersCount = useMemo(
+    () => Object.values(unreadChatCounts).filter((c) => c > 0).length,
+    [unreadChatCounts],
+  );
+
+  const stageFilters: StageFilterOption<FilterTabKey>[] = useMemo(
+    () => [
+      {
+        key: 'ALL',
+        label: t('technician.filters.allAssigned', { defaultValue: 'All Assigned' }),
+        variant: 'slate',
+      },
+      {
+        key: 'NOT_STARTED',
+        label: t('technician.filters.notStarted', { defaultValue: 'Not Started' }),
+        variant: 'blue',
+      },
+      {
+        key: 'IN_PROGRESS_PAUSED',
+        label: t('technician.filters.inProgressPaused', { defaultValue: 'In Progress / Paused' }),
+        variant: 'amber',
+      },
+      {
+        key: 'COMPLETED',
+        label: t('technician.filters.completed', { defaultValue: 'Completed' }),
+        variant: 'emerald',
+      },
+    ],
+    [t],
+  );
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      {/* Header & Search */}
-      <div
-        className="technician-page-header"
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '16px',
+    <div className="flex flex-col gap-5">
+      {/* Page Header */}
+      <PageHeader
+        leadingIcon="assignment_ind"
+        title={t('technician.workOrders.title', { defaultValue: 'Work Orders' })}
+        subtitle={t('technician.workOrders.subtitle', {
+          defaultValue: 'Manage and track your assigned process stages',
+        })}
+        badge={{
+          label: `${totalOrders} ${t('common.assigned', 'Assigned')}`,
+          variant: 'blue',
+          showDot: true,
         }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <div
-            style={{
-              width: '44px',
-              height: '44px',
-              borderRadius: '12px',
-              backgroundColor: 'var(--badge-primary-bg)',
-              color: 'var(--primary-600)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-          >
-            <ClipboardList size={23} />
-          </div>
-          <div>
-            <h1
-              style={{
-                fontSize: '23px',
-                fontWeight: 800,
-                color: 'var(--text-heading)',
-                margin: 0,
-                fontFamily: 'var(--font-heading)',
-              }}
-            >
-              {t('technician.workOrders.title', { defaultValue: 'Work Orders' })}
-            </h1>
-            <p style={{ margin: '2px 0 0', fontSize: '13.5px', color: 'var(--text-muted)' }}>
-              {t('technician.workOrders.subtitle', { defaultValue: 'Manage and track your assigned process stages' })}
-            </p>
-          </div>
-        </div>
+        elevated
+        onRefresh={() => fetchOrders()}
+        refreshing={loading}
+      />
 
-        {/* Live Search Input */}
-        <div className="technician-search-wrap" style={{ position: 'relative', width: '100%', maxWidth: '340px' }}>
-          <Search
-            size={16}
-            style={{
-              position: 'absolute',
-              left: '12px',
-              top: '50%',
-              transform: 'translateY(-50%)',
-              color: 'var(--text-muted)',
-              pointerEvents: 'none',
-            }}
-          />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
+      {/* Search & Stage Filters */}
+      <TableFilterBar
+        searchValue={search}
+        onSearchChange={(val) => {
+          setSearch(val);
+          setCurrentPage(1);
+        }}
+        searchPlaceholder={t('technician.workOrders.searchPlaceholder', {
+          defaultValue: 'Search by Folio, Patient or Doctor...',
+        })}
+        stageFilters={stageFilters}
+        activeStage={activeFilter}
+        onStageChange={(tab) => {
+          setActiveFilter(tab);
+          setCurrentPage(1);
+        }}
+        topRightActions={
+          <button
+            type="button"
+            onClick={() => {
+              setUnreadChatFilter((prev) => !prev);
               setCurrentPage(1);
             }}
-            placeholder={t('technician.workOrders.searchPlaceholder', { defaultValue: 'Search by Folio, Patient or Doctor...' })}
-            style={{
-              width: '100%',
-              minHeight: '40px',
-              padding: '9px 14px 9px 38px',
-              borderRadius: '10px',
-              border: '1px solid var(--border-color)',
-              backgroundColor: 'var(--bg-card)',
-              color: 'var(--text-main)',
-              fontSize: '13px',
-              outline: 'none',
-              boxSizing: 'border-box',
-            }}
-          />
-        </div>
-      </div>
-
-      {/* Filter Tabs */}
-      <div
-        className="technician-filter-tabs tabs-header-scrollable"
-        style={{
-          display: 'flex',
-          gap: '8px',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-        }}
-      >
-        {filterTabs.map((tab) => {
-          const isActive = activeFilter === tab.key;
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => {
-                setActiveFilter(tab.key);
-                setCurrentPage(1);
-              }}
-              style={{
-                padding: '8px 16px',
-                minHeight: '38px',
-                borderRadius: '999px',
-                border: isActive ? '1px solid var(--primary-600)' : '1px solid var(--border-color)',
-                backgroundColor: isActive ? 'var(--primary-600)' : 'var(--bg-card)',
-                color: isActive ? '#ffffff' : 'var(--text-muted)',
-                fontSize: '13px',
-                fontWeight: 600,
-                cursor: 'pointer',
-                transition: 'all 0.15s ease',
-              }}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-
-        {/* Unread Chat Filter Tab */}
-        <button
-          type="button"
-          onClick={() => {
-            setUnreadChatFilter((prev) => !prev);
-            setCurrentPage(1);
-          }}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '8px 16px',
-            minHeight: '38px',
-            borderRadius: '999px',
-            border: unreadChatFilter ? '1px solid #ef4444' : '1px solid var(--border-color)',
-            backgroundColor: unreadChatFilter ? '#ef4444' : 'var(--bg-card)',
-            color: unreadChatFilter ? '#ffffff' : 'var(--text-muted)',
-            fontSize: '13px',
-            fontWeight: 600,
-            cursor: 'pointer',
-            transition: 'all 0.15s ease',
-          }}
-        >
-          <MessageSquare size={14} />
-          <span>{t('technician.filters.unreadChat', { defaultValue: 'Unread Chat' })}</span>
-        </button>
-      </div>
+            aria-pressed={unreadChatFilter}
+            className={`inline-flex items-center gap-2 min-h-[40px] px-3.5 rounded-sm font-label text-label-md font-semibold border transition-colors ${
+              unreadChatFilter
+                ? 'bg-light-error text-white border-transparent shadow-bento'
+                : 'bg-light-surface text-light-on-surface border-hairline-border hover:bg-slate-well'
+            }`}
+          >
+            <AppIcon name="chat_bubble_outline" size="md" />
+            <span>{t('technician.filters.unreadChat', { defaultValue: 'Unread Chat' })}</span>
+            {totalUnreadOrdersCount > 0 && (
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums leading-none ${
+                  unreadChatFilter ? 'bg-white/25 text-white' : 'bg-light-error text-white'
+                }`}
+              >
+                {totalUnreadOrdersCount}
+              </span>
+            )}
+          </button>
+        }
+      />
 
       {/* Work Orders Card Grid */}
       {loading ? (
-        <div
-          style={{
-            backgroundColor: 'var(--bg-card)',
-            borderRadius: '16px',
-            border: '1px solid var(--border-color)',
-            padding: '60px 24px',
-            textAlign: 'center',
-            color: 'var(--text-muted)',
-            fontSize: '14px',
-          }}
-        >
-          {t('common.loading', { defaultValue: 'Loading assigned work orders...' })}
-        </div>
+        <BentoCard className="py-14 flex flex-col items-center justify-center gap-3 text-light-on-surface-variant">
+          <AppIcon name="progress_activity" size="xl" className="animate-spin text-light-primary" />
+          <span className="font-body text-body-sm">
+            {t('common.loading', { defaultValue: 'Loading assigned work orders...' })}
+          </span>
+        </BentoCard>
       ) : orders.length === 0 ? (
-        <div
-          style={{
-            backgroundColor: 'var(--bg-card)',
-            borderRadius: '16px',
-            border: '1px dashed var(--border-color)',
-            padding: '56px 24px',
-            textAlign: 'center',
-          }}
-        >
-          <ClipboardList size={36} style={{ color: 'var(--primary-500)', margin: '0 auto 12px' }} />
-          <h3 style={{ margin: '0 0 6px', fontSize: '16px', fontWeight: 700, color: 'var(--text-heading)' }}>
-            {t('technician.workOrders.noOrdersFound', { defaultValue: 'No work orders found' })}
-          </h3>
-          <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-muted)' }}>
-            {t('technician.workOrders.noOrdersDesc', { defaultValue: 'There are no work orders matching this filter or search query.' })}
-          </p>
-        </div>
+        <BentoCard>
+          <EmptyState
+            icon="assignment"
+            title={t('technician.workOrders.noOrdersFound', {
+              defaultValue: 'No work orders found',
+            })}
+            description={t('technician.workOrders.noOrdersDesc', {
+              defaultValue: 'There are no work orders matching this filter or search query.',
+            })}
+          />
+        </BentoCard>
       ) : (
         <>
-          <div
-            className="technician-wo-grid"
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 350px), 1fr))',
-              gap: '20px',
-            }}
-          >
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {orders.map((order) => {
               const myProcess = order.myProcess || null;
               const stepName = myProcess?.processName || '—';
@@ -347,47 +273,42 @@ export const TechnicianWorkOrdersPage: React.FC = () => {
 
               const priorIncomplete =
                 myProcess && Array.isArray(order.processes)
-                  ? order.processes.find((p) => p.sequence < myProcess.sequence && p.status !== 'COMPLETED')
+                  ? order.processes.find(
+                      (p) => p.sequence < myProcess.sequence && p.status !== 'COMPLETED',
+                    )
                   : null;
               const isReadyToStart = Boolean(myProcess && !priorIncomplete);
 
-              const statusStyle =
-                stepStatus === 'COMPLETED'
-                  ? {
-                      accent: '#10b981',
-                      bg: 'var(--badge-success-bg)',
-                      color: 'var(--badge-success-text, #15803d)',
-                      label: t('technician.status.completed', { defaultValue: 'COMPLETED' }),
-                    }
-                  : stepStatus === 'IN_PROGRESS'
-                  ? {
-                      accent: '#0284c7',
-                      bg: 'var(--badge-info-bg)',
-                      color: 'var(--badge-info-text, #0284c7)',
-                      label: t('technician.status.inProgressUpper', { defaultValue: 'IN PROGRESS' }),
-                    }
-                  : stepStatus === 'PAUSED'
-                  ? {
-                      accent: '#f59e0b',
-                      bg: 'var(--badge-warning-bg)',
-                      color: 'var(--badge-warning-text, #b45309)',
-                      label: t('technician.status.pausedUpper', { defaultValue: 'PAUSED' }),
-                    }
-                  : isReadyToStart
-                  ? {
-                      accent: '#14b8a6',
-                      bg: 'var(--badge-primary-bg)',
-                      color: 'var(--badge-primary-text, #0f766e)',
-                      label: t('technician.status.notStartedUpper', { defaultValue: 'NOT STARTED' }),
-                    }
-                  : {
-                      accent: '#94a3b8',
-                      bg: 'var(--bg-surface-hover)',
-                      color: 'var(--text-muted)',
-                      label: t('technician.status.notStartedUpper', { defaultValue: 'NOT STARTED' }),
-                    };
+              let topBorderClass = 'border-t-slate-400';
+              let badgeVariant: StageVariant = 'slate';
+              let statusLabel = t('technician.status.notStartedUpper', {
+                defaultValue: 'NOT STARTED',
+              });
+
+              if (stepStatus === 'COMPLETED') {
+                topBorderClass = 'border-t-success';
+                badgeVariant = 'emerald';
+                statusLabel = t('technician.status.completed', { defaultValue: 'COMPLETED' });
+              } else if (stepStatus === 'IN_PROGRESS') {
+                topBorderClass = 'border-t-light-primary';
+                badgeVariant = 'blue';
+                statusLabel = t('technician.status.inProgressUpper', {
+                  defaultValue: 'IN PROGRESS',
+                });
+              } else if (stepStatus === 'PAUSED') {
+                topBorderClass = 'border-t-warning';
+                badgeVariant = 'amber';
+                statusLabel = t('technician.status.pausedUpper', { defaultValue: 'PAUSED' });
+              } else if (isReadyToStart) {
+                topBorderClass = 'border-t-teal-500';
+                badgeVariant = 'emerald';
+              }
 
               const unread = unreadChatCounts[order.id] || 0;
+              const hasOdontogramData =
+                (order.odontogram?._count?.diagnostics || 0) +
+                  (order.odontogram?._count?.treatments || 0) >
+                0;
               const stepProgressLabel =
                 totalSteps > 0 && currentStepNumber > 0
                   ? t('technician.queue.stepOf', {
@@ -400,109 +321,57 @@ export const TechnicianWorkOrdersPage: React.FC = () => {
               return (
                 <div
                   key={order.id}
-                  className="technician-wo-card"
+                  role="button"
+                  tabIndex={0}
                   onClick={() => setSelectedWorkOrderId(order.id)}
-                  style={{
-                    backgroundColor: 'var(--bg-card)',
-                    borderRadius: '16px',
-                    border: '1px solid var(--border-color)',
-                    borderTop: `3px solid ${statusStyle.accent}`,
-                    padding: '18px 20px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '14px',
-                    boxShadow: 'var(--shadow-sm)',
-                    position: 'relative',
-                    cursor: 'pointer',
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedWorkOrderId(order.id);
+                    }
                   }}
+                  className={`bg-light-surface rounded-lg border border-hairline-border border-t-[3px] ${topBorderClass} p-4 sm:p-5 flex flex-col gap-3.5 shadow-bento hover:shadow-bento-lg transition-all duration-state-change cursor-pointer text-left`}
                 >
-                  {/* 1. Card Header: Folio + Status + Chat/QR Utilities + Patient */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', minWidth: 0 }}>
-                        <span
-                          style={{
-                            fontSize: '12.5px',
-                            fontWeight: 800,
-                            fontFamily: 'monospace',
-                            color: 'var(--badge-info-text, #0284c7)',
-                            backgroundColor: 'var(--badge-info-bg)',
-                            padding: '3px 9px',
-                            borderRadius: '6px',
-                            letterSpacing: '0.02em',
-                          }}
-                        >
+                  {/* 1. Card Header: Folio + Status + Chat/Odontogram/QR Utilities + Patient */}
+                  <div className="flex flex-col gap-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 flex-wrap min-w-0">
+                        <StageBadge variant="blue" size="sm" mono>
                           {order.folioNumber}
-                        </span>
-
-                        <span
-                          style={{
-                            backgroundColor: statusStyle.bg,
-                            color: statusStyle.color,
-                            padding: '3px 9px',
-                            borderRadius: '999px',
-                            fontSize: '10.5px',
-                            fontWeight: 800,
-                            letterSpacing: '0.04em',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          {statusStyle.label}
-                        </span>
+                        </StageBadge>
+                        <StageBadge variant={badgeVariant} showDot size="sm">
+                          {statusLabel}
+                        </StageBadge>
                       </div>
 
-                      {/* Utility Buttons: Chat + QR */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                      <div
+                        className="flex items-center gap-1.5 shrink-0"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <Tooltip
                           content={
                             unread > 0
-                              ? t('workOrders.table.unreadCountTooltip', { count: unread, defaultValue: `${unread} unread messages` })
+                              ? t('workOrders.table.unreadCountTooltip', {
+                                  count: unread,
+                                  defaultValue: `${unread} unread messages`,
+                                })
                               : t('technician.chatTooltip', { defaultValue: 'Order Chat' })
                           }
                         >
                           <button
                             type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
+                            onClick={() => {
                               setChatWorkOrder(order);
                               setUnreadChatCounts((prev) => ({ ...prev, [order.id]: 0 }));
                             }}
                             aria-label={t('technician.chatTooltip', { defaultValue: 'Order Chat' })}
-                            style={{
-                              width: '34px',
-                              height: '34px',
-                              borderRadius: '9px',
-                              border: '1px solid var(--border-color)',
-                              backgroundColor: unread > 0 ? 'var(--badge-info-bg)' : 'var(--bg-surface-muted, var(--bg-surface))',
-                              color: unread > 0 ? 'var(--badge-info-text, #0284c7)' : 'var(--text-muted)',
-                              cursor: 'pointer',
-                              position: 'relative',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                            }}
+                            className={`relative ${
+                              unread > 0 ? 'ui-action-well-blue' : 'ui-action-well-slate'
+                            } min-h-[34px] min-w-[34px]`}
                           >
-                            <MessageSquare size={15} />
+                            <AppIcon name="chat_bubble_outline" size="md" />
                             {unread > 0 && (
-                              <span
-                                style={{
-                                  position: 'absolute',
-                                  top: '-4px',
-                                  right: '-4px',
-                                  minWidth: '15px',
-                                  height: '15px',
-                                  padding: '0 3px',
-                                  borderRadius: '999px',
-                                  backgroundColor: '#ef4444',
-                                  color: '#ffffff',
-                                  fontSize: '9px',
-                                  fontWeight: 800,
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  lineHeight: 1,
-                                }}
-                              >
+                              <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-light-error text-white text-[9px] font-bold flex items-center justify-center tabular-nums leading-none">
                                 {unread > 9 ? '9+' : unread}
                               </span>
                             )}
@@ -512,174 +381,82 @@ export const TechnicianWorkOrdersPage: React.FC = () => {
                         <Tooltip content={t('workOrders.table.odontogramTooltip')}>
                           <button
                             type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              navigate(`/lab/work-orders/${order.id}/odontogram`);
-                            }}
+                            onClick={() => navigate(`/lab/work-orders/${order.id}/odontogram`)}
                             aria-label={t('workOrders.table.odontogramTooltip')}
-                            style={{
-                              width: '34px',
-                              height: '34px',
-                              borderRadius: '9px',
-                              border:
-                                (order.odontogram?._count?.diagnostics || 0) +
-                                  (order.odontogram?._count?.treatments || 0) >
-                                0
-                                  ? '1px solid rgba(2, 132, 199, 0.4)'
-                                  : '1px solid var(--border-color)',
-                              backgroundColor:
-                                (order.odontogram?._count?.diagnostics || 0) +
-                                  (order.odontogram?._count?.treatments || 0) >
-                                0
-                                  ? 'rgba(2, 132, 199, 0.1)'
-                                  : 'var(--bg-surface-muted, var(--bg-surface))',
-                              color:
-                                (order.odontogram?._count?.diagnostics || 0) +
-                                  (order.odontogram?._count?.treatments || 0) >
-                                0
-                                  ? '#0284c7'
-                                  : 'var(--text-muted)',
-                              cursor: 'pointer',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                            }}
+                            className={`${
+                              hasOdontogramData ? 'ui-action-well-blue' : 'ui-action-well-slate'
+                            } min-h-[34px] min-w-[34px]`}
                           >
-                            <ToothIcon size={15} />
+                            <ToothIcon size={14} />
                           </button>
                         </Tooltip>
 
                         <Tooltip content={t('workOrders.table.qrTooltip', 'View QR Code')}>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setQrWorkOrder(order);
-                            }}
-                            aria-label={t('workOrders.table.qrTooltip', 'View QR Code')}
-                            style={{
-                              width: '34px',
-                              height: '34px',
-                              borderRadius: '9px',
-                              border: '1px solid var(--border-color)',
-                              backgroundColor: 'var(--bg-surface-muted, var(--bg-surface))',
-                              color: 'var(--text-muted)',
-                              cursor: 'pointer',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                            }}
-                          >
-                            <QrCode size={15} />
-                          </button>
+                          <ActionWellButton
+                            icon="qr_code_2"
+                            variant="slate"
+                            label={t('workOrders.table.qrTooltip', 'View QR Code')}
+                            onClick={() => setQrWorkOrder(order)}
+                          />
                         </Tooltip>
                       </div>
                     </div>
 
-                    {/* Patient Name & Repetition Badges */}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <div className="flex items-center gap-2 flex-wrap">
                       <h3
                         title={order.patient || undefined}
-                        style={{
-                          margin: 0,
-                          fontSize: '16px',
-                          fontWeight: 800,
-                          color: order.patient ? 'var(--text-heading)' : 'var(--text-muted)',
-                          fontFamily: 'var(--font-heading)',
-                          lineHeight: 1.3,
-                        }}
+                        className={`m-0 font-display text-title-sm font-bold leading-snug ${
+                          order.patient ? 'text-light-on-surface' : 'text-light-on-surface-variant'
+                        }`}
                       >
-                        {order.patient || t('technician.noPatient', { defaultValue: 'No Patient Specified' })}
+                        {order.patient ||
+                          t('technician.noPatient', { defaultValue: 'No Patient Specified' })}
                       </h3>
 
                       {order.repetitionActive && (
-                        <span
-                          style={{
-                            fontSize: '10px',
-                            fontWeight: 800,
-                            padding: '2px 7px',
-                            borderRadius: '6px',
-                            backgroundColor: 'rgba(139, 92, 246, 0.14)',
-                            color: '#7c3aed',
-                            border: '1px solid rgba(139, 92, 246, 0.3)',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                          }}
-                        >
-                          <Repeat size={10} />
-                          <span>
+                        <StageBadge variant="violet" size="sm">
+                          <span className="inline-flex items-center gap-1">
+                            <AppIcon name="repeat" size="sm" />
                             {t('repetition.activeAlertTitle', {
                               count: order.repetitionCount || 1,
                               defaultValue: `Repetition Active (Cycle #${order.repetitionCount || 1})`,
                             })}
                           </span>
-                        </span>
+                        </StageBadge>
                       )}
+
                       {!order.repetitionActive && (order.repetitionCount || 0) > 0 && (
-                        <span
-                          style={{
-                            fontSize: '10px',
-                            fontWeight: 700,
-                            padding: '2px 7px',
-                            borderRadius: '6px',
-                            backgroundColor: 'rgba(139, 92, 246, 0.08)',
-                            color: '#7c3aed',
-                            border: '1px solid rgba(139, 92, 246, 0.25)',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                          }}
-                        >
-                          <Repeat size={10} />
-                          <span>
+                        <StageBadge variant="violet" size="sm">
+                          <span className="inline-flex items-center gap-1">
+                            <AppIcon name="repeat" size="sm" />
                             {t('repetition.repeatedBadge', {
                               count: order.repetitionCount,
                               defaultValue: `Repeated (${order.repetitionCount}x)`,
                             })}
                           </span>
-                        </span>
+                        </StageBadge>
                       )}
                     </div>
                   </div>
 
                   {/* 2. Structured 2x2 Key-Value Metadata Grid */}
-                  <div
-                    className="technician-wo-card-meta-grid"
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                      gap: '10px 12px',
-                      padding: '12px',
-                      borderRadius: '12px',
-                      backgroundColor: 'var(--bg-surface-muted, var(--bg-surface))',
-                      border: '1px solid var(--border-subtle)',
-                    }}
-                  >
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '10.5px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-subtle)', letterSpacing: '0.03em' }}>
-                        <Layers size={11} />
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 p-3 rounded-md bg-slate-well border border-hairline-border">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1 font-label text-label-sm font-semibold uppercase tracking-wide text-light-on-surface-variant">
+                        <AppIcon name="layers" size="sm" />
                         <span>{t('technician.prosthesis', { defaultValue: 'Prosthesis' })}</span>
                       </div>
                       <div
                         title={order.prosthesisType?.name || undefined}
-                        style={{
-                          fontSize: '12.5px',
-                          fontWeight: 700,
-                          color: 'var(--text-main)',
-                          marginTop: '2px',
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                        }}
+                        className="font-body text-body-sm font-semibold text-light-on-surface mt-0.5 truncate"
                       >
                         {order.prosthesisType?.name || '—'}
                       </div>
                     </div>
 
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '10.5px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-subtle)', letterSpacing: '0.03em' }}>
-                        <Stethoscope size={11} />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1 font-label text-label-sm font-semibold uppercase tracking-wide text-light-on-surface-variant">
+                        <AppIcon name="stethoscope" size="sm" />
                         <span>{t('technician.doctor', { defaultValue: 'Doctor' })}</span>
                       </div>
                       <div
@@ -688,43 +465,32 @@ export const TechnicianWorkOrdersPage: React.FC = () => {
                             ? `${order.doctor.name}${order.doctor.clinicName ? ` (${order.doctor.clinicName})` : ''}`
                             : undefined
                         }
-                        style={{
-                          fontSize: '12.5px',
-                          fontWeight: 600,
-                          color: 'var(--text-main)',
-                          marginTop: '2px',
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                        }}
+                        className="font-body text-body-sm font-medium text-light-on-surface mt-0.5 truncate"
                       >
                         {order.doctor?.name || '—'}
                         {order.doctor?.clinicName ? ` (${order.doctor.clinicName})` : ''}
                       </div>
                     </div>
 
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '10.5px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-subtle)', letterSpacing: '0.03em' }}>
-                        <Package size={11} />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1 font-label text-label-sm font-semibold uppercase tracking-wide text-light-on-surface-variant">
+                        <AppIcon name="inventory_2" size="sm" />
                         <span>{t('technician.boxNo', { defaultValue: 'Box No.' })}</span>
                       </div>
-                      <div style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-main)', marginTop: '2px' }}>
+                      <div className="font-mono text-body-sm font-semibold text-light-on-surface mt-0.5">
                         {order.boxNumber || '—'}
                       </div>
                     </div>
 
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '10.5px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-subtle)', letterSpacing: '0.03em' }}>
-                        <Calendar size={11} />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1 font-label text-label-sm font-semibold uppercase tracking-wide text-light-on-surface-variant">
+                        <AppIcon name="event" size="sm" />
                         <span>{t('technician.deliveryDate', { defaultValue: 'Delivery Date' })}</span>
                       </div>
                       <div
-                        style={{
-                          fontSize: '12.5px',
-                          fontWeight: 700,
-                          color: order.deliveryDate ? '#0284c7' : 'var(--text-muted)',
-                          marginTop: '2px',
-                        }}
+                        className={`font-mono text-body-sm font-bold mt-0.5 tabular-nums ${
+                          order.deliveryDate ? 'text-light-primary' : 'text-light-on-surface-variant'
+                        }`}
                       >
                         {order.deliveryDate ? formatDate(order.deliveryDate) : '—'}
                       </div>
@@ -732,112 +498,62 @@ export const TechnicianWorkOrdersPage: React.FC = () => {
                   </div>
 
                   {/* 3. Assigned Process Stage Box */}
-                  <div
-                    style={{
-                      backgroundColor: 'var(--bg-surface)',
-                      borderRadius: '12px',
-                      padding: '12px 14px',
-                      border: '1px solid var(--border-color)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '6px',
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: '10px', fontWeight: 800, textTransform: 'uppercase', color: 'var(--text-muted)', letterSpacing: '0.04em' }}>
+                  <div className="rounded-md p-3 bg-light-surface border border-hairline-border flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant">
                         {t('technician.myStepAssignment', { defaultValue: 'My Step Assignment' })}
                       </span>
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <div className="flex items-center gap-1.5">
                         {stepProgressLabel && (
-                          <span
-                            style={{
-                              fontSize: '10.5px',
-                              fontWeight: 700,
-                              padding: '2px 7px',
-                              borderRadius: '5px',
-                              backgroundColor: 'var(--bg-surface-hover)',
-                              color: 'var(--text-muted)',
-                            }}
-                          >
+                          <StageBadge variant="slate" size="sm" mono>
                             {stepProgressLabel}
-                          </span>
+                          </StageBadge>
                         )}
                         {(myProcess?.totalActiveDuration || 0) > 0 && (
-                          <span
-                            style={{
-                              fontSize: '11px',
-                              fontWeight: 700,
-                              color: '#10b981',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '3px',
-                            }}
-                          >
-                            <Clock size={11} />
-                            <span>{formatDurationDisplay(myProcess!.totalActiveDuration!)}</span>
-                          </span>
+                          <StageBadge variant="emerald" size="sm" mono>
+                            <span className="inline-flex items-center gap-1">
+                              <AppIcon name="schedule" size="sm" />
+                              {formatDurationDisplay(myProcess!.totalActiveDuration!)}
+                            </span>
+                          </StageBadge>
                         )}
                       </div>
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-heading)' }}>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-body text-body-md font-bold text-light-on-surface">
                         {stepName}
                       </span>
+
                       {myProcess?.reworkActive && (
-                        <span
-                          style={{
-                            fontSize: '10px',
-                            fontWeight: 800,
-                            padding: '2px 7px',
-                            borderRadius: '6px',
-                            backgroundColor: 'rgba(239, 68, 68, 0.15)',
-                            color: 'var(--rose-600)',
-                            border: '1px solid rgba(239, 68, 68, 0.3)',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                          }}
-                        >
-                          <RotateCcw size={10} />
-                          <span>
+                        <StageBadge variant="rose" size="sm">
+                          <span className="inline-flex items-center gap-1">
+                            <AppIcon name="rotate_left" size="sm" />
                             {t('rework.activeAlertTitle', {
                               count: myProcess.reworkCount || 1,
                               defaultValue: `Rework Active (Cycle #${myProcess.reworkCount || 1})`,
                             })}
                           </span>
-                        </span>
+                        </StageBadge>
                       )}
+
                       {!myProcess?.reworkActive && (myProcess?.reworkCount || 0) > 0 && (
-                        <span
-                          style={{
-                            fontSize: '10px',
-                            fontWeight: 700,
-                            padding: '2px 7px',
-                            borderRadius: '6px',
-                            backgroundColor: 'rgba(245, 158, 11, 0.15)',
-                            color: '#d97706',
-                            border: '1px solid rgba(245, 158, 11, 0.3)',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                          }}
-                        >
-                          <RotateCcw size={10} />
-                          <span>
+                        <StageBadge variant="amber" size="sm">
+                          <span className="inline-flex items-center gap-1">
+                            <AppIcon name="rotate_left" size="sm" />
                             {t('rework.repeatedBadge', {
                               count: myProcess.reworkCount,
                               defaultValue: `Reworked (${myProcess.reworkCount}x)`,
                             })}
                           </span>
-                        </span>
+                        </StageBadge>
                       )}
                     </div>
 
                     {stepStatus === 'NOT_STARTED' && !isReadyToStart && priorIncomplete && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                        <Lock size={11} style={{ flexShrink: 0 }} />
+                      <div className="flex items-center gap-1.5 font-body text-label-md text-light-on-surface-variant mt-0.5">
+                        <AppIcon name="lock" size="sm" className="shrink-0" />
                         <span>
                           {t('technician.workOrders.lockedByStep', {
                             step: priorIncomplete.processName,
@@ -848,22 +564,11 @@ export const TechnicianWorkOrdersPage: React.FC = () => {
                     )}
                   </div>
 
-                  {/* 4. Card Footer: Created Date + View Details */}
-                  <div
-                    className="technician-wo-card-footer"
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: '8px',
-                      flexWrap: 'wrap',
-                      marginTop: 'auto',
-                      paddingTop: '10px',
-                      borderTop: '1px solid var(--border-subtle)',
-                    }}
-                  >
-                    <span style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
-                      {t('technician.createdDate', { defaultValue: 'Created' })}: {formatDate(order.createdAt)}
+                  {/* 4. Card Footer */}
+                  <div className="flex items-center justify-between gap-2 flex-wrap mt-auto pt-2.5 border-t border-hairline-border">
+                    <span className="font-mono text-label-md text-light-on-surface-variant tabular-nums">
+                      {t('technician.createdDate', { defaultValue: 'Created' })}:{' '}
+                      {formatDate(order.createdAt)}
                     </span>
                     <button
                       type="button"
@@ -871,20 +576,9 @@ export const TechnicianWorkOrdersPage: React.FC = () => {
                         e.stopPropagation();
                         setSelectedWorkOrderId(order.id);
                       }}
-                      style={{
-                        background: 'transparent',
-                        border: 'none',
-                        color: 'var(--primary-600)',
-                        fontSize: '12px',
-                        fontWeight: 700,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        cursor: 'pointer',
-                        padding: '2px 4px',
-                      }}
+                      className="inline-flex items-center gap-1 text-light-primary hover:underline font-label text-label-md font-semibold"
                     >
-                      <Eye size={13} />
+                      <AppIcon name="visibility" size="sm" />
                       <span>{t('technician.viewDetails', { defaultValue: 'View Details' })}</span>
                     </button>
                   </div>
@@ -893,17 +587,8 @@ export const TechnicianWorkOrdersPage: React.FC = () => {
             })}
           </div>
 
-          {/* Mandatory Pagination Bar (Rule 11: always shown when totalOrders > 0) */}
           {totalOrders > 0 && (
-            <div
-              className="technician-pagination-wrap"
-              style={{
-                backgroundColor: 'var(--bg-card)',
-                borderRadius: '14px',
-                border: '1px solid var(--border-color)',
-                overflow: 'hidden',
-              }}
-            >
+            <BentoCard padding="none" className="overflow-hidden">
               <Pagination
                 currentPage={currentPage}
                 totalPages={totalPages}
@@ -916,7 +601,7 @@ export const TechnicianWorkOrdersPage: React.FC = () => {
                   setCurrentPage(1);
                 }}
               />
-            </div>
+            </BentoCard>
           )}
         </>
       )}

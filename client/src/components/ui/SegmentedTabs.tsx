@@ -1,13 +1,14 @@
 import React from 'react';
 import { AppIcon } from './AppIcon';
-import { STAGE_STYLES, type StageVariant } from './StageBadge';
+import { STAGE_STYLES, normalizeStageVariant, type AlertOrStageVariant } from './StageBadge';
 
 export interface SegmentedTabItem<T extends string = string> {
   key: T;
   label: string;
-  icon?: string;
+  icon?: React.ReactNode;
   count?: number;
-  countVariant?: StageVariant;
+  badge?: React.ReactNode;
+  countVariant?: AlertOrStageVariant;
 }
 
 export interface SegmentedTabsProps<T extends string = string> {
@@ -41,7 +42,8 @@ export function SegmentedTabs<T extends string = string>({
     >
       {items.map((item) => {
         const isActive = item.key === value;
-        const badgeTokens = STAGE_STYLES[item.countVariant || 'slate'];
+        const badgeTokens = STAGE_STYLES[normalizeStageVariant(item.countVariant || 'slate')];
+        const badgeValue = item.count !== undefined ? item.count : item.badge;
 
         return (
           <button
@@ -57,14 +59,24 @@ export function SegmentedTabs<T extends string = string>({
             }`.trim()}
           >
             {item.icon && (
-              <AppIcon
-                name={item.icon}
-                size="sm"
-                className={isActive ? 'text-light-primary' : 'text-light-on-surface-variant'}
-              />
+              typeof item.icon === 'string' ? (
+                <AppIcon
+                  name={item.icon}
+                  size="sm"
+                  className={isActive ? 'text-light-primary' : 'text-light-on-surface-variant'}
+                />
+              ) : (
+                <span
+                  className={`inline-flex items-center justify-center shrink-0 ${
+                    isActive ? 'text-light-primary' : 'text-light-on-surface-variant'
+                  }`}
+                >
+                  {item.icon}
+                </span>
+              )
             )}
             <span>{item.label}</span>
-            {typeof item.count === 'number' && (
+            {badgeValue !== undefined && badgeValue !== null && (
               <span
                 className={`px-1.5 py-0.5 rounded-full font-mono text-label-sm leading-none tabular-nums ${
                   isActive && item.countVariant
@@ -72,7 +84,7 @@ export function SegmentedTabs<T extends string = string>({
                     : 'bg-light-surface-container-low text-light-on-surface-variant'
                 }`}
               >
-                {item.count}
+                {badgeValue}
               </span>
             )}
           </button>

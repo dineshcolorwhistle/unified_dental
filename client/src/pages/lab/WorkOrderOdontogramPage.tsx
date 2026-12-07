@@ -1,20 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import {
-  ArrowLeft,
-  Activity,
-  Layers,
-  Save,
-  Loader2,
-  AlertCircle,
-  Eraser,
-  Check,
-  Trash2,
-  X,
-  Lock,
-  Settings,
-} from 'lucide-react';
 import { useToast } from '../../core/context/ToastContext';
 import { useAuth } from '../../core/context/AuthContext';
 import { useNotifications } from '../../core/context/NotificationContext';
@@ -36,6 +22,13 @@ import {
 } from '../../services/labOdontogramService';
 import { formatDateTime } from '../../core/utils/dateUtils';
 import { getApiErrorMessage } from '../../core/utils/apiError';
+import {
+  BentoCard,
+  StageBadge,
+  SegmentedTabs,
+  AlertBanner,
+  AppIcon,
+} from '../../components/ui';
 
 type ActiveTab = 'DIAGNOSTICS' | 'TREATMENT';
 
@@ -87,7 +80,7 @@ export const WorkOrderOdontogramPage: React.FC = () => {
   // Active workspace tab
   const [activeTab, setActiveTab] = useState<ActiveTab>('DIAGNOSTICS');
 
-  // WO-scoped dentition model (preloaded from LabOdontogramConfig when WO has no saved odontogram yet)
+  // WO-scoped dentition model
   const [localTeethModel, setLocalTeethModel] = useState<LabTeethModel>('ADULT');
   const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
   const [notes, setNotes] = useState<string>('');
@@ -117,7 +110,6 @@ export const WorkOrderOdontogramPage: React.FC = () => {
 
   const syncStateFromResponse = useCallback((res: WorkOrderOdontogramResponse) => {
     setData(res);
-    // Preload selected model from Lab Odontogram Settings if this WO has not saved an odontogram yet
     const resolvedModel: LabTeethModel =
       res.odontogram?.teethModel || res.config?.defaultTeethModel || 'ADULT';
     setLocalTeethModel(resolvedModel);
@@ -228,7 +220,6 @@ export const WorkOrderOdontogramPage: React.FC = () => {
     };
   }, [socket, workOrderId, isDirty, syncStateFromResponse, t]);
 
-  // Dynamic brushes from Lab Odontogram Settings
   const dynamicDiagnostics: BrushCondition[] = useMemo(
     () =>
       catalogDiagnostics.map((cd) => ({
@@ -251,7 +242,6 @@ export const WorkOrderOdontogramPage: React.FC = () => {
     [catalogTreatments],
   );
 
-  // Chart items mapped for shared <OdontogramTeethChart />
   const diagnosticChartItems: FindingItem[] = useMemo(
     () =>
       findings.map((d) => ({
@@ -282,7 +272,6 @@ export const WorkOrderOdontogramPage: React.FC = () => {
     [appliedTreatments],
   );
 
-  // Group treatments by Zone (POSTERIOR / ANTERIOR) & Quadrant (Q1..Q4)
   const treatmentsByZoneAndQuad = useMemo(() => {
     const map = {
       POSTERIOR: {
@@ -319,7 +308,7 @@ export const WorkOrderOdontogramPage: React.FC = () => {
     return unique.size;
   }, [findings, appliedTreatments]);
 
-  // ─── Diagnostics Interaction Handlers ────────────────────
+  // Diagnostics Interaction Handlers
   const handleDiagnosticSurfaceClick = (toothNumber: number, surface: string) => {
     setSelectedTooth(toothNumber);
     setSelectedSurface(surface);
@@ -377,7 +366,7 @@ export const WorkOrderOdontogramPage: React.FC = () => {
     }
   };
 
-  // ─── Treatment Plan Interaction Handlers ─────────────────
+  // Treatment Plan Interaction Handlers
   const handleTreatmentSurfaceClick = (toothNumber: number, surface: string) => {
     setSelectedTooth(toothNumber);
     setSelectedSurface(surface);
@@ -461,7 +450,7 @@ export const WorkOrderOdontogramPage: React.FC = () => {
     setIsDirty(true);
   };
 
-  // ─── Save WO Odontogram Atomically ───────────────────────
+  // Save WO Odontogram Atomically
   const handleSaveOdontogram = useCallback(async () => {
     if (!workOrderId || !canModify || savingAll) return;
 
@@ -522,15 +511,8 @@ export const WorkOrderOdontogramPage: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [canModify, savingAll, handleSaveOdontogram]);
 
-  // ─── Reusable Quadrant Row Renderer (Matching Image 2) ───
   const renderQuadrantRow = (zone: ToothZone, quadrant: ToothQuadrant, accentRow: boolean) => {
     const isPosterior = zone === 'POSTERIOR';
-    const accentColor = isPosterior ? '#0284c7' : '#db2777';
-    const highlightBg = isPosterior ? 'rgba(2, 132, 199, 0.04)' : 'rgba(219, 39, 119, 0.04)';
-    const chipBg = isPosterior ? '#f0f9ff' : '#fdf2f8';
-    const chipBorder = isPosterior ? '#bae6fd' : '#fbcfe8';
-    const chipColor = isPosterior ? '#0369a1' : '#9d174d';
-
     const isHighlighted =
       selectedZoneQuad?.zone === zone && selectedZoneQuad?.quadrant === quadrant;
     const items = treatmentsByZoneAndQuad[zone][quadrant];
@@ -538,89 +520,41 @@ export const WorkOrderOdontogramPage: React.FC = () => {
     return (
       <div
         key={`${zone}-${quadrant}`}
-        style={{
-          border: isHighlighted
-            ? `1.5px solid ${accentColor}`
-            : '1px solid var(--border-color)',
-          borderLeft: accentRow
-            ? `3px solid ${accentColor}`
-            : isHighlighted
-            ? `1.5px solid ${accentColor}`
-            : '1px solid var(--border-color)',
-          borderRadius: '10px',
-          backgroundColor: isHighlighted ? highlightBg : 'var(--bg-surface)',
-          padding: '10px 14px',
-          minHeight: '46px',
-          display: 'flex',
-          alignItems: items.length > 0 ? 'flex-start' : 'center',
-          justifyContent: 'space-between',
-          gap: '12px',
-          transition: 'all 0.15s ease',
-        }}
+        className={`rounded-md px-3.5 py-2.5 min-h-[46px] flex items-start justify-between gap-3 border transition-colors ${
+          isHighlighted
+            ? isPosterior
+              ? 'border-light-primary bg-stage-blue-bg/50'
+              : 'border-light-secondary bg-stage-violet-bg/50'
+            : accentRow
+            ? `border-hairline-border bg-slate-well border-l-[3px] ${
+                isPosterior ? 'border-l-light-primary' : 'border-l-light-secondary'
+              }`
+            : 'border-hairline-border bg-slate-well'
+        }`}
       >
-        <span
-          style={{
-            fontSize: '11.5px',
-            fontWeight: 800,
-            padding: '3px 8px',
-            borderRadius: '6px',
-            backgroundColor: 'var(--bg-surface-muted)',
-            border: '1px solid var(--border-subtle)',
-            color: 'var(--text-main)',
-            flexShrink: 0,
-            marginTop: items.length > 0 ? '2px' : 0,
-          }}
-        >
+        <StageBadge variant="slate" size="sm" mono className="shrink-0 mt-0.5">
           {quadrant}
-        </span>
+        </StageBadge>
 
         {items.length === 0 ? (
-          <span
-            style={{
-              fontSize: '13px',
-              color: 'var(--text-subtle)',
-              fontWeight: 500,
-              marginLeft: 'auto',
-            }}
-          >
+          <span className="font-body text-body-sm text-light-on-surface-variant ml-auto my-auto">
             —
           </span>
         ) : (
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '8px',
-              flex: 1,
-              minWidth: 0,
-            }}
-          >
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', flex: 1, minWidth: 0 }}>
+          <div className="flex items-center justify-between flex-wrap gap-2 flex-1 min-w-0">
+            <div className="flex flex-wrap gap-1.5 flex-1 min-w-0">
               {items.map((tr, i) => (
                 <div
                   key={`${zone}-${quadrant}-${tr.toothNumber}-${tr.surface}-${i}`}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    backgroundColor: chipBg,
-                    border: `1px solid ${chipBorder}`,
-                    borderRadius: '6px',
-                    padding: '4px 8px',
-                    fontSize: '12px',
-                    color: chipColor,
-                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-sm px-2 py-1 text-label-md border ${
+                    isPosterior
+                      ? 'bg-stage-blue-bg border-stage-blue-border text-stage-blue-text'
+                      : 'bg-stage-violet-bg border-stage-violet-border text-stage-violet-text'
+                  }`}
                 >
                   <span
-                    style={{
-                      width: '8px',
-                      height: '8px',
-                      borderRadius: '2px',
-                      backgroundColor: tr.color,
-                      flexShrink: 0,
-                    }}
+                    className="w-2 h-2 rounded-[2px] shrink-0"
+                    style={{ backgroundColor: tr.color }}
                   />
                   <span>
                     <strong>T{tr.toothNumber}</strong> (
@@ -633,18 +567,9 @@ export const WorkOrderOdontogramPage: React.FC = () => {
                         type="button"
                         onClick={() => handleRemoveTreatment(tr)}
                         aria-label={t('workOrderOdontogram.removeChipTooltip')}
-                        style={{
-                          background: 'none',
-                          border: 'none',
-                          color: chipColor,
-                          cursor: 'pointer',
-                          padding: '2px',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}
+                        className="inline-flex items-center justify-center p-0.5 hover:opacity-75"
                       >
-                        <X size={12} />
+                        <AppIcon name="close" size="sm" />
                       </button>
                     </Tooltip>
                   )}
@@ -656,17 +581,7 @@ export const WorkOrderOdontogramPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => handleClearQuadrantTreatments(zone, quadrant)}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: 'var(--text-muted)',
-                  fontSize: '11.5px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  padding: '4px 6px',
-                  minHeight: '30px',
-                  flexShrink: 0,
-                }}
+                className="font-label text-label-md font-semibold text-light-on-surface-variant hover:text-light-error px-1.5 py-1 min-h-[30px] shrink-0 transition-colors"
               >
                 {t('workOrderOdontogram.clear')}
               </button>
@@ -677,30 +592,14 @@ export const WorkOrderOdontogramPage: React.FC = () => {
     );
   };
 
-  // ─── Reusable Clinical Notes Card ────────────────────────
   const renderClinicalNotesCard = () => (
-    <div
-      className="card"
-      style={{
-        padding: '20px 24px',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '12px',
-      }}
-    >
-      <h3
-        style={{
-          fontSize: '15px',
-          fontWeight: 700,
-          color: 'var(--text-heading)',
-          margin: 0,
-        }}
-      >
+    <BentoCard padding="md" className="flex flex-col gap-3">
+      <h3 className="font-display text-title-sm font-bold text-light-on-surface m-0">
         {t('workOrderOdontogram.clinicalNotesTitle')}
       </h3>
 
       <textarea
-        className="form-input"
+        className={`ui-textarea min-h-[112px] ${!canModify ? 'opacity-85 cursor-default' : ''}`}
         rows={4}
         value={notes}
         onChange={(e) => {
@@ -710,65 +609,34 @@ export const WorkOrderOdontogramPage: React.FC = () => {
         disabled={!canModify}
         readOnly={!canModify}
         placeholder={t('workOrderOdontogram.clinicalNotesPlaceholder')}
-        style={{
-          width: '100%',
-          minHeight: '104px',
-          resize: 'vertical',
-          fontSize: '13.5px',
-          lineHeight: 1.5,
-          opacity: canModify ? 1 : 0.85,
-        }}
       />
-    </div>
+    </BentoCard>
   );
 
-  // ─── Reusable Brush Toolbar Renderer ─────────────────────
   const renderBrushToolbar = (
     kind: 'diagnostic' | 'treatment',
     items: BrushCondition[],
     activeBrush: BrushCondition | 'CLEAR',
     setActiveBrush: (b: BrushCondition | 'CLEAR') => void,
   ) => (
-    <div
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: '10px',
-      }}
-    >
+    <div className="flex items-center flex-wrap gap-2.5">
       <button
         type="button"
-        className="wo-odontogram-brush-btn"
         disabled={!canModify}
         onClick={() => canModify && setActiveBrush('CLEAR')}
-        style={{
-          border: activeBrush === 'CLEAR' ? '2px solid #ef4444' : '1px solid var(--border-color)',
-          backgroundColor:
-            activeBrush === 'CLEAR' ? 'rgba(239, 68, 68, 0.08)' : 'var(--bg-surface)',
-          color: activeBrush === 'CLEAR' ? '#ef4444' : 'var(--text-main)',
-          cursor: canModify ? 'pointer' : 'not-allowed',
-          opacity: canModify ? 1 : 0.6,
-        }}
+        className={`inline-flex items-center gap-2 min-h-[40px] px-3.5 py-2 rounded-sm font-label text-label-md font-semibold border transition-all ${
+          activeBrush === 'CLEAR'
+            ? 'border-light-error bg-stage-rose-bg text-stage-rose-text ring-2 ring-light-error/20'
+            : 'border-hairline-border bg-slate-well text-light-on-surface hover:bg-light-surface'
+        } ${!canModify ? 'opacity-60 cursor-not-allowed' : ''}`}
       >
-        <Eraser size={15} />
+        <AppIcon name="ink_eraser" size="md" />
         <span>{t('workOrderOdontogram.clear')}</span>
       </button>
 
       {items.length === 0 ? (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: '8px',
-            color: 'var(--text-muted)',
-            fontSize: '13px',
-            fontStyle: 'italic',
-            padding: '4px 6px',
-          }}
-        >
-          <AlertCircle size={15} style={{ color: '#f59e0b', flexShrink: 0 }} />
+        <div className="flex items-center flex-wrap gap-2 text-light-on-surface-variant font-body text-body-sm italic px-1.5 py-1">
+          <AppIcon name="error_outline" size="md" className="text-warning shrink-0" />
           <span>
             {kind === 'diagnostic'
               ? t('workOrderOdontogram.noDiagnosticsConfigured')
@@ -778,75 +646,44 @@ export const WorkOrderOdontogramPage: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate('/lab/odontogram')}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '4px',
-                background: 'none',
-                border: 'none',
-                color: '#0284c7',
-                textDecoration: 'underline',
-                fontSize: '13px',
-                fontWeight: 600,
-                fontStyle: 'normal',
-                cursor: 'pointer',
-                padding: '2px 4px',
-              }}
+              className="inline-flex items-center gap-1 text-light-primary underline font-semibold not-italic px-1"
             >
-              <Settings size={13} />
+              <AppIcon name="settings" size="sm" />
               <span>{t('workOrderOdontogram.configureSettings')}</span>
             </button>
           )}
         </div>
       ) : (
         items.map((condition) => {
-          const isSelected =
-            activeBrush !== 'CLEAR' && activeBrush.name === condition.name;
+          const isSelected = activeBrush !== 'CLEAR' && activeBrush.name === condition.name;
 
           return (
             <button
               key={condition.id || condition.name}
               type="button"
-              className="wo-odontogram-brush-btn"
               disabled={!canModify}
               onClick={() => canModify && setActiveBrush(condition)}
               style={{
-                border: isSelected
-                  ? `2px solid ${condition.color}`
-                  : '1px solid var(--border-color)',
-                backgroundColor: isSelected
-                  ? `${condition.color}18`
-                  : 'var(--bg-surface)',
-                color: isSelected ? condition.color : 'var(--text-main)',
-                cursor: canModify ? 'pointer' : 'not-allowed',
-                opacity: canModify ? 1 : 0.75,
+                borderColor: isSelected ? condition.color : undefined,
+                backgroundColor: isSelected ? `${condition.color}18` : undefined,
+                color: isSelected ? condition.color : undefined,
               }}
+              className={`inline-flex items-center gap-2 min-h-[40px] px-3.5 py-2 rounded-sm font-label text-label-md font-semibold border transition-all ${
+                isSelected
+                  ? 'border-2 shadow-bento'
+                  : 'border-hairline-border bg-light-surface text-light-on-surface hover:bg-slate-well'
+              } ${!canModify ? 'opacity-75 cursor-not-allowed' : ''}`}
             >
               <span
-                style={{
-                  width: '10px',
-                  height: '10px',
-                  borderRadius: '3px',
-                  backgroundColor: condition.color,
-                  flexShrink: 0,
-                }}
+                className="w-2.5 h-2.5 rounded-[3px] shrink-0"
+                style={{ backgroundColor: condition.color }}
               />
               <span>{condition.name}</span>
-              {isSelected && <Check size={14} style={{ color: condition.color }} />}
+              {isSelected && <AppIcon name="check" size="sm" />}
               {condition.appliesToWholeTooth && (
-                <span
-                  style={{
-                    backgroundColor: 'var(--bg-surface-muted)',
-                    color: 'var(--text-muted)',
-                    fontSize: '10.5px',
-                    fontWeight: 700,
-                    padding: '1px 6px',
-                    borderRadius: '4px',
-                    border: '1px solid var(--border-color)',
-                  }}
-                >
+                <StageBadge variant="slate" size="sm">
                   {t('workOrderOdontogram.whole')}
-                </span>
+                </StageBadge>
               )}
             </button>
           );
@@ -855,350 +692,187 @@ export const WorkOrderOdontogramPage: React.FC = () => {
     </div>
   );
 
-  // ─── Loading & Error Fallback Views ──────────────────────
   if (loading) {
     return (
-      <div
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: '80px 0',
-          gap: '12px',
-        }}
-      >
-        <Loader2 size={36} className="spinner" style={{ color: 'var(--primary-600)' }} />
-        <span style={{ fontSize: '14px', color: 'var(--text-muted)' }}>
-          {t('workOrderOdontogram.loading')}
-        </span>
-      </div>
+      <BentoCard className="py-20 flex flex-col items-center justify-center gap-3 text-light-on-surface-variant">
+        <AppIcon name="progress_activity" size="xl" className="animate-spin text-light-primary" />
+        <span className="font-body text-body-md">{t('workOrderOdontogram.loading')}</span>
+      </BentoCard>
     );
   }
 
   if (!data) {
     return (
-      <div className="wo-odontogram-page">
+      <div className="flex flex-col gap-5">
         <div>
           <button
             type="button"
-            className="btn btn-secondary"
+            className="ui-btn-secondary"
             onClick={() => navigate(backRoute)}
-            style={{ minHeight: '42px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}
           >
-            <ArrowLeft size={16} />
+            <AppIcon name="arrow_back" size="md" />
             <span>{t('workOrderOdontogram.backToWorkOrders')}</span>
           </button>
         </div>
-        <div className="card" style={{ padding: '40px 24px', textAlign: 'center' }}>
-          <AlertCircle size={36} style={{ color: '#ef4444', margin: '0 auto 12px' }} />
-          <h3 style={{ margin: 0, color: 'var(--text-heading)' }}>
+        <BentoCard padding="lg" className="text-center py-12 flex flex-col items-center gap-3">
+          <AppIcon name="error" size="xl" className="text-light-error" />
+          <h3 className="font-display text-title-md font-bold text-light-on-surface m-0">
             {t('workOrderOdontogram.failedLoad')}
           </h3>
-        </div>
+        </BentoCard>
       </div>
     );
   }
 
   const wo = data.workOrder;
-  const isCompletedOrCancelled =
-    wo.status === 'COMPLETED' || wo.status === 'CANCELLED';
+  const isCompletedOrCancelled = wo.status === 'COMPLETED' || wo.status === 'CANCELLED';
 
   return (
-    <div className="wo-odontogram-page">
-      {/* ─── TOP HEADER CARD ────────────────────────────────── */}
-      <div className="card wo-odontogram-header-card">
-        <div className="wo-odontogram-header-left">
-          <div
-            style={{
-              width: '48px',
-              height: '48px',
-              borderRadius: '12px',
-              backgroundColor: 'rgba(2, 132, 199, 0.12)',
-              color: '#0284c7',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-          >
-            <ToothIcon size={26} />
-          </div>
-
-          <div style={{ minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <h1 className="wo-odontogram-header-title">
-                {t('workOrderOdontogram.pageTitle')}
-              </h1>
-              <span
-                style={{
-                  backgroundColor: 'var(--badge-info-bg)',
-                  color: 'var(--badge-info-text)',
-                  padding: '3px 10px',
-                  borderRadius: '6px',
-                  fontSize: '12.5px',
-                  fontWeight: 800,
-                  fontFamily: 'monospace',
-                  letterSpacing: '0.02em',
-                }}
-              >
-                #{wo.folioNumber}
-              </span>
-              {isDirty && (
-                <span
-                  style={{
-                    backgroundColor: 'var(--badge-warning-bg)',
-                    color: 'var(--badge-warning-text)',
-                    padding: '2px 8px',
-                    borderRadius: '999px',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                  }}
-                >
-                  {t('workOrderOdontogram.unsavedChangesBadge')}
-                </span>
-              )}
+    <div className="flex flex-col gap-5 pb-6">
+      {/* Top Header Card */}
+      <BentoCard padding="md" className="shadow-bento-lg">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
+            <div className="w-12 h-12 rounded-md bg-stage-blue-bg text-stage-blue-text border border-stage-blue-border flex items-center justify-center shrink-0">
+              <ToothIcon size={24} />
             </div>
 
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '14px',
-                marginTop: '6px',
-                fontSize: '13px',
-                color: 'var(--text-muted)',
-                flexWrap: 'wrap',
+            <div className="min-w-0">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h1 className="font-display text-headline-sm sm:text-headline-md font-semibold text-light-on-surface tracking-tight m-0">
+                  {t('workOrderOdontogram.pageTitle')}
+                </h1>
+                <StageBadge variant="blue" size="md" mono>
+                  #{wo.folioNumber}
+                </StageBadge>
+                {isDirty && (
+                  <StageBadge variant="amber" size="sm" showDot>
+                    {t('workOrderOdontogram.unsavedChangesBadge')}
+                  </StageBadge>
+                )}
+              </div>
+
+              <div className="flex items-center gap-x-4 gap-y-1 mt-1.5 font-body text-body-sm text-light-on-surface-variant flex-wrap">
+                <span>
+                  {t('workOrderOdontogram.patient')}{' '}
+                  <strong className="text-light-on-surface">{wo.patient || '—'}</strong>
+                </span>
+                <span>
+                  {t('workOrderOdontogram.doctor')}{' '}
+                  <strong className="text-light-on-surface">{wo.doctor?.name || '—'}</strong>
+                </span>
+                {wo.branch?.name && (
+                  <span className="text-light-primary font-semibold">{wo.branch.name}</span>
+                )}
+                <span className="font-mono text-label-md tabular-nums">
+                  {t('workOrderOdontogram.lastSaved')} {formatLastSaved(lastSavedTime)}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <SegmentedTabs<LabTeethModel>
+              value={localTeethModel}
+              onChange={(nextModel) => {
+                if (localTeethModel !== nextModel) {
+                  setLocalTeethModel(nextModel);
+                  if (canModify) setIsDirty(true);
+                }
               }}
-            >
-              <span>
-                {t('workOrderOdontogram.patient')}{' '}
-                <strong style={{ color: 'var(--text-heading)' }}>
-                  {wo.patient || '—'}
-                </strong>
-              </span>
-              <span>
-                {t('workOrderOdontogram.doctor')}{' '}
-                <strong style={{ color: 'var(--text-heading)' }}>
-                  {wo.doctor?.name || '—'}
-                </strong>
-              </span>
-              {wo.branch?.name && (
-                <span style={{ color: 'var(--primary-600)', fontWeight: 600 }}>
-                  {wo.branch.name}
-                </span>
-              )}
-              <span style={{ color: 'var(--text-subtle)', fontSize: '12px' }}>
-                {t('workOrderOdontogram.lastSaved')} {formatLastSaved(lastSavedTime)}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Right Controls: Teeth Model Switcher + Save Odontogram */}
-        <div className="wo-odontogram-header-actions">
-          <div className="wo-odontogram-model-switcher" role="group" aria-label="Teeth Model">
-            {(
-              [
+              ariaLabel="Teeth Model"
+              items={[
                 { key: 'ADULT', label: t('workOrderOdontogram.models.adult') },
                 { key: 'CHILD', label: t('workOrderOdontogram.models.child') },
                 { key: 'COMPLETE', label: t('workOrderOdontogram.models.complete') },
-              ] as Array<{ key: LabTeethModel; label: string }>
-            ).map((opt) => {
-              const active = localTeethModel === opt.key;
-              return (
-                <button
-                  key={opt.key}
-                  type="button"
-                  className="wo-odontogram-model-btn"
-                  onClick={() => {
-                    if (localTeethModel !== opt.key) {
-                      setLocalTeethModel(opt.key);
-                      if (canModify) setIsDirty(true);
-                    }
-                  }}
-                  style={{
-                    backgroundColor: active ? '#0284c7' : 'transparent',
-                    color: active ? '#ffffff' : 'var(--text-main)',
-                  }}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
+              ]}
+            />
+
+            {canModify ? (
+              <button
+                type="button"
+                className="ui-btn-primary"
+                onClick={handleSaveOdontogram}
+                disabled={savingAll}
+              >
+                <AppIcon
+                  name={savingAll ? 'progress_activity' : 'save'}
+                  size="md"
+                  className={savingAll ? 'animate-spin' : ''}
+                />
+                <span>
+                  {savingAll
+                    ? t('workOrderOdontogram.saving')
+                    : t('workOrderOdontogram.saveOdontogram')}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="ui-btn-secondary"
+                onClick={() => navigate(backRoute)}
+              >
+                <AppIcon name="arrow_back" size="md" />
+                <span>{t('workOrderOdontogram.backToWorkOrders')}</span>
+              </button>
+            )}
           </div>
-
-          {canModify ? (
-            <button
-              type="button"
-              className="btn btn-primary wo-odontogram-header-save-btn"
-              onClick={handleSaveOdontogram}
-              disabled={savingAll}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                minHeight: '42px',
-                padding: '0 18px',
-                borderRadius: '10px',
-                fontSize: '13.5px',
-                fontWeight: 700,
-                backgroundColor: '#0284c7',
-                borderColor: '#0284c7',
-                cursor: savingAll ? 'not-allowed' : 'pointer',
-              }}
-            >
-              {savingAll ? <Loader2 size={16} className="spinner" /> : <Save size={16} />}
-              <span>
-                {savingAll
-                  ? t('workOrderOdontogram.saving')
-                  : t('workOrderOdontogram.saveOdontogram')}
-              </span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn btn-secondary wo-odontogram-header-save-btn"
-              onClick={() => navigate(backRoute)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                minHeight: '42px',
-                padding: '0 16px',
-                borderRadius: '10px',
-                fontSize: '13px',
-                fontWeight: 600,
-              }}
-            >
-              <ArrowLeft size={16} />
-              <span>{t('workOrderOdontogram.backToWorkOrders')}</span>
-            </button>
-          )}
         </div>
-      </div>
+      </BentoCard>
 
-      {/* ─── READ-ONLY BANNER WHEN NOT EDITABLE ─────────────── */}
+      {/* Read-only Notice */}
       {!canModify && (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '10px',
-            padding: '12px 16px',
-            borderRadius: '12px',
-            backgroundColor: 'var(--badge-warning-bg)',
-            border: '1px solid rgba(245, 158, 11, 0.35)',
-            color: 'var(--badge-warning-text)',
-            fontSize: '13px',
-            fontWeight: 600,
-          }}
-        >
-          <Lock size={16} style={{ flexShrink: 0 }} />
-          <span>
-            {isCompletedOrCancelled
+        <AlertBanner
+          variant="warning"
+          icon="lock"
+          description={
+            isCompletedOrCancelled
               ? t('workOrderOdontogram.readOnlyCompletedNotice', {
                   status: t(`enums.workOrderStatus.${wo.status}`, wo.status),
                 })
-              : t('workOrderOdontogram.readOnlyRoleNotice')}
-          </span>
-        </div>
+              : t('workOrderOdontogram.readOnlyRoleNotice')
+          }
+        />
       )}
 
-      {/* ─── TABS BAR (Odontogram Diagnostics | Treatment Plan) ── */}
-      <div className="wo-odontogram-tabs">
-        <button
-          type="button"
-          className="wo-odontogram-tab-btn"
-          onClick={() => setActiveTab('DIAGNOSTICS')}
-          style={{
-            borderBottom:
-              activeTab === 'DIAGNOSTICS'
-                ? '2.5px solid #0284c7'
-                : '2.5px solid transparent',
-            fontWeight: activeTab === 'DIAGNOSTICS' ? 700 : 500,
-            color: activeTab === 'DIAGNOSTICS' ? '#0284c7' : 'var(--text-muted)',
-          }}
-        >
-          <Activity
-            size={17}
-            style={{ color: activeTab === 'DIAGNOSTICS' ? '#0284c7' : 'var(--text-subtle)' }}
-          />
-          <span>{t('workOrderOdontogram.tabs.diagnostics')}</span>
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: activeTab === 'DIAGNOSTICS' ? '#0284c7' : 'var(--border-color)',
-              color: activeTab === 'DIAGNOSTICS' ? '#ffffff' : 'var(--text-muted)',
-              borderRadius: '12px',
-              padding: '2px 8px',
-              fontSize: '11px',
-              fontWeight: 700,
-              minWidth: '22px',
-            }}
-          >
-            {findings.length}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          className="wo-odontogram-tab-btn"
-          onClick={() => setActiveTab('TREATMENT')}
-          style={{
-            borderBottom:
-              activeTab === 'TREATMENT'
-                ? '2.5px solid #0284c7'
-                : '2.5px solid transparent',
-            fontWeight: activeTab === 'TREATMENT' ? 700 : 500,
-            color: activeTab === 'TREATMENT' ? '#0284c7' : 'var(--text-muted)',
-          }}
-        >
-          <Layers
-            size={17}
-            style={{ color: activeTab === 'TREATMENT' ? '#0284c7' : 'var(--text-subtle)' }}
-          />
-          <span>{t('workOrderOdontogram.tabs.treatmentPlan')}</span>
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: activeTab === 'TREATMENT' ? '#0284c7' : 'var(--border-color)',
-              color: activeTab === 'TREATMENT' ? '#ffffff' : 'var(--text-muted)',
-              borderRadius: '12px',
-              padding: '2px 8px',
-              fontSize: '11px',
-              fontWeight: 700,
-              minWidth: '22px',
-            }}
-          >
-            {appliedTreatments.length}
-          </span>
-        </button>
+      {/* Workspace Segmented Tabs */}
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <SegmentedTabs<ActiveTab>
+          value={activeTab}
+          onChange={(tab) => setActiveTab(tab)}
+          items={[
+            {
+              key: 'DIAGNOSTICS',
+              label: t('workOrderOdontogram.tabs.diagnostics'),
+              icon: 'monitoring',
+              count: findings.length,
+            },
+            {
+              key: 'TREATMENT',
+              label: t('workOrderOdontogram.tabs.treatmentPlan'),
+              icon: 'layers',
+              count: appliedTreatments.length,
+            },
+          ]}
+        />
       </div>
 
-      {/* ─── TAB 1: ODONTOGRAM DIAGNOSTICS ──────────────────── */}
+      {/* TAB 1: ODONTOGRAM DIAGNOSTICS */}
       {activeTab === 'DIAGNOSTICS' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          {/* Brush Selector Card */}
-          <div className="card" style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
+        <div className="flex flex-col gap-5">
+          <BentoCard padding="md" className="flex flex-col gap-3.5">
+            <div className="font-body text-body-sm text-light-on-surface-variant">
               {t('workOrderOdontogram.diagnosticsHint')}
             </div>
-
             {renderBrushToolbar(
               'diagnostic',
               dynamicDiagnostics,
               activeDiagBrush,
               setActiveDiagBrush,
             )}
-          </div>
+          </BentoCard>
 
-          {/* Interactive FDI Teeth Chart Card */}
-          <div className="card" style={{ padding: '8px 16px' }}>
+          <BentoCard padding="sm">
             <OdontogramTeethChart
               teethModel={localTeethModel}
               findings={diagnosticChartItems}
@@ -1208,35 +882,12 @@ export const WorkOrderOdontogramPage: React.FC = () => {
               onSurfaceClick={handleDiagnosticSurfaceClick}
               readOnly={!canModify}
             />
-          </div>
+          </BentoCard>
 
-          {/* Bottom 2-Column Row: Applied Findings & Markings + Odontogram / Clinical Notes */}
-          <div className="wo-odontogram-two-col">
-            <div
-              className="card"
-              style={{
-                padding: '20px 24px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '14px',
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '8px',
-                }}
-              >
-                <h3
-                  style={{
-                    fontSize: '15px',
-                    fontWeight: 700,
-                    color: 'var(--text-heading)',
-                    margin: 0,
-                  }}
-                >
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <BentoCard padding="md" className="flex flex-col gap-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-display text-title-sm font-bold text-light-on-surface m-0">
                   {t('workOrderOdontogram.appliedFindings')} ({findings.length})
                 </h3>
 
@@ -1247,76 +898,28 @@ export const WorkOrderOdontogramPage: React.FC = () => {
                       setFindings([]);
                       setIsDirty(true);
                     }}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '5px',
-                      background: 'none',
-                      border: 'none',
-                      color: '#ef4444',
-                      fontSize: '12.5px',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      padding: '6px 8px',
-                      minHeight: '34px',
-                      borderRadius: '6px',
-                    }}
+                    className="inline-flex items-center gap-1.5 text-light-error hover:bg-stage-rose-bg px-2.5 py-1.5 rounded-sm font-label text-label-md font-semibold transition-colors"
                   >
-                    <Trash2 size={14} />
+                    <AppIcon name="delete" size="sm" />
                     <span>{t('workOrderOdontogram.clearAll')}</span>
                   </button>
                 )}
               </div>
 
-              <div
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  gap: '8px',
-                  alignContent: 'flex-start',
-                  minHeight: '104px',
-                }}
-              >
+              <div className="flex flex-wrap gap-2 content-start min-h-[104px]">
                 {findings.length === 0 ? (
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      width: '100%',
-                      padding: '24px 10px',
-                      color: 'var(--text-subtle)',
-                      fontSize: '13px',
-                      fontStyle: 'italic',
-                      textAlign: 'center',
-                    }}
-                  >
+                  <div className="flex items-center justify-center w-full py-6 px-3 text-light-on-surface-variant font-body text-body-sm italic text-center">
                     {t('workOrderOdontogram.noMarkingsYet')}
                   </div>
                 ) : (
                   findings.map((f, idx) => (
                     <div
                       key={`${f.toothNumber}-${f.surface}-${idx}`}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        backgroundColor: '#fff1f2',
-                        border: '1px solid #fecdd3',
-                        borderRadius: '6px',
-                        padding: '4px 10px',
-                        fontSize: '12px',
-                        color: '#9f1239',
-                      }}
+                      className="inline-flex items-center gap-1.5 bg-stage-rose-bg border border-stage-rose-border rounded-sm px-2.5 py-1 text-label-md text-stage-rose-text"
                     >
                       <span
-                        style={{
-                          width: '8px',
-                          height: '8px',
-                          borderRadius: '2px',
-                          backgroundColor: f.color,
-                          flexShrink: 0,
-                        }}
+                        className="w-2 h-2 rounded-[2px] shrink-0"
+                        style={{ backgroundColor: f.color }}
                       />
                       <span>
                         <strong>T{f.toothNumber}</strong> (
@@ -1330,51 +933,38 @@ export const WorkOrderOdontogramPage: React.FC = () => {
                             setFindings((prev) => prev.filter((_, i) => i !== idx));
                             setIsDirty(true);
                           }}
-                          style={{
-                            background: 'none',
-                            border: 'none',
-                            color: '#9f1239',
-                            cursor: 'pointer',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            padding: '2px',
-                            marginLeft: '2px',
-                          }}
+                          className="inline-flex items-center justify-center p-0.5 hover:opacity-75"
                         >
-                          <X size={13} />
+                          <AppIcon name="close" size="sm" />
                         </button>
                       )}
                     </div>
                   ))
                 )}
               </div>
-            </div>
+            </BentoCard>
 
             {renderClinicalNotesCard()}
           </div>
         </div>
       )}
 
-      {/* ─── TAB 2: TREATMENT PLAN ──────────────────────────── */}
+      {/* TAB 2: TREATMENT PLAN */}
       {activeTab === 'TREATMENT' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          {/* Brush Selector Card */}
-          <div className="card" style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
+        <div className="flex flex-col gap-5">
+          <BentoCard padding="md" className="flex flex-col gap-3.5">
+            <div className="font-body text-body-sm text-light-on-surface-variant">
               {t('workOrderOdontogram.treatmentHint')}
             </div>
-
             {renderBrushToolbar(
               'treatment',
               dynamicTreatments,
               activeTreatBrush,
               setActiveTreatBrush,
             )}
-          </div>
+          </BentoCard>
 
-          {/* Interactive FDI Teeth Chart Card */}
-          <div className="card" style={{ padding: '8px 16px' }}>
+          <BentoCard padding="sm">
             <OdontogramTeethChart
               teethModel={localTeethModel}
               findings={treatmentChartItems}
@@ -1384,113 +974,54 @@ export const WorkOrderOdontogramPage: React.FC = () => {
               onSurfaceClick={handleTreatmentSurfaceClick}
               readOnly={!canModify}
             />
-          </div>
+          </BentoCard>
 
-          {/* Quadrant View: ZONA POSTERIOR & ZONA ANTERIOR (Matching Reference Image 2) */}
-          <div className="wo-odontogram-two-col">
-            {/* ZONA POSTERIOR */}
-            <div
-              className="card"
-              style={{
-                padding: '20px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '12px',
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '8px',
-                }}
-              >
-                <span
-                  style={{
-                    fontSize: '13px',
-                    fontWeight: 800,
-                    color: '#c2410c',
-                    letterSpacing: '0.04em',
-                    textTransform: 'uppercase',
-                  }}
-                >
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <BentoCard padding="md" className="flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-display text-title-sm font-bold text-stage-amber-text uppercase tracking-wider">
                   {t('workOrderOdontogram.zonaPosterior')}
                 </span>
-                <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>
+                <span className="font-label text-label-md font-semibold text-light-on-surface-variant">
                   {t('workOrderOdontogram.quadrantsHeader')}
                 </span>
               </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <div className="flex flex-col gap-2">
                 {renderQuadrantRow('POSTERIOR', 'Q1', false)}
                 {renderQuadrantRow('POSTERIOR', 'Q2', true)}
                 {renderQuadrantRow('POSTERIOR', 'Q3', false)}
                 {renderQuadrantRow('POSTERIOR', 'Q4', true)}
               </div>
-            </div>
+            </BentoCard>
 
-            {/* ZONA ANTERIOR */}
-            <div
-              className="card"
-              style={{
-                padding: '20px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '12px',
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '8px',
-                }}
-              >
-                <span
-                  style={{
-                    fontSize: '13px',
-                    fontWeight: 800,
-                    color: '#c2410c',
-                    letterSpacing: '0.04em',
-                    textTransform: 'uppercase',
-                  }}
-                >
+            <BentoCard padding="md" className="flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-display text-title-sm font-bold text-stage-amber-text uppercase tracking-wider">
                   {t('workOrderOdontogram.zonaAnterior')}
                 </span>
-                <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>
+                <span className="font-label text-label-md font-semibold text-light-on-surface-variant">
                   {t('workOrderOdontogram.quadrantsHeader')}
                 </span>
               </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <div className="flex flex-col gap-2">
                 {renderQuadrantRow('ANTERIOR', 'Q1', false)}
                 {renderQuadrantRow('ANTERIOR', 'Q2', true)}
                 {renderQuadrantRow('ANTERIOR', 'Q3', false)}
                 {renderQuadrantRow('ANTERIOR', 'Q4', true)}
               </div>
-            </div>
+            </BentoCard>
           </div>
 
-          {/* Full-Width Clinical Notes Card below Quadrants (Matching Reference Image 2) */}
           {renderClinicalNotesCard()}
         </div>
       )}
 
-      {/* ─── BOTTOM ACTION BAR ──────────────────────────────── */}
-      <div className="card wo-odontogram-footer">
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: '8px',
-            fontSize: '13px',
-            color: 'var(--text-muted)',
-          }}
-        >
-          <strong style={{ color: 'var(--text-heading)' }}>
+      {/* Bottom Action Bar */}
+      <BentoCard padding="md" className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center flex-wrap gap-2 font-body text-body-sm text-light-on-surface-variant">
+          <strong className="text-light-on-surface">
             {t('workOrderOdontogram.teethMarked', { count: markedTeethCount })}
           </strong>
           {canModify && (
@@ -1501,17 +1032,11 @@ export const WorkOrderOdontogramPage: React.FC = () => {
           )}
         </div>
 
-        <div className="wo-odontogram-footer-actions">
+        <div className="flex flex-wrap items-center gap-2.5 sm:justify-end">
           <button
             type="button"
-            className="btn btn-secondary"
+            className="ui-btn-secondary"
             onClick={() => navigate(backRoute)}
-            style={{
-              minHeight: '42px',
-              padding: '0 18px',
-              fontSize: '13.5px',
-              fontWeight: 600,
-            }}
           >
             {canModify
               ? t('workOrderOdontogram.cancel')
@@ -1521,23 +1046,15 @@ export const WorkOrderOdontogramPage: React.FC = () => {
           {canModify && (
             <button
               type="button"
-              className="btn btn-primary"
+              className="ui-btn-primary"
               onClick={handleSaveOdontogram}
               disabled={savingAll}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                minHeight: '42px',
-                padding: '0 22px',
-                fontSize: '13.5px',
-                fontWeight: 700,
-                backgroundColor: '#0284c7',
-                borderColor: '#0284c7',
-                cursor: savingAll ? 'not-allowed' : 'pointer',
-              }}
             >
-              {savingAll ? <Loader2 size={16} className="spinner" /> : <Save size={16} />}
+              <AppIcon
+                name={savingAll ? 'progress_activity' : 'save'}
+                size="md"
+                className={savingAll ? 'animate-spin' : ''}
+              />
               <span>
                 {savingAll
                   ? t('workOrderOdontogram.saving')
@@ -1546,7 +1063,7 @@ export const WorkOrderOdontogramPage: React.FC = () => {
             </button>
           )}
         </div>
-      </div>
+      </BentoCard>
     </div>
   );
 };

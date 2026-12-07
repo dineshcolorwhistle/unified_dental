@@ -6,24 +6,27 @@ import { useAuth } from '../../core/context/AuthContext';
 import { useToast } from '../../core/context/ToastContext';
 import { SearchableSelect, SearchableSelectOption } from '../../components/common/SearchableSelect';
 import { Tooltip } from '../../components/common/Tooltip';
-import { Pagination } from '../../components/common/Pagination';
 import { formatDate } from '../../core/utils/dateUtils';
 import {
-  ShieldCheck,
+  PageHeader,
+  KpiStatCard,
+  TableFilterBar,
+  DataTableShell,
+  ModalShell,
+  StageBadge,
+  IconWell,
+  ActionWellButton,
+  AlertBanner,
+} from '../../components/ui';
+import {
   Plus,
-  Search,
   Building2,
   Mail,
   Phone,
-  CheckCircle2,
-  AlertTriangle,
   Send,
   Trash2,
-  X,
   Star,
   Clock,
-  User,
-  Users,
 } from 'lucide-react';
 
 interface LabAdminRecord {
@@ -75,7 +78,7 @@ export const LabUsersAdminPage: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [resendingId, setResendingId] = useState<string | null>(null);
 
-  // Form State matching screenshot
+  // Form State
   const [formData, setFormData] = useState({
     firstName: '',
     lastName: '',
@@ -108,7 +111,6 @@ export const LabUsersAdminPage: React.FC = () => {
       if (branchesRes.status === 'fulfilled') {
         const branchList = branchesRes.value.data || [];
         setBranches(branchList);
-        // Pre-select first branch or default branch if formData.branchId is empty
         if (!formData.branchId && branchList.length > 0) {
           const defaultBranch = branchList.find((b: any) => b.isDefault) || branchList[0];
           setFormData((prev) => ({ ...prev, branchId: defaultBranch.id }));
@@ -175,10 +177,7 @@ export const LabUsersAdminPage: React.FC = () => {
   // Handle open modal with prerequisite verification
   const handleOpenCreateModal = () => {
     if (branches.length === 0) {
-      toast.warning(
-        t('labAdmin.branchRequired.description'),
-        t('labAdmin.branchRequired.title'),
-      );
+      toast.warning(t('labAdmin.branchRequired.description'), t('labAdmin.branchRequired.title'));
       return;
     }
 
@@ -200,15 +199,15 @@ export const LabUsersAdminPage: React.FC = () => {
     e.preventDefault();
 
     if (!formData.firstName.trim()) {
-      toast.error(t('labAdmin.modal.firstName') + ' is required');
+      toast.error(t('labAdmin.alerts.firstNameRequired', 'First name is required'));
       return;
     }
     if (!formData.email.trim()) {
-      toast.error(t('labAdmin.modal.email') + ' is required');
+      toast.error(t('labAdmin.alerts.emailRequired', 'Email address is required'));
       return;
     }
     if (!formData.branchId) {
-      toast.error(t('labAdmin.modal.allBranch') + ' is required');
+      toast.error(t('labAdmin.alerts.branchRequired', 'Branch selection is required'));
       return;
     }
 
@@ -216,7 +215,9 @@ export const LabUsersAdminPage: React.FC = () => {
       setSubmitting(true);
       await api.post('/lab/users/admin', formData);
       toast.success(
-        t('labAdmin.alerts.createSuccess', { name: `${formData.firstName} ${formData.lastName}`.trim() }),
+        t('labAdmin.alerts.createSuccess', {
+          name: `${formData.firstName} ${formData.lastName}`.trim(),
+        }),
         t('labAdmin.modal.title'),
       );
       setShowCreateModal(false);
@@ -261,946 +262,556 @@ export const LabUsersAdminPage: React.FC = () => {
   }, [admins]);
 
   return (
-    <div style={{ width: '100%', paddingBottom: '40px' }}>
+    <div className="flex flex-col gap-5">
       {/* ───── Page Header ───── */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'flex-start',
-          justifyContent: 'space-between',
-          gap: '16px',
-          marginBottom: '24px',
-          flexWrap: 'wrap',
-        }}
-      >
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '6px' }}>
-            <div
-              style={{
-                width: '40px',
-                height: '40px',
-                borderRadius: '12px',
-                backgroundColor: 'rgba(13, 148, 136, 0.12)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#0d9488',
-              }}
-            >
-              <ShieldCheck size={22} />
-            </div>
-            <h1
-              style={{
-                fontSize: '24px',
-                fontWeight: 800,
-                color: 'var(--text-heading)',
-                margin: 0,
-                letterSpacing: '-0.02em',
-                fontFamily: 'var(--font-heading)',
-              }}
-            >
-              {t('labAdmin.pageTitle')}
-            </h1>
-          </div>
-          <p style={{ fontSize: '14px', color: 'var(--text-muted)', margin: 0 }}>
-            {t('labAdmin.pageDesc')}
-          </p>
-        </div>
-
-        {/* Action Button: Visible for Tenant Admin */}
-        {isTenantAdmin ? (
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={handleOpenCreateModal}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '10px 18px',
-              fontWeight: 600,
-              fontSize: '14px',
-              borderRadius: '10px',
-              boxShadow: '0 2px 8px rgba(13, 148, 136, 0.25)',
-              cursor: 'pointer',
-            }}
-          >
-            <Plus size={18} />
-            <span>{t('labAdmin.createBtn')}</span>
-          </button>
-        ) : (
-          <Tooltip content={t('labAdmin.alerts.tenantAdminOnlyWarning')}>
+      <PageHeader
+        title={t('labAdmin.pageTitle')}
+        subtitle={t('labAdmin.pageDesc')}
+        leadingIcon={<IconWell icon="verified_user" variant="emerald" size="md" />}
+        onRefresh={loadData}
+        refreshing={loading}
+        actions={
+          isTenantAdmin ? (
             <button
               type="button"
-              className="btn"
-              disabled
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '10px 18px',
-                fontWeight: 600,
-                fontSize: '14px',
-                borderRadius: '10px',
-                opacity: 0.6,
-                cursor: 'not-allowed',
-                backgroundColor: 'var(--bg-surface-muted)',
-                color: 'var(--text-muted)',
-                border: '1px solid var(--border-color)',
-              }}
+              className="ui-btn-primary w-full sm:w-auto"
+              onClick={handleOpenCreateModal}
             >
-              <Plus size={18} />
+              <Plus size={16} />
               <span>{t('labAdmin.createBtn')}</span>
             </button>
-          </Tooltip>
-        )}
-      </div>
+          ) : (
+            <Tooltip content={t('labAdmin.alerts.tenantAdminOnlyWarning')}>
+              <button
+                type="button"
+                className="ui-btn-secondary opacity-55 cursor-not-allowed w-full sm:w-auto"
+                disabled
+              >
+                <Plus size={16} />
+                <span>{t('labAdmin.createBtn')}</span>
+              </button>
+            </Tooltip>
+          )
+        }
+      />
 
       {/* ───── Branch Prerequisite Warning Banner (If 0 Branches) ───── */}
       {branches.length === 0 && !loading && (
-        <div
-          style={{
-            marginBottom: '24px',
-            padding: '16px 20px',
-            borderRadius: '12px',
-            backgroundColor: 'rgba(245, 158, 11, 0.1)',
-            border: '1px solid rgba(245, 158, 11, 0.3)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '16px',
-            flexWrap: 'wrap',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-            <div
-              style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: '10px',
-                backgroundColor: 'rgba(245, 158, 11, 0.2)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--amber-500)',
-                flexShrink: 0,
-              }}
+        <AlertBanner
+          variant="amber"
+          icon="warning"
+          title={t('labAdmin.branchRequired.title')}
+          message={t('labAdmin.branchRequired.description')}
+          action={
+            <button
+              type="button"
+              className="ui-btn-primary shrink-0"
+              onClick={() => navigate('/branches')}
             >
-              <AlertTriangle size={20} />
-            </div>
-            <div>
-              <h4
-                style={{
-                  margin: '0 0 2px',
-                  fontSize: '14px',
-                  fontWeight: 700,
-                  color: 'var(--text-heading)',
-                }}
-              >
-                {t('labAdmin.branchRequired.title')}
-              </h4>
-              <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-muted)' }}>
-                {t('labAdmin.branchRequired.description')}
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => navigate('/branches')}
-            style={{
-              padding: '8px 16px',
-              fontSize: '13px',
-              fontWeight: 600,
-              borderRadius: '8px',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            <Building2 size={15} style={{ marginRight: '6px' }} />
-            {t('labAdmin.branchRequired.createBranchBtn')}
-          </button>
-        </div>
+              <Building2 size={15} />
+              <span>{t('labAdmin.branchRequired.createBranchBtn')}</span>
+            </button>
+          }
+        />
       )}
 
       {/* ───── Summary Stats Cards ───── */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-          gap: '16px',
-          marginBottom: '24px',
-        }}
-      >
-        <div
-          className="card"
-          style={{
-            padding: '20px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '16px',
-          }}
-        >
-          <div
-            style={{
-              width: '46px',
-              height: '46px',
-              borderRadius: '12px',
-              backgroundColor: 'rgba(13, 148, 136, 0.12)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#0d9488',
-            }}
-          >
-            <Users size={24} />
-          </div>
-          <div>
-            <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              {t('labAdmin.stats.totalAdmins')}
-            </div>
-            <div style={{ fontSize: '24px', fontWeight: 800, color: 'var(--text-heading)', marginTop: '2px' }}>
-              {stats.total}
-            </div>
-          </div>
-        </div>
-
-        <div
-          className="card"
-          style={{
-            padding: '20px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '16px',
-          }}
-        >
-          <div
-            style={{
-              width: '46px',
-              height: '46px',
-              borderRadius: '12px',
-              backgroundColor: 'rgba(59, 130, 246, 0.12)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: 'var(--primary-600)',
-            }}
-          >
-            <Building2 size={24} />
-          </div>
-          <div>
-            <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              {t('labAdmin.stats.assignedBranches')}
-            </div>
-            <div style={{ fontSize: '24px', fontWeight: 800, color: 'var(--text-heading)', marginTop: '2px' }}>
-              {stats.coveredBranches} / {branches.length}
-            </div>
-          </div>
-        </div>
-
-        <div
-          className="card"
-          style={{
-            padding: '20px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '16px',
-          }}
-        >
-          <div
-            style={{
-              width: '46px',
-              height: '46px',
-              borderRadius: '12px',
-              backgroundColor: 'rgba(234, 179, 8, 0.12)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#eab308',
-            }}
-          >
-            <Star size={24} />
-          </div>
-          <div>
-            <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              {t('labAdmin.stats.defaultAdmins')}
-            </div>
-            <div style={{ fontSize: '24px', fontWeight: 800, color: 'var(--text-heading)', marginTop: '2px' }}>
-              {stats.defaultAdminsCount}
-            </div>
-          </div>
-        </div>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <KpiStatCard
+          label={t('labAdmin.stats.totalAdmins')}
+          value={stats.total}
+          icon="groups"
+          variant="emerald"
+        />
+        <KpiStatCard
+          label={t('labAdmin.stats.assignedBranches')}
+          value={`${stats.coveredBranches} / ${branches.length}`}
+          icon="apartment"
+          variant="blue"
+        />
+        <KpiStatCard
+          label={t('labAdmin.stats.defaultAdmins')}
+          value={stats.defaultAdminsCount}
+          icon="star"
+          variant="amber"
+        />
       </div>
 
       {/* ───── Search & Filter Controls ───── */}
-      <div
-        className="card"
-        style={{
-          padding: '16px 20px',
-          marginBottom: '20px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '16px',
-          flexWrap: 'wrap',
-        }}
-      >
-        <div className="filter-search-fluid">
-          <Search
-            size={16}
-            style={{
-              position: 'absolute',
-              left: '12px',
-              top: '50%',
-              transform: 'translateY(-50%)',
-              color: 'var(--text-muted)',
-              pointerEvents: 'none',
-            }}
-          />
-          <input
-            type="text"
-            className="input"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t('labAdmin.searchPlaceholder')}
-            style={{ paddingLeft: '38px', width: '100%', borderRadius: '10px' }}
-          />
-        </div>
-
-        <div className="filter-select-fluid">
-          <SearchableSelect
-            options={branchFilterOptions}
-            value={selectedBranchFilter}
-            onChange={(val) => setSelectedBranchFilter(val)}
-            placeholder={t('labAdmin.filterBranch')}
-            icon={<Building2 size={16} />}
-          />
-        </div>
-      </div>
+      <TableFilterBar
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder={t('labAdmin.searchPlaceholder')}
+        dropdownFilters={
+          <div className="w-full sm:w-[240px]">
+            <SearchableSelect
+              options={branchFilterOptions}
+              value={selectedBranchFilter}
+              onChange={(val) => setSelectedBranchFilter(val)}
+              placeholder={t('labAdmin.filterBranch')}
+              icon={<Building2 size={15} />}
+            />
+          </div>
+        }
+      />
 
       {/* ───── Lab Admins Data Table ───── */}
-      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-        {loading ? (
-          <div style={{ padding: '60px 24px', textAlign: 'center', color: 'var(--text-muted)' }}>
-            <div style={{ fontSize: '14px', fontWeight: 600 }}>{t('common.loading')}</div>
-          </div>
-        ) : filteredAdmins.length === 0 ? (
-          <div style={{ padding: '64px 24px', textAlign: 'center' }}>
-            <div
-              style={{
-                width: '56px',
-                height: '56px',
-                borderRadius: '14px',
-                backgroundColor: 'var(--bg-surface-muted)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--text-muted)',
-                margin: '0 auto 16px',
-              }}
-            >
-              <Users size={28} />
-            </div>
-            <h3 style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text-heading)', margin: '0 0 6px' }}>
-              {t('labAdmin.table.noAdminsTitle')}
-            </h3>
-            <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '0 0 20px', maxWidth: '400px', marginLeft: 'auto', marginRight: 'auto' }}>
-              {t('labAdmin.table.noAdminsDesc')}
-            </p>
-            {isTenantAdmin && branches.length > 0 && (
+      <DataTableShell
+        loading={loading}
+        isEmpty={!loading && filteredAdmins.length === 0}
+        emptyState={{
+          icon: 'groups',
+          title: t('labAdmin.table.noAdminsTitle'),
+          description: t('labAdmin.table.noAdminsDesc'),
+          action:
+            isTenantAdmin && branches.length > 0 ? (
               <button
                 type="button"
-                className="btn btn-primary"
+                className="ui-btn-primary"
                 onClick={handleOpenCreateModal}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  padding: '9px 16px',
-                  borderRadius: '8px',
-                  fontWeight: 600,
-                  fontSize: '13px',
-                }}
               >
                 <Plus size={16} />
                 <span>{t('labAdmin.table.createFirstBtn')}</span>
               </button>
-            )}
-          </div>
-        ) : (
-          <div className="table-responsive">
-            <table className="table" style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'auto' }}>
-              <thead>
-                <tr>
-                  <th style={{ padding: '10px 12px', fontSize: '11.5px', textAlign: 'left' }}>{t('labAdmin.table.admin')}</th>
-                  <th style={{ padding: '10px 12px', fontSize: '11.5px', textAlign: 'left' }}>{t('labAdmin.table.contact')}</th>
-                  <th style={{ padding: '10px 12px', fontSize: '11.5px', textAlign: 'left' }}>{t('labAdmin.table.branch')}</th>
-                  <th style={{ padding: '10px 12px', fontSize: '11.5px', textAlign: 'left' }}>{t('labAdmin.table.role')}</th>
-                  <th style={{ padding: '10px 12px', fontSize: '11.5px', textAlign: 'left' }}>{t('labAdmin.table.status')}</th>
-                  <th style={{ padding: '10px 12px', fontSize: '11.5px', textAlign: 'left' }}>{t('labAdmin.table.created')}</th>
-                  <th style={{ padding: '10px 12px', fontSize: '11.5px', textAlign: 'right' }}>{t('labAdmin.table.actions')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {paginatedAdmins.map((admin) => {
-                  const initials = admin.name
-                    ? admin.name
-                        .split(' ')
-                        .filter(Boolean)
-                        .map((n) => n[0])
-                        .slice(0, 2)
-                        .join('')
-                        .toUpperCase()
-                    : 'LA';
+            ) : undefined,
+        }}
+        pagination={
+          filteredAdmins.length > 0
+            ? {
+                currentPage,
+                totalPages,
+                totalItems: filteredAdmins.length,
+                pageSize,
+                pageSizeOptions: [10, 25, 50, 100],
+                onPageChange: setCurrentPage,
+                onPageSizeChange: (size) => {
+                  setPageSize(size);
+                  setCurrentPage(1);
+                },
+              }
+            : undefined
+        }
+        mobileCards={paginatedAdmins.map((admin) => {
+          const initials = admin.name
+            ? admin.name
+                .split(' ')
+                .filter(Boolean)
+                .map((n) => n[0])
+                .slice(0, 2)
+                .join('')
+                .toUpperCase()
+            : 'LA';
 
-                  return (
-                    <tr key={admin.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                      {/* Name & Avatar */}
-                      <td style={{ padding: '10px 12px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                          <div
-                            style={{
-                              width: '36px',
-                              height: '36px',
-                              borderRadius: '10px',
-                              backgroundColor: 'rgba(13, 148, 136, 0.15)',
-                              color: '#0d9488',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              fontWeight: 700,
-                              fontSize: '13px',
-                              flexShrink: 0,
-                            }}
-                          >
-                            {initials}
-                          </div>
-                          <div>
-                            <div style={{ fontWeight: 600, color: 'var(--text-heading)', fontSize: '13.5px' }}>
-                              {admin.name}
-                            </div>
-                            <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                              {admin.email}
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* Phone */}
-                      <td style={{ padding: '10px 12px', fontSize: '13px', color: 'var(--text-main)' }}>
-                        {admin.phone ? (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <Phone size={13} style={{ color: 'var(--text-muted)' }} />
-                            <span>{admin.phone}</span>
-                          </div>
-                        ) : (
-                          <span style={{ color: 'var(--text-subtle)' }}>—</span>
-                        )}
-                      </td>
-
-                      {/* Branch */}
-                      <td style={{ padding: '10px 12px' }}>
-                        {admin.branch ? (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <Building2 size={14} style={{ color: 'var(--primary-600)' }} />
-                            <span style={{ fontWeight: 500, fontSize: '13px', color: 'var(--text-heading)' }}>
-                              {admin.branch.name}
-                            </span>
-                            {admin.branch.code && (
-                              <span
-                                style={{
-                                  fontSize: '11px',
-                                  fontWeight: 600,
-                                  padding: '2px 6px',
-                                  borderRadius: '6px',
-                                  backgroundColor: 'var(--bg-surface-muted)',
-                                  color: 'var(--text-muted)',
-                                }}
-                              >
-                                {admin.branch.code}
-                              </span>
-                            )}
-                          </div>
-                        ) : (
-                          <span style={{ color: 'var(--text-subtle)', fontSize: '13px' }}>
-                            {t('labAdmin.table.unassigned')}
-                          </span>
-                        )}
-                      </td>
-
-                      {/* Role & Default Badge */}
-                      <td style={{ padding: '10px 12px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                          <span
-                            style={{
-                              fontSize: '11px',
-                              fontWeight: 700,
-                              padding: '3px 8px',
-                              borderRadius: '6px',
-                              backgroundColor: 'rgba(13, 148, 136, 0.12)',
-                              color: '#0d9488',
-                              letterSpacing: '0.02em',
-                            }}
-                          >
-                            Lab Admin
-                          </span>
-                          {admin.isDefaultAdmin && (
-                            <span
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '3px',
-                                fontSize: '10px',
-                                fontWeight: 800,
-                                padding: '2px 6px',
-                                borderRadius: '6px',
-                                backgroundColor: 'rgba(234, 179, 8, 0.15)',
-                                color: '#b45309',
-                                border: '1px solid rgba(234, 179, 8, 0.3)',
-                                letterSpacing: '0.03em',
-                              }}
-                            >
-                              <Star size={10} style={{ fill: '#eab308' }} />
-                              {t('labAdmin.table.defaultBadge')}
-                            </span>
-                          )}
-                        </div>
-                      </td>
-
-                      {/* Status */}
-                      <td style={{ padding: '10px 12px' }}>
-                        <span
-                          className={`badge ${
-                            admin.status === 'ACTIVE'
-                              ? 'badge-success'
-                              : admin.status === 'INVITED'
-                              ? 'badge-warning'
-                              : 'badge-danger'
-                          }`}
-                          style={{ fontSize: '11px', fontWeight: 600, padding: '3px 8px', borderRadius: '6px' }}
-                        >
-                          {admin.status === 'ACTIVE'
-                            ? t('common.statusActive')
-                            : admin.status === 'INVITED'
-                            ? 'INVITED'
-                            : t('common.statusInactive')}
-                        </span>
-                      </td>
-
-                      {/* Created Date */}
-                      <td style={{ padding: '10px 12px', fontSize: '13px', color: 'var(--text-muted)' }}>
-                        {formatDate(admin.createdAt, { locale: user?.locale || 'en' })}
-                      </td>
-
-                      {/* Actions */}
-                      <td style={{ padding: '10px 12px', textAlign: 'right' }}>
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                          {isTenantAdmin && (
-                            <Tooltip content={t('labAdmin.table.resendTooltip')}>
-                              <button
-                                type="button"
-                                className="btn-icon"
-                                onClick={() => handleResendInvite(admin)}
-                                disabled={resendingId === admin.id}
-                                style={{
-                                  padding: '6px',
-                                  borderRadius: '8px',
-                                  color: 'var(--primary-600)',
-                                  backgroundColor: 'transparent',
-                                  border: 'none',
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                <Send size={15} />
-                              </button>
-                            </Tooltip>
-                          )}
-
-                          {isTenantAdmin && (
-                            <Tooltip
-                              content={t('labAdmin.table.deleteDisabledTooltip')}
-                              style={{ cursor: 'not-allowed' }}
-                            >
-                              <button
-                                type="button"
-                                className="btn-icon"
-                                disabled
-                                aria-disabled="true"
-                                aria-label={t('labAdmin.table.deleteDisabledTooltip')}
-                                style={{
-                                  padding: '6px',
-                                  borderRadius: '8px',
-                                  color: 'var(--text-subtle)',
-                                  backgroundColor: 'var(--bg-surface-hover)',
-                                  border: 'none',
-                                  opacity: 0.45,
-                                  pointerEvents: 'none',
-                                }}
-                              >
-                                <Trash2 size={15} />
-                              </button>
-                            </Tooltip>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {/* Pagination */}
-        {filteredAdmins.length > 0 && (
-          <Pagination
-            currentPage={currentPage}
-            totalPages={totalPages}
-            onPageChange={setCurrentPage}
-            pageSize={pageSize}
-            pageSizeOptions={[10, 25, 50, 100]}
-            onPageSizeChange={(size) => {
-              setPageSize(size);
-              setCurrentPage(1);
-            }}
-            totalItems={filteredAdmins.length}
-          />
-        )}
-      </div>
-
-      {/* ═══════════════════════════════════════════════════════════════════ */}
-      {/* ───── CREATE ADMIN MODAL (Exact Design From Screenshot) ───── */}
-      {/* ═══════════════════════════════════════════════════════════════════ */}
-      {showCreateModal && (
-        <div
-          className="modal-backdrop"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(15, 23, 42, 0.55)',
-            backdropFilter: 'blur(4px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000,
-            padding: '16px',
-          }}
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !submitting) {
-              setShowCreateModal(false);
-            }
-          }}
-        >
-          <div
-            className="card modal-dialog"
-            style={{
-              width: '100%',
-              maxWidth: '480px',
-              backgroundColor: 'var(--bg-modal)',
-              borderRadius: '16px',
-              padding: '24px',
-              boxShadow: '0 20px 40px -15px rgba(0, 0, 0, 0.25)',
-              border: '1px solid var(--border-color)',
-              position: 'relative',
-              animation: 'modalSlideIn 0.2s ease-out',
-            }}
-          >
-            {/* Header */}
-            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: '16px' }}>
-              <div>
-                <h2
-                  style={{
-                    fontSize: '20px',
-                    fontWeight: 800,
-                    color: 'var(--text-heading)',
-                    margin: '0 0 4px',
-                    fontFamily: 'var(--font-heading)',
-                  }}
-                >
-                  {t('labAdmin.modal.title')}
-                </h2>
-                <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: 0 }}>
-                  {t('labAdmin.modal.subtitle')}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowCreateModal(false)}
-                disabled={submitting}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: 'var(--text-muted)',
-                  cursor: 'pointer',
-                  padding: '4px',
-                  borderRadius: '6px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {/* Form */}
-            <form onSubmit={handleCreateAdmin}>
-              {/* Row 1: First Name * & Last Name (Optional) */}
-              <div className="rg-2" style={{ marginBottom: '14px' }}>
-                <div>
-                  <label
-                    style={{
-                      display: 'block',
-                      fontSize: '13px',
-                      fontWeight: 600,
-                      color: 'var(--text-heading)',
-                      marginBottom: '6px',
-                    }}
-                  >
-                    {t('labAdmin.modal.firstName')} <span style={{ color: 'var(--rose-500)' }}>*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    className="input"
-                    value={formData.firstName}
-                    onChange={(e) => setFormData({ ...formData, firstName: e.target.value })}
-                    placeholder={t('labAdmin.modal.firstNamePlaceholder')}
-                    style={{ width: '100%', borderRadius: '10px' }}
-                  />
-                </div>
-
-                <div>
-                  <label
-                    style={{
-                      display: 'block',
-                      fontSize: '13px',
-                      fontWeight: 600,
-                      color: 'var(--text-heading)',
-                      marginBottom: '6px',
-                    }}
-                  >
-                    {t('labAdmin.modal.lastName')}
-                  </label>
-                  <input
-                    type="text"
-                    className="input"
-                    value={formData.lastName}
-                    onChange={(e) => setFormData({ ...formData, lastName: e.target.value })}
-                    placeholder={t('labAdmin.modal.lastNamePlaceholder')}
-                    style={{ width: '100%', borderRadius: '10px' }}
-                  />
-                </div>
-              </div>
-
-              {/* Row 2: Email * */}
-              <div style={{ marginBottom: '14px' }}>
-                <label
-                  style={{
-                    display: 'block',
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    color: 'var(--text-heading)',
-                    marginBottom: '6px',
-                  }}
-                >
-                  {t('labAdmin.modal.email')} <span style={{ color: 'var(--rose-500)' }}>*</span>
-                </label>
-                <input
-                  type="email"
-                  required
-                  className="input"
-                  value={formData.email}
-                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  placeholder={t('labAdmin.modal.emailPlaceholder')}
-                  style={{ width: '100%', borderRadius: '10px' }}
-                />
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    fontSize: '12px',
-                    color: 'var(--text-muted)',
-                    marginTop: '6px',
-                  }}
-                >
-                  <Mail size={13} style={{ flexShrink: 0, opacity: 0.8 }} />
-                  <span>{t('labAdmin.modal.emailHelp')}</span>
-                </div>
-              </div>
-
-              {/* Row 3: Phone (Optional) */}
-              <div style={{ marginBottom: '14px' }}>
-                <label
-                  style={{
-                    display: 'block',
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    color: 'var(--text-heading)',
-                    marginBottom: '6px',
-                  }}
-                >
-                  {t('labAdmin.modal.phone')}
-                </label>
-                <div style={{ display: 'grid', gridTemplateColumns: '90px 1fr', gap: '8px' }}>
-                  <SearchableSelect
-                    options={COUNTRY_DIALING_CODES}
-                    value={formData.phoneCountryCode}
-                    onChange={(val) => setFormData({ ...formData, phoneCountryCode: val })}
-                  />
-                  <input
-                    type="tel"
-                    className="input"
-                    value={formData.phoneNumber}
-                    onChange={(e) => setFormData({ ...formData, phoneNumber: e.target.value })}
-                    placeholder={t('labAdmin.modal.phonePlaceholder')}
-                    style={{ width: '100%', borderRadius: '10px' }}
-                  />
-                </div>
-              </div>
-
-              {/* Row 4: ALL branch * */}
-              <div style={{ marginBottom: '16px' }}>
-                <label
-                  style={{
-                    display: 'block',
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    color: 'var(--text-heading)',
-                    marginBottom: '6px',
-                  }}
-                >
-                  {t('labAdmin.modal.allBranch')} <span style={{ color: 'var(--rose-500)' }}>*</span>
-                </label>
-                {branches.length > 0 ? (
-                  <SearchableSelect
-                    options={branchOptions}
-                    value={formData.branchId}
-                    onChange={(val) => setFormData({ ...formData, branchId: val })}
-                    placeholder={t('labAdmin.modal.branchPlaceholder')}
-                    icon={<Building2 size={16} />}
-                  />
-                ) : (
-                  <div
-                    style={{
-                      padding: '10px 14px',
-                      borderRadius: '10px',
-                      backgroundColor: 'rgba(245, 158, 11, 0.1)',
-                      border: '1px solid rgba(245, 158, 11, 0.3)',
-                      fontSize: '13px',
-                      color: 'var(--amber-600)',
-                    }}
-                  >
-                    {t('labAdmin.branchRequired.emptyBranchHint')}
+          return (
+            <div
+              key={admin.id}
+              className="rounded-xl border border-hairline-border bg-light-surface p-4 flex flex-col gap-3 shadow-bento"
+            >
+              <div className="flex items-start justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-lg bg-stage-emerald-bg text-stage-emerald-text flex items-center justify-center font-bold text-[13px] shrink-0">
+                    {initials}
                   </div>
+                  <div className="min-w-0">
+                    <div className="font-bold text-[14px] text-light-on-surface truncate">
+                      {admin.name}
+                    </div>
+                    <div className="text-[12px] text-light-on-surface-variant truncate">
+                      {admin.email}
+                    </div>
+                  </div>
+                </div>
+                <StageBadge
+                  variant={
+                    admin.status === 'ACTIVE'
+                      ? 'emerald'
+                      : admin.status === 'INVITED'
+                        ? 'amber'
+                        : 'rose'
+                  }
+                  size="sm"
+                  showDot
+                >
+                  {admin.status === 'ACTIVE'
+                    ? t('common.statusActive')
+                    : admin.status === 'INVITED'
+                      ? t('common.invited', 'Invited')
+                      : t('common.statusInactive')}
+                </StageBadge>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <StageBadge variant="emerald" size="sm">
+                  {t('labUsers.labAdmin', 'Lab Admin')}
+                </StageBadge>
+                {admin.isDefaultAdmin && (
+                  <StageBadge variant="amber" size="sm">
+                    <span className="inline-flex items-center gap-1">
+                      <Star size={10} />
+                      <span>{t('labAdmin.table.defaultBadge')}</span>
+                    </span>
+                  </StageBadge>
+                )}
+                {admin.branch ? (
+                  <StageBadge variant="slate" size="sm">
+                    {admin.branch.name}
+                    {admin.branch.code ? ` (${admin.branch.code})` : ''}
+                  </StageBadge>
+                ) : (
+                  <span className="text-[12px] text-light-on-surface-variant">
+                    {t('labAdmin.table.unassigned')}
+                  </span>
                 )}
               </div>
 
-              {/* Row 5: Default Admin Checkbox */}
-              <div
-                style={{
-                  marginBottom: '22px',
-                  padding: '12px 14px',
-                  borderRadius: '10px',
-                  backgroundColor: 'var(--bg-surface-muted)',
-                  border: '1px solid var(--border-color)',
-                }}
-              >
-                <label
-                  style={{
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: '10px',
-                    cursor: 'pointer',
-                    userSelect: 'none',
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={formData.isDefaultAdmin}
-                    onChange={(e) => setFormData({ ...formData, isDefaultAdmin: e.target.checked })}
-                    style={{
-                      marginTop: '3px',
-                      width: '16px',
-                      height: '16px',
-                      cursor: 'pointer',
-                      accentColor: 'var(--primary-600)',
-                    }}
+              <div className="flex flex-wrap justify-between gap-2 text-[12px] text-light-on-surface-variant">
+                <span>{admin.phone || '—'}</span>
+                <span>{formatDate(admin.createdAt, { locale: user?.locale || 'en' })}</span>
+              </div>
+
+              {isTenantAdmin && (
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-hairline-border">
+                  <ActionWellButton
+                    icon={<Send size={14} />}
+                    label={t('labAdmin.table.resendTooltip')}
+                    variant="blue"
+                    onClick={() => handleResendInvite(admin)}
+                    disabled={resendingId === admin.id}
+                    className="!min-h-[40px] !min-w-[40px]"
                   />
-                  <div>
-                    <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)' }}>
-                      {t('labAdmin.modal.defaultAdminCheckbox')}
-                    </div>
-                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px', lineHeight: '1.4' }}>
-                      {t('labAdmin.modal.defaultAdminHelp')}
-                    </div>
-                  </div>
-                </label>
-              </div>
+                  <ActionWellButton
+                    icon={<Trash2 size={14} />}
+                    label={t('labAdmin.table.deleteDisabledTooltip')}
+                    variant="slate"
+                    disabled
+                    aria-disabled="true"
+                    className="!min-h-[40px] !min-w-[40px] opacity-40 pointer-events-none"
+                  />
+                </div>
+              )}
+            </div>
+          );
+        })}
+      >
+        <div className="overflow-x-auto">
+          <table className="ui-data-table w-full min-w-[820px]">
+            <thead>
+              <tr>
+                <th>{t('labAdmin.table.admin')}</th>
+                <th>{t('labAdmin.table.contact')}</th>
+                <th>{t('labAdmin.table.branch')}</th>
+                <th>{t('labAdmin.table.role')}</th>
+                <th>{t('labAdmin.table.status')}</th>
+                <th>{t('labAdmin.table.created')}</th>
+                <th className="text-right">{t('labAdmin.table.actions')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {paginatedAdmins.map((admin) => {
+                const initials = admin.name
+                  ? admin.name
+                      .split(' ')
+                      .filter(Boolean)
+                      .map((n) => n[0])
+                      .slice(0, 2)
+                      .join('')
+                      .toUpperCase()
+                  : 'LA';
 
-              {/* Modal Footer Buttons */}
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'flex-end',
-                  gap: '10px',
-                  paddingTop: '8px',
-                }}
-              >
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => setShowCreateModal(false)}
-                  disabled={submitting}
-                  style={{
-                    padding: '9px 18px',
-                    borderRadius: '10px',
-                    border: '1px solid var(--border-color)',
-                    backgroundColor: 'var(--bg-card)',
-                    color: 'var(--text-heading)',
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                  }}
-                >
-                  {t('labAdmin.modal.cancel')}
-                </button>
+                return (
+                  <tr key={admin.id}>
+                    {/* Name & Avatar */}
+                    <td>
+                      <div className="flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-xl bg-stage-emerald-bg text-stage-emerald-text flex items-center justify-center font-bold text-[13px] shrink-0">
+                          {initials}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-semibold text-[13.5px] text-light-on-surface">
+                            {admin.name}
+                          </div>
+                          <div className="text-[12px] text-light-on-surface-variant">
+                            {admin.email}
+                          </div>
+                        </div>
+                      </div>
+                    </td>
 
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={submitting || branches.length === 0}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '9px 18px',
-                    borderRadius: '10px',
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    cursor: submitting || branches.length === 0 ? 'not-allowed' : 'pointer',
-                    boxShadow: '0 2px 8px rgba(13, 148, 136, 0.25)',
-                  }}
-                >
-                  {submitting ? (
-                    <>
-                      <Clock size={15} className="animate-spin" />
-                      <span>{t('labAdmin.modal.submitting')}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Plus size={15} />
-                      <span>{t('labAdmin.modal.submit')}</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
-          </div>
+                    {/* Phone */}
+                    <td className="text-[13px] text-light-on-surface">
+                      {admin.phone ? (
+                        <div className="flex items-center gap-1.5">
+                          <Phone size={13} className="text-light-on-surface-variant shrink-0" />
+                          <span className="font-mono">{admin.phone}</span>
+                        </div>
+                      ) : (
+                        <span className="text-light-on-surface-variant/60">—</span>
+                      )}
+                    </td>
+
+                    {/* Branch */}
+                    <td>
+                      {admin.branch ? (
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <Building2 size={14} className="text-light-primary shrink-0" />
+                          <span className="font-medium text-[13px] text-light-on-surface">
+                            {admin.branch.name}
+                          </span>
+                          {admin.branch.code && (
+                            <StageBadge variant="slate" size="sm" mono>
+                              {admin.branch.code}
+                            </StageBadge>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-light-on-surface-variant/60 text-[13px]">
+                          {t('labAdmin.table.unassigned')}
+                        </span>
+                      )}
+                    </td>
+
+                    {/* Role & Default Badge */}
+                    <td>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <StageBadge variant="emerald" size="sm">
+                          {t('labUsers.labAdmin', 'Lab Admin')}
+                        </StageBadge>
+                        {admin.isDefaultAdmin && (
+                          <StageBadge variant="amber" size="sm">
+                            <span className="inline-flex items-center gap-1">
+                              <Star size={10} />
+                              <span>{t('labAdmin.table.defaultBadge')}</span>
+                            </span>
+                          </StageBadge>
+                        )}
+                      </div>
+                    </td>
+
+                    {/* Status */}
+                    <td>
+                      <StageBadge
+                        variant={
+                          admin.status === 'ACTIVE'
+                            ? 'emerald'
+                            : admin.status === 'INVITED'
+                              ? 'amber'
+                              : 'rose'
+                        }
+                        size="sm"
+                        showDot
+                      >
+                        {admin.status === 'ACTIVE'
+                          ? t('common.statusActive')
+                          : admin.status === 'INVITED'
+                            ? t('common.invited', 'Invited')
+                            : t('common.statusInactive')}
+                      </StageBadge>
+                    </td>
+
+                    {/* Created Date */}
+                    <td className="text-[13px] text-light-on-surface-variant">
+                      {formatDate(admin.createdAt, { locale: user?.locale || 'en' })}
+                    </td>
+
+                    {/* Actions */}
+                    <td className="text-right">
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        {isTenantAdmin && (
+                          <Tooltip content={t('labAdmin.table.resendTooltip')}>
+                            <ActionWellButton
+                              icon={<Send size={14} />}
+                              label={t('labAdmin.table.resendTooltip')}
+                              variant="blue"
+                              onClick={() => handleResendInvite(admin)}
+                              disabled={resendingId === admin.id}
+                            />
+                          </Tooltip>
+                        )}
+
+                        {isTenantAdmin && (
+                          <Tooltip
+                            content={t('labAdmin.table.deleteDisabledTooltip')}
+                            style={{ cursor: 'not-allowed' }}
+                          >
+                            <ActionWellButton
+                              icon={<Trash2 size={14} />}
+                              label={t('labAdmin.table.deleteDisabledTooltip')}
+                              variant="slate"
+                              disabled
+                              aria-disabled="true"
+                              className="opacity-45 pointer-events-none"
+                            />
+                          </Tooltip>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
-      )}
+      </DataTableShell>
+
+      {/* ───── CREATE ADMIN MODAL ───── */}
+      <ModalShell
+        isOpen={showCreateModal}
+        onClose={() => !submitting && setShowCreateModal(false)}
+        title={t('labAdmin.modal.title')}
+        subtitle={t('labAdmin.modal.subtitle')}
+        icon="verified_user"
+        iconVariant="emerald"
+        size="sm"
+        zIndex={1100}
+        disableClose={submitting}
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row w-full justify-end gap-2.5">
+            <button
+              type="button"
+              className="ui-btn-secondary w-full sm:w-auto"
+              onClick={() => setShowCreateModal(false)}
+              disabled={submitting}
+            >
+              {t('labAdmin.modal.cancel')}
+            </button>
+            <button
+              type="submit"
+              form="create-lab-admin-form"
+              className="ui-btn-primary w-full sm:w-auto"
+              disabled={submitting || branches.length === 0}
+            >
+              {submitting ? (
+                <>
+                  <Clock size={15} className="animate-spin" />
+                  <span>{t('labAdmin.modal.submitting')}</span>
+                </>
+              ) : (
+                <>
+                  <Plus size={15} />
+                  <span>{t('labAdmin.modal.submit')}</span>
+                </>
+              )}
+            </button>
+          </div>
+        }
+      >
+        <form
+          id="create-lab-admin-form"
+          onSubmit={handleCreateAdmin}
+          className="flex flex-col gap-3.5"
+        >
+          {/* Row 1: First Name & Last Name */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[12.5px] font-semibold text-light-on-surface">
+                {t('labAdmin.modal.firstName')} <span className="text-stage-rose-text">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                className="ui-input"
+                value={formData.firstName}
+                onChange={(e) => setFormData({ ...formData, firstName: e.target.value })}
+                placeholder={t('labAdmin.modal.firstNamePlaceholder')}
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[12.5px] font-semibold text-light-on-surface">
+                {t('labAdmin.modal.lastName')}
+              </label>
+              <input
+                type="text"
+                className="ui-input"
+                value={formData.lastName}
+                onChange={(e) => setFormData({ ...formData, lastName: e.target.value })}
+                placeholder={t('labAdmin.modal.lastNamePlaceholder')}
+              />
+            </div>
+          </div>
+
+          {/* Row 2: Email */}
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[12.5px] font-semibold text-light-on-surface">
+              {t('labAdmin.modal.email')} <span className="text-stage-rose-text">*</span>
+            </label>
+            <input
+              type="email"
+              required
+              className="ui-input"
+              value={formData.email}
+              onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+              placeholder={t('labAdmin.modal.emailPlaceholder')}
+            />
+            <div className="flex items-center gap-1.5 text-[12px] text-light-on-surface-variant">
+              <Mail size={13} className="shrink-0 opacity-80" />
+              <span>{t('labAdmin.modal.emailHelp')}</span>
+            </div>
+          </div>
+
+          {/* Row 3: Phone (+52 compact 90px SearchableSelect per Rule 6) */}
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[12.5px] font-semibold text-light-on-surface">
+              {t('labAdmin.modal.phone')}
+            </label>
+            <div className="flex gap-2 items-center">
+              <div className="w-[90px] shrink-0">
+                <SearchableSelect
+                  options={COUNTRY_DIALING_CODES}
+                  value={formData.phoneCountryCode}
+                  onChange={(val) => setFormData({ ...formData, phoneCountryCode: val })}
+                />
+              </div>
+              <input
+                type="tel"
+                className="ui-input flex-1 min-w-0"
+                value={formData.phoneNumber}
+                onChange={(e) => setFormData({ ...formData, phoneNumber: e.target.value })}
+                placeholder={t('labAdmin.modal.phonePlaceholder')}
+              />
+            </div>
+          </div>
+
+          {/* Row 4: Branch */}
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[12.5px] font-semibold text-light-on-surface">
+              {t('labAdmin.modal.allBranch')} <span className="text-stage-rose-text">*</span>
+            </label>
+            {branches.length > 0 ? (
+              <SearchableSelect
+                options={branchOptions}
+                value={formData.branchId}
+                onChange={(val) => setFormData({ ...formData, branchId: val })}
+                placeholder={t('labAdmin.modal.branchPlaceholder')}
+                icon={<Building2 size={15} />}
+              />
+            ) : (
+              <AlertBanner
+                variant="amber"
+                message={t('labAdmin.branchRequired.emptyBranchHint')}
+              />
+            )}
+          </div>
+
+          {/* Row 5: Default Admin Checkbox */}
+          <label className="flex items-start gap-2.5 p-3 rounded-xl bg-light-surface-container-low border border-hairline-border cursor-pointer select-none">
+            <input
+              type="checkbox"
+              className="ui-checkbox mt-0.5"
+              checked={formData.isDefaultAdmin}
+              onChange={(e) => setFormData({ ...formData, isDefaultAdmin: e.target.checked })}
+            />
+            <div className="min-w-0">
+              <div className="text-[13px] font-semibold text-light-on-surface">
+                {t('labAdmin.modal.defaultAdminCheckbox')}
+              </div>
+              <div className="text-[12px] text-light-on-surface-variant mt-0.5 leading-snug">
+                {t('labAdmin.modal.defaultAdminHelp')}
+              </div>
+            </div>
+          </label>
+        </form>
+      </ModalShell>
     </div>
   );
 };

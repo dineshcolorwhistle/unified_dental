@@ -1,10 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  X,
   Printer,
   Calendar,
-  User as UserIcon,
   ChevronDown,
   ChevronUp,
   Play,
@@ -16,9 +14,11 @@ import {
   MessageSquare,
   Activity,
   FileText,
-  AlertTriangle,
   RotateCcw,
   Repeat,
+  ClipboardList,
+  Loader2,
+  Wrench,
 } from 'lucide-react';
 import { useAuth } from '../../core/context/AuthContext';
 import { useToast } from '../../core/context/ToastContext';
@@ -35,6 +35,12 @@ import { PrintQrModal } from './PrintQrModal';
 import { UserRoleBadge } from '../common/UserRoleBadge';
 import { VerificationBadge } from '../common/VerificationBadge';
 import { WorkOrderChatTab } from './WorkOrderChatTab';
+import {
+  ModalShell,
+  StageBadge,
+  SegmentedTabs,
+  AlertBanner,
+} from '../ui';
 
 interface TechnicianWorkOrderDetailModalProps {
   workOrderId: string;
@@ -69,7 +75,10 @@ export const TechnicianWorkOrderDetailModal: React.FC<TechnicianWorkOrderDetailM
       const data = await workOrderService.getById(workOrderId);
       setWorkOrder(data);
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || t('technician.errors.loadFailed', { defaultValue: 'Failed to load work order' }));
+      toast.error(
+        err?.response?.data?.message ||
+          t('technician.errors.loadFailed', { defaultValue: 'Failed to load work order' }),
+      );
     } finally {
       setLoading(false);
     }
@@ -171,10 +180,15 @@ export const TechnicianWorkOrderDetailModal: React.FC<TechnicianWorkOrderDetailM
     try {
       const updated = await workOrderService.startProcess(workOrderId, myProcess.id);
       setWorkOrder(updated);
-      toast.success(t('technician.alerts.processStarted', { defaultValue: 'Process started successfully' }));
+      toast.success(
+        t('technician.alerts.processStarted', { defaultValue: 'Process started successfully' }),
+      );
       if (onRefresh) onRefresh();
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || t('technician.errors.actionFailed', { defaultValue: 'Action failed' }));
+      toast.error(
+        err?.response?.data?.message ||
+          t('technician.errors.actionFailed', { defaultValue: 'Action failed' }),
+      );
     } finally {
       setActionLoading(false);
     }
@@ -189,7 +203,10 @@ export const TechnicianWorkOrderDetailModal: React.FC<TechnicianWorkOrderDetailM
       toast.success(t('technician.alerts.processPaused', { defaultValue: 'Process paused' }));
       if (onRefresh) onRefresh();
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || t('technician.errors.actionFailed', { defaultValue: 'Action failed' }));
+      toast.error(
+        err?.response?.data?.message ||
+          t('technician.errors.actionFailed', { defaultValue: 'Action failed' }),
+      );
     } finally {
       setActionLoading(false);
     }
@@ -204,7 +221,10 @@ export const TechnicianWorkOrderDetailModal: React.FC<TechnicianWorkOrderDetailM
       toast.success(t('technician.alerts.processResumed', { defaultValue: 'Process resumed' }));
       if (onRefresh) onRefresh();
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || t('technician.errors.actionFailed', { defaultValue: 'Action failed' }));
+      toast.error(
+        err?.response?.data?.message ||
+          t('technician.errors.actionFailed', { defaultValue: 'Action failed' }),
+      );
     } finally {
       setActionLoading(false);
     }
@@ -216,10 +236,17 @@ export const TechnicianWorkOrderDetailModal: React.FC<TechnicianWorkOrderDetailM
     try {
       const updated = await workOrderService.completeProcess(workOrderId, myProcess.id);
       setWorkOrder(updated);
-      toast.success(t('technician.alerts.processCompleted', { defaultValue: 'Process completed! Next step notified.' }));
+      toast.success(
+        t('technician.alerts.processCompleted', {
+          defaultValue: 'Process completed! Next step notified.',
+        }),
+      );
       if (onRefresh) onRefresh();
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || t('technician.errors.actionFailed', { defaultValue: 'Action failed' }));
+      toast.error(
+        err?.response?.data?.message ||
+          t('technician.errors.actionFailed', { defaultValue: 'Action failed' }),
+      );
     } finally {
       setActionLoading(false);
     }
@@ -238,7 +265,10 @@ export const TechnicianWorkOrderDetailModal: React.FC<TechnicianWorkOrderDetailM
       fetchWorkOrder();
       if (onRefresh) onRefresh();
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || t('technician.errors.noteFailed', { defaultValue: 'Failed to add note' }));
+      toast.error(
+        err?.response?.data?.message ||
+          t('technician.errors.noteFailed', { defaultValue: 'Failed to add note' }),
+      );
     } finally {
       setSubmittingNote(false);
     }
@@ -254,1471 +284,891 @@ export const TechnicianWorkOrderDetailModal: React.FC<TechnicianWorkOrderDetailM
     return `${secs}s`;
   };
 
-  // Find which process is currently active or next to be executed in the Work Order (Requirement 2)
+  // Find which process is currently active or next to be executed in the Work Order
   const currentWorkOrderProcessId = React.useMemo(() => {
     if (!workOrder?.processes || workOrder.processes.length === 0) return null;
     const sorted = [...workOrder.processes].sort((a, b) => a.sequence - b.sequence);
-    // 1. Any step in progress or paused is active
-    const inProgressOrPaused = sorted.find((p) => p.status === 'IN_PROGRESS' || p.status === 'PAUSED');
+    const inProgressOrPaused = sorted.find(
+      (p) => p.status === 'IN_PROGRESS' || p.status === 'PAUSED',
+    );
     if (inProgressOrPaused) return inProgressOrPaused.id;
-    // 2. First uncompleted step
     const nextPending = sorted.find((p) => p.status !== 'COMPLETED');
     if (nextPending) return nextPending.id;
-    // 3. If all completed, the last completed step
     return sorted[sorted.length - 1]?.id || null;
   }, [workOrder]);
 
-  // Extract activity logs for the current technician only (Requirement 3)
-  const currentTechnicianLogs: Array<ProcessActivityLogItem & { processName: string }> = React.useMemo(() => {
-    if (!workOrder?.processes || !user?.id) return [];
-    const logs: Array<ProcessActivityLogItem & { processName: string }> = [];
-    for (const proc of workOrder.processes) {
-      if (Array.isArray(proc.activityLogs)) {
-        for (const al of proc.activityLogs) {
-          const isMyAction = al.userId === user.id;
-          const isMyStep = proc.technicianId === user.id;
-          if (isMyAction || isMyStep) {
-            logs.push({
-              ...al,
-              processName: proc.processName,
-            });
+  // Extract activity logs for the current technician only
+  const currentTechnicianLogs: Array<ProcessActivityLogItem & { processName: string }> =
+    React.useMemo(() => {
+      if (!workOrder?.processes || !user?.id) return [];
+      const logs: Array<ProcessActivityLogItem & { processName: string }> = [];
+      for (const proc of workOrder.processes) {
+        if (Array.isArray(proc.activityLogs)) {
+          for (const al of proc.activityLogs) {
+            const isMyAction = al.userId === user.id;
+            const isMyStep = proc.technicianId === user.id;
+            if (isMyAction || isMyStep) {
+              logs.push({
+                ...al,
+                processName: proc.processName,
+              });
+            }
           }
         }
       }
-    }
-    return logs.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-  }, [workOrder, user?.id]);
-
-  if (loading || !workOrder) {
-    return (
-      <div
-        style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: 'rgba(15, 23, 42, 0.65)',
-          backdropFilter: 'blur(4px)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 1000,
-        }}
-      >
-        <div
-          style={{
-            backgroundColor: 'var(--bg-card)',
-            padding: '32px',
-            borderRadius: '16px',
-            color: 'var(--primary-600)',
-            fontWeight: 600,
-          }}
-        >
-          {t('common.loading', { defaultValue: 'Loading work order details...' })}
-        </div>
-      </div>
-    );
-  }
+      return logs.sort(
+        (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
+      );
+    }, [workOrder, user?.id]);
 
   return (
-    <div
-      className="modal-overlay technician-wo-overlay"
-      style={{
-        position: 'fixed',
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        backgroundColor: 'rgba(15, 23, 42, 0.65)',
-        backdropFilter: 'blur(4px)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        zIndex: 1000,
-        padding: '16px',
-      }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        className="modal-content technician-wo-modal view-wo-modal"
-        style={{
-          backgroundColor: 'var(--bg-modal, var(--bg-card))',
-          borderRadius: '16px',
-          width: '100%',
-          maxWidth: '900px',
-          maxHeight: '92dvh',
-          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
-          border: '1px solid var(--border-color)',
-          overflow: 'hidden',
-          display: 'flex',
-          flexDirection: 'column',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Modal Header */}
-        <div
-          className="view-wo-header"
-          style={{
-            padding: '18px 24px 14px',
-            borderBottom: '1px solid var(--border-color)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'flex-start',
-            backgroundColor: 'var(--bg-card)',
-            flexShrink: 0,
-            position: 'sticky',
-            top: 0,
-            zIndex: 10,
-          }}
-        >
-          <div className="view-wo-header-info">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <h2
-                style={{
-                  margin: 0,
-                  fontSize: '20px',
-                  fontWeight: 800,
-                  color: 'var(--text-heading)',
-                  fontFamily: 'var(--font-heading)',
-                }}
-              >
-                WO#: {workOrder.folioNumber}
-              </h2>
+    <>
+      <ModalShell
+        isOpen={true}
+        onClose={onClose}
+        title={workOrder ? `WO#: ${workOrder.folioNumber}` : t('common.loading', { defaultValue: 'Loading work order details...' })}
+        subtitle={t('technician.modalSubtitle', {
+          defaultValue: 'Update active step status, request help, or audit logs',
+        })}
+        icon={<Wrench size={19} />}
+        iconVariant="blue"
+        headerBadge={
+          workOrder ? (
+            <div className="flex flex-wrap items-center gap-2">
               {workOrder.patient && (
-                <span
-                  style={{
-                    backgroundColor: 'var(--badge-info-bg)',
-                    color: 'var(--badge-info-text, #0284c7)',
-                    padding: '2px 10px',
-                    borderRadius: '6px',
-                    fontSize: '13px',
-                    fontWeight: 600,
-                  }}
-                >
+                <StageBadge variant="blue" size="sm">
                   {workOrder.patient}
-                </span>
+                </StageBadge>
               )}
               <button
                 type="button"
                 onClick={() => setIsQrModalOpen(true)}
-                style={{
-                  padding: '4px 10px',
-                  borderRadius: '6px',
-                  border: '1px solid #38bdf8',
-                  backgroundColor: 'var(--badge-info-bg)',
-                  color: 'var(--badge-info-text, #0284c7)',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  cursor: 'pointer',
-                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-sky-500/35 bg-sky-500/10 hover:bg-sky-500/15 text-sky-700 dark:text-sky-300 text-[12px] font-bold transition-colors cursor-pointer"
               >
                 <Printer size={13} />
                 <span>{t('technician.printQr', { defaultValue: 'Print QR' })}</span>
               </button>
             </div>
-            <p style={{ margin: '5px 0 0', fontSize: '13px', color: 'var(--text-muted)' }}>
-              {t('technician.modalSubtitle', { defaultValue: 'Update active step status, request help, or audit logs' })}
-            </p>
+          ) : undefined
+        }
+        size="4xl"
+        zIndex={1050}
+        bodyClassName="!p-0 flex flex-col overflow-hidden"
+        footer={
+          <div className="flex w-full justify-end">
+            <button
+              type="button"
+              onClick={onClose}
+              className="ui-btn-secondary w-full sm:w-auto"
+            >
+              {t('common.close', { defaultValue: 'Close' })}
+            </button>
           </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            style={{
-              background: 'transparent',
-              border: 'none',
-              cursor: 'pointer',
-              color: 'var(--text-muted)',
-              padding: '6px',
-              borderRadius: '8px',
-            }}
-          >
-            <X size={20} />
-          </button>
-        </div>
-
-        {/* Common Fixed Process Control Section (Visible across all tabs) */}
-        <div
-          className="technician-common-control-bar"
-          style={{
-            padding: '12px 24px',
-            borderBottom: '1px solid var(--border-color)',
-            backgroundColor: 'var(--bg-surface-muted, var(--bg-surface))',
-            flexShrink: 0,
-          }}
-        >
-          <div
-            className="technician-common-control-row"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '10px 14px',
-            }}
-          >
-            {/* Left: Step Badge, Process Name, Badges, Status & Timer */}
-            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px', flex: '1 1 320px', minWidth: 0 }}>
-              {myProcess ? (
-                <>
-                  <span
-                    style={{
-                      fontSize: '11px',
-                      fontWeight: 800,
-                      letterSpacing: '0.03em',
-                      padding: '3px 9px',
-                      borderRadius: '6px',
-                      backgroundColor: 'var(--badge-info-bg)',
-                      color: 'var(--badge-info-text, #0284c7)',
-                      border: '1px solid rgba(2, 132, 199, 0.22)',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {t('technician.timingPanel.stepOfSlash', {
-                      current: myProcess.sequence + 1,
-                      total: workOrder.processes?.length || 1,
-                      defaultValue: `STEP ${myProcess.sequence + 1} / ${workOrder.processes?.length || 1}`,
-                    })}
-                  </span>
-
-                  <span style={{ fontSize: '15px', fontWeight: 800, color: 'var(--text-heading)' }}>
-                    {myProcess.processName}
-                  </span>
-
-                  {(workOrder.repetitionCount || 0) > 0 && !myProcess.repetitionActive && (
-                    <span
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        backgroundColor: 'rgba(139, 92, 246, 0.12)',
-                        color: '#7c3aed',
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        padding: '2px 8px',
-                        borderRadius: '999px',
-                        border: '1px solid rgba(139, 92, 246, 0.28)',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      <Repeat size={11} />
-                      <span>
-                        {t('repetition.repeatedBadge', {
-                          count: workOrder.repetitionCount,
-                          defaultValue: `Repeated (${workOrder.repetitionCount}x)`,
+        }
+      >
+        {loading || !workOrder ? (
+          <div className="py-16 flex flex-col items-center justify-center gap-2.5 text-slate-500 dark:text-slate-400">
+            <Loader2 size={28} className="animate-spin text-blue-600 dark:text-blue-400" />
+            <span className="text-[13.5px] font-semibold">
+              {t('common.loading', { defaultValue: 'Loading work order details...' })}
+            </span>
+          </div>
+        ) : (
+          <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+            {/* Common Fixed Process Control Bar */}
+            <div className="px-4 sm:px-6 py-3 border-b border-slate-200 dark:border-[#1E2A42] bg-slate-50/80 dark:bg-[#0C1324] shrink-0">
+              <div className="flex items-center justify-between flex-wrap gap-2.5">
+                {/* Left: Step Badge, Process Name, Badges, Status & Timer */}
+                <div className="flex items-center flex-wrap gap-2 flex-1 min-w-[260px]">
+                  {myProcess ? (
+                    <>
+                      <StageBadge variant="blue" size="sm">
+                        {t('technician.timingPanel.stepOfSlash', {
+                          current: myProcess.sequence + 1,
+                          total: workOrder.processes?.length || 1,
+                          defaultValue: `STEP ${myProcess.sequence + 1} / ${workOrder.processes?.length || 1}`,
                         })}
-                      </span>
-                    </span>
-                  )}
+                      </StageBadge>
 
-                  {myProcess.repetitionActive && (
-                    <span
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        backgroundColor: 'rgba(139, 92, 246, 0.15)',
-                        color: '#6d28d9',
-                        fontSize: '11px',
-                        fontWeight: 800,
-                        padding: '2px 8px',
-                        borderRadius: '999px',
-                        border: '1px solid rgba(139, 92, 246, 0.35)',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      <Repeat size={11} />
-                      <span>
-                        {t('repetition.activeAlertTitle', {
-                          count: myProcess.repetitionCount || workOrder.repetitionCount || 1,
-                          defaultValue: `Repetition Active (Cycle #${myProcess.repetitionCount || workOrder.repetitionCount || 1})`,
-                        })}
+                      <span className="text-[15px] font-extrabold text-slate-900 dark:text-slate-100">
+                        {myProcess.processName}
                       </span>
-                    </span>
-                  )}
 
-                  {!myProcess.repetitionActive && (myProcess.repetitionCount || 0) > 0 && !(workOrder.repetitionCount || 0) && (
-                    <span
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        backgroundColor: 'rgba(139, 92, 246, 0.12)',
-                        color: '#7c3aed',
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        padding: '2px 8px',
-                        borderRadius: '999px',
-                        border: '1px solid rgba(139, 92, 246, 0.28)',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      <Repeat size={11} />
-                      <span>
-                        {t('repetition.repeatedBadge', {
-                          count: myProcess.repetitionCount,
-                          defaultValue: `Repeated (${myProcess.repetitionCount}x)`,
-                        })}
-                      </span>
-                    </span>
-                  )}
+                      {(workOrder.repetitionCount || 0) > 0 && !myProcess.repetitionActive && (
+                        <StageBadge variant="violet" size="sm">
+                          <span className="inline-flex items-center gap-1">
+                            <Repeat size={11} />
+                            <span>
+                              {t('repetition.repeatedBadge', {
+                                count: workOrder.repetitionCount,
+                                defaultValue: `Repeated (${workOrder.repetitionCount}x)`,
+                              })}
+                            </span>
+                          </span>
+                        </StageBadge>
+                      )}
 
-                  {myProcess.reworkActive && (
-                    <span
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        backgroundColor: 'rgba(239, 68, 68, 0.12)',
-                        color: 'var(--rose-600)',
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        padding: '2px 8px',
-                        borderRadius: '999px',
-                        border: '1px solid rgba(239, 68, 68, 0.28)',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      <RotateCcw size={11} />
-                      <span>
-                        {t('rework.activeAlertTitle', {
-                          count: myProcess.reworkCount || 1,
-                          defaultValue: `Rework Active (Cycle #${myProcess.reworkCount || 1})`,
-                        })}
-                      </span>
-                    </span>
-                  )}
+                      {myProcess.repetitionActive && (
+                        <StageBadge variant="violet" size="sm">
+                          <span className="inline-flex items-center gap-1">
+                            <Repeat size={11} />
+                            <span>
+                              {t('repetition.activeAlertTitle', {
+                                count: myProcess.repetitionCount || workOrder.repetitionCount || 1,
+                                defaultValue: `Repetition Active (Cycle #${myProcess.repetitionCount || workOrder.repetitionCount || 1})`,
+                              })}
+                            </span>
+                          </span>
+                        </StageBadge>
+                      )}
 
-                  {!myProcess.reworkActive && (myProcess.reworkCount || 0) > 0 && (
-                    <span
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        backgroundColor: 'rgba(245, 158, 11, 0.12)',
-                        color: '#d97706',
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        padding: '2px 8px',
-                        borderRadius: '999px',
-                        border: '1px solid rgba(245, 158, 11, 0.28)',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      <RotateCcw size={11} />
-                      <span>
-                        {t('rework.repeatedBadge', {
-                          count: myProcess.reworkCount,
-                          defaultValue: `Reworked (${myProcess.reworkCount}x)`,
-                        })}
-                      </span>
-                    </span>
-                  )}
+                      {!myProcess.repetitionActive &&
+                        (myProcess.repetitionCount || 0) > 0 &&
+                        !(workOrder.repetitionCount || 0) && (
+                          <StageBadge variant="violet" size="sm">
+                            <span className="inline-flex items-center gap-1">
+                              <Repeat size={11} />
+                              <span>
+                                {t('repetition.repeatedBadge', {
+                                  count: myProcess.repetitionCount,
+                                  defaultValue: `Repeated (${myProcess.repetitionCount}x)`,
+                                })}
+                              </span>
+                            </span>
+                          </StageBadge>
+                        )}
 
-                  {/* Step Status Pill */}
-                  {myProcess.status === 'COMPLETED' ? (
-                    <span
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '5px',
-                        backgroundColor: 'var(--badge-success-bg)',
-                        color: 'var(--badge-success-text, #15803d)',
-                        fontSize: '11.5px',
-                        fontWeight: 700,
-                        padding: '3px 10px',
-                        borderRadius: '999px',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      <CheckCircle2 size={12} />
-                      <span>{t('technician.workOrders.stepCompleted', { defaultValue: 'Completed' })}</span>
-                    </span>
-                  ) : !isReadyToStart ? (
-                    <span
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '5px',
-                        backgroundColor: 'var(--bg-surface-hover)',
-                        color: 'var(--text-muted)',
-                        fontSize: '11.5px',
-                        fontWeight: 700,
-                        padding: '3px 10px',
-                        borderRadius: '999px',
-                        border: '1px solid var(--border-color)',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      <Lock size={11} />
-                      <span>{t('technician.status.waitingPrevious', { defaultValue: 'Waiting Previous Step' })}</span>
-                    </span>
-                  ) : myProcess.status === 'IN_PROGRESS' ? (
-                    <span
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        backgroundColor: 'var(--badge-success-bg)',
-                        color: 'var(--badge-success-text, #059669)',
-                        fontSize: '11.5px',
-                        fontWeight: 700,
-                        padding: '3px 10px',
-                        borderRadius: '999px',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      <span
-                        style={{
-                          width: '7px',
-                          height: '7px',
-                          borderRadius: '50%',
-                          backgroundColor: '#10b981',
-                          display: 'inline-block',
-                          animation: 'pulse 1.5s infinite',
-                        }}
-                      />
-                      <span>{t('technician.timingPanel.inProgress', { defaultValue: 'In Progress' })}</span>
-                      <span style={{ fontFamily: 'monospace', fontWeight: 800 }}>
-                        • {formatDurationDisplay(activeDurationSec)}
-                      </span>
-                    </span>
-                  ) : myProcess.status === 'PAUSED' ? (
-                    <span
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        backgroundColor: 'var(--badge-warning-bg)',
-                        color: 'var(--badge-warning-text, #b45309)',
-                        fontSize: '11.5px',
-                        fontWeight: 700,
-                        padding: '3px 10px',
-                        borderRadius: '999px',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      <Pause size={11} />
-                      <span>{t('technician.timingPanel.paused', { defaultValue: 'Paused' })}</span>
-                      <span style={{ fontFamily: 'monospace', fontWeight: 800 }}>
-                        • {formatDurationDisplay(myProcess.totalActiveDuration || 0)}
-                      </span>
-                    </span>
+                      {myProcess.reworkActive && (
+                        <StageBadge variant="rose" size="sm">
+                          <span className="inline-flex items-center gap-1">
+                            <RotateCcw size={11} />
+                            <span>
+                              {t('rework.activeAlertTitle', {
+                                count: myProcess.reworkCount || 1,
+                                defaultValue: `Rework Active (Cycle #${myProcess.reworkCount || 1})`,
+                              })}
+                            </span>
+                          </span>
+                        </StageBadge>
+                      )}
+
+                      {!myProcess.reworkActive && (myProcess.reworkCount || 0) > 0 && (
+                        <StageBadge variant="amber" size="sm">
+                          <span className="inline-flex items-center gap-1">
+                            <RotateCcw size={11} />
+                            <span>
+                              {t('rework.repeatedBadge', {
+                                count: myProcess.reworkCount,
+                                defaultValue: `Reworked (${myProcess.reworkCount}x)`,
+                              })}
+                            </span>
+                          </span>
+                        </StageBadge>
+                      )}
+
+                      {/* Step Status Pill */}
+                      {myProcess.status === 'COMPLETED' ? (
+                        <StageBadge variant="emerald" size="sm">
+                          <span className="inline-flex items-center gap-1">
+                            <CheckCircle2 size={12} />
+                            <span>
+                              {t('technician.workOrders.stepCompleted', {
+                                defaultValue: 'Completed',
+                              })}
+                            </span>
+                          </span>
+                        </StageBadge>
+                      ) : !isReadyToStart ? (
+                        <StageBadge variant="slate" size="sm">
+                          <span className="inline-flex items-center gap-1">
+                            <Lock size={11} />
+                            <span>
+                              {t('technician.status.waitingPrevious', {
+                                defaultValue: 'Waiting Previous Step',
+                              })}
+                            </span>
+                          </span>
+                        </StageBadge>
+                      ) : myProcess.status === 'IN_PROGRESS' ? (
+                        <StageBadge variant="emerald" size="sm" showDot>
+                          <span className="inline-flex items-center gap-1.5">
+                            <span>
+                              {t('technician.timingPanel.inProgress', {
+                                defaultValue: 'In Progress',
+                              })}
+                            </span>
+                            <span className="font-mono font-extrabold">
+                              • {formatDurationDisplay(activeDurationSec)}
+                            </span>
+                          </span>
+                        </StageBadge>
+                      ) : myProcess.status === 'PAUSED' ? (
+                        <StageBadge variant="amber" size="sm">
+                          <span className="inline-flex items-center gap-1.5">
+                            <Pause size={11} />
+                            <span>
+                              {t('technician.timingPanel.paused', { defaultValue: 'Paused' })}
+                            </span>
+                            <span className="font-mono font-extrabold">
+                              • {formatDurationDisplay(myProcess.totalActiveDuration || 0)}
+                            </span>
+                          </span>
+                        </StageBadge>
+                      ) : (
+                        <StageBadge variant="blue" size="sm">
+                          <span className="inline-flex items-center gap-1">
+                            <Play size={10} />
+                            <span>
+                              {t('technician.status.notStarted', { defaultValue: 'Not Started' })}
+                            </span>
+                          </span>
+                        </StageBadge>
+                      )}
+                    </>
                   ) : (
-                    <span
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '5px',
-                        backgroundColor: 'var(--badge-info-bg)',
-                        color: 'var(--badge-info-text, #0284c7)',
-                        fontSize: '11.5px',
-                        fontWeight: 700,
-                        padding: '3px 10px',
-                        borderRadius: '999px',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      <Play size={10} />
-                      <span>{t('technician.status.notStarted', { defaultValue: 'Not Started' })}</span>
+                    <span className="text-[12.5px] text-slate-500 dark:text-slate-400 font-semibold">
+                      {t('technician.timingPanel.notAssigned', {
+                        defaultValue: 'You are not assigned to any step on this Work Order.',
+                      })}
                     </span>
                   )}
-                </>
-              ) : (
-                <span style={{ fontSize: '12.5px', color: 'var(--text-muted)', fontWeight: 600 }}>
-                  {t('technician.timingPanel.notAssigned', { defaultValue: 'You are not assigned to any step on this Work Order.' })}
-                </span>
+                </div>
+
+                {/* Right: Process Control Actions */}
+                {myProcess && (
+                  <div className="flex items-center gap-2 flex-wrap shrink-0">
+                    {myProcess.status === 'COMPLETED' ? (
+                      <StageBadge variant="emerald" size="md">
+                        <span className="inline-flex items-center gap-1.5">
+                          <CheckCircle2 size={14} />
+                          <span>
+                            {t('technician.timingPanel.completedMsg', {
+                              defaultValue: 'Completed! Total active time: {{duration}}',
+                              duration: formatDurationDisplay(myProcess.totalActiveDuration || 0),
+                            })}
+                          </span>
+                        </span>
+                      </StageBadge>
+                    ) : !isReadyToStart ? (
+                      <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-[#131B2E] border border-slate-200 dark:border-[#1E2A42] text-slate-500 dark:text-slate-400 text-[12px] font-semibold">
+                        <Lock size={13} className="shrink-0" />
+                        <span>
+                          {t('technician.timingPanel.waitingPriorShort', {
+                            defaultValue: 'Waiting on "{{stepName}}"',
+                            stepName: priorProcess?.processName || 'prior step',
+                          })}
+                        </span>
+                      </div>
+                    ) : myProcess.status === 'NOT_STARTED' ? (
+                      <button
+                        type="button"
+                        onClick={handleStartProcess}
+                        disabled={actionLoading}
+                        className="ui-btn-primary !min-h-[38px] !px-4"
+                      >
+                        <Play size={14} fill="currentColor" />
+                        <span>
+                          {t('technician.timingPanel.startProcess', {
+                            defaultValue: 'Start Process',
+                          })}
+                        </span>
+                      </button>
+                    ) : myProcess.status === 'IN_PROGRESS' ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={handlePauseProcess}
+                          disabled={actionLoading}
+                          className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 py-2 rounded-xl border border-amber-500/35 bg-amber-500/12 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[12.5px] font-bold transition-colors cursor-pointer disabled:opacity-60"
+                        >
+                          <Pause size={14} />
+                          <span>
+                            {t('technician.queue.pauseProcess', { defaultValue: 'Pause' })}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleCompleteProcess}
+                          disabled={actionLoading}
+                          className="ui-btn-primary !min-h-[38px] !px-4 !bg-emerald-600 hover:!bg-emerald-700 !border-emerald-600"
+                        >
+                          <CheckCircle2 size={14} />
+                          <span>
+                            {t('technician.queue.completeProcess', { defaultValue: 'Complete' })}
+                          </span>
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={handleResumeProcess}
+                          disabled={actionLoading}
+                          className="ui-btn-primary !min-h-[38px] !px-3.5"
+                        >
+                          <Play size={14} fill="currentColor" />
+                          <span>
+                            {t('technician.queue.resumeProcess', { defaultValue: 'Resume' })}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleCompleteProcess}
+                          disabled={actionLoading}
+                          className="ui-btn-primary !min-h-[38px] !px-4 !bg-emerald-600 hover:!bg-emerald-700 !border-emerald-600"
+                        >
+                          <CheckCircle2 size={14} />
+                          <span>
+                            {t('technician.queue.completeProcess', { defaultValue: 'Complete' })}
+                          </span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Compact Repetition Active Banner */}
+              {(workOrder?.repetitionActive || myProcess?.repetitionActive) && (
+                <div className="mt-2.5">
+                  <AlertBanner
+                    variant="info"
+                    icon={<Repeat size={15} />}
+                    title={t('repetition.activeAlertTitle', {
+                      count: workOrder.repetitionCount || 1,
+                      defaultValue: `Repetition Active (Cycle #${workOrder.repetitionCount || 1})`,
+                    })}
+                    description={t('repetition.activeAlertDesc', {
+                      defaultValue:
+                        'This work order was flagged for full repetition and restarted from Step 1.',
+                    })}
+                  />
+                </div>
+              )}
+
+              {/* Compact Rework Active Banner */}
+              {myProcess?.reworkActive && (
+                <div className="mt-2">
+                  <AlertBanner
+                    variant="danger"
+                    title={t('rework.activeAlertTitle', {
+                      count: myProcess.reworkCount || 1,
+                      defaultValue: `Rework Active (Cycle #${myProcess.reworkCount || 1})`,
+                    })}
+                    description={t('rework.activeAlertDesc', {
+                      defaultValue:
+                        'This step was flagged for rework during verification. Please re-perform the procedure and complete it to return the order for verification.',
+                    })}
+                  />
+                </div>
               )}
             </div>
 
-            {/* Right: Process Control Actions */}
-            {myProcess && (
-              <div
-                className="technician-common-control-actions"
-                style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flexShrink: 0 }}
-              >
-                {myProcess.status === 'COMPLETED' ? (
-                  <div
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '6px 12px',
-                      borderRadius: '8px',
-                      backgroundColor: 'var(--badge-success-bg)',
-                      color: 'var(--badge-success-text, #15803d)',
-                      fontSize: '12.5px',
-                      fontWeight: 700,
-                    }}
-                  >
-                    <CheckCircle2 size={14} />
-                    <span>
-                      {t('technician.timingPanel.completedMsg', {
-                        defaultValue: 'Completed! Total active time: {{duration}}',
-                        duration: formatDurationDisplay(myProcess.totalActiveDuration || 0),
-                      })}
-                    </span>
-                  </div>
-                ) : !isReadyToStart ? (
-                  <div
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '6px 12px',
-                      borderRadius: '8px',
-                      backgroundColor: 'var(--bg-card)',
-                      border: '1px solid var(--border-color)',
-                      color: 'var(--text-muted)',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                    }}
-                  >
-                    <Lock size={13} style={{ color: '#94a3b8', flexShrink: 0 }} />
-                    <span>
-                      {t('technician.timingPanel.waitingPriorShort', {
-                        defaultValue: 'Waiting on "{{stepName}}"',
-                        stepName: priorProcess?.processName || 'prior step',
-                      })}
-                    </span>
-                  </div>
-                ) : myProcess.status === 'NOT_STARTED' ? (
-                  <button
-                    type="button"
-                    onClick={handleStartProcess}
-                    disabled={actionLoading}
-                    style={{
-                      padding: '8px 18px',
-                      background: 'linear-gradient(135deg, #2563eb, #0284c7)',
-                      color: '#ffffff',
-                      border: 'none',
-                      borderRadius: '9px',
-                      fontSize: '13px',
-                      fontWeight: 700,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '7px',
-                      cursor: actionLoading ? 'not-allowed' : 'pointer',
-                      opacity: actionLoading ? 0.7 : 1,
-                      boxShadow: '0 2px 8px rgba(37, 99, 235, 0.25)',
-                    }}
-                  >
-                    <Play size={14} fill="currentColor" />
-                    <span>{t('technician.timingPanel.startProcess', { defaultValue: 'Start Process' })}</span>
-                  </button>
-                ) : myProcess.status === 'IN_PROGRESS' ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={handlePauseProcess}
-                      disabled={actionLoading}
-                      style={{
-                        padding: '8px 14px',
-                        backgroundColor: 'var(--badge-warning-bg)',
-                        color: 'var(--badge-warning-text, #d97706)',
-                        border: '1px solid rgba(245, 158, 11, 0.35)',
-                        borderRadius: '9px',
-                        fontSize: '12.5px',
-                        fontWeight: 700,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                        cursor: actionLoading ? 'not-allowed' : 'pointer',
-                        opacity: actionLoading ? 0.7 : 1,
-                      }}
-                    >
-                      <Pause size={14} />
-                      <span>{t('technician.queue.pauseProcess', { defaultValue: 'Pause' })}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleCompleteProcess}
-                      disabled={actionLoading}
-                      style={{
-                        padding: '8px 16px',
-                        background: 'linear-gradient(135deg, #059669, #10b981)',
-                        color: '#ffffff',
-                        border: 'none',
-                        borderRadius: '9px',
-                        fontSize: '12.5px',
-                        fontWeight: 700,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                        cursor: actionLoading ? 'not-allowed' : 'pointer',
-                        opacity: actionLoading ? 0.7 : 1,
-                        boxShadow: '0 2px 6px rgba(16, 185, 129, 0.25)',
-                      }}
-                    >
-                      <CheckCircle2 size={14} />
-                      <span>{t('technician.queue.completeProcess', { defaultValue: 'Complete' })}</span>
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={handleResumeProcess}
-                      disabled={actionLoading}
-                      style={{
-                        padding: '8px 14px',
-                        background: 'linear-gradient(135deg, #0284c7, #0ea5e9)',
-                        color: '#ffffff',
-                        border: 'none',
-                        borderRadius: '9px',
-                        fontSize: '12.5px',
-                        fontWeight: 700,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                        cursor: actionLoading ? 'not-allowed' : 'pointer',
-                        opacity: actionLoading ? 0.7 : 1,
-                        boxShadow: '0 2px 6px rgba(2, 132, 199, 0.25)',
-                      }}
-                    >
-                      <Play size={14} fill="currentColor" />
-                      <span>{t('technician.queue.resumeProcess', { defaultValue: 'Resume' })}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleCompleteProcess}
-                      disabled={actionLoading}
-                      style={{
-                        padding: '8px 16px',
-                        background: 'linear-gradient(135deg, #059669, #10b981)',
-                        color: '#ffffff',
-                        border: 'none',
-                        borderRadius: '9px',
-                        fontSize: '12.5px',
-                        fontWeight: 700,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                        cursor: actionLoading ? 'not-allowed' : 'pointer',
-                        opacity: actionLoading ? 0.7 : 1,
-                        boxShadow: '0 2px 6px rgba(16, 185, 129, 0.25)',
-                      }}
-                    >
-                      <CheckCircle2 size={14} />
-                      <span>{t('technician.queue.completeProcess', { defaultValue: 'Complete' })}</span>
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Compact Repetition Active Banner */}
-          {(workOrder?.repetitionActive || myProcess?.repetitionActive) && (
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '10px',
-                padding: '9px 12px',
-                borderRadius: '8px',
-                backgroundColor: 'rgba(139, 92, 246, 0.09)',
-                border: '1px solid rgba(139, 92, 246, 0.28)',
-                marginTop: '10px',
-                fontSize: '12px',
-                lineHeight: 1.4,
-              }}
-            >
-              <Repeat size={15} style={{ color: '#7c3aed', flexShrink: 0 }} />
-              <div style={{ color: 'var(--text-main)' }}>
-                <strong style={{ color: '#6d28d9' }}>
-                  {t('repetition.activeAlertTitle', {
-                    count: workOrder.repetitionCount || 1,
-                    defaultValue: `Repetition Active (Cycle #${workOrder.repetitionCount || 1})`,
-                  })}
-                  :
-                </strong>{' '}
-                {t('repetition.activeAlertDesc', {
-                  defaultValue: 'This work order was flagged for full repetition and restarted from Step 1.',
-                })}
-              </div>
+            {/* Tab Navigation Bar */}
+            <div className="px-4 sm:px-6 py-2.5 border-b border-slate-200 dark:border-[#1E2A42] bg-white dark:bg-[#131B2E] shrink-0 overflow-x-auto">
+              <SegmentedTabs<'general' | 'process' | 'chat'>
+                value={activeTab}
+                onChange={setActiveTab}
+                items={[
+                  {
+                    key: 'general',
+                    label: t('technician.tabs.generalInfo', { defaultValue: 'General Information' }),
+                    icon: <ClipboardList size={14} />,
+                  },
+                  {
+                    key: 'process',
+                    label: t('technician.tabs.processAudit', { defaultValue: 'Process & Audit' }),
+                    icon: <Activity size={14} />,
+                  },
+                  {
+                    key: 'chat',
+                    label: t('technician.tabs.chat', { defaultValue: 'Chat' }),
+                    icon: <MessageSquare size={14} />,
+                  },
+                ]}
+              />
             </div>
-          )}
 
-          {/* Compact Rework Active Banner */}
-          {myProcess?.reworkActive && (
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '10px',
-                padding: '9px 12px',
-                borderRadius: '8px',
-                backgroundColor: 'rgba(239, 68, 68, 0.09)',
-                border: '1px solid rgba(239, 68, 68, 0.28)',
-                marginTop: '8px',
-                fontSize: '12px',
-                lineHeight: 1.4,
-              }}
-            >
-              <AlertTriangle size={15} style={{ color: 'var(--rose-600)', flexShrink: 0 }} />
-              <div style={{ color: 'var(--text-main)' }}>
-                <strong style={{ color: 'var(--rose-600)' }}>
-                  {t('rework.activeAlertTitle', {
-                    count: myProcess.reworkCount || 1,
-                    defaultValue: `Rework Active (Cycle #${myProcess.reworkCount || 1})`,
-                  })}
-                  :
-                </strong>{' '}
-                {t('rework.activeAlertDesc', {
-                  defaultValue: 'This step was flagged for rework during verification. Please re-perform the procedure and complete it to return the order for verification.',
-                })}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Tab Navigation */}
-        <div
-          className="tabs-header-scrollable"
-          style={{
-            display: 'flex',
-            padding: '0 24px',
-            borderBottom: '1px solid var(--border-color)',
-            backgroundColor: 'var(--bg-card)',
-            gap: '24px',
-            flexShrink: 0,
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => setActiveTab('general')}
-            style={{
-              padding: '12px 4px',
-              border: 'none',
-              background: 'transparent',
-              fontSize: '14px',
-              fontWeight: activeTab === 'general' ? 700 : 500,
-              color: activeTab === 'general' ? 'var(--primary-600)' : 'var(--text-muted)',
-              borderBottom: activeTab === 'general' ? '2px solid var(--primary-600)' : '2px solid transparent',
-              cursor: 'pointer',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            {t('technician.tabs.generalInfo', { defaultValue: 'General Information' })}
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('process')}
-            style={{
-              padding: '12px 4px',
-              border: 'none',
-              background: 'transparent',
-              fontSize: '14px',
-              fontWeight: activeTab === 'process' ? 700 : 500,
-              color: activeTab === 'process' ? 'var(--primary-600)' : 'var(--text-muted)',
-              borderBottom: activeTab === 'process' ? '2px solid var(--primary-600)' : '2px solid transparent',
-              cursor: 'pointer',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            {t('technician.tabs.processAudit', { defaultValue: 'Process & Audit' })}
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('chat')}
-            style={{
-              padding: '12px 4px',
-              border: 'none',
-              background: 'transparent',
-              fontSize: '14px',
-              fontWeight: activeTab === 'chat' ? 700 : 500,
-              color: activeTab === 'chat' ? 'var(--primary-600)' : 'var(--text-muted)',
-              borderBottom: activeTab === 'chat' ? '2px solid var(--primary-600)' : '2px solid transparent',
-              cursor: 'pointer',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            {t('technician.tabs.chat', { defaultValue: 'Chat' })}
-          </button>
-        </div>
-
-        {/* Modal Scrollable Body (Tab Contents) */}
-        <div
-          className="modal-body view-wo-body technician-wo-body"
-          style={{
-            padding: '20px 24px 24px',
-            overflowY: 'auto',
-            WebkitOverflowScrolling: 'touch',
-            flex: '1 1 auto',
-            minHeight: 0,
-            backgroundColor: 'var(--bg-app)',
-          }}
-        >
-          {activeTab === 'general' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-              {/* Metadata Grid (Balanced 3-column layout, zero overlap) */}
-              <div
-                className="technician-wo-meta-grid"
-                style={{
-                  backgroundColor: 'var(--bg-card)',
-                  padding: '18px 20px',
-                  borderRadius: '12px',
-                  border: '1px solid var(--border-color)',
-                }}
-              >
-                <div style={{ minWidth: 0 }}>
-                  <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', letterSpacing: '0.03em' }}>
-                    {t('technician.createdOn', { defaultValue: 'CREATED ON' })}
-                  </span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '5px', fontSize: '13.5px', fontWeight: 600, color: 'var(--text-main)' }}>
-                    <Calendar size={14} style={{ color: 'var(--primary-500)', flexShrink: 0 }} />
-                    <span>{formatDate(workOrder.createdAt)}</span>
-                  </div>
-                </div>
-
-                <div style={{ minWidth: 0 }}>
-                  <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', letterSpacing: '0.03em' }}>
-                    {t('technician.deliveryDateUpper', { defaultValue: 'DELIVERY DATE' })}
-                  </span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '5px', fontSize: '13.5px', fontWeight: 600, color: workOrder.deliveryDate ? 'var(--primary-600)' : 'var(--text-muted)' }}>
-                    <Calendar size={14} style={{ color: workOrder.deliveryDate ? 'var(--primary-500)' : 'var(--text-muted)', flexShrink: 0 }} />
-                    <span>{workOrder.deliveryDate ? formatDate(workOrder.deliveryDate) : '—'}</span>
-                  </div>
-                </div>
-
-                <div style={{ minWidth: 0 }}>
-                  <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', letterSpacing: '0.03em' }}>
-                    {t('technician.doctor', { defaultValue: 'DOCTOR' })}
-                  </span>
-                  <div style={{ marginTop: '5px', minWidth: 0 }}>
-                    <UserRoleBadge
-                      role="doctor"
-                      name={workOrder.doctor?.name || '—'}
-                      subtext={workOrder.doctor?.clinicName || undefined}
-                      style={{ flexWrap: 'wrap', maxWidth: '100%' }}
-                    />
-                  </div>
-                </div>
-
-                <div style={{ minWidth: 0 }}>
-                  <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', letterSpacing: '0.03em' }}>
-                    {t('technician.prosthesis', { defaultValue: 'Prosthesis' })}
-                  </span>
-                  <div style={{ marginTop: '5px', fontSize: '13.5px', fontWeight: 600, color: 'var(--text-main)', wordBreak: 'break-word' }}>
-                    {workOrder.prosthesisType?.name || '—'}
-                  </div>
-                </div>
-
-                <div style={{ minWidth: 0 }}>
-                  <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', letterSpacing: '0.03em' }}>
-                    {t('technician.colorShade', { defaultValue: 'COLOR / SHADE' })}
-                  </span>
-                  <div style={{ marginTop: '5px' }}>
-                    <span style={{ display: 'inline-block', backgroundColor: 'var(--bg-surface)', padding: '3px 9px', borderRadius: '6px', border: '1px solid var(--border-color)', fontSize: '12.5px', fontWeight: 600 }}>
-                      {workOrder.color || 'A1'}
-                    </span>
-                  </div>
-                </div>
-
-                <div style={{ minWidth: 0 }}>
-                  <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', letterSpacing: '0.03em' }}>
-                    {t('technician.boxNumber', { defaultValue: 'BOX NUMBER' })}
-                  </span>
-                  <div style={{ marginTop: '5px' }}>
-                    <span style={{ display: 'inline-block', backgroundColor: 'var(--bg-surface)', padding: '3px 9px', borderRadius: '6px', border: '1px solid var(--border-color)', fontSize: '12.5px', fontWeight: 600 }}>
-                      {workOrder.boxNumber || '—'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Dental Spec / Instructions (Screenshot 3) */}
-              <div
-                style={{
-                  backgroundColor: 'var(--bg-card)',
-                  padding: '16px',
-                  borderRadius: '12px',
-                  border: '1px solid var(--border-color)',
-                }}
-              >
-                <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '8px' }}>
-                  {t('technician.dentalSpec', { defaultValue: 'DENTAL SPEC / INSTRUCTIONS' })}
-                </div>
-                <div
-                  style={{
-                    backgroundColor: 'var(--bg-surface)',
-                    padding: '12px 16px',
-                    borderRadius: '8px',
-                    border: '1px solid var(--border-subtle)',
-                    fontSize: '13px',
-                    color: 'var(--text-main)',
-                    lineHeight: '1.5',
-                  }}
-                >
-                  {workOrder.specification || t('common.noSpecifications', { defaultValue: 'No specifications provided.' })}
-                </div>
-              </div>
-
-              {/* Accordion: Notes History (Screenshot 3) */}
-              <div
-                style={{
-                  backgroundColor: 'var(--bg-card)',
-                  borderRadius: '12px',
-                  border: '1px solid var(--border-color)',
-                  overflow: 'hidden',
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setIsNotesOpen(!isNotesOpen)}
-                  style={{
-                    width: '100%',
-                    padding: '16px 20px',
-                    backgroundColor: 'var(--bg-card)',
-                    border: 'none',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    cursor: 'pointer',
-                    color: 'var(--text-heading)',
-                    fontWeight: 700,
-                    fontSize: '14px',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <FileText size={16} style={{ color: 'var(--primary-600)' }} />
-                    <span>{t('technician.notesHistory', { defaultValue: 'Notes History' })}</span>
-                    <span
-                      style={{
-                        backgroundColor: '#e0f2fe',
-                        color: '#0284c7',
-                        padding: '1px 7px',
-                        borderRadius: '10px',
-                        fontSize: '11px',
-                        fontWeight: 700,
-                      }}
-                    >
-                      {(workOrder.notesHistory?.length || 0) + (workOrder.notes ? 1 : 0)}
-                    </span>
-                  </div>
-                  {isNotesOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                </button>
-
-                {isNotesOpen && (
-                  <div style={{ padding: '0 20px 20px', borderTop: '1px solid var(--border-subtle)' }}>
-                    {/* Admin Notes Box */}
-                    {workOrder.notes && (
-                      <div style={{ marginTop: '16px' }}>
-                        <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '6px' }}>
-                          {t('technician.adminNotes', { defaultValue: 'ADMIN NOTES' })}
-                        </div>
-                        <div
-                          style={{
-                            backgroundColor: '#f0f9ff',
-                            border: '1px solid #bae6fd',
-                            padding: '12px 16px',
-                            borderRadius: '8px',
-                            fontSize: '13px',
-                            color: '#0369a1',
-                          }}
-                        >
-                          {workOrder.notes}
-                        </div>
+            {/* Scrollable Tab Body */}
+            <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-5 bg-slate-50/50 dark:bg-[#091020] bento-thin-scroll">
+              {activeTab === 'general' && (
+                <div className="flex flex-col gap-5">
+                  {/* Metadata Grid */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 rounded-xl border border-slate-200 dark:border-[#1E2A42] bg-white dark:bg-[#131B2E] p-4 sm:p-5 shadow-bento">
+                    <div className="min-w-0">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        {t('technician.createdOn', { defaultValue: 'CREATED ON' })}
+                      </span>
+                      <div className="flex items-center gap-1.5 mt-1.5 text-[13.5px] font-semibold text-slate-900 dark:text-slate-100">
+                        <Calendar size={14} className="text-blue-600 dark:text-blue-400 shrink-0" />
+                        <span>{formatDate(workOrder.createdAt)}</span>
                       </div>
-                    )}
-
-                    {/* Notes History Items */}
-                    <div style={{ marginTop: '16px' }}>
-                      <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '8px' }}>
-                        {t('technician.notesList', { defaultValue: 'Notes History' })}
-                      </div>
-
-                      {workOrder.notesHistory && workOrder.notesHistory.length > 0 ? (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                          {workOrder.notesHistory.map((note) => (
-                            <div
-                              key={note.id}
-                              style={{
-                                backgroundColor: 'var(--bg-surface)',
-                                border: '1px solid var(--border-subtle)',
-                                borderRadius: '8px',
-                                padding: '12px 16px',
-                              }}
-                            >
-                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                  <UserRoleBadge
-                                    role={note.userId === workOrder.createdById ? 'admin' : 'technician'}
-                                    name={note.user?.name || 'User'}
-                                  />
-                                </div>
-                                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                                  {formatDate(note.createdAt)}, {formatTime(note.createdAt)}
-                                </span>
-                              </div>
-                              <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-main)', lineHeight: '1.4' }}>
-                                {note.note}
-                              </p>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontStyle: 'italic', padding: '8px 0' }}>
-                          {t('technician.noNotesYet', { defaultValue: 'No additional notes added yet.' })}
-                        </div>
-                      )}
                     </div>
 
-                    {/* Add Note Form */}
-                    <form
-                      onSubmit={handleAddNote}
-                      className="technician-note-form"
-                      style={{ marginTop: '16px', display: 'flex', gap: '8px', alignItems: 'center' }}
-                    >
-                      <input
-                        type="text"
-                        className="technician-note-input"
-                        value={newNote}
-                        onChange={(e) => setNewNote(e.target.value)}
-                        placeholder={t('technician.typeNotePlaceholder', { defaultValue: 'Type a note...' })}
-                        disabled={submittingNote}
-                        style={{
-                          flex: 1,
-                          minWidth: 0,
-                          padding: '10px 14px',
-                          borderRadius: '8px',
-                          border: '1px solid var(--border-color)',
-                          backgroundColor: 'var(--bg-surface)',
-                          color: 'var(--text-main)',
-                          fontSize: '13px',
-                          outline: 'none',
-                        }}
-                      />
-                      <button
-                        type="submit"
-                        className="technician-note-submit-btn"
-                        disabled={submittingNote || !newNote.trim()}
-                        style={{
-                          padding: '10px 16px',
-                          borderRadius: '8px',
-                          border: 'none',
-                          backgroundColor: 'var(--primary-600)',
-                          color: '#ffffff',
-                          fontSize: '13px',
-                          fontWeight: 600,
-                          cursor: submittingNote || !newNote.trim() ? 'not-allowed' : 'pointer',
-                          opacity: submittingNote || !newNote.trim() ? 0.6 : 1,
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '6px',
-                          flexShrink: 0,
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        <Send size={13} style={{ flexShrink: 0 }} />
-                        <span style={{ whiteSpace: 'nowrap' }}>{t('technician.addNoteBtn', { defaultValue: '+ Add Note' })}</span>
-                      </button>
-                    </form>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'process' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-              {/* Workflow Stepper Sequence */}
-              <div
-                style={{
-                  backgroundColor: 'var(--bg-card)',
-                  padding: '20px',
-                  borderRadius: '12px',
-                  border: '1px solid var(--border-color)',
-                }}
-              >
-                <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '18px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <Activity size={14} />
-                  <span>{t('technician.workflowSequence', { defaultValue: 'WORKFLOW STEPPER SEQUENCE' })}</span>
-                </div>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0px' }}>
-                  {workOrder.processes.map((proc, index) => {
-                    const isCompleted = proc.status === 'COMPLETED';
-                    const isCurrentWorkOrderProcess = proc.id === currentWorkOrderProcessId;
-                    const isAssignedToMe = proc.technicianId === user?.id;
-                    const isExt = proc.processType === 'EXTERNAL_VERIFICATION';
-                    const isInt = proc.processType === 'INTERNAL_VERIFICATION' || proc.isVerification;
-
-                    const priorDone = workOrder.processes
-                      .filter((p) => p.sequence < proc.sequence)
-                      .every((p) => p.status === 'COMPLETED');
-                    const isLocked = !priorDone && !isCompleted;
-
-                    return (
+                    <div className="min-w-0">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        {t('technician.deliveryDateUpper', { defaultValue: 'DELIVERY DATE' })}
+                      </span>
                       <div
-                        key={proc.id || index}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '16px',
-                          position: 'relative',
-                          paddingBottom: index < workOrder.processes.length - 1 ? '16px' : '0',
-                        }}
+                        className={`flex items-center gap-1.5 mt-1.5 text-[13.5px] font-semibold ${
+                          workOrder.deliveryDate
+                            ? 'text-blue-600 dark:text-blue-400'
+                            : 'text-slate-400'
+                        }`}
                       >
-                        {/* Stepper Node Column with vertical connector line (Screenshot 2) */}
-                        <div
-                          style={{
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'center',
-                            position: 'relative',
-                            width: '32px',
-                            flexShrink: 0,
-                          }}
-                        >
-                          {/* Circular Stepper Node */}
-                          <div
-                            style={{
-                              width: '32px',
-                              height: '32px',
-                              borderRadius: '50%',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              backgroundColor: isCompleted
-                                ? '#10b981'
-                                : isCurrentWorkOrderProcess
-                                ? 'var(--bg-surface)'
-                                : 'var(--bg-card)',
-                              border: isCompleted
-                                ? '2px solid #10b981'
-                                : isCurrentWorkOrderProcess
-                                ? '2px solid #0284c7'
-                                : '2px solid var(--border-color)',
-                              color: isCompleted
-                                ? '#ffffff'
-                                : isCurrentWorkOrderProcess
-                                ? '#0284c7'
-                                : isLocked
-                                ? '#94a3b8'
-                                : 'var(--text-heading)',
-                              fontSize: '13px',
-                              fontWeight: 700,
-                              zIndex: 2,
-                              boxShadow: isCurrentWorkOrderProcess ? '0 0 0 3px rgba(56, 189, 248, 0.2)' : 'none',
-                            }}
-                          >
-                            {isCompleted ? (
-                              <CheckCircle2 size={16} />
-                            ) : isLocked ? (
-                              <Lock size={13} style={{ color: '#94a3b8' }} />
-                            ) : (
-                              proc.sequence + 1
-                            )}
+                        <Calendar size={14} className="shrink-0" />
+                        <span>
+                          {workOrder.deliveryDate ? formatDate(workOrder.deliveryDate) : '—'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="min-w-0">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        {t('technician.doctor', { defaultValue: 'DOCTOR' })}
+                      </span>
+                      <div className="mt-1.5 min-w-0">
+                        <UserRoleBadge
+                          role="doctor"
+                          name={workOrder.doctor?.name || '—'}
+                          subtext={workOrder.doctor?.clinicName || undefined}
+                          style={{ flexWrap: 'wrap', maxWidth: '100%' }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="min-w-0">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        {t('technician.prosthesis', { defaultValue: 'Prosthesis' })}
+                      </span>
+                      <div className="mt-1.5 text-[13.5px] font-semibold text-slate-900 dark:text-slate-100 break-words">
+                        {workOrder.prosthesisType?.name || '—'}
+                      </div>
+                    </div>
+
+                    <div className="min-w-0">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        {t('technician.colorShade', { defaultValue: 'COLOR / SHADE' })}
+                      </span>
+                      <div className="mt-1.5">
+                        <StageBadge variant="slate" size="sm">
+                          {workOrder.color || 'A1'}
+                        </StageBadge>
+                      </div>
+                    </div>
+
+                    <div className="min-w-0">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        {t('technician.boxNumber', { defaultValue: 'BOX NUMBER' })}
+                      </span>
+                      <div className="mt-1.5">
+                        <StageBadge variant="slate" size="sm" mono>
+                          {workOrder.boxNumber || '—'}
+                        </StageBadge>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Dental Spec / Instructions */}
+                  <div className="rounded-xl border border-slate-200 dark:border-[#1E2A42] bg-white dark:bg-[#131B2E] p-4 shadow-bento">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
+                      {t('technician.dentalSpec', { defaultValue: 'DENTAL SPEC / INSTRUCTIONS' })}
+                    </div>
+                    <div className="rounded-xl bg-slate-50/70 dark:bg-[#0C1324] border border-slate-200 dark:border-[#1E2A42] px-4 py-3 text-[13px] text-slate-700 dark:text-slate-200 leading-relaxed">
+                      {workOrder.specification ||
+                        t('common.noSpecifications', {
+                          defaultValue: 'No specifications provided.',
+                        })}
+                    </div>
+                  </div>
+
+                  {/* Accordion: Notes History */}
+                  <div className="rounded-xl border border-slate-200 dark:border-[#1E2A42] bg-white dark:bg-[#131B2E] overflow-hidden shadow-bento">
+                    <button
+                      type="button"
+                      onClick={() => setIsNotesOpen(!isNotesOpen)}
+                      className="w-full px-4 sm:px-5 py-3.5 bg-transparent border-0 flex items-center justify-between cursor-pointer text-slate-900 dark:text-slate-100 font-bold text-[14px] hover:bg-slate-50/60 dark:hover:bg-[#0C1324]/50 transition-colors"
+                    >
+                      <div className="flex items-center gap-2">
+                        <FileText size={16} className="text-blue-600 dark:text-blue-400" />
+                        <span>
+                          {t('technician.notesHistory', { defaultValue: 'Notes History' })}
+                        </span>
+                        <StageBadge variant="blue" size="sm">
+                          {(workOrder.notesHistory?.length || 0) + (workOrder.notes ? 1 : 0)}
+                        </StageBadge>
+                      </div>
+                      {isNotesOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                    </button>
+
+                    {isNotesOpen && (
+                      <div className="px-4 sm:px-5 pb-5 border-t border-slate-200 dark:border-[#1E2A42]">
+                        {/* Admin Notes Box */}
+                        {workOrder.notes && (
+                          <div className="mt-4">
+                            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+                              {t('technician.adminNotes', { defaultValue: 'ADMIN NOTES' })}
+                            </div>
+                            <div className="rounded-xl bg-sky-500/8 border border-sky-500/25 px-4 py-3 text-[13px] text-sky-800 dark:text-sky-200">
+                              {workOrder.notes}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Notes History Items */}
+                        <div className="mt-4">
+                          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
+                            {t('technician.notesList', { defaultValue: 'Notes History' })}
                           </div>
 
-                          {/* Vertical Connector Line */}
-                          {index < workOrder.processes.length - 1 && (
-                            <div
-                              style={{
-                                position: 'absolute',
-                                top: '32px',
-                                bottom: '-16px',
-                                width: '2px',
-                                backgroundColor: isCompleted ? '#10b981' : 'var(--border-color)',
-                                zIndex: 1,
-                              }}
-                            />
+                          {workOrder.notesHistory && workOrder.notesHistory.length > 0 ? (
+                            <div className="flex flex-col gap-2.5">
+                              {workOrder.notesHistory.map((note) => (
+                                <div
+                                  key={note.id}
+                                  className="rounded-xl bg-slate-50/70 dark:bg-[#0C1324] border border-slate-200 dark:border-[#1E2A42] px-4 py-3"
+                                >
+                                  <div className="flex flex-wrap justify-between items-center gap-2 mb-1.5">
+                                    <UserRoleBadge
+                                      role={
+                                        note.userId === workOrder.createdById
+                                          ? 'admin'
+                                          : 'technician'
+                                      }
+                                      name={note.user?.name || 'User'}
+                                    />
+                                    <span className="text-[12px] text-slate-500 dark:text-slate-400">
+                                      {formatDate(note.createdAt)}, {formatTime(note.createdAt)}
+                                    </span>
+                                  </div>
+                                  <p className="m-0 text-[13px] text-slate-700 dark:text-slate-200 leading-relaxed">
+                                    {note.note}
+                                  </p>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="text-[12px] text-slate-500 dark:text-slate-400 italic py-2">
+                              {t('technician.noNotesYet', {
+                                defaultValue: 'No additional notes added yet.',
+                              })}
+                            </div>
                           )}
                         </div>
 
-                        {/* Step Details Card (Screenshot 1 & 2) */}
-                        <div
-                          style={{
-                            flex: 1,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: '14px',
-                            backgroundColor: 'var(--bg-surface)',
-                            border: isCurrentWorkOrderProcess
-                              ? '1.5px solid #38bdf8'
-                              : isExt
-                              ? '1px solid rgba(13, 148, 136, 0.35)'
-                              : isInt
-                              ? '1px solid rgba(245, 158, 11, 0.35)'
-                              : '1px solid var(--border-subtle)',
-                            borderLeft: isCurrentWorkOrderProcess
-                              ? '4px solid #0284c7'
-                              : isExt
-                              ? '4px solid #0d9488'
-                              : isInt
-                              ? '4px solid #f59e0b'
-                              : '1px solid var(--border-subtle)',
-                            boxShadow: isCurrentWorkOrderProcess
-                              ? '0 0 0 1px #38bdf8, 0 2px 4px rgba(56, 189, 248, 0.08)'
-                              : 'none',
-                            padding: '14px 18px',
-                            borderRadius: '10px',
-                            transition: 'all 0.15s ease',
-                          }}
+                        {/* Add Note Form */}
+                        <form
+                          onSubmit={handleAddNote}
+                          className="mt-4 flex flex-col sm:flex-row gap-2 items-stretch sm:items-center"
                         >
-                          <div style={{ flex: 1 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                              <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                                {proc.processName}
-                              </span>
-                              <VerificationBadge type={proc.processType} isVerification={proc.isVerification} />
-                              {isAssignedToMe && (
-                                <span
-                                  style={{
-                                    backgroundColor: '#ecfdf5',
-                                    color: '#059669',
-                                    fontSize: '11px',
-                                    fontWeight: 700,
-                                    padding: '2px 8px',
-                                    borderRadius: '4px',
-                                  }}
-                                >
-                                  {t('technician.assignedToMe', { defaultValue: 'Assigned to Me' })}
-                                </span>
-                              )}
-                              {proc.repetitionActive && (
-                                <span
-                                  style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '4px',
-                                    backgroundColor: 'rgba(139, 92, 246, 0.14)',
-                                    color: '#6d28d9',
-                                    fontSize: '11px',
-                                    fontWeight: 800,
-                                    padding: '2px 8px',
-                                    borderRadius: '4px',
-                                    border: '1px solid rgba(139, 92, 246, 0.32)',
-                                  }}
-                                >
-                                  <Repeat size={11} />
-                                  {t('repetition.activeAlertTitle', {
-                                    count: proc.repetitionCount || 1,
-                                    defaultValue: `Repetition Active (Cycle #${proc.repetitionCount || 1})`,
-                                  })}
-                                </span>
-                              )}
-                              {!proc.repetitionActive && (proc.repetitionCount || 0) > 0 && (
-                                <span
-                                  style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '4px',
-                                    backgroundColor: 'rgba(139, 92, 246, 0.1)',
-                                    color: '#7c3aed',
-                                    fontSize: '11px',
-                                    fontWeight: 700,
-                                    padding: '2px 8px',
-                                    borderRadius: '4px',
-                                    border: '1px solid rgba(139, 92, 246, 0.28)',
-                                  }}
-                                >
-                                  <Repeat size={11} />
-                                  {t('repetition.repeatedBadge', {
-                                    count: proc.repetitionCount,
-                                    defaultValue: `Repeated (${proc.repetitionCount}x)`,
-                                  })}
-                                </span>
-                              )}
-                              {proc.reworkActive && (
-                                <span
-                                  style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '4px',
-                                    backgroundColor: 'rgba(239, 68, 68, 0.15)',
-                                    color: 'var(--rose-600, #ef4444)',
-                                    fontSize: '11px',
-                                    fontWeight: 800,
-                                    padding: '2px 8px',
-                                    borderRadius: '4px',
-                                    border: '1px solid rgba(239, 68, 68, 0.3)',
-                                  }}
-                                >
-                                  <RotateCcw size={11} />
-                                  {t('rework.activeAlertTitle', {
-                                    count: proc.reworkCount || 1,
-                                    defaultValue: `Rework Active (Cycle #${proc.reworkCount || 1})`,
-                                  })}
-                                </span>
-                              )}
-                              {!proc.reworkActive && (proc.reworkCount || 0) > 0 && (
-                                <span
-                                  style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '4px',
-                                    backgroundColor: 'rgba(245, 158, 11, 0.12)',
-                                    color: '#d97706',
-                                    fontSize: '11px',
-                                    fontWeight: 700,
-                                    padding: '2px 8px',
-                                    borderRadius: '4px',
-                                    border: '1px solid rgba(245, 158, 11, 0.3)',
-                                  }}
-                                >
-                                  <RotateCcw size={11} />
-                                  {t('rework.repeatedBadge', {
-                                    count: proc.reworkCount,
-                                    defaultValue: `Reworked (${proc.reworkCount}x)`,
-                                  })}
-                                </span>
-                              )}
-                            </div>
-                            <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                              {isExt ? (
-                                <UserRoleBadge
-                                  role="doctor"
-                                  name={proc.doctor?.name || workOrder.doctor?.name || t('workOrders.assignedDoctor', { defaultValue: 'Doctor' })}
-                                />
-                              ) : isInt ? (
-                                <UserRoleBadge
-                                  role="admin"
-                                  name={proc.technician?.name || t('roles.labAdmin', { defaultValue: 'Lab Admin' })}
-                                />
-                              ) : proc.technician?.name ? (
-                                <UserRoleBadge
-                                  role="technician"
-                                  name={proc.technician.name}
-                                />
-                              ) : (
-                                <span style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>
-                                  {t('technician.unassigned', { defaultValue: 'Unassigned' })}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          {/* Step Duration / Status */}
-                          {proc.totalActiveDuration && proc.totalActiveDuration > 0 ? (
-                            <div style={{ fontSize: '12px', color: '#10b981', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
-                              <Clock size={13} />
-                              <span>{formatDurationDisplay(proc.totalActiveDuration)}</span>
-                            </div>
-                          ) : null}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Process Activity & Audit Log (Filtered to current technician only - Requirement 3) */}
-              <div
-                style={{
-                  backgroundColor: 'var(--bg-card)',
-                  padding: '20px',
-                  borderRadius: '12px',
-                  border: '1px solid var(--border-color)',
-                }}
-              >
-                <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <Clock size={14} />
-                  <span>{t('technician.auditLog.title', { defaultValue: 'PROCESS ACTIVITY & AUDIT LOG' })}</span>
-                </div>
-
-                {currentTechnicianLogs.length > 0 ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                    {currentTechnicianLogs.map((log) => {
-                      const { actionTitle, dotColor, notesText, isRework } = formatAuditLog(
-                        log,
-                        t,
-                        i18n.language,
-                        log.processName,
-                      );
-
-                      return (
-                        <div key={log.id} style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
-                          <span
-                            style={{
-                              width: '10px',
-                              height: '10px',
-                              borderRadius: '50%',
-                              backgroundColor: dotColor,
-                              marginTop: '5px',
-                              flexShrink: 0,
-                              boxShadow: isRework ? '0 0 0 3px rgba(239, 68, 68, 0.25)' : undefined,
-                            }}
+                          <input
+                            type="text"
+                            className="ui-input flex-1 min-w-0"
+                            value={newNote}
+                            onChange={(e) => setNewNote(e.target.value)}
+                            placeholder={t('technician.typeNotePlaceholder', {
+                              defaultValue: 'Type a note...',
+                            })}
+                            disabled={submittingNote}
                           />
-                          <div style={{ flex: 1 }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                <span style={{ fontSize: '13px', fontWeight: 700, color: dotColor }}>
-                                  {actionTitle}
-                                </span>
-                                {log.processName && (
-                                  <span
-                                    style={{
-                                      fontSize: '11px',
-                                      padding: '1px 6px',
-                                      borderRadius: '4px',
-                                      backgroundColor: isRework ? 'rgba(239, 68, 68, 0.1)' : 'var(--bg-surface)',
-                                      color: isRework ? '#ef4444' : 'var(--text-muted)',
-                                      fontWeight: 600,
-                                      border: `1px solid ${isRework ? 'rgba(239, 68, 68, 0.3)' : 'var(--border-subtle)'}`,
-                                    }}
-                                  >
-                                    {log.processName}
-                                  </span>
+                          <button
+                            type="submit"
+                            disabled={submittingNote || !newNote.trim()}
+                            className="ui-btn-primary shrink-0"
+                          >
+                            <Send size={13} />
+                            <span>
+                              {t('technician.addNoteBtn', { defaultValue: '+ Add Note' })}
+                            </span>
+                          </button>
+                        </form>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {activeTab === 'process' && (
+                <div className="flex flex-col gap-5">
+                  {/* Workflow Stepper Sequence */}
+                  <div className="rounded-xl border border-slate-200 dark:border-[#1E2A42] bg-white dark:bg-[#131B2E] p-4 sm:p-5 shadow-bento">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-4 flex items-center gap-1.5">
+                      <Activity size={14} />
+                      <span>
+                        {t('technician.workflowSequence', {
+                          defaultValue: 'WORKFLOW STEPPER SEQUENCE',
+                        })}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-col">
+                      {workOrder.processes.map((proc, index) => {
+                        const isCompleted = proc.status === 'COMPLETED';
+                        const isCurrentWorkOrderProcess = proc.id === currentWorkOrderProcessId;
+                        const isAssignedToMe = proc.technicianId === user?.id;
+                        const isExt = proc.processType === 'EXTERNAL_VERIFICATION';
+                        const isInt =
+                          proc.processType === 'INTERNAL_VERIFICATION' || proc.isVerification;
+
+                        const priorDone = workOrder.processes
+                          .filter((p) => p.sequence < proc.sequence)
+                          .every((p) => p.status === 'COMPLETED');
+                        const isLocked = !priorDone && !isCompleted;
+
+                        return (
+                          <div
+                            key={proc.id || index}
+                            className={`flex items-center gap-4 relative ${
+                              index < workOrder.processes.length - 1 ? 'pb-4' : ''
+                            }`}
+                          >
+                            {/* Stepper Node Column */}
+                            <div className="flex flex-col items-center relative w-8 shrink-0">
+                              <div
+                                className={`w-8 h-8 rounded-full flex items-center justify-center text-[13px] font-bold z-[2] border-2 ${
+                                  isCompleted
+                                    ? 'bg-emerald-500 border-emerald-500 text-white'
+                                    : isCurrentWorkOrderProcess
+                                      ? 'bg-sky-50 dark:bg-[#0C1324] border-sky-600 text-sky-600 dark:text-sky-400 ring-4 ring-sky-400/20'
+                                      : isLocked
+                                        ? 'bg-slate-50 dark:bg-[#0C1324] border-slate-300 dark:border-[#1E2A42] text-slate-400'
+                                        : 'bg-white dark:bg-[#131B2E] border-slate-300 dark:border-[#1E2A42] text-slate-800 dark:text-slate-100'
+                                }`}
+                              >
+                                {isCompleted ? (
+                                  <CheckCircle2 size={16} />
+                                ) : isLocked ? (
+                                  <Lock size={13} />
+                                ) : (
+                                  proc.sequence + 1
                                 )}
                               </div>
-                              <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                                {formatTime(log.timestamp)}
-                              </span>
+
+                              {index < workOrder.processes.length - 1 && (
+                                <div
+                                  className={`absolute top-8 -bottom-4 w-[2px] z-[1] ${
+                                    isCompleted
+                                      ? 'bg-emerald-500'
+                                      : 'bg-slate-200 dark:bg-[#1E2A42]'
+                                  }`}
+                                />
+                              )}
                             </div>
+
+                            {/* Step Details Card */}
                             <div
-                              style={{
-                                fontSize: '12px',
-                                color: isRework ? '#ef4444' : 'var(--text-main)',
-                                marginTop: '3px',
-                                fontWeight: isRework ? 600 : 400,
-                              }}
+                              className={`flex-1 flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 rounded-xl border border-l-4 transition-all ${
+                                isCurrentWorkOrderProcess
+                                  ? 'bg-sky-500/5 border-sky-400/50 border-l-sky-600'
+                                  : isExt
+                                    ? 'bg-slate-50/70 dark:bg-[#0C1324] border-teal-500/30 border-l-teal-600'
+                                    : isInt
+                                      ? 'bg-slate-50/70 dark:bg-[#0C1324] border-amber-500/30 border-l-amber-500'
+                                      : 'bg-slate-50/70 dark:bg-[#0C1324] border-slate-200 dark:border-[#1E2A42]'
+                              }`}
                             >
-                              {notesText}
+                              <div className="flex-1 min-w-[200px]">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="text-[14px] font-bold text-slate-900 dark:text-slate-100">
+                                    {proc.processName}
+                                  </span>
+                                  <VerificationBadge
+                                    type={proc.processType}
+                                    isVerification={proc.isVerification}
+                                  />
+                                  {isAssignedToMe && (
+                                    <StageBadge variant="emerald" size="sm">
+                                      {t('technician.assignedToMe', {
+                                        defaultValue: 'Assigned to Me',
+                                      })}
+                                    </StageBadge>
+                                  )}
+                                  {proc.repetitionActive && (
+                                    <StageBadge variant="violet" size="sm">
+                                      <span className="inline-flex items-center gap-1">
+                                        <Repeat size={11} />
+                                        <span>
+                                          {t('repetition.activeAlertTitle', {
+                                            count: proc.repetitionCount || 1,
+                                            defaultValue: `Repetition Active (Cycle #${proc.repetitionCount || 1})`,
+                                          })}
+                                        </span>
+                                      </span>
+                                    </StageBadge>
+                                  )}
+                                  {!proc.repetitionActive && (proc.repetitionCount || 0) > 0 && (
+                                    <StageBadge variant="violet" size="sm">
+                                      <span className="inline-flex items-center gap-1">
+                                        <Repeat size={11} />
+                                        <span>
+                                          {t('repetition.repeatedBadge', {
+                                            count: proc.repetitionCount,
+                                            defaultValue: `Repeated (${proc.repetitionCount}x)`,
+                                          })}
+                                        </span>
+                                      </span>
+                                    </StageBadge>
+                                  )}
+                                  {proc.reworkActive && (
+                                    <StageBadge variant="rose" size="sm">
+                                      <span className="inline-flex items-center gap-1">
+                                        <RotateCcw size={11} />
+                                        <span>
+                                          {t('rework.activeAlertTitle', {
+                                            count: proc.reworkCount || 1,
+                                            defaultValue: `Rework Active (Cycle #${proc.reworkCount || 1})`,
+                                          })}
+                                        </span>
+                                      </span>
+                                    </StageBadge>
+                                  )}
+                                  {!proc.reworkActive && (proc.reworkCount || 0) > 0 && (
+                                    <StageBadge variant="amber" size="sm">
+                                      <span className="inline-flex items-center gap-1">
+                                        <RotateCcw size={11} />
+                                        <span>
+                                          {t('rework.repeatedBadge', {
+                                            count: proc.reworkCount,
+                                            defaultValue: `Reworked (${proc.reworkCount}x)`,
+                                          })}
+                                        </span>
+                                      </span>
+                                    </StageBadge>
+                                  )}
+                                </div>
+                                <div className="mt-1.5 text-[12px] text-slate-500 dark:text-slate-400">
+                                  {isExt ? (
+                                    <UserRoleBadge
+                                      role="doctor"
+                                      name={
+                                        proc.doctor?.name ||
+                                        workOrder.doctor?.name ||
+                                        t('workOrders.assignedDoctor', { defaultValue: 'Doctor' })
+                                      }
+                                    />
+                                  ) : isInt ? (
+                                    <UserRoleBadge
+                                      role="admin"
+                                      name={
+                                        proc.technician?.name ||
+                                        t('roles.labAdmin', { defaultValue: 'Lab Admin' })
+                                      }
+                                    />
+                                  ) : proc.technician?.name ? (
+                                    <UserRoleBadge role="technician" name={proc.technician.name} />
+                                  ) : (
+                                    <span className="italic text-slate-400">
+                                      {t('technician.unassigned', { defaultValue: 'Unassigned' })}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              {proc.totalActiveDuration && proc.totalActiveDuration > 0 ? (
+                                <div className="text-[12px] text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1 shrink-0 font-mono">
+                                  <Clock size={13} />
+                                  <span>{formatDurationDisplay(proc.totalActiveDuration)}</span>
+                                </div>
+                              ) : null}
                             </div>
                           </div>
-                        </div>
-                      );
-                    })}
+                        );
+                      })}
+                    </div>
                   </div>
-                ) : (
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontStyle: 'italic' }}>
-                    {t('technician.auditLog.noLogsForTech', { defaultValue: 'No activity recorded yet for your steps.' })}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
 
-          {activeTab === 'chat' && (
-            <WorkOrderChatTab
-              workOrderId={workOrderId}
-              workOrder={workOrder}
-              onMessageSent={onRefresh}
-            />
-          )}
-        </div>
-      </div>
+                  {/* Process Activity & Audit Log */}
+                  <div className="rounded-xl border border-slate-200 dark:border-[#1E2A42] bg-white dark:bg-[#131B2E] p-4 sm:p-5 shadow-bento">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-4 flex items-center gap-1.5">
+                      <Clock size={14} />
+                      <span>
+                        {t('technician.auditLog.title', {
+                          defaultValue: 'PROCESS ACTIVITY & AUDIT LOG',
+                        })}
+                      </span>
+                    </div>
+
+                    {currentTechnicianLogs.length > 0 ? (
+                      <div className="flex flex-col gap-4">
+                        {currentTechnicianLogs.map((log) => {
+                          const { actionTitle, dotColor, notesText, isRework } = formatAuditLog(
+                            log,
+                            t,
+                            i18n.language,
+                            log.processName,
+                          );
+
+                          return (
+                            <div key={log.id} className="flex items-start gap-3">
+                              <span
+                                style={{
+                                  backgroundColor: dotColor,
+                                  boxShadow: isRework
+                                    ? '0 0 0 3px rgba(239, 68, 68, 0.25)'
+                                    : undefined,
+                                }}
+                                className="w-2.5 h-2.5 rounded-full mt-1.5 shrink-0"
+                              />
+                              <div className="flex-1 min-w-0">
+                                <div className="flex flex-wrap justify-between items-center gap-2">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span
+                                      className="text-[13px] font-bold"
+                                      style={{ color: dotColor }}
+                                    >
+                                      {actionTitle}
+                                    </span>
+                                    {log.processName && (
+                                      <StageBadge variant={isRework ? 'rose' : 'slate'} size="sm">
+                                        {log.processName}
+                                      </StageBadge>
+                                    )}
+                                  </div>
+                                  <span className="text-[12px] text-slate-500 dark:text-slate-400">
+                                    {formatTime(log.timestamp)}
+                                  </span>
+                                </div>
+                                <div
+                                  className={`text-[12px] mt-1 ${
+                                    isRework
+                                      ? 'text-rose-600 dark:text-rose-400 font-semibold'
+                                      : 'text-slate-700 dark:text-slate-300'
+                                  }`}
+                                >
+                                  {notesText}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="text-[12px] text-slate-500 dark:text-slate-400 italic">
+                        {t('technician.auditLog.noLogsForTech', {
+                          defaultValue: 'No activity recorded yet for your steps.',
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {activeTab === 'chat' && (
+                <WorkOrderChatTab
+                  workOrderId={workOrderId}
+                  workOrder={workOrder}
+                  onMessageSent={onRefresh}
+                />
+              )}
+            </div>
+          </div>
+        )}
+      </ModalShell>
 
       {/* Print QR Modal */}
-      {isQrModalOpen && (
+      {isQrModalOpen && workOrder && (
         <PrintQrModal workOrder={workOrder} onClose={() => setIsQrModalOpen(false)} />
       )}
-    </div>
+    </>
   );
 };

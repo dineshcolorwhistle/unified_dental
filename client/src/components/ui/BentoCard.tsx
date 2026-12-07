@@ -1,6 +1,6 @@
 import React from 'react';
 
-export interface BentoCardProps {
+export interface BentoCardProps extends React.HTMLAttributes<HTMLElement> {
   children: React.ReactNode;
   padding?: 'none' | 'sm' | 'md' | 'lg';
   radius?: 'lg' | 'xl';
@@ -17,18 +17,19 @@ const PADDING_MAP: Record<'none' | 'sm' | 'md' | 'lg', string> = {
 /**
  * Elevated Crisp Clinical Soft UI card container with hairline border and subtle elevation.
  */
-export const BentoCard: React.FC<BentoCardProps> = ({
-  children,
-  padding = 'md',
-  radius = 'lg',
-  className = '',
-}) => {
-  const radiusClass = radius === 'xl' ? 'rounded-xl' : 'rounded-lg';
-  return (
-    <section
-      className={`bg-light-surface ${radiusClass} border border-hairline-border shadow-bento ${PADDING_MAP[padding]} ${className}`.trim()}
-    >
-      {children}
-    </section>
-  );
-};
+export const BentoCard = React.forwardRef<HTMLElement, BentoCardProps>(
+  ({ children, padding = 'md', radius = 'lg', className = '', ...rest }, ref) => {
+    const radiusClass = radius === 'xl' ? 'rounded-xl' : 'rounded-lg';
+    return (
+      <section
+        ref={ref}
+        {...rest}
+        className={`bg-light-surface ${radiusClass} border border-hairline-border shadow-bento ${PADDING_MAP[padding]} ${className}`.trim()}
+      >
+        {children}
+      </section>
+    );
+  },
+);
+
+BentoCard.displayName = 'BentoCard';

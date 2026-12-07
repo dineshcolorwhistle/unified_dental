@@ -1,12 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  X,
   ShieldCheck,
   CheckCircle2,
   AlertTriangle,
   RotateCcw,
-  Loader,
+  Loader2,
 } from 'lucide-react';
 import { useToast } from '../../core/context/ToastContext';
 import {
@@ -17,6 +16,11 @@ import {
 import { EditWorkOrderModal } from './EditWorkOrderModal';
 import { UserRoleBadge } from '../common/UserRoleBadge';
 import { SearchableSelect } from '../common/SearchableSelect';
+import {
+  ModalShell,
+  StageBadge,
+  AlertBanner,
+} from '../ui';
 
 interface VerifyWorkOrderModalProps {
   isOpen: boolean;
@@ -61,6 +65,8 @@ export const VerifyWorkOrderModal: React.FC<VerifyWorkOrderModalProps> = ({
     technicianName: string | null;
   } | null>(null);
   const [loadingStep1Info, setLoadingStep1Info] = useState(false);
+
+  void processType;
 
   useEffect(() => {
     if (!isOpen || !workOrderId) {
@@ -231,7 +237,6 @@ export const VerifyWorkOrderModal: React.FC<VerifyWorkOrderModalProps> = ({
   };
 
   const handleReworkClick = async () => {
-    // Load full WO data to pass to EditWorkOrderModal
     try {
       const wo = await workOrderService.getById(workOrderId);
       setReworkWOData(wo);
@@ -241,7 +246,7 @@ export const VerifyWorkOrderModal: React.FC<VerifyWorkOrderModalProps> = ({
     }
   };
 
-  // If rework mode is triggered, hide the verify popup completely and render only the EditWorkOrderModal
+  // If rework mode is triggered, hide the verify popup completely and render only EditWorkOrderModal
   if (showReworkModal && reworkWOData) {
     return (
       <EditWorkOrderModal
@@ -267,118 +272,81 @@ export const VerifyWorkOrderModal: React.FC<VerifyWorkOrderModalProps> = ({
 
   return (
     <>
-      {/* Overlay */}
-      <div
-        onClick={handleCloseModal}
-        style={{
-          position: 'fixed', inset: 0, zIndex: 9998,
-          backgroundColor: 'rgba(0,0,0,0.45)',
-          backdropFilter: 'blur(4px)',
-          animation: 'fadeIn 0.2s ease',
-        }}
-      />
-
-      {/* Modal */}
-      <div style={{
-        position: 'fixed', top: '50%', left: '50%',
-        transform: 'translate(-50%, -50%)',
-        zIndex: 9999,
-        width: 'calc(100% - 24px)', maxWidth: '440px',
-        maxHeight: '90vh', overflowY: 'auto',
-        borderRadius: '16px',
-        backgroundColor: 'var(--bg-card)',
-        border: '1px solid var(--border-color)',
-        boxShadow: '0 20px 60px rgba(0,0,0,0.2)',
-        animation: 'scaleIn 0.2s ease',
-      }}>
-        {/* Header */}
-        <div style={{
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          padding: '18px 24px', borderBottom: '1px solid var(--border-subtle)',
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <ShieldCheck size={22} style={{ color: 'var(--primary-600)' }} />
-            <div>
-              <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                {t('verifyWorkOrder.title')}
-              </h3>
-              <p style={{ margin: 0, fontSize: '12px', color: 'var(--text-muted)' }}>
-                {t('verifyWorkOrder.subtitle')}
-              </p>
-            </div>
+      <ModalShell
+        isOpen={isOpen}
+        onClose={handleCloseModal}
+        title={t('verifyWorkOrder.title')}
+        subtitle={t('verifyWorkOrder.subtitle')}
+        icon={<ShieldCheck size={19} />}
+        iconVariant="blue"
+        headerBadge={
+          <StageBadge variant="blue" size="sm" mono>
+            {folioNumber}
+          </StageBadge>
+        }
+        size="md"
+        zIndex={1070}
+        disableClose={submitting}
+        footer={
+          <div className="flex w-full justify-end">
+            <button
+              type="button"
+              onClick={handleCloseModal}
+              disabled={submitting}
+              className="ui-btn-secondary w-full sm:w-auto"
+            >
+              {t('verifyWorkOrder.cancel')}
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={handleCloseModal}
-            disabled={submitting}
-            style={{
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              width: '32px', height: '32px', borderRadius: '8px',
-              border: '1px solid var(--border-color)', backgroundColor: 'transparent',
-              cursor: submitting ? 'not-allowed' : 'pointer', color: 'var(--text-muted)',
-              transition: 'all 0.15s ease',
-            }}
-            onMouseEnter={(e) => { if (!submitting) e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)'; }}
-            onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}
-          >
-            <X size={16} />
-          </button>
-        </div>
+        }
+      >
+        <div className="flex flex-col gap-5">
+          {/* Work Order Metadata Summary Card */}
+          <div className="flex flex-col gap-2 rounded-xl border border-slate-200 dark:border-[#1E2A42] bg-slate-50/70 dark:bg-[#0C1324] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[12.5px] text-slate-500 dark:text-slate-400">
+                {t('verifyWorkOrder.order', 'Order')}:{' '}
+                <strong className="font-mono text-slate-900 dark:text-slate-100">{folioNumber}</strong>
+                {patient && (
+                  <span className="text-slate-700 dark:text-slate-300"> ({patient})</span>
+                )}
+              </span>
+            </div>
 
-        {/* Body */}
-        <div style={{ padding: '20px 24px' }}>
-          {/* WO Info Card */}
-          <div style={{
-            padding: '12px 16px', borderRadius: '10px',
-            backgroundColor: 'var(--bg-surface)',
-            border: '1px solid var(--border-subtle)',
-            marginBottom: '20px',
-          }}>
-            <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
-              {t('verifyWorkOrder.order', 'Order')}: <strong style={{ color: 'var(--text-main)' }}>{folioNumber}</strong>
-              {patient && <span> ({patient})</span>}
+            <div className="text-[12.5px] text-slate-500 dark:text-slate-400">
+              {t('verifyWorkOrder.verificationStage', 'Verification Stage')}:{' '}
+              <strong className="text-slate-900 dark:text-slate-100">{processName}</strong>
             </div>
-            <div style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>
-              {t('verifyWorkOrder.verificationStage', 'Verification Stage')}: <strong style={{ color: 'var(--text-main)' }}>{processName}</strong>
-            </div>
+
             {doctorName && (
-              <div style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span>{t('dashboard.labAdmin.doctor', 'Doctor')}: <strong style={{ color: 'var(--text-main)' }}>{doctorName}</strong></span>
+              <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-slate-500 dark:text-slate-400">
+                <span>
+                  {t('dashboard.labAdmin.doctor', 'Doctor')}:{' '}
+                  <strong className="text-slate-900 dark:text-slate-100">{doctorName}</strong>
+                </span>
                 {doctorType && (
-                  <span style={{
-                    fontSize: '10px',
-                    fontWeight: 700,
-                    padding: '1px 6px',
-                    borderRadius: '4px',
-                    backgroundColor: doctorType === 'LOCAL' ? 'rgba(59, 130, 246, 0.1)' : 'rgba(168, 85, 247, 0.1)',
-                    color: doctorType === 'LOCAL' ? '#2563eb' : '#7c3aed',
-                    border: `1px solid ${doctorType === 'LOCAL' ? 'rgba(59, 130, 246, 0.25)' : 'rgba(168, 85, 247, 0.25)'}`,
-                  }}>
-                    {doctorType === 'LOCAL' ? t('dashboard.labAdmin.localDoctor', 'Local Doctor') : t('dashboard.labAdmin.integratedDoctor', 'Integrated Doctor')}
-                  </span>
+                  <StageBadge variant={doctorType === 'LOCAL' ? 'blue' : 'violet'} size="sm">
+                    {doctorType === 'LOCAL'
+                      ? t('dashboard.labAdmin.localDoctor', 'Local Doctor')
+                      : t('dashboard.labAdmin.integratedDoctor', 'Integrated Doctor')}
+                  </StageBadge>
                 )}
               </div>
             )}
           </div>
 
           {/* Optional Evaluation Notes */}
-          <div style={{ marginBottom: '16px' }}>
+          <div className="flex flex-col gap-1.5">
             <label
               htmlFor="verify-eval-notes"
-              style={{
-                display: 'block',
-                fontSize: '12px',
-                fontWeight: 700,
-                color: 'var(--text-main)',
-                marginBottom: '6px',
-              }}
+              className="text-[12px] font-bold text-slate-700 dark:text-slate-300"
             >
               {t('verifyWorkOrder.notesLabel', 'Evaluation Notes (Optional)')}
             </label>
             <textarea
               id="verify-eval-notes"
               rows={2}
-              className="form-input"
+              className="ui-textarea min-h-[68px]"
               value={evaluationNotes}
               onChange={(e) => setEvaluationNotes(e.target.value)}
               disabled={submitting}
@@ -386,494 +354,232 @@ export const VerifyWorkOrderModal: React.FC<VerifyWorkOrderModalProps> = ({
                 'verifyWorkOrder.notesPlaceholder',
                 'Add verification notes, rework instructions, or repetition reason...',
               )}
-              style={{ fontSize: '13px', resize: 'vertical', width: '100%', minHeight: '56px' }}
             />
           </div>
 
-          {/* Outcome Label */}
-          <p style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '12px' }}>
-            {t('verifyWorkOrder.selectOutcome', 'Select the outcome:')}
-          </p>
+          {/* Outcome Action Buttons */}
+          <div className="flex flex-col gap-2.5">
+            <p className="text-[12.5px] font-bold text-slate-700 dark:text-slate-300 m-0">
+              {t('verifyWorkOrder.selectOutcome', 'Select the outcome:')}
+            </p>
 
-          {/* Approve Button */}
-          <button
-            onClick={handleApprove}
-            disabled={submitting}
-            style={{
-              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
-              width: '100%', padding: '12px', borderRadius: '10px',
-              border: '2px solid var(--emerald-400)',
-              backgroundColor: 'var(--badge-success-bg)',
-              color: 'var(--emerald-600)',
-              cursor: submitting ? 'wait' : 'pointer',
-              fontSize: '14px', fontWeight: 700,
-              marginBottom: '10px',
-              transition: 'all 0.15s ease',
-              opacity: submitting ? 0.6 : 1,
-            }}
-            onMouseEnter={(e) => { if (!submitting) { e.currentTarget.style.backgroundColor = 'var(--emerald-100)'; e.currentTarget.style.borderColor = 'var(--emerald-500)'; } }}
-            onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'var(--badge-success-bg)'; e.currentTarget.style.borderColor = 'var(--emerald-400)'; }}
-          >
-            {submitting ? <Loader size={16} style={{ animation: 'spin 1s linear infinite' }} /> : <CheckCircle2 size={18} />}
-            {t('verifyWorkOrder.approveTitle', 'Approve (Success)')}
-          </button>
+            {/* Approve Button */}
+            <button
+              type="button"
+              onClick={handleApprove}
+              disabled={submitting}
+              className="w-full min-h-[46px] px-4 py-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/15 hover:border-emerald-500 text-emerald-700 dark:text-emerald-300 font-bold text-[13.5px] inline-flex items-center justify-center gap-2.5 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              {submitting ? (
+                <Loader2 size={17} className="animate-spin" />
+              ) : (
+                <CheckCircle2 size={18} />
+              )}
+              <span>{t('verifyWorkOrder.approveTitle', 'Approve (Success)')}</span>
+            </button>
 
-          {/* Rework Button */}
-          <button
-            onClick={handleReworkClick}
-            disabled={submitting}
-            style={{
-              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
-              width: '100%', padding: '12px', borderRadius: '10px',
-              border: '2px solid var(--amber-300)',
-              backgroundColor: 'var(--badge-warning-bg)',
-              color: 'var(--amber-600)',
-              cursor: submitting ? 'wait' : 'pointer',
-              fontSize: '14px', fontWeight: 700,
-              marginBottom: '10px',
-              transition: 'all 0.15s ease',
-              opacity: submitting ? 0.6 : 1,
-            }}
-            onMouseEnter={(e) => { if (!submitting) { e.currentTarget.style.backgroundColor = 'var(--amber-100)'; e.currentTarget.style.borderColor = 'var(--amber-500)'; } }}
-            onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'var(--badge-warning-bg)'; e.currentTarget.style.borderColor = 'var(--amber-300)'; }}
-          >
-            <AlertTriangle size={18} />
-            {t('verifyWorkOrder.reworkTitle', 'Flag (Rework Needed)')}
-          </button>
+            {/* Rework Button */}
+            <button
+              type="button"
+              onClick={handleReworkClick}
+              disabled={submitting}
+              className="w-full min-h-[46px] px-4 py-3 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/15 hover:border-amber-500 text-amber-700 dark:text-amber-300 font-bold text-[13.5px] inline-flex items-center justify-center gap-2.5 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              <AlertTriangle size={18} />
+              <span>{t('verifyWorkOrder.reworkTitle', 'Flag (Rework Needed)')}</span>
+            </button>
 
-          {/* Repetition Button */}
-          <button
-            type="button"
-            onClick={() => setShowRepetitionConfirm(true)}
-            disabled={submitting}
-            style={{
-              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
-              width: '100%', padding: '12px', borderRadius: '10px',
-              border: '2px solid var(--rose-300)',
-              backgroundColor: 'var(--badge-danger-bg)',
-              color: 'var(--rose-600)',
-              cursor: submitting ? 'wait' : 'pointer',
-              fontSize: '14px', fontWeight: 700,
-              marginBottom: '4px',
-              transition: 'all 0.15s ease',
-              opacity: submitting ? 0.6 : 1,
-            }}
-            onMouseEnter={(e) => { if (!submitting) { e.currentTarget.style.backgroundColor = 'var(--rose-100)'; e.currentTarget.style.borderColor = 'var(--rose-500)'; } }}
-            onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'var(--badge-danger-bg)'; e.currentTarget.style.borderColor = 'var(--rose-300)'; }}
-          >
-            <RotateCcw size={18} />
-            {t('verifyWorkOrder.repetitionTitle', 'Flag (Repetition Needed)')}
-          </button>
+            {/* Repetition Button */}
+            <button
+              type="button"
+              onClick={() => setShowRepetitionConfirm(true)}
+              disabled={submitting}
+              className="w-full min-h-[46px] px-4 py-3 rounded-xl border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/15 hover:border-rose-500 text-rose-700 dark:text-rose-300 font-bold text-[13.5px] inline-flex items-center justify-center gap-2.5 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              <RotateCcw size={18} />
+              <span>{t('verifyWorkOrder.repetitionTitle', 'Flag (Repetition Needed)')}</span>
+            </button>
+          </div>
         </div>
-
-        {/* Footer */}
-        <div style={{
-          padding: '12px 24px', textAlign: 'right',
-          borderTop: '1px solid var(--border-subtle)',
-          backgroundColor: 'var(--bg-surface-muted)',
-        }}>
-          <button
-            type="button"
-            onClick={handleCloseModal}
-            disabled={submitting}
-            style={{
-              padding: '8px 20px', borderRadius: '8px',
-              border: '1px solid var(--border-color)',
-              backgroundColor: 'transparent', color: 'var(--text-main)',
-              cursor: submitting ? 'not-allowed' : 'pointer', fontSize: '13px', fontWeight: 600,
-            }}
-          >
-            {t('verifyWorkOrder.cancel')}
-          </button>
-        </div>
-      </div>
+      </ModalShell>
 
       {/* Repetition Confirmation Alert Dialog */}
-      {showRepetitionConfirm && (
-        <>
-          <div
-            onClick={() => !submitting && setShowRepetitionConfirm(false)}
-            style={{
-              position: 'fixed',
-              inset: 0,
-              zIndex: 10000,
-              backgroundColor: 'rgba(15, 23, 42, 0.6)',
-              backdropFilter: 'blur(3px)',
-              animation: 'fadeIn 0.15s ease',
-            }}
-          />
-          <div
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="repetition-confirm-title"
-            style={{
-              position: 'fixed',
-              top: '50%',
-              left: '50%',
-              transform: 'translate(-50%, -50%)',
-              zIndex: 10001,
-              width: 'calc(100% - 24px)',
-              maxWidth: '460px',
-              maxHeight: '90dvh',
-              overflowY: 'auto',
-              borderRadius: '16px',
-              backgroundColor: 'var(--bg-card)',
-              border: '1px solid var(--border-color)',
-              boxShadow: '0 24px 60px rgba(0, 0, 0, 0.28)',
-              animation: 'scaleIn 0.15s ease',
-            }}
-          >
-            {/* Header */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '12px',
-                padding: '18px 22px 14px',
-                borderBottom: '1px solid var(--border-subtle)',
-              }}
+      <ModalShell
+        isOpen={showRepetitionConfirm}
+        onClose={() => !submitting && setShowRepetitionConfirm(false)}
+        title={t('verifyWorkOrder.repetitionConfirmTitle', 'Confirm Repetition')}
+        subtitle={t('verifyWorkOrder.repetitionConfirmSubtitle', 'Restart workflow from initial process')}
+        icon={<RotateCcw size={18} />}
+        iconVariant="rose"
+        size="md"
+        zIndex={1090}
+        disableClose={submitting}
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row w-full justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={() => setShowRepetitionConfirm(false)}
+              disabled={submitting}
+              className="ui-btn-secondary w-full sm:w-auto"
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-                <div
-                  style={{
-                    width: '38px',
-                    height: '38px',
-                    borderRadius: '10px',
-                    backgroundColor: 'rgba(239, 68, 68, 0.12)',
-                    color: 'var(--rose-600, #e11d48)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                  }}
+              {t('verifyWorkOrder.repetitionConfirmCancelBtn', 'Cancel')}
+            </button>
+            <button
+              type="button"
+              onClick={handleRepetition}
+              disabled={submitting}
+              className="ui-btn-primary !bg-rose-600 hover:!bg-rose-700 !border-rose-600 text-white w-full sm:w-auto"
+            >
+              {submitting ? (
+                <>
+                  <Loader2 size={15} className="animate-spin" />
+                  <span>{t('verifyWorkOrder.repetitionConfirming', 'Initiating Repetition...')}</span>
+                </>
+              ) : (
+                <>
+                  <RotateCcw size={15} />
+                  <span>{t('verifyWorkOrder.repetitionConfirmBtn', 'Confirm Repetition')}</span>
+                </>
+              )}
+            </button>
+          </div>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          <p className="m-0 text-[13.5px] font-semibold text-slate-800 dark:text-slate-100 leading-relaxed">
+            {t(
+              'verifyWorkOrder.repetitionConfirmMessage',
+              'Are you sure you want to mark this work order for repetition?',
+            )}
+          </p>
+
+          {/* Repetition Scope & Responsible Technician Controls */}
+          <div className="flex flex-col gap-3">
+            <div>
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+                {t('verifyWorkOrder.repetitionScopeLabel', 'Repetition Scope')}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => setRepetitionScope('WORK_ORDER')}
+                  className={`min-h-[42px] px-3 py-2 rounded-xl border text-left text-[12px] font-bold transition-all cursor-pointer disabled:opacity-60 ${
+                    repetitionScope === 'WORK_ORDER'
+                      ? 'border-rose-500 bg-rose-500/10 text-rose-700 dark:text-rose-300 shadow-xs'
+                      : 'border-slate-200 dark:border-[#1E2A42] bg-white dark:bg-[#0C1324] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#131B2E]'
+                  }`}
                 >
-                  <RotateCcw size={19} />
-                </div>
-                <div style={{ minWidth: 0 }}>
-                  <h3
-                    id="repetition-confirm-title"
-                    style={{ margin: 0, fontSize: '16px', fontWeight: 800, color: 'var(--text-heading)' }}
-                  >
-                    {t('verifyWorkOrder.repetitionConfirmTitle', 'Confirm Repetition')}
-                  </h3>
-                  <p style={{ margin: '2px 0 0', fontSize: '12px', color: 'var(--text-muted)' }}>
-                    {t('verifyWorkOrder.repetitionConfirmSubtitle', 'Restart workflow from initial process')}
-                  </p>
-                </div>
+                  {t('verifyWorkOrder.repetitionFullOrder', 'Full Work Order (Restart from Step 1)')}
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => setRepetitionScope('TECHNICIAN_STEP')}
+                  className={`min-h-[42px] px-3 py-2 rounded-xl border text-left text-[12px] font-bold transition-all cursor-pointer disabled:opacity-60 ${
+                    repetitionScope === 'TECHNICIAN_STEP'
+                      ? 'border-violet-500 bg-violet-500/10 text-violet-700 dark:text-violet-300 shadow-xs'
+                      : 'border-slate-200 dark:border-[#1E2A42] bg-white dark:bg-[#0C1324] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#131B2E]'
+                  }`}
+                >
+                  {t('verifyWorkOrder.repetitionTechStep', 'Technician / Step-Targeted')}
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => !submitting && setShowRepetitionConfirm(false)}
-                disabled={submitting}
-                aria-label={t('verifyWorkOrder.repetitionConfirmCancelBtn', 'Cancel')}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  width: '36px',
-                  height: '36px',
-                  borderRadius: '8px',
-                  border: '1px solid var(--border-color)',
-                  backgroundColor: 'transparent',
-                  color: 'var(--text-muted)',
-                  cursor: submitting ? 'not-allowed' : 'pointer',
-                  flexShrink: 0,
-                }}
-              >
-                <X size={16} />
-              </button>
             </div>
 
-            {/* Body */}
-            <div style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <p style={{ margin: 0, fontSize: '13.5px', fontWeight: 600, color: 'var(--text-main)', lineHeight: 1.5 }}>
-                {t(
-                  'verifyWorkOrder.repetitionConfirmMessage',
-                  'Are you sure you want to mark this work order for repetition?',
-                )}
-              </p>
-
-              {/* Repetition Scope & Responsible Technician Controls */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                <div>
-                  <div
-                    style={{
-                      fontSize: '11.5px',
-                      fontWeight: 700,
-                      color: 'var(--text-muted)',
-                      textTransform: 'uppercase',
-                      letterSpacing: '0.04em',
-                      marginBottom: '6px',
-                    }}
-                  >
-                    {t('verifyWorkOrder.repetitionScopeLabel', 'Repetition Scope')}
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={() => setRepetitionScope('WORK_ORDER')}
-                      style={{
-                        minHeight: '40px',
-                        padding: '8px 10px',
-                        borderRadius: '8px',
-                        border:
-                          repetitionScope === 'WORK_ORDER'
-                            ? '1.5px solid var(--rose-600, #e11d48)'
-                            : '1px solid var(--border-color)',
-                        backgroundColor:
-                          repetitionScope === 'WORK_ORDER'
-                            ? 'rgba(239, 68, 68, 0.08)'
-                            : 'var(--bg-surface)',
-                        color:
-                          repetitionScope === 'WORK_ORDER'
-                            ? 'var(--rose-600, #e11d48)'
-                            : 'var(--text-main)',
-                        fontSize: '12px',
-                        fontWeight: 700,
-                        cursor: submitting ? 'not-allowed' : 'pointer',
-                        textAlign: 'left',
-                      }}
-                    >
-                      {t('verifyWorkOrder.repetitionFullOrder', 'Full Work Order (Restart from Step 1)')}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={() => setRepetitionScope('TECHNICIAN_STEP')}
-                      style={{
-                        minHeight: '40px',
-                        padding: '8px 10px',
-                        borderRadius: '8px',
-                        border:
-                          repetitionScope === 'TECHNICIAN_STEP'
-                            ? '1.5px solid #7c3aed'
-                            : '1px solid var(--border-color)',
-                        backgroundColor:
-                          repetitionScope === 'TECHNICIAN_STEP'
-                            ? 'rgba(139, 92, 246, 0.08)'
-                            : 'var(--bg-surface)',
-                        color:
-                          repetitionScope === 'TECHNICIAN_STEP' ? '#6d28d9' : 'var(--text-main)',
-                        fontSize: '12px',
-                        fontWeight: 700,
-                        cursor: submitting ? 'not-allowed' : 'pointer',
-                        textAlign: 'left',
-                      }}
-                    >
-                      {t('verifyWorkOrder.repetitionTechStep', 'Technician / Step-Targeted')}
-                    </button>
-                  </div>
-                </div>
-
-                {technicianOptions.length > 0 && (
-                  <div>
-                    <div
-                      style={{
-                        fontSize: '11.5px',
-                        fontWeight: 700,
-                        color: 'var(--text-muted)',
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.04em',
-                        marginBottom: '6px',
-                      }}
-                    >
-                      {t(
-                        'verifyWorkOrder.repetitionResponsibleTechLabel',
-                        'Responsible / Attributed Technician',
-                      )}
-                    </div>
-                    <SearchableSelect
-                      options={technicianOptions}
-                      value={responsibleTechnicianId}
-                      onChange={handleTechnicianChange}
-                      placeholder={t('repetition.selectTechnicianPlaceholder', 'Select technician...')}
-                      disabled={submitting}
-                    />
-                  </div>
-                )}
-
-                {repetitionScope === 'TECHNICIAN_STEP' && startStepOptions.length > 0 && (
-                  <div>
-                    <div
-                      style={{
-                        fontSize: '11.5px',
-                        fontWeight: 700,
-                        color: 'var(--text-muted)',
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.04em',
-                        marginBottom: '6px',
-                      }}
-                    >
-                      {t('verifyWorkOrder.repetitionStartStepLabel', 'Restart From Step')}
-                    </div>
-                    <SearchableSelect
-                      options={startStepOptions}
-                      value={startFromProcessId}
-                      onChange={(val) => setStartFromProcessId(val)}
-                      placeholder={t('repetition.selectStartStepPlaceholder', 'Select starting step...')}
-                      disabled={submitting}
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* Context Summary Card */}
-              <div
-                style={{
-                  padding: '12px 14px',
-                  borderRadius: '10px',
-                  backgroundColor: 'var(--bg-surface)',
-                  border: '1px solid var(--border-subtle)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '7px',
-                  fontSize: '12.5px',
-                }}
-              >
-                <div style={{ color: 'var(--text-muted)' }}>
-                  {t('verifyWorkOrder.order', 'Order')}:{' '}
-                  <strong style={{ color: 'var(--text-heading)' }}>{folioNumber}</strong>
-                  {patient && <span> ({patient})</span>}
-                </div>
-                <div style={{ color: 'var(--text-muted)' }}>
-                  {t('verifyWorkOrder.repetitionConfirmStageLabel', 'Verification Stage')}:{' '}
-                  <strong style={{ color: 'var(--text-heading)' }}>{processName}</strong>
-                </div>
-                <div style={{ color: 'var(--text-muted)' }}>
-                  {repetitionScope === 'TECHNICIAN_STEP'
-                    ? t('verifyWorkOrder.repetitionStartStepLabel', 'Restart From Step')
-                    : t('verifyWorkOrder.repetitionConfirmProcessLabel', 'Process to Restart (Step 1)')}
-                  :{' '}
-                  <strong style={{ color: 'var(--text-heading)' }}>
-                    {loadingStep1Info
-                      ? '...'
-                      : selectedStartStep
-                        ? `#${selectedStartStep.sequence} ${selectedStartStep.processName}`
-                        : step1Info?.processName || '—'}
-                  </strong>
-                  {!loadingStep1Info && stepsToResetCount > 0 && (
-                    <span
-                      style={{
-                        marginLeft: '8px',
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        color: '#6d28d9',
-                        backgroundColor: 'rgba(139, 92, 246, 0.1)',
-                        padding: '1px 7px',
-                        borderRadius: '999px',
-                      }}
-                    >
-                      {t('verifyWorkOrder.repetitionResetStepsCount', {
-                        count: stepsToResetCount,
-                        defaultValue: `Steps to reset: ${stepsToResetCount}`,
-                      })}
-                    </span>
-                  )}
-                </div>
-                <div style={{ color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                  <span>{t('verifyWorkOrder.repetitionConfirmTechnicianLabel', 'Assigned Technician (Will be Notified)')}:</span>
-                  {loadingStep1Info ? (
-                    <strong style={{ color: 'var(--text-heading)' }}>...</strong>
-                  ) : selectedTechName ? (
-                    <UserRoleBadge role="technician" name={selectedTechName} />
-                  ) : (
-                    <strong style={{ color: 'var(--text-heading)' }}>—</strong>
-                  )}
-                </div>
-              </div>
-
-              {/* Impact Warning Callout */}
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: '10px',
-                  padding: '12px 14px',
-                  borderRadius: '10px',
-                  backgroundColor: 'rgba(239, 68, 68, 0.08)',
-                  border: '1px solid rgba(239, 68, 68, 0.25)',
-                }}
-              >
-                <AlertTriangle size={18} style={{ color: 'var(--rose-600, #e11d48)', flexShrink: 0, marginTop: '2px' }} />
-                <div style={{ fontSize: '12px', color: 'var(--text-main)', lineHeight: 1.45 }}>
-                  <strong style={{ color: 'var(--rose-600, #e11d48)' }}>
-                    {t('verifyWorkOrder.repetitionConfirmWarningTitle', 'What happens next:')}{' '}
-                  </strong>
+            {technicianOptions.length > 0 && (
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
                   {t(
-                    'verifyWorkOrder.repetitionConfirmWarningText',
-                    'Initiating a repetition will restart the selected process from Step 1 and trigger an instant notification to the originally assigned technician, placing it back in their Work Queue. Previously completed process history and work time records will be preserved.',
+                    'verifyWorkOrder.repetitionResponsibleTechLabel',
+                    'Responsible / Attributed Technician',
                   )}
                 </div>
+                <SearchableSelect
+                  options={technicianOptions}
+                  value={responsibleTechnicianId}
+                  onChange={handleTechnicianChange}
+                  placeholder={t('repetition.selectTechnicianPlaceholder', 'Select technician...')}
+                  disabled={submitting}
+                />
               </div>
-            </div>
+            )}
 
-            {/* Footer */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'flex-end',
-                gap: '10px',
-                flexWrap: 'wrap',
-                padding: '14px 22px',
-                borderTop: '1px solid var(--border-subtle)',
-                backgroundColor: 'var(--bg-surface-muted)',
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => setShowRepetitionConfirm(false)}
-                disabled={submitting}
-                className="btn btn-secondary"
-                style={{
-                  minHeight: '42px',
-                  padding: '9px 18px',
-                  borderRadius: '8px',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                }}
-              >
-                {t('verifyWorkOrder.repetitionConfirmCancelBtn', 'Cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleRepetition}
-                disabled={submitting}
-                style={{
-                  minHeight: '42px',
-                  padding: '9px 18px',
-                  borderRadius: '8px',
-                  border: 'none',
-                  backgroundColor: 'var(--rose-600, #e11d48)',
-                  color: '#ffffff',
-                  cursor: submitting ? 'wait' : 'pointer',
-                  fontSize: '13px',
-                  fontWeight: 700,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '7px',
-                  opacity: submitting ? 0.75 : 1,
-                }}
-              >
-                {submitting ? (
-                  <>
-                    <Loader size={15} style={{ animation: 'spin 1s linear infinite' }} />
-                    <span>{t('verifyWorkOrder.repetitionConfirming', 'Initiating Repetition...')}</span>
-                  </>
-                ) : (
-                  <>
-                    <RotateCcw size={15} />
-                    <span>{t('verifyWorkOrder.repetitionConfirmBtn', 'Confirm Repetition')}</span>
-                  </>
-                )}
-              </button>
+            {repetitionScope === 'TECHNICIAN_STEP' && startStepOptions.length > 0 && (
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+                  {t('verifyWorkOrder.repetitionStartStepLabel', 'Restart From Step')}
+                </div>
+                <SearchableSelect
+                  options={startStepOptions}
+                  value={startFromProcessId}
+                  onChange={(val) => setStartFromProcessId(val)}
+                  placeholder={t('repetition.selectStartStepPlaceholder', 'Select starting step...')}
+                  disabled={submitting}
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Context Summary Card */}
+          <div className="rounded-xl border border-slate-200 dark:border-[#1E2A42] bg-slate-50/70 dark:bg-[#0C1324] p-3.5 flex flex-col gap-2 text-[12.5px]">
+            <div className="text-slate-500 dark:text-slate-400">
+              {t('verifyWorkOrder.order', 'Order')}:{' '}
+              <strong className="font-mono text-slate-900 dark:text-slate-100">{folioNumber}</strong>
+              {patient && <span className="text-slate-700 dark:text-slate-300"> ({patient})</span>}
+            </div>
+            <div className="text-slate-500 dark:text-slate-400">
+              {t('verifyWorkOrder.repetitionConfirmStageLabel', 'Verification Stage')}:{' '}
+              <strong className="text-slate-900 dark:text-slate-100">{processName}</strong>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-slate-500 dark:text-slate-400">
+              <span>
+                {repetitionScope === 'TECHNICIAN_STEP'
+                  ? t('verifyWorkOrder.repetitionStartStepLabel', 'Restart From Step')
+                  : t('verifyWorkOrder.repetitionConfirmProcessLabel', 'Process to Restart (Step 1)')}
+                :{' '}
+                <strong className="text-slate-900 dark:text-slate-100">
+                  {loadingStep1Info
+                    ? '...'
+                    : selectedStartStep
+                      ? `#${selectedStartStep.sequence} ${selectedStartStep.processName}`
+                      : step1Info?.processName || '—'}
+                </strong>
+              </span>
+              {!loadingStep1Info && stepsToResetCount > 0 && (
+                <StageBadge variant="violet" size="sm">
+                  {t('verifyWorkOrder.repetitionResetStepsCount', {
+                    count: stepsToResetCount,
+                    defaultValue: `Steps to reset: ${stepsToResetCount}`,
+                  })}
+                </StageBadge>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-slate-500 dark:text-slate-400">
+              <span>
+                {t('verifyWorkOrder.repetitionConfirmTechnicianLabel', 'Assigned Technician (Will be Notified)')}:
+              </span>
+              {loadingStep1Info ? (
+                <strong className="text-slate-900 dark:text-slate-100">...</strong>
+              ) : selectedTechName ? (
+                <UserRoleBadge role="technician" name={selectedTechName} />
+              ) : (
+                <strong className="text-slate-900 dark:text-slate-100">—</strong>
+              )}
             </div>
           </div>
-        </>
-      )}
+
+          {/* Impact Warning Callout */}
+          <AlertBanner
+            variant="danger"
+            title={t('verifyWorkOrder.repetitionConfirmWarningTitle', 'What happens next:')}
+            description={t(
+              'verifyWorkOrder.repetitionConfirmWarningText',
+              'Initiating a repetition will restart the selected process from Step 1 and trigger an instant notification to the originally assigned technician, placing it back in their Work Queue. Previously completed process history and work time records will be preserved.',
+            )}
+          />
+        </div>
+      </ModalShell>
     </>
   );
 };

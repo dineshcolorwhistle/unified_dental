@@ -2,7 +2,7 @@ import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { AppIcon } from './AppIcon';
-import { IconWell, type StageVariant } from './StageBadge';
+import { IconWell, normalizeStageVariant, type AlertOrStageVariant } from './StageBadge';
 
 export type ModalSize = 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '4xl';
 
@@ -20,8 +20,8 @@ export interface ModalShellProps {
   onClose: () => void;
   title: string;
   subtitle?: string;
-  icon?: string;
-  iconVariant?: StageVariant;
+  icon?: React.ReactNode;
+  iconVariant?: AlertOrStageVariant;
   headerBadge?: React.ReactNode;
   size?: ModalSize;
   disableClose?: boolean;
@@ -66,6 +66,8 @@ export const ModalShell: React.FC<ModalShellProps> = ({
     return null;
   }
 
+  const normalizedVariant = normalizeStageVariant(iconVariant);
+
   return createPortal(
     <div
       role="dialog"
@@ -85,7 +87,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
         {/* Modal Header */}
         <div className="px-4 sm:px-6 py-4 border-b border-hairline-border flex items-start justify-between gap-3 shrink-0">
           <div className="flex items-start gap-3 min-w-0">
-            {icon && <IconWell icon={icon} variant={iconVariant} size="md" iconSize="lg" />}
+            {icon && <IconWell icon={icon} variant={normalizedVariant} size="md" iconSize="lg" />}
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2

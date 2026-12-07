@@ -4,29 +4,35 @@ import api from '../../services/api';
 import { useAuth } from '../../core/context/AuthContext';
 import { useToast } from '../../core/context/ToastContext';
 import { SearchableSelect, SearchableSelectOption } from '../../components/common/SearchableSelect';
-import { Tooltip } from '../../components/common/Tooltip';
-import { Pagination } from '../../components/common/Pagination';
 import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
+import { UserRoleBadge } from '../../components/common/UserRoleBadge';
+import {
+  ActionWellButton,
+  AlertBanner,
+  DataTableShell,
+  IconWell,
+  KpiStatCard,
+  ModalShell,
+  PageHeader,
+  StageBadge,
+  TableFilterBar,
+  type StageFilterOption,
+} from '../../components/ui';
 import { formatDate } from '../../core/utils/dateUtils';
 import {
-  Workflow,
-  Plus,
-  Search,
   Building2,
-  Trash2,
   Edit2,
-  X,
   Layers,
-  AlertTriangle,
-  UserCheck,
+  Plus,
   ShieldCheck,
   Stethoscope,
-  Info,
+  Trash2,
+  Workflow,
   Wrench,
 } from 'lucide-react';
-import { UserRoleBadge } from '../../components/common/UserRoleBadge';
 
 type ProcessType = 'PRODUCTION' | 'INTERNAL_VERIFICATION' | 'EXTERNAL_VERIFICATION';
+type ProcessTypeFilter = 'all' | ProcessType;
 
 interface ProcessRecord {
   id: string;
@@ -60,14 +66,6 @@ export const LabProcessesPage: React.FC = () => {
   const { user, isTenantAdmin } = useAuth();
   const { toast } = useToast();
 
-  const isLabAdmin = Boolean(
-    !isTenantAdmin &&
-      user?.roles?.some((r) => {
-        const lower = r.toLowerCase();
-        return lower === 'lab admin' || lower === 'lab-admin';
-      }),
-  );
-
   const [processes, setProcesses] = useState<ProcessRecord[]>([]);
   const [branches, setBranches] = useState<any[]>([]);
   const [processAreas, setProcessAreas] = useState<any[]>([]);
@@ -78,7 +76,7 @@ export const LabProcessesPage: React.FC = () => {
   // Filters
   const [selectedBranchFilter, setSelectedBranchFilter] = useState('all');
   const [selectedAreaFilter, setSelectedAreaFilter] = useState('all');
-  const [selectedTypeFilter, setSelectedTypeFilter] = useState('all');
+  const [selectedTypeFilter, setSelectedTypeFilter] = useState<ProcessTypeFilter>('all');
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
@@ -117,8 +115,10 @@ export const LabProcessesPage: React.FC = () => {
 
   // Fetch process areas for active branch
   const activeBranchId = isTenantAdmin
-    ? (selectedBranchFilter !== 'all' ? selectedBranchFilter : branches[0]?.id)
-    : (user?.activeBranchId || user?.availableBranches?.[0]?.id);
+    ? selectedBranchFilter !== 'all'
+      ? selectedBranchFilter
+      : branches[0]?.id
+    : user?.activeBranchId || user?.availableBranches?.[0]?.id;
 
   useEffect(() => {
     const fetchAreas = async () => {
@@ -139,7 +139,11 @@ export const LabProcessesPage: React.FC = () => {
   useEffect(() => {
     const fetchAssignees = async () => {
       try {
-        const branchForModal = formData.branchId || branches[0]?.id || user?.activeBranchId || user?.availableBranches?.[0]?.id;
+        const branchForModal =
+          formData.branchId ||
+          branches[0]?.id ||
+          user?.activeBranchId ||
+          user?.availableBranches?.[0]?.id;
 
         if (!branchForModal) return;
 
@@ -152,13 +156,21 @@ export const LabProcessesPage: React.FC = () => {
           }),
         ]);
 
-        const rawTechs = Array.isArray(techsRes.data) ? techsRes.data : techsRes.data?.data || [];
-        const rawAdmins = Array.isArray(adminsRes.data) ? adminsRes.data : adminsRes.data?.data || [];
+        const rawTechs = Array.isArray(techsRes.data)
+          ? techsRes.data
+          : techsRes.data?.data || [];
+        const rawAdmins = Array.isArray(adminsRes.data)
+          ? adminsRes.data
+          : adminsRes.data?.data || [];
 
-        const combined: { id: string; name: string; email: string; roleType: 'admin' | 'technician' }[] = [];
+        const combined: {
+          id: string;
+          name: string;
+          email: string;
+          roleType: 'admin' | 'technician';
+        }[] = [];
         const seenIds = new Set<string>();
 
-        // Lab admins of this branch
         rawAdmins.forEach((a: any) => {
           if (!seenIds.has(a.id)) {
             seenIds.add(a.id);
@@ -171,14 +183,13 @@ export const LabProcessesPage: React.FC = () => {
           }
         });
 
-        // Technicians of this branch
-        rawTechs.forEach((t: any) => {
-          if (!seenIds.has(t.id)) {
-            seenIds.add(t.id);
+        rawTechs.forEach((tItem: any) => {
+          if (!seenIds.has(tItem.id)) {
+            seenIds.add(tItem.id);
             combined.push({
-              id: t.id,
-              name: t.name,
-              email: t.email,
+              id: tItem.id,
+              name: tItem.name,
+              email: tItem.email,
               roleType: 'technician',
             });
           }
@@ -227,11 +238,6 @@ export const LabProcessesPage: React.FC = () => {
     fetchProcesses();
   }, [selectedBranchFilter, selectedAreaFilter, selectedTypeFilter]);
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    fetchProcesses();
-  };
-
   // Branch Options
   const branchOptions: SearchableSelectOption[] = useMemo(() => {
     const options: SearchableSelectOption[] = [
@@ -254,19 +260,26 @@ export const LabProcessesPage: React.FC = () => {
     return options;
   }, [processAreas, t]);
 
-  // Type Options for Filter
-  const typeFilterOptions: SearchableSelectOption[] = [
-    { value: 'all', label: t('labProcesses.allTypes') },
-    { value: 'PRODUCTION', label: t('labProcesses.types.PRODUCTION') },
-    { value: 'INTERNAL_VERIFICATION', label: t('labProcesses.types.INTERNAL_VERIFICATION') },
-    { value: 'EXTERNAL_VERIFICATION', label: t('labProcesses.types.EXTERNAL_VERIFICATION') },
-  ];
-
   // Process Type Options for Modal
   const processTypeModalOptions: SearchableSelectOption[] = [
     { value: 'PRODUCTION', label: t('labProcesses.types.PRODUCTION') },
     { value: 'INTERNAL_VERIFICATION', label: t('labProcesses.types.INTERNAL_VERIFICATION') },
     { value: 'EXTERNAL_VERIFICATION', label: t('labProcesses.types.EXTERNAL_VERIFICATION') },
+  ];
+
+  const stageFilterOptions: StageFilterOption<ProcessTypeFilter>[] = [
+    { key: 'all', label: t('labProcesses.allTypes'), variant: 'blue' },
+    { key: 'PRODUCTION', label: t('labProcesses.types.PRODUCTION'), variant: 'slate' },
+    {
+      key: 'INTERNAL_VERIFICATION',
+      label: t('labProcesses.types.INTERNAL_VERIFICATION'),
+      variant: 'amber',
+    },
+    {
+      key: 'EXTERNAL_VERIFICATION',
+      label: t('labProcesses.types.EXTERNAL_VERIFICATION'),
+      variant: 'emerald',
+    },
   ];
 
   const modalAreaOptions: SearchableSelectOption[] = useMemo(() => {
@@ -285,17 +298,23 @@ export const LabProcessesPage: React.FC = () => {
     return list.map((item) => ({
       value: item.id,
       label: item.name,
-      group: item.roleType === 'admin'
-        ? t('roles.groups.administrators', 'Lab Administrators')
-        : t('roles.groups.technicians', 'Technicians'),
-      badge: item.roleType === 'admin'
-        ? t('roles.labAdmin', 'Lab Admin')
-        : t('roles.technician', 'Technician'),
-      badgeBg: item.roleType === 'admin' ? 'rgba(79, 70, 229, 0.12)' : 'rgba(2, 132, 199, 0.12)',
+      group:
+        item.roleType === 'admin'
+          ? t('roles.groups.administrators', 'Lab Administrators')
+          : t('roles.groups.technicians', 'Technicians'),
+      badge:
+        item.roleType === 'admin'
+          ? t('roles.labAdmin', 'Lab Admin')
+          : t('roles.technician', 'Technician'),
+      badgeBg:
+        item.roleType === 'admin' ? 'rgba(79, 70, 229, 0.12)' : 'rgba(2, 132, 199, 0.12)',
       badgeColor: item.roleType === 'admin' ? '#4338ca' : '#0284c7',
-      icon: item.roleType === 'admin'
-        ? <ShieldCheck size={12} style={{ color: '#4338ca', flexShrink: 0 }} />
-        : <Wrench size={12} style={{ color: '#0284c7', flexShrink: 0 }} />,
+      icon:
+        item.roleType === 'admin' ? (
+          <ShieldCheck size={12} style={{ color: '#4338ca', flexShrink: 0 }} />
+        ) : (
+          <Wrench size={12} style={{ color: '#0284c7', flexShrink: 0 }} />
+        ),
     }));
   }, [technicians, formData.type, t]);
 
@@ -332,14 +351,12 @@ export const LabProcessesPage: React.FC = () => {
       if (newType === 'EXTERNAL_VERIFICATION') {
         nextAssigneeId = '';
       } else if (newType === 'INTERNAL_VERIFICATION') {
-        // Must be an admin
-        const currentAssignee = technicians.find((t) => t.id === prev.defaultTechnicianId);
+        const currentAssignee = technicians.find((tech) => tech.id === prev.defaultTechnicianId);
         if (!currentAssignee || currentAssignee.roleType !== 'admin') {
-          const firstAdmin = technicians.find((t) => t.roleType === 'admin');
+          const firstAdmin = technicians.find((tech) => tech.roleType === 'admin');
           nextAssigneeId = firstAdmin ? firstAdmin.id : '';
         }
       } else if (newType === 'PRODUCTION') {
-        // If empty, auto-select first available assignee
         if (!nextAssigneeId) {
           nextAssigneeId = technicians[0]?.id || '';
         }
@@ -374,7 +391,7 @@ export const LabProcessesPage: React.FC = () => {
   useEffect(() => {
     if (showCreateModal && !formData.defaultTechnicianId && technicians.length > 0) {
       if (formData.type === 'INTERNAL_VERIFICATION') {
-        const admin = technicians.find((t) => t.roleType === 'admin');
+        const admin = technicians.find((tech) => tech.roleType === 'admin');
         if (admin) setFormData((prev) => ({ ...prev, defaultTechnicianId: admin.id }));
       } else if (formData.type === 'PRODUCTION') {
         setFormData((prev) => ({ ...prev, defaultTechnicianId: technicians[0]?.id || '' }));
@@ -385,7 +402,7 @@ export const LabProcessesPage: React.FC = () => {
   // Open Create
   const openCreateModal = () => {
     const defaultBranch = branches[0]?.id || user?.activeBranchId || '';
-    const initialAdmin = technicians.find((t) => t.roleType === 'admin')?.id;
+    const initialAdmin = technicians.find((tech) => tech.roleType === 'admin')?.id;
     const initialTech = technicians[0]?.id;
 
     setFormData({
@@ -423,16 +440,25 @@ export const LabProcessesPage: React.FC = () => {
     }
     if (formData.type === 'INTERNAL_VERIFICATION') {
       if (!formData.defaultTechnicianId) {
-        errors.defaultTechnicianId = t('labProcesses.errors.adminAssigneeRequired', 'Internal verification requires a Lab Administrator');
+        errors.defaultTechnicianId = t(
+          'labProcesses.errors.adminAssigneeRequired',
+          'Internal verification requires a Lab Administrator',
+        );
       } else {
-        const assigned = technicians.find((t) => t.id === formData.defaultTechnicianId);
+        const assigned = technicians.find((tech) => tech.id === formData.defaultTechnicianId);
         if (assigned && assigned.roleType !== 'admin') {
-          errors.defaultTechnicianId = t('labProcesses.errors.adminAssigneeRequired', 'Internal verification requires a Lab Administrator');
+          errors.defaultTechnicianId = t(
+            'labProcesses.errors.adminAssigneeRequired',
+            'Internal verification requires a Lab Administrator',
+          );
         }
       }
     } else if (formData.type === 'PRODUCTION') {
       if (!formData.defaultTechnicianId) {
-        errors.defaultTechnicianId = t('labProcesses.errors.assigneeRequired', 'Default technician or lab admin is mandatory');
+        errors.defaultTechnicianId = t(
+          'labProcesses.errors.assigneeRequired',
+          'Default technician or lab admin is mandatory',
+        );
       }
     }
     if (isTenantAdmin && !formData.branchId) {
@@ -453,7 +479,10 @@ export const LabProcessesPage: React.FC = () => {
         name: formData.name.trim(),
         type: formData.type,
         processAreaId: formData.processAreaId || undefined,
-        defaultTechnicianId: formData.type === 'EXTERNAL_VERIFICATION' ? undefined : (formData.defaultTechnicianId || undefined),
+        defaultTechnicianId:
+          formData.type === 'EXTERNAL_VERIFICATION'
+            ? undefined
+            : formData.defaultTechnicianId || undefined,
       };
       if (isTenantAdmin && formData.branchId) {
         payload.branchId = formData.branchId;
@@ -481,7 +510,10 @@ export const LabProcessesPage: React.FC = () => {
         name: formData.name.trim(),
         type: formData.type,
         processAreaId: formData.processAreaId || null,
-        defaultTechnicianId: formData.type === 'EXTERNAL_VERIFICATION' ? null : (formData.defaultTechnicianId || null),
+        defaultTechnicianId:
+          formData.type === 'EXTERNAL_VERIFICATION'
+            ? null
+            : formData.defaultTechnicianId || null,
       };
       if (isTenantAdmin && formData.branchId) {
         payload.branchId = formData.branchId;
@@ -526,617 +558,496 @@ export const LabProcessesPage: React.FC = () => {
     switch (type) {
       case 'PRODUCTION':
         return (
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '5px',
-              padding: '4px 10px',
-              borderRadius: '6px',
-              fontSize: '11px',
-              fontWeight: 600,
-              backgroundColor: 'var(--bg-surface-muted, rgba(100, 116, 139, 0.08))',
-              color: 'var(--text-muted, #64748b)',
-              border: '1px solid var(--border-subtle, rgba(100, 116, 139, 0.2))',
-            }}
-          >
-            <Workflow size={12} />
+          <StageBadge variant="slate" size="sm">
+            <Workflow size={12} className="inline mr-1" />
             {t('labProcesses.types.PRODUCTION')}
-          </span>
+          </StageBadge>
         );
       case 'INTERNAL_VERIFICATION':
         return (
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '5px',
-              padding: '4px 10px',
-              borderRadius: '6px',
-              fontSize: '11px',
-              fontWeight: 700,
-              backgroundColor: 'rgba(245, 158, 11, 0.12)',
-              color: '#d97706',
-              border: '1px solid rgba(245, 158, 11, 0.28)',
-            }}
-          >
-            <ShieldCheck size={12} />
+          <StageBadge variant="amber" size="sm">
+            <ShieldCheck size={12} className="inline mr-1" />
             {t('labProcesses.types.INTERNAL_VERIFICATION')}
-          </span>
+          </StageBadge>
         );
       case 'EXTERNAL_VERIFICATION':
         return (
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '5px',
-              padding: '4px 10px',
-              borderRadius: '6px',
-              fontSize: '11px',
-              fontWeight: 700,
-              backgroundColor: 'rgba(13, 148, 136, 0.12)',
-              color: '#0d9488',
-              border: '1px solid rgba(13, 148, 136, 0.28)',
-            }}
-          >
-            <Stethoscope size={12} />
+          <StageBadge variant="emerald" size="sm">
+            <Stethoscope size={12} className="inline mr-1" />
             {t('labProcesses.types.EXTERNAL_VERIFICATION')}
-          </span>
+          </StageBadge>
         );
     }
   };
 
+  const renderAssignee = (proc: ProcessRecord) => {
+    if (proc.type === 'EXTERNAL_VERIFICATION') {
+      return (
+        <UserRoleBadge
+          role="doctor"
+          name={t('labProcesses.table.externalDocBadge', 'Clinic Doctor')}
+        />
+      );
+    }
+    if (proc.defaultTechnician) {
+      return (
+        <UserRoleBadge
+          role={
+            technicians.find((tech) => tech.id === proc.defaultTechnician?.id)?.roleType ===
+            'admin'
+              ? 'admin'
+              : 'technician'
+          }
+          name={proc.defaultTechnician.name}
+        />
+      );
+    }
+    return (
+      <span className="font-body text-body-sm text-light-on-surface-variant">
+        {t('labProcesses.table.unassignedBadge')}
+      </span>
+    );
+  };
+
+  const closeFormModal = () => {
+    if (submitting) return;
+    setShowCreateModal(false);
+    setEditingProcess(null);
+  };
+
   return (
-    <div>
-      {/* Top Header */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '24px', flexWrap: 'wrap', gap: '16px' }}>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
-            <div
-              style={{
-                width: '38px',
-                height: '38px',
-                borderRadius: '10px',
-                backgroundColor: 'var(--badge-primary-bg)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--primary-600)',
-              }}
-            >
-              <Workflow size={20} />
-            </div>
-            <h1 style={{ fontSize: '24px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
-              {t('labProcesses.pageTitle')}
-            </h1>
-          </div>
-          <p style={{ fontSize: '14px', color: 'var(--text-muted)', margin: 0 }}>
-            {t('labProcesses.pageDesc')}
-          </p>
-        </div>
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        title={t('labProcesses.pageTitle')}
+        subtitle={t('labProcesses.pageDesc')}
+        leadingIcon={<IconWell icon="account_tree" variant="blue" size="lg" iconSize="lg" />}
+        onRefresh={fetchProcesses}
+        refreshing={loading}
+        actions={
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="ui-btn-primary whitespace-nowrap"
+          >
+            <Plus size={16} />
+            <span>{t('labProcesses.createBtn')}</span>
+          </button>
+        }
+      />
 
-        {/* Action Button */}
-        <button
-          onClick={openCreateModal}
-          className="btn btn-primary"
-          style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 18px', fontWeight: 600 }}
-        >
-          <Plus size={18} />
-          <span>{t('labProcesses.createBtn')}</span>
-        </button>
-      </div>
+      {/* KPI Strip */}
+      <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <KpiStatCard
+          label={t('labProcesses.stats.totalProcesses')}
+          value={stats.total}
+          icon="account_tree"
+          variant="blue"
+          onClick={() => {
+            setSelectedTypeFilter('all');
+            setCurrentPage(1);
+          }}
+        />
+        <KpiStatCard
+          label={t('labProcesses.stats.productionSteps')}
+          value={stats.prod}
+          icon="layers"
+          variant="emerald"
+          onClick={() => {
+            setSelectedTypeFilter('PRODUCTION');
+            setCurrentPage(1);
+          }}
+        />
+        <KpiStatCard
+          label={t('labProcesses.stats.verificationSteps')}
+          value={stats.verif}
+          icon="verified_user"
+          variant="amber"
+          onClick={() => {
+            setSelectedTypeFilter('INTERNAL_VERIFICATION');
+            setCurrentPage(1);
+          }}
+        />
+      </section>
 
-      {/* Stats Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', marginBottom: '24px' }}>
-        <div className="card" style={{ padding: '18px 20px', display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div style={{ width: '44px', height: '44px', borderRadius: '12px', backgroundColor: 'var(--badge-info-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--blue-500)' }}>
-            <Workflow size={22} />
-          </div>
-          <div>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              {t('labProcesses.stats.totalProcesses')}
-            </div>
-            <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-heading)' }}>
-              {stats.total}
-            </div>
-          </div>
-        </div>
-
-        <div className="card" style={{ padding: '18px 20px', display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div style={{ width: '44px', height: '44px', borderRadius: '12px', backgroundColor: 'var(--badge-success-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--emerald-500)' }}>
-            <Layers size={22} />
-          </div>
-          <div>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              {t('labProcesses.stats.productionSteps')}
-            </div>
-            <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-heading)' }}>
-              {stats.prod}
-            </div>
-          </div>
-        </div>
-
-        <div className="card" style={{ padding: '18px 20px', display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div style={{ width: '44px', height: '44px', borderRadius: '12px', backgroundColor: 'var(--badge-warning-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--amber-500)' }}>
-            <ShieldCheck size={22} />
-          </div>
-          <div>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              {t('labProcesses.stats.verificationSteps')}
-            </div>
-            <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-heading)' }}>
-              {stats.verif}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Filter and Search Bar */}
-      <div className="card" style={{ padding: '16px 20px', marginBottom: '20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap' }}>
-        <form onSubmit={handleSearchSubmit} className="filter-search-fluid" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <div style={{ position: 'relative', width: '100%' }}>
-            <Search size={17} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-            <input
-              type="text"
-              className="input"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t('labProcesses.searchPlaceholder')}
-              style={{ paddingLeft: '38px', width: '100%' }}
-            />
-          </div>
-        </form>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', flex: '1 1 auto', justifyContent: 'flex-end' }}>
-          {/* Branch Filter (Tenant Admin) */}
-          {isTenantAdmin && branches.length > 0 && (
-            <div className="filter-select-fluid">
+      {/* Filter Toolbar */}
+      <TableFilterBar<ProcessTypeFilter>
+        searchValue={search}
+        onSearchChange={(val) => {
+          setSearch(val);
+          setCurrentPage(1);
+        }}
+        searchPlaceholder={t('labProcesses.searchPlaceholder')}
+        stageFilters={stageFilterOptions}
+        activeStage={selectedTypeFilter}
+        onStageChange={(val) => {
+          setSelectedTypeFilter(val);
+          setCurrentPage(1);
+        }}
+        dropdownFilters={
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 w-full">
+            {isTenantAdmin && branches.length > 0 && (
+              <div className="w-full sm:w-56">
+                <SearchableSelect
+                  options={branchOptions}
+                  value={selectedBranchFilter}
+                  onChange={(val) => {
+                    setSelectedBranchFilter(val);
+                    setCurrentPage(1);
+                  }}
+                />
+              </div>
+            )}
+            <div className="w-full sm:w-56">
               <SearchableSelect
-                options={branchOptions}
-                value={selectedBranchFilter}
+                options={areaFilterOptions}
+                value={selectedAreaFilter}
                 onChange={(val) => {
-                  setSelectedBranchFilter(val);
+                  setSelectedAreaFilter(val);
                   setCurrentPage(1);
                 }}
               />
             </div>
-          )}
-
-          {/* Area Filter */}
-          <div className="filter-select-fluid">
-            <SearchableSelect
-              options={areaFilterOptions}
-              value={selectedAreaFilter}
-              onChange={(val) => {
-                setSelectedAreaFilter(val);
-                setCurrentPage(1);
-              }}
-            />
           </div>
+        }
+      />
 
-          {/* Type Filter */}
-          <div className="filter-select-fluid">
-            <SearchableSelect
-              options={typeFilterOptions}
-              value={selectedTypeFilter}
-              onChange={(val) => {
-                setSelectedTypeFilter(val);
-                setCurrentPage(1);
-              }}
-            />
+      {/* Responsive Table + Mobile Cards + Rule-11 Pagination */}
+      <DataTableShell
+        loading={loading}
+        isEmpty={paginatedProcesses.length === 0}
+        emptyState={{
+          icon: 'account_tree',
+          title: t('labProcesses.table.noProcessesTitle'),
+          description: t('labProcesses.table.noProcessesDesc'),
+          action: (
+            <button type="button" onClick={openCreateModal} className="ui-btn-primary">
+              <Plus size={16} />
+              <span>{t('labProcesses.table.createFirstBtn')}</span>
+            </button>
+          ),
+        }}
+        pagination={{
+          currentPage,
+          totalPages,
+          pageSize,
+          pageSizeOptions: [10, 25, 50, 100],
+          totalItems: filteredProcesses.length,
+          onPageChange: setCurrentPage,
+          onPageSizeChange: (size) => {
+            setPageSize(size);
+            setCurrentPage(1);
+          },
+        }}
+        mobileCards={
+          <div className="divide-y divide-hairline-border">
+            {paginatedProcesses.map((proc) => (
+              <div key={proc.id} className="p-4 space-y-3">
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="min-w-0 space-y-1.5">
+                    <div className="font-body text-body-md font-semibold text-light-on-surface break-words">
+                      {proc.name}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {renderTypeBadge(proc.type)}
+                      {proc.processArea && (
+                        <StageBadge variant="blue" size="sm">
+                          <Layers size={11} className="inline mr-1" />
+                          {proc.processArea.name}
+                        </StageBadge>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 text-body-sm text-light-on-surface-variant">
+                  {renderAssignee(proc)}
+                  {isTenantAdmin && proc.branch?.name && (
+                    <span className="inline-flex items-center gap-1">
+                      <Building2 size={13} />
+                      <span>{proc.branch.name}</span>
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-hairline-border">
+                  <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
+                    {formatDate(proc.createdAt)}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <ActionWellButton
+                      icon={<Edit2 size={15} />}
+                      variant="slate"
+                      label={t('labProcesses.table.editTooltip')}
+                      onClick={() => openEditModal(proc)}
+                    />
+                    {isTenantAdmin && (
+                      <ActionWellButton
+                        icon={<Trash2 size={15} />}
+                        variant="rose"
+                        label={t('labProcesses.table.deleteTooltip')}
+                        onClick={() => setDeletingProcess(proc)}
+                      />
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))}
           </div>
-        </div>
-      </div>
-
-      {/* Data Table */}
-      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-        <div className="table-responsive">
-          <table className="table" style={{ width: '100%', minWidth: '820px', borderCollapse: 'collapse', textAlign: 'left', tableLayout: 'auto' }}>
-            <thead>
-              <tr style={{ backgroundColor: 'var(--table-th-bg)', borderBottom: '1px solid var(--border-color)' }}>
-                <th style={{ padding: '10px 12px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  {t('labProcesses.table.name')}
+        }
+      >
+        <table className="w-full min-w-[820px] border-collapse text-left">
+          <thead>
+            <tr className="bg-slate-well border-b border-hairline-border">
+              <th className="px-4 py-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                {t('labProcesses.table.name')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                {t('labProcesses.table.type')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                {t('labProcesses.table.area')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                {t('labProcesses.table.assignee')}
+              </th>
+              {isTenantAdmin && (
+                <th className="px-4 py-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                  {t('labProcesses.table.branch')}
                 </th>
-                <th style={{ padding: '10px 12px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  {t('labProcesses.table.type')}
-                </th>
-                <th style={{ padding: '10px 12px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  {t('labProcesses.table.area')}
-                </th>
-                <th style={{ padding: '10px 12px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  {t('labProcesses.table.assignee')}
-                </th>
+              )}
+              <th className="px-4 py-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                {t('labProcesses.table.created')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-right">
+                {t('labProcesses.table.actions')}
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-hairline-border">
+            {paginatedProcesses.map((proc) => (
+              <tr key={proc.id} className="hover:bg-slate-well/40 transition-colors">
+                <td className="px-4 py-3 font-body text-body-md font-semibold text-light-on-surface">
+                  {proc.name}
+                </td>
+                <td className="px-4 py-3">{renderTypeBadge(proc.type)}</td>
+                <td className="px-4 py-3 font-body text-body-sm text-light-on-surface">
+                  {proc.processArea ? (
+                    <div className="inline-flex items-center gap-1.5">
+                      <Layers size={14} className="text-light-on-surface-variant shrink-0" />
+                      <span>{proc.processArea.name}</span>
+                    </div>
+                  ) : (
+                    <span className="text-light-on-surface-variant">—</span>
+                  )}
+                </td>
+                <td className="px-4 py-3">{renderAssignee(proc)}</td>
                 {isTenantAdmin && (
-                  <th style={{ padding: '10px 12px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                    {t('labProcesses.table.branch')}
-                  </th>
-                )}
-                <th style={{ padding: '10px 12px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  {t('labProcesses.table.created')}
-                </th>
-                <th style={{ padding: '10px 12px', fontSize: '11.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', textAlign: 'right' }}>
-                  {t('labProcesses.table.actions')}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={isTenantAdmin ? 7 : 6} style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                    {t('common.loading')}
-                  </td>
-                </tr>
-              ) : paginatedProcesses.length === 0 ? (
-                <tr>
-                  <td colSpan={isTenantAdmin ? 7 : 6} style={{ padding: '50px 20px', textAlign: 'center' }}>
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
-                      <Workflow size={36} style={{ color: 'var(--text-muted)', opacity: 0.6 }} />
-                      <div style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                        {t('labProcesses.table.noProcessesTitle')}
-                      </div>
-                      <p style={{ fontSize: '13px', color: 'var(--text-muted)', maxWidth: '400px', margin: 0 }}>
-                        {t('labProcesses.table.noProcessesDesc')}
-                      </p>
-                      <button onClick={openCreateModal} className="btn btn-primary" style={{ marginTop: '10px' }}>
-                        {t('labProcesses.table.createFirstBtn')}
-                      </button>
+                  <td className="px-4 py-3 font-body text-body-sm text-light-on-surface">
+                    <div className="inline-flex items-center gap-1.5">
+                      <Building2 size={14} className="text-light-on-surface-variant shrink-0" />
+                      <span>{proc.branch?.name || '—'}</span>
                     </div>
                   </td>
-                </tr>
-              ) : (
-                paginatedProcesses.map((proc) => (
-                  <tr key={proc.id} style={{ borderBottom: '1px solid var(--border-color)', transition: 'background-color 0.15s ease' }}>
-                    <td style={{ padding: '10px 12px' }}>
-                      <span style={{ fontWeight: 600, color: 'var(--text-heading)', fontSize: '13.5px' }}>
-                        {proc.name}
-                      </span>
-                    </td>
-                    <td style={{ padding: '10px 12px' }}>
-                      {renderTypeBadge(proc.type)}
-                    </td>
-                    <td style={{ padding: '10px 12px', fontSize: '13px' }}>
-                      {proc.processArea ? (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-main)' }}>
-                          <Layers size={14} style={{ color: 'var(--text-muted)' }} />
-                          <span>{proc.processArea.name}</span>
-                        </div>
-                      ) : (
-                        <span style={{ color: 'var(--text-muted)' }}>—</span>
-                      )}
-                    </td>
-                    <td style={{ padding: '10px 12px', fontSize: '13px' }}>
-                      {proc.type === 'EXTERNAL_VERIFICATION' ? (
-                        <UserRoleBadge
-                          role="doctor"
-                          name={t('labProcesses.table.externalDocBadge', 'Clinic Doctor')}
-                        />
-                      ) : proc.defaultTechnician ? (
-                        <UserRoleBadge
-                          role={
-                            technicians.find((t) => t.id === proc.defaultTechnician?.id)?.roleType === 'admin'
-                              ? 'admin'
-                              : 'technician'
-                          }
-                          name={proc.defaultTechnician.name}
-                        />
-                      ) : (
-                        <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>
-                          {t('labProcesses.table.unassignedBadge')}
-                        </span>
-                      )}
-                    </td>
+                )}
+                <td className="px-4 py-3 font-body text-body-sm text-light-on-surface-variant tabular-nums">
+                  {formatDate(proc.createdAt)}
+                </td>
+                <td className="px-4 py-3 text-right">
+                  <div className="inline-flex items-center justify-end gap-1.5">
+                    <ActionWellButton
+                      icon={<Edit2 size={14} />}
+                      variant="slate"
+                      label={t('labProcesses.table.editTooltip')}
+                      onClick={() => openEditModal(proc)}
+                    />
                     {isTenantAdmin && (
-                      <td style={{ padding: '10px 12px', fontSize: '13px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-main)' }}>
-                          <Building2 size={14} style={{ color: 'var(--text-muted)' }} />
-                          <span>{proc.branch?.name || '—'}</span>
-                        </div>
-                      </td>
+                      <ActionWellButton
+                        icon={<Trash2 size={14} />}
+                        variant="rose"
+                        label={t('labProcesses.table.deleteTooltip')}
+                        onClick={() => setDeletingProcess(proc)}
+                      />
                     )}
-                    <td style={{ padding: '10px 12px', fontSize: '13px', color: 'var(--text-muted)' }}>
-                      {formatDate(proc.createdAt)}
-                    </td>
-                    <td style={{ padding: '10px 12px', textAlign: 'right' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px' }}>
-                        {/* Edit Button: Lab Admin & Tenant Admin */}
-                        <Tooltip content={t('labProcesses.table.editTooltip')}>
-                          <button
-                            onClick={() => openEditModal(proc)}
-                            className="btn-icon"
-                            style={{
-                              width: '32px',
-                              height: '32px',
-                              borderRadius: '8px',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              border: '1px solid var(--border-color)',
-                              backgroundColor: 'var(--bg-card)',
-                              color: 'var(--text-main)',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            <Edit2 size={14} />
-                          </button>
-                        </Tooltip>
-
-                        {/* Delete Button: Tenant Admin ONLY */}
-                        {isTenantAdmin && (
-                          <Tooltip content={t('labProcesses.table.deleteTooltip')}>
-                            <button
-                              onClick={() => setDeletingProcess(proc)}
-                              className="btn-icon"
-                              style={{
-                                width: '32px',
-                                height: '32px',
-                                borderRadius: '8px',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                border: '1px solid var(--badge-danger-border, #fecdd3)',
-                                backgroundColor: 'var(--badge-danger-bg)',
-                                color: 'var(--badge-danger-text)',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </Tooltip>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Pagination */}
-        {filteredProcesses.length > 0 && (
-          <Pagination
-            currentPage={currentPage}
-            totalPages={totalPages}
-            pageSize={pageSize}
-            totalItems={filteredProcesses.length}
-            onPageChange={setCurrentPage}
-            onPageSizeChange={(size) => {
-              setPageSize(size);
-              setCurrentPage(1);
-            }}
-          />
-        )}
-      </div>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </DataTableShell>
 
       {/* Create / Edit Modal */}
-      {(showCreateModal || editingProcess) && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.55)',
-            backdropFilter: 'blur(2px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000,
-            padding: '20px',
-          }}
-        >
-          <div
-            className="card"
-            style={{
-              width: '100%',
-              maxWidth: '540px',
-              padding: 0,
-              overflow: 'hidden',
-              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.25)',
-            }}
-          >
-            <div
-              style={{
-                padding: '20px 24px',
-                borderBottom: '1px solid var(--border-color)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-              }}
+      <ModalShell
+        isOpen={Boolean(showCreateModal || editingProcess)}
+        onClose={closeFormModal}
+        disableClose={submitting}
+        size="md"
+        icon={<Workflow size={18} />}
+        iconVariant="blue"
+        title={
+          editingProcess ? t('labProcesses.modal.editTitle') : t('labProcesses.modal.createTitle')
+        }
+        subtitle={
+          editingProcess
+            ? t('labProcesses.modal.editSubtitle')
+            : t('labProcesses.modal.createSubtitle')
+        }
+        footer={
+          <>
+            <button
+              type="button"
+              className="ui-btn-secondary"
+              onClick={closeFormModal}
+              disabled={submitting}
             >
-              <div>
-                <h2 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-heading)', margin: 0 }}>
-                  {editingProcess ? t('labProcesses.modal.editTitle') : t('labProcesses.modal.createTitle')}
-                </h2>
-                <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
-                  {editingProcess ? t('labProcesses.modal.editSubtitle') : t('labProcesses.modal.createSubtitle')}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowCreateModal(false);
-                  setEditingProcess(null);
-                }}
-                style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px' }}
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <form onSubmit={editingProcess ? handleEditSubmit : handleCreateSubmit} style={{ padding: '24px' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-                {/* Process Name */}
-                <div>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)', marginBottom: '6px' }}>
-                    {t('labProcesses.modal.name')} *
-                  </label>
-                  <input
-                    type="text"
-                    className="input"
-                    value={formData.name}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    placeholder={t('labProcesses.modal.namePlaceholder')}
-                    style={{ width: '100%', borderColor: formErrors.name ? 'var(--badge-danger-text)' : undefined }}
-                  />
-                  {formErrors.name && (
-                    <span style={{ fontSize: '12px', color: 'var(--badge-danger-text)', marginTop: '4px', display: 'block' }}>
-                      {formErrors.name}
-                    </span>
-                  )}
-                </div>
-
-                {/* Process Type */}
-                <div>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)', marginBottom: '6px' }}>
-                    {t('labProcesses.modal.type')} *
-                  </label>
-                  <SearchableSelect
-                    options={processTypeModalOptions}
-                    value={formData.type}
-                    onChange={(val) => handleTypeChange(val as ProcessType)}
-                  />
-                </div>
-
-                {/* Process Area — Always displayed & strictly mandatory */}
-                <div>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)', marginBottom: '6px' }}>
-                    {t('labProcesses.modal.area')} *
-                  </label>
-                  <SearchableSelect
-                    options={modalAreaOptions}
-                    value={formData.processAreaId}
-                    onChange={(val) => setFormData({ ...formData, processAreaId: val })}
-                    placeholder={t('labProcesses.modal.areaPlaceholder')}
-                  />
-                  {formErrors.processAreaId && (
-                    <span style={{ fontSize: '12px', color: 'var(--badge-danger-text)', marginTop: '4px', display: 'block' }}>
-                      {formErrors.processAreaId}
-                    </span>
-                  )}
-                  <span style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px', display: 'block' }}>
-                    {t('labProcesses.modal.areaHelp')}
-                  </span>
-                </div>
-
-                {/* If External Verification: Show prescribing doctor banner */}
-                {formData.type === 'EXTERNAL_VERIFICATION' ? (
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'flex-start',
-                      gap: '10px',
-                      padding: '12px 14px',
-                      borderRadius: '8px',
-                      backgroundColor: 'var(--badge-primary-bg)',
-                      color: 'var(--primary-700)',
-                      fontSize: '13px',
-                      lineHeight: 1.5,
-                    }}
-                  >
-                    <Info size={18} style={{ flexShrink: 0, marginTop: '2px' }} />
-                    <span>{t('labProcesses.modal.externalVerificationHelp')}</span>
-                  </div>
-                ) : (
-                  /* Default Technician / Lab Admin:
-                     - Internal Verification: Displays ONLY Lab Admins
-                     - Production: Displays both Lab Admins and Technicians
-                  */
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)', marginBottom: '6px' }}>
-                      {formData.type === 'INTERNAL_VERIFICATION'
-                        ? `${t('labProcesses.modal.assigneeAdmin', 'Default Assignee (Lab Admin)')} *`
-                        : `${t('labProcesses.modal.assigneeProduction', 'Default Assignee (Admin / Technician)')} *`
-                      }
-                    </label>
-                    <SearchableSelect
-                      options={modalTechOptions}
-                      value={formData.defaultTechnicianId}
-                      onChange={(val) => {
-                        setFormData({ ...formData, defaultTechnicianId: val });
-                        if (formErrors.defaultTechnicianId) {
-                          setFormErrors({ ...formErrors, defaultTechnicianId: '' });
-                        }
-                      }}
-                      placeholder={formData.type === 'INTERNAL_VERIFICATION'
-                        ? t('labProcesses.modal.assigneeAdminPlaceholder', 'Select lab admin...')
-                        : t('labProcesses.modal.assigneePlaceholder', 'Select technician or admin...')
-                      }
-                    />
-                    {formErrors.defaultTechnicianId && (
-                      <span style={{ fontSize: '12px', color: 'var(--badge-danger-text)', marginTop: '4px', display: 'block' }}>
-                        {formErrors.defaultTechnicianId}
-                      </span>
-                    )}
-                    <span style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px', display: 'block' }}>
-                      {formData.type === 'INTERNAL_VERIFICATION'
-                        ? t('labProcesses.modal.assigneeAdminHelp', 'Internal verification must be verified by a Lab Administrator in this branch')
-                        : t('labProcesses.modal.assigneeHelp', 'Assigns this production step to a technician or lab administrator in this branch')
-                      }
-                    </span>
-                  </div>
-                )}
-
-                {/* Branch Selection (Tenant Admin only) */}
-                {isTenantAdmin && (
-                  <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)', marginBottom: '6px' }}>
-                      {t('labProcesses.modal.branch')} *
-                    </label>
-                    <SearchableSelect
-                      options={modalBranchOptions}
-                      value={formData.branchId}
-                      onChange={(val) => handleBranchChange(val)}
-                      placeholder={t('labProcesses.modal.branchPlaceholder')}
-                    />
-                    {formErrors.branchId && (
-                      <span style={{ fontSize: '12px', color: 'var(--badge-danger-text)', marginTop: '4px', display: 'block' }}>
-                        {formErrors.branchId}
-                      </span>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* Modal Actions */}
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'flex-end',
-                  gap: '12px',
-                  marginTop: '28px',
-                  paddingTop: '16px',
-                  borderTop: '1px solid var(--border-color)',
-                }}
-              >
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => {
-                    setShowCreateModal(false);
-                    setEditingProcess(null);
-                  }}
-                  disabled={submitting}
-                >
-                  {t('common.cancel')}
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={submitting}
-                  style={{ minWidth: '120px' }}
-                >
-                  {submitting
-                    ? t('labProcesses.modal.submitting')
-                    : editingProcess
-                    ? t('labProcesses.modal.submitEdit')
-                    : t('labProcesses.modal.submitCreate')}
-                </button>
-              </div>
-            </form>
+              {t('common.cancel')}
+            </button>
+            <button
+              type="submit"
+              form="lab-process-form"
+              className="ui-btn-primary min-w-[120px]"
+              disabled={submitting}
+            >
+              {submitting
+                ? t('labProcesses.modal.submitting')
+                : editingProcess
+                ? t('labProcesses.modal.submitEdit')
+                : t('labProcesses.modal.submitCreate')}
+            </button>
+          </>
+        }
+      >
+        <form
+          id="lab-process-form"
+          onSubmit={editingProcess ? handleEditSubmit : handleCreateSubmit}
+          className="space-y-4"
+        >
+          {/* Process Name */}
+          <div>
+            <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+              {t('labProcesses.modal.name')} *
+            </label>
+            <input
+              type="text"
+              className={`ui-input ${formErrors.name ? 'border-light-error' : ''}`}
+              value={formData.name}
+              onChange={(e) => {
+                setFormData({ ...formData, name: e.target.value });
+                if (formErrors.name) setFormErrors({ ...formErrors, name: '' });
+              }}
+              placeholder={t('labProcesses.modal.namePlaceholder')}
+            />
+            {formErrors.name && (
+              <span className="block font-body text-body-sm text-stage-rose-text mt-1">
+                {formErrors.name}
+              </span>
+            )}
           </div>
-        </div>
-      )}
+
+          {/* Process Type */}
+          <div>
+            <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+              {t('labProcesses.modal.type')} *
+            </label>
+            <SearchableSelect
+              options={processTypeModalOptions}
+              value={formData.type}
+              onChange={(val) => handleTypeChange(val as ProcessType)}
+            />
+          </div>
+
+          {/* Process Area */}
+          <div>
+            <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+              {t('labProcesses.modal.area')} *
+            </label>
+            <SearchableSelect
+              options={modalAreaOptions}
+              value={formData.processAreaId}
+              onChange={(val) => {
+                setFormData({ ...formData, processAreaId: val });
+                if (formErrors.processAreaId) setFormErrors({ ...formErrors, processAreaId: '' });
+              }}
+              placeholder={t('labProcesses.modal.areaPlaceholder')}
+            />
+            {formErrors.processAreaId && (
+              <span className="block font-body text-body-sm text-stage-rose-text mt-1">
+                {formErrors.processAreaId}
+              </span>
+            )}
+            <span className="block font-body text-body-sm text-light-on-surface-variant mt-1">
+              {t('labProcesses.modal.areaHelp')}
+            </span>
+          </div>
+
+          {/* Assignee or External Doctor Verification Banner */}
+          {formData.type === 'EXTERNAL_VERIFICATION' ? (
+            <AlertBanner
+              variant="emerald"
+              description={t('labProcesses.modal.externalVerificationHelp')}
+            />
+          ) : (
+            <div>
+              <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                {formData.type === 'INTERNAL_VERIFICATION'
+                  ? `${t('labProcesses.modal.assigneeAdmin', 'Default Assignee (Lab Admin)')} *`
+                  : `${t('labProcesses.modal.assigneeProduction', 'Default Assignee (Admin / Technician)')} *`}
+              </label>
+              <SearchableSelect
+                options={modalTechOptions}
+                value={formData.defaultTechnicianId}
+                onChange={(val) => {
+                  setFormData({ ...formData, defaultTechnicianId: val });
+                  if (formErrors.defaultTechnicianId) {
+                    setFormErrors({ ...formErrors, defaultTechnicianId: '' });
+                  }
+                }}
+                placeholder={
+                  formData.type === 'INTERNAL_VERIFICATION'
+                    ? t('labProcesses.modal.assigneeAdminPlaceholder', 'Select lab admin...')
+                    : t('labProcesses.modal.assigneePlaceholder', 'Select technician or admin...')
+                }
+              />
+              {formErrors.defaultTechnicianId && (
+                <span className="block font-body text-body-sm text-stage-rose-text mt-1">
+                  {formErrors.defaultTechnicianId}
+                </span>
+              )}
+              <span className="block font-body text-body-sm text-light-on-surface-variant mt-1">
+                {formData.type === 'INTERNAL_VERIFICATION'
+                  ? t(
+                      'labProcesses.modal.assigneeAdminHelp',
+                      'Internal verification must be verified by a Lab Administrator in this branch',
+                    )
+                  : t(
+                      'labProcesses.modal.assigneeHelp',
+                      'Assigns this production step to a technician or lab administrator in this branch',
+                    )}
+              </span>
+            </div>
+          )}
+
+          {/* Branch Selection (Tenant Admin only) */}
+          {isTenantAdmin && (
+            <div>
+              <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                {t('labProcesses.modal.branch')} *
+              </label>
+              <SearchableSelect
+                options={modalBranchOptions}
+                value={formData.branchId}
+                onChange={(val) => handleBranchChange(val)}
+                placeholder={t('labProcesses.modal.branchPlaceholder')}
+              />
+              {formErrors.branchId && (
+                <span className="block font-body text-body-sm text-stage-rose-text mt-1">
+                  {formErrors.branchId}
+                </span>
+              )}
+            </div>
+          )}
+        </form>
+      </ModalShell>
 
       {/* Delete Confirmation & Restriction Modal (Tenant Admin Only) */}
       <DeleteConfirmationModal
