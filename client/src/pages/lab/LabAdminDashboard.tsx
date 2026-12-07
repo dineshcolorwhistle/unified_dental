@@ -1,26 +1,6 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import {
-  Activity,
-  ShieldCheck,
-  Stethoscope,
-  Clock,
-  CheckCircle2,
-  Play,
-  Pause,
-  Lock,
-  Eye,
-  RefreshCw,
-  ArrowRight,
-  Inbox,
-  ClipboardList,
-  Wrench,
-  MessageCircle,
-  History,
-  Repeat,
-  AlertTriangle,
-} from 'lucide-react';
 import { useAuth } from '../../core/context/AuthContext';
 import { useToast } from '../../core/context/ToastContext';
 import { useNotifications } from '../../core/context/NotificationContext';
@@ -41,8 +21,18 @@ import {
   TechnicianActivityModal,
   InitiateRepetitionModal,
 } from '../../components/lab';
-import { Tooltip } from '../../components/common/Tooltip';
-import { Pagination } from '../../components/common/Pagination';
+import {
+  AppIcon,
+  BentoCard,
+  EmptyState,
+  IconWell,
+  KpiStatCard,
+  PageHeader,
+  SegmentedTabs,
+  StageBadge,
+  STAGE_STYLES,
+  type StageVariant,
+} from '../../components/ui';
 
 export const LabAdminDashboard: React.FC = () => {
   const { t } = useTranslation();
@@ -52,16 +42,12 @@ export const LabAdminDashboard: React.FC = () => {
   const { socket } = useNotifications();
 
   const [data, setData] = useState<LabAdminDashboardData | null>(null);
+  const [failedTotal, setFailedTotal] = useState<number>(0);
+  const [cancelledTotal, setCancelledTotal] = useState<number>(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [activeQueueTab, setActiveQueueTab] = useState<'production' | 'verification'>('production');
   const [actionLoadingProcessId, setActionLoadingProcessId] = useState<string | null>(null);
-
-  // Pagination for Technician Activity & Repetition Work Orders (Rule 11)
-  const [techPage, setTechPage] = useState(1);
-  const [techPageSize, setTechPageSize] = useState(10);
-  const [repPage, setRepPage] = useState(1);
-  const [repPageSize, setRepPageSize] = useState(10);
 
   // Modals state
   const [verifyModal, setVerifyModal] = useState<{
@@ -94,8 +80,24 @@ export const LabAdminDashboard: React.FC = () => {
       if (!silent) setLoading(true);
       else setRefreshing(true);
       try {
-        const result = await workOrderService.getLabAdminDashboard();
-        setData(result);
+        const [dashRes, failedRes, cancelledRes] = await Promise.allSettled([
+          workOrderService.getLabAdminDashboard(),
+          workOrderService.getAll({ status: 'FAILED', page: 1, limit: 1 }),
+          workOrderService.getAll({ status: 'CANCELLED', page: 1, limit: 1 }),
+        ]);
+
+        if (dashRes.status === 'fulfilled') {
+          setData(dashRes.value);
+        } else {
+          throw dashRes.reason;
+        }
+
+        if (failedRes.status === 'fulfilled') {
+          setFailedTotal(failedRes.value?.meta?.total ?? 0);
+        }
+        if (cancelledRes.status === 'fulfilled') {
+          setCancelledTotal(cancelledRes.value?.meta?.total ?? 0);
+        }
       } catch (err: any) {
         console.error('Failed to load admin dashboard:', err);
         if (!silent) {
@@ -110,7 +112,7 @@ export const LabAdminDashboard: React.FC = () => {
   );
 
   useEffect(() => {
-    fetchDashboard();
+    fetchDashboard(false);
     const interval = setInterval(() => fetchDashboard(true), 30_000);
     return () => clearInterval(interval);
   }, [fetchDashboard]);
@@ -136,27 +138,6 @@ export const LabAdminDashboard: React.FC = () => {
   const technicianActivity = data?.technicianActivity || [];
   const repetitionWorkOrders = data?.repetitionWorkOrders || [];
 
-  const techTotalPages = Math.max(1, Math.ceil(technicianActivity.length / techPageSize));
-  const repTotalPages = Math.max(1, Math.ceil(repetitionWorkOrders.length / repPageSize));
-
-  useEffect(() => {
-    if (techPage > techTotalPages) setTechPage(techTotalPages);
-  }, [techPage, techTotalPages]);
-
-  useEffect(() => {
-    if (repPage > repTotalPages) setRepPage(repTotalPages);
-  }, [repPage, repTotalPages]);
-
-  const paginatedTechRows = useMemo(() => {
-    const start = (techPage - 1) * techPageSize;
-    return technicianActivity.slice(start, start + techPageSize);
-  }, [technicianActivity, techPage, techPageSize]);
-
-  const paginatedRepOrders = useMemo(() => {
-    const start = (repPage - 1) * repPageSize;
-    return repetitionWorkOrders.slice(start, start + repPageSize);
-  }, [repetitionWorkOrders, repPage, repPageSize]);
-
   const handleStartVerification = async (workOrderId: string, processId: string) => {
     setActionLoadingProcessId(processId);
     try {
@@ -174,7 +155,7 @@ export const LabAdminDashboard: React.FC = () => {
     setActionLoadingProcessId(processId);
     try {
       await workOrderService.startProcess(workOrderId, processId);
-      toast.success(t('dashboard.labAdmin.processStarted', { defaultValue: 'Production process step started' }));
+      toast.success(t('dashboard.labAdmin.processStarted'));
       fetchDashboard(true);
     } catch (err: any) {
       toast.error(err?.response?.data?.message || t('dashboard.labAdmin.actionFailed'));
@@ -187,7 +168,7 @@ export const LabAdminDashboard: React.FC = () => {
     setActionLoadingProcessId(processId);
     try {
       await workOrderService.pauseProcess(workOrderId, processId);
-      toast.success(t('dashboard.labAdmin.processPaused', { defaultValue: 'Production process step paused' }));
+      toast.success(t('dashboard.labAdmin.processPaused'));
       fetchDashboard(true);
     } catch (err: any) {
       toast.error(err?.response?.data?.message || t('dashboard.labAdmin.actionFailed'));
@@ -200,7 +181,7 @@ export const LabAdminDashboard: React.FC = () => {
     setActionLoadingProcessId(processId);
     try {
       await workOrderService.resumeProcess(workOrderId, processId);
-      toast.success(t('dashboard.labAdmin.processResumed', { defaultValue: 'Production process step resumed' }));
+      toast.success(t('dashboard.labAdmin.processResumed'));
       fetchDashboard(true);
     } catch (err: any) {
       toast.error(err?.response?.data?.message || t('dashboard.labAdmin.actionFailed'));
@@ -213,7 +194,7 @@ export const LabAdminDashboard: React.FC = () => {
     setActionLoadingProcessId(processId);
     try {
       await workOrderService.completeProcess(workOrderId, processId);
-      toast.success(t('dashboard.labAdmin.processCompleted', { defaultValue: 'Production process step completed' }));
+      toast.success(t('dashboard.labAdmin.processCompleted'));
       fetchDashboard(true);
     } catch (err: any) {
       toast.error(err?.response?.data?.message || t('dashboard.labAdmin.actionFailed'));
@@ -261,25 +242,16 @@ export const LabAdminDashboard: React.FC = () => {
   const currentHour = new Date().getHours();
   const greetingText =
     currentHour < 12
-      ? t('dashboard.labAdmin.greetingMorning', { name: firstName, defaultValue: `Good morning, ${firstName}!` })
+      ? t('dashboard.labAdmin.greetingMorning', { name: firstName })
       : currentHour < 18
-        ? t('dashboard.labAdmin.greetingAfternoon', { name: firstName, defaultValue: `Good afternoon, ${firstName}!` })
-        : t('dashboard.labAdmin.greetingEvening', { name: firstName, defaultValue: `Good evening, ${firstName}!` });
+      ? t('dashboard.labAdmin.greetingAfternoon', { name: firstName })
+      : t('dashboard.labAdmin.greetingEvening', { name: firstName });
 
   if (loading && !data) {
     return (
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          height: '300px',
-          color: 'var(--text-muted)',
-          fontSize: '15px',
-        }}
-      >
-        <RefreshCw size={20} style={{ marginRight: '8px', animation: 'spin 1s linear infinite' }} />
-        {t('dashboard.labAdmin.loading')}
+      <div className="min-h-[320px] flex items-center justify-center gap-2.5 text-light-on-surface-variant font-body text-body-md">
+        <AppIcon name="progress_activity" size="xl" className="animate-spin text-light-primary" />
+        <span>{t('dashboard.labAdmin.loading')}</span>
       </div>
     );
   }
@@ -299,418 +271,193 @@ export const LabAdminDashboard: React.FC = () => {
   const displayedProductionTasks = myProductionTasks.slice(0, 3);
   const displayedVerificationAlerts = alerts.slice(0, 3);
 
-  const kpiCards = [
-    {
-      key: 'active',
-      label: t('dashboard.labAdmin.activeOrders'),
-      value: stats?.activeOrders ?? 0,
-      pillText: t('dashboard.labAdmin.inProduction', {
-        count: stats?.activeOrdersBreakdown?.inProduction ?? 0,
-        defaultValue: `${stats?.activeOrdersBreakdown?.inProduction ?? 0} in production`,
-      }),
-      pillBg: 'rgba(37, 99, 235, 0.1)',
-      pillColor: '#2563eb',
-      icon: <Activity size={17} />,
-      iconBg: 'rgba(37, 99, 235, 0.1)',
-      iconColor: '#2563eb',
-      footerLeft: t('dashboard.labAdmin.assignedCount', {
-        count: stats?.activeOrdersBreakdown?.assigned ?? 0,
-        defaultValue: `Assigned: ${stats?.activeOrdersBreakdown?.assigned ?? 0}`,
-      }),
-      footerRight: t('dashboard.labAdmin.createdCount', {
-        count: stats?.activeOrdersBreakdown?.created ?? 0,
-        defaultValue: `Created: ${stats?.activeOrdersBreakdown?.created ?? 0}`,
-      }),
-    },
-    {
-      key: 'verifications',
-      label: t('dashboard.labAdmin.pendingVerifications'),
-      value: stats?.pendingVerifications ?? 0,
-      pillText: t('dashboard.labAdmin.actionRequiredBadge', 'Action Req.'),
-      pillBg: 'rgba(239, 68, 68, 0.1)',
-      pillColor: '#e11d48',
-      icon: <ShieldCheck size={17} />,
-      iconBg: 'rgba(139, 92, 246, 0.1)',
-      iconColor: '#7c3aed',
-      footerLeft: t('dashboard.labAdmin.internalCount', {
-        count: stats?.pendingVerificationsBreakdown?.internal ?? 0,
-        defaultValue: `${stats?.pendingVerificationsBreakdown?.internal ?? 0} Internal`,
-      }),
-      footerRight: t('dashboard.labAdmin.externalCount', {
-        count: stats?.pendingVerificationsBreakdown?.external ?? 0,
-        defaultValue: `${stats?.pendingVerificationsBreakdown?.external ?? 0} External`,
-      }),
-    },
-    {
-      key: 'techSteps',
-      label: t('dashboard.labAdmin.pendingTechSteps'),
-      value: stats?.pendingTechSteps ?? 0,
-      pillText: t('dashboard.labAdmin.readyQueueBadge', 'Ready Queue'),
-      pillBg: 'rgba(245, 158, 11, 0.12)',
-      pillColor: '#d97706',
-      icon: <Clock size={17} />,
-      iconBg: 'rgba(245, 158, 11, 0.12)',
-      iconColor: '#d97706',
-      footerLeft: t('dashboard.labAdmin.assignedCount', {
-        count: stats?.pendingTechStepsBreakdown?.assigned ?? 0,
-        defaultValue: `Assigned: ${stats?.pendingTechStepsBreakdown?.assigned ?? 0}`,
-      }),
-      footerRight: t('dashboard.labAdmin.unassignedCount', {
-        count: stats?.pendingTechStepsBreakdown?.unassigned ?? 0,
-        defaultValue: `Unassigned: ${stats?.pendingTechStepsBreakdown?.unassigned ?? 0}`,
-      }),
-    },
-    {
-      key: 'completed',
-      label: t('dashboard.labAdmin.completedToday'),
-      value: stats?.completedToday ?? 0,
-      pillText: t('dashboard.labAdmin.allTimeCount', {
-        count: stats?.completedTodayBreakdown?.allTimeCompleted ?? 0,
-        defaultValue: `All-time: ${stats?.completedTodayBreakdown?.allTimeCompleted ?? 0}`,
-      }),
-      pillBg: 'rgba(16, 185, 129, 0.12)',
-      pillColor: '#059669',
-      icon: <CheckCircle2 size={17} />,
-      iconBg: 'rgba(16, 185, 129, 0.12)',
-      iconColor: '#059669',
-      footerLeft: t('dashboard.labAdmin.techStepsToday', {
-        count: stats?.completedTodayBreakdown?.techStepsCompletedToday ?? 0,
-        defaultValue: `${stats?.completedTodayBreakdown?.techStepsCompletedToday ?? 0} tech steps today`,
-      }),
-      footerRight: t('dashboard.labAdmin.completedLabel', 'Completed'),
-    },
-  ];
-
   const renderStatusPill = (status: string) => {
-    const isInProgress = status === 'IN_PROGRESS';
-    const isPaused = status === 'PAUSED';
-    const dotColor = isInProgress ? '#0284c7' : isPaused ? '#d97706' : '#94a3b8';
-    const bg = isInProgress
-      ? 'rgba(14, 165, 233, 0.12)'
-      : isPaused
-        ? 'rgba(245, 158, 11, 0.14)'
-        : 'rgba(148, 163, 184, 0.14)';
-    const color = isInProgress
-      ? '#0284c7'
-      : isPaused
-        ? '#b45309'
-        : 'var(--text-muted)';
-    const label = isInProgress
-      ? t('dashboard.labAdmin.statusInProgress', 'In Progress')
-      : isPaused
-        ? t('dashboard.labAdmin.statusPaused', 'Paused')
-        : t('dashboard.labAdmin.statusNotStarted', 'Not Started');
+    const variant: StageVariant =
+      status === 'IN_PROGRESS' ? 'blue' : status === 'PAUSED' ? 'amber' : 'slate';
+    const label =
+      status === 'IN_PROGRESS'
+        ? t('dashboard.labAdmin.statusInProgress')
+        : status === 'PAUSED'
+        ? t('dashboard.labAdmin.statusPaused')
+        : t('dashboard.labAdmin.statusNotStarted');
 
     return (
-      <span
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: '5px',
-          fontSize: '11.5px',
-          fontWeight: 700,
-          padding: '3px 9px',
-          borderRadius: '999px',
-          backgroundColor: bg,
-          color,
-          whiteSpace: 'nowrap',
-        }}
-      >
-        <span
-          style={{
-            width: '6px',
-            height: '6px',
-            borderRadius: '50%',
-            backgroundColor: dotColor,
-            flexShrink: 0,
-          }}
-        />
-        <span>{label}</span>
-      </span>
+      <StageBadge variant={variant} showDot bordered={false} size="sm" className="font-semibold">
+        {label}
+      </StageBadge>
     );
   };
 
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      {/* ─── 1. UNIFIED HEADER BANNER CARD ──────────────────────────────── */}
-      <div
-        className="lab-dashboard-header-card"
-        style={{
-          borderRadius: '16px',
-          padding: '22px 26px',
-          backgroundColor: 'var(--bg-card)',
-          border: '1px solid var(--border-color)',
-          boxShadow: 'var(--shadow-sm)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '16px',
-          flexWrap: 'wrap',
-        }}
-      >
-        <div style={{ minWidth: 0, flex: '1 1 280px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-            <h1
-              className="text-xl sm:text-2xl"
-              style={{
-                margin: 0,
-                fontWeight: 800,
-                color: 'var(--text-heading)',
-                letterSpacing: '-0.02em',
-                lineHeight: 1.25,
-              }}
-            >
-              {greetingText} 👋
-            </h1>
-            <span
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '4px 12px',
-                borderRadius: '999px',
-                backgroundColor: 'rgba(14, 165, 233, 0.12)',
-                color: '#0284c7',
-                fontSize: '12px',
-                fontWeight: 700,
-                border: '1px solid rgba(14, 165, 233, 0.2)',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              <span
-                style={{
-                  width: '6px',
-                  height: '6px',
-                  borderRadius: '50%',
-                  backgroundColor: '#0284c7',
-                }}
-              />
-              {data?.branch
-                ? t('dashboard.labAdmin.branchScoped', 'Branch Scoped')
-                : t('dashboard.labAdmin.organizationScoped', 'All Branches')}
-            </span>
-          </div>
-          <p
-            style={{
-              margin: '6px 0 0',
-              fontSize: '13.5px',
-              color: 'var(--text-muted)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              flexWrap: 'wrap',
-            }}
-          >
-            <span>{t('dashboard.labAdmin.branchManagementConsole', 'Branch Management Console')}</span>
-            <span>•</span>
-            <strong style={{ color: 'var(--text-heading)' }}>{branchLabel}</strong>
-            <span>•</span>
-            <span>{t('dashboard.labAdmin.realtimeMonitoring', 'Real-time Active Monitoring')}</span>
-          </p>
-        </div>
+  const stageSummaryItems: Array<{
+    key: string;
+    label: string;
+    count: number;
+    variant: StageVariant;
+  }> = [
+    {
+      key: 'CREATED',
+      label: t('enums.workOrderStatus.CREATED'),
+      count: stats?.activeOrdersBreakdown?.created ?? 0,
+      variant: 'blue',
+    },
+    {
+      key: 'ASSIGNED',
+      label: t('enums.workOrderStatus.ASSIGNED'),
+      count: stats?.activeOrdersBreakdown?.assigned ?? 0,
+      variant: 'blue',
+    },
+    {
+      key: 'IN_PROGRESS',
+      label: t('enums.workOrderStatus.IN_PROGRESS'),
+      count: stats?.activeOrdersBreakdown?.inProduction ?? 0,
+      variant: 'blue',
+    },
+    {
+      key: 'INTERNAL_VERIFICATION',
+      label: t('enums.workOrderStatus.INTERNAL_VERIFICATION'),
+      count: stats?.pendingVerificationsBreakdown?.internal ?? 0,
+      variant: 'amber',
+    },
+    {
+      key: 'EXTERNAL_VERIFICATION',
+      label: t('enums.workOrderStatus.EXTERNAL_VERIFICATION'),
+      count: stats?.pendingVerificationsBreakdown?.external ?? 0,
+      variant: 'violet',
+    },
+    {
+      key: 'COMPLETED',
+      label: t('enums.workOrderStatus.COMPLETED'),
+      count: stats?.completedTodayBreakdown?.allTimeCompleted ?? 0,
+      variant: 'emerald',
+    },
+    {
+      key: 'FAILED',
+      label: t('enums.workOrderStatus.FAILED'),
+      count: failedTotal,
+      variant: 'rose',
+    },
+    {
+      key: 'CANCELLED',
+      label: t('enums.workOrderStatus.CANCELLED'),
+      count: cancelledTotal,
+      variant: 'slate',
+    },
+  ];
 
-        <div
-          className="lab-dashboard-header-actions"
-          style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}
-        >
+  return (
+    <div className="flex flex-col gap-4 w-full pb-4">
+      {/* 1. Unified Command Header */}
+      <PageHeader
+        elevated
+        title={greetingText}
+        badge={{
+          label: data?.branch
+            ? t('dashboard.labAdmin.branchScoped')
+            : t('dashboard.labAdmin.organizationScoped'),
+          variant: 'blue',
+          showDot: true,
+        }}
+        subtitle={`${t('dashboard.labAdmin.branchManagementConsole')} • ${branchLabel} • ${t(
+          'dashboard.labAdmin.realtimeMonitoring',
+        )}`}
+        actions={
           <button
             type="button"
             onClick={() => navigate('/lab/work-orders')}
-            className="btn btn-primary"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '10px 18px',
-              minHeight: '42px',
-              borderRadius: '10px',
-              fontSize: '13.5px',
-              fontWeight: 700,
-              boxShadow: '0 4px 12px rgba(37, 99, 235, 0.22)',
-            }}
+            className="ui-btn-primary"
           >
-            <ClipboardList size={16} />
-            <span>{t('dashboard.labAdmin.workOrdersBtn', 'Work Orders')}</span>
+            <AppIcon name="assignment" size="md" />
+            <span>{t('dashboard.labAdmin.workOrdersBtn')}</span>
           </button>
+        }
+        onRefresh={() => fetchDashboard(true)}
+        refreshing={refreshing}
+      />
 
-          <Tooltip content={t('common.refresh', 'Refresh')}>
-            <button
-              type="button"
-              onClick={() => fetchDashboard(true)}
-              disabled={refreshing}
-              className="lab-dashboard-refresh-btn"
-              aria-label={t('common.refresh', 'Refresh')}
-              style={{
-                width: '42px',
-                height: '42px',
-                borderRadius: '10px',
-                border: '1px solid var(--border-color)',
-                backgroundColor: 'var(--bg-surface)',
-                color: 'var(--text-heading)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: refreshing ? 'wait' : 'pointer',
-              }}
-            >
-              <RefreshCw
-                size={16}
-                style={{ animation: refreshing ? 'spin 0.9s linear infinite' : undefined }}
-              />
-            </button>
-          </Tooltip>
-        </div>
-      </div>
-
-      {/* ─── 2. 4-COLUMN KPI SUMMARY CARDS ──────────────────────────────── */}
-      <div className="grid-kpi-4" style={{ marginBottom: 0 }}>
-        {kpiCards.map((card) => (
-          <div
-            key={card.key}
-            style={{
-              borderRadius: '14px',
-              padding: '18px 20px',
-              backgroundColor: 'var(--bg-card)',
-              border: '1px solid var(--border-color)',
-              boxShadow: 'var(--shadow-sm)',
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'space-between',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-              <span
-                style={{
-                  fontSize: '11.5px',
-                  fontWeight: 800,
-                  color: 'var(--text-muted)',
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.04em',
-                }}
-              >
-                {card.label}
-              </span>
-              <div
-                style={{
-                  width: '32px',
-                  height: '32px',
-                  borderRadius: '9px',
-                  backgroundColor: card.iconBg,
-                  color: card.iconColor,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                {card.icon}
-              </div>
-            </div>
-
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'baseline',
-                gap: '10px',
-                flexWrap: 'wrap',
-                marginTop: '10px',
-              }}
-            >
-              <span
-                style={{
-                  fontSize: '30px',
-                  fontWeight: 800,
-                  color: 'var(--text-heading)',
-                  lineHeight: 1.1,
-                }}
-              >
-                {card.value}
-              </span>
-              <span
-                style={{
-                  fontSize: '11.5px',
-                  fontWeight: 700,
-                  padding: '3px 9px',
-                  borderRadius: '999px',
-                  backgroundColor: card.pillBg,
-                  color: card.pillColor,
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {card.pillText}
-              </span>
-            </div>
-
-            <div
-              style={{
-                marginTop: '14px',
-                paddingTop: '10px',
-                borderTop: '1px solid var(--border-subtle)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '8px',
-                fontSize: '12px',
-              }}
-            >
-              <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>{card.footerLeft}</span>
-              <span style={{ color: 'var(--text-heading)', fontWeight: 700 }}>{card.footerRight}</span>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* ─── 3. PRIORITY TASKS & ALERTS (LATEST 3 CARDS PER TAB) ────────── */}
-      <div
-        style={{
-          borderRadius: '16px',
-          padding: '20px 22px',
-          backgroundColor: 'var(--bg-card)',
-          border: '1px solid var(--border-color)',
-          boxShadow: 'var(--shadow-sm)',
-        }}
-      >
-        {/* Card Header */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '12px',
-            flexWrap: 'wrap',
-            marginBottom: '16px',
+      {/* 2. 4-Column KPI Row */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
+        <KpiStatCard
+          label={t('dashboard.labAdmin.activeOrders')}
+          value={stats?.activeOrders ?? 0}
+          icon="monitoring"
+          variant="blue"
+          pill={{
+            label: t('dashboard.labAdmin.inProduction', {
+              count: stats?.activeOrdersBreakdown?.inProduction ?? 0,
+            }),
+            variant: 'blue',
           }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <div
-              style={{
-                width: '40px',
-                height: '40px',
-                borderRadius: '11px',
-                backgroundColor: 'rgba(139, 92, 246, 0.1)',
-                color: '#7c3aed',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-              }}
-            >
-              <Wrench size={19} />
-            </div>
-            <div>
-              <h2
-                style={{
-                  margin: 0,
-                  fontSize: '17px',
-                  fontWeight: 800,
-                  color: 'var(--text-heading)',
-                  lineHeight: 1.25,
-                }}
-              >
-                {t('dashboard.labAdmin.priorityTasksTitle', 'Priority Tasks & Alerts')}
+          footerLeft={t('dashboard.labAdmin.assignedCount', {
+            count: stats?.activeOrdersBreakdown?.assigned ?? 0,
+          })}
+          footerRight={t('dashboard.labAdmin.createdCount', {
+            count: stats?.activeOrdersBreakdown?.created ?? 0,
+          })}
+        />
+
+        <KpiStatCard
+          label={t('dashboard.labAdmin.pendingVerifications')}
+          value={stats?.pendingVerifications ?? 0}
+          icon="verified_user"
+          variant="violet"
+          pill={{
+            label: t('dashboard.labAdmin.actionRequiredBadge'),
+            variant: 'rose',
+          }}
+          footerLeft={t('dashboard.labAdmin.internalCount', {
+            count: stats?.pendingVerificationsBreakdown?.internal ?? 0,
+          })}
+          footerRight={t('dashboard.labAdmin.externalCount', {
+            count: stats?.pendingVerificationsBreakdown?.external ?? 0,
+          })}
+        />
+
+        <KpiStatCard
+          label={t('dashboard.labAdmin.pendingTechSteps')}
+          value={stats?.pendingTechSteps ?? 0}
+          icon="schedule"
+          variant="amber"
+          pill={{
+            label: t('dashboard.labAdmin.readyQueueBadge'),
+            variant: 'amber',
+          }}
+          footerLeft={t('dashboard.labAdmin.assignedCount', {
+            count: stats?.pendingTechStepsBreakdown?.assigned ?? 0,
+          })}
+          footerRight={t('dashboard.labAdmin.unassignedCount', {
+            count: stats?.pendingTechStepsBreakdown?.unassigned ?? 0,
+          })}
+        />
+
+        <KpiStatCard
+          label={t('dashboard.labAdmin.completedToday')}
+          value={stats?.completedToday ?? 0}
+          icon="fact_check"
+          variant="emerald"
+          pill={{
+            label: t('dashboard.labAdmin.allTimeCount', {
+              count: stats?.completedTodayBreakdown?.allTimeCompleted ?? 0,
+            }),
+            variant: 'emerald',
+          }}
+          footerLeft={t('dashboard.labAdmin.techStepsToday', {
+            count: stats?.completedTodayBreakdown?.techStepsCompletedToday ?? 0,
+          })}
+          footerRight={t('dashboard.labAdmin.completedLabel')}
+        />
+      </section>
+
+      {/* 3. Priority Tasks & Alerts */}
+      <BentoCard padding="md" className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <IconWell icon="build" variant="violet" size="md" />
+            <div className="min-w-0">
+              <h2 className="font-headline text-headline-md text-light-on-surface leading-tight">
+                {t('dashboard.labAdmin.priorityTasksTitle')}
               </h2>
-              <p style={{ margin: '2px 0 0', fontSize: '12.5px', color: 'var(--text-muted)' }}>
-                {t('dashboard.labAdmin.priorityTasksSubtitle', 'Technician pipeline & verification queues')}
+              <p className="font-body text-body-sm text-light-on-surface-variant mt-0.5">
+                {t('dashboard.labAdmin.priorityTasksSubtitle')}
               </p>
             </div>
           </div>
@@ -718,1080 +465,469 @@ export const LabAdminDashboard: React.FC = () => {
           <button
             type="button"
             onClick={() => navigate(`/lab/tasks?tab=${activeQueueTab}`)}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '8px 14px',
-              minHeight: '38px',
-              borderRadius: '10px',
-              border: '1px solid var(--border-color)',
-              backgroundColor: 'var(--bg-surface)',
-              color: '#2563eb',
-              fontSize: '12.5px',
-              fontWeight: 700,
-              cursor: 'pointer',
-              whiteSpace: 'nowrap',
-            }}
+            className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-2 rounded-md border border-stage-blue-border bg-stage-blue-bg text-stage-blue-text font-label text-label-md font-semibold hover:opacity-90 transition-opacity self-start sm:self-auto shrink-0"
           >
-            <span>{t('dashboard.labAdmin.viewAllTasks', 'View All Tasks')}</span>
-            <ArrowRight size={14} />
+            <span>{t('dashboard.labAdmin.viewAllTasks')}</span>
+            <AppIcon name="arrow_forward" size="sm" />
           </button>
         </div>
 
-        {/* Segmented Tabs */}
-        <div
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '4px',
-            borderRadius: '12px',
-            backgroundColor: 'var(--bg-surface)',
-            border: '1px solid var(--border-subtle)',
-            marginBottom: '18px',
-            maxWidth: '100%',
-            overflowX: 'auto',
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => setActiveQueueTab('production')}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '8px 14px',
-              minHeight: '38px',
-              borderRadius: '9px',
-              border:
-                activeQueueTab === 'production'
-                  ? '1px solid var(--border-color)'
-                  : '1px solid transparent',
-              backgroundColor:
-                activeQueueTab === 'production' ? 'var(--bg-card)' : 'transparent',
-              color:
-                activeQueueTab === 'production' ? '#2563eb' : 'var(--text-muted)',
-              boxShadow: activeQueueTab === 'production' ? 'var(--shadow-sm)' : 'none',
-              fontSize: '13px',
-              fontWeight: 700,
-              cursor: 'pointer',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            <ClipboardList size={15} />
-            <span>{t('dashboard.labAdmin.productionTasksTab', 'Production Tasks')}</span>
-            <span
-              style={{
-                padding: '1px 7px',
-                borderRadius: '6px',
-                fontSize: '11.5px',
-                fontWeight: 800,
-                backgroundColor:
-                  activeQueueTab === 'production'
-                    ? 'rgba(37, 99, 235, 0.12)'
-                    : 'rgba(148, 163, 184, 0.18)',
-                color:
-                  activeQueueTab === 'production' ? '#2563eb' : 'var(--text-muted)',
-              }}
-            >
-              {myProductionTasks.length}
-            </span>
-          </button>
+        <SegmentedTabs<'production' | 'verification'>
+          ariaLabel={t('dashboard.labAdmin.priorityTasksTitle')}
+          value={activeQueueTab}
+          onChange={(tab) => setActiveQueueTab(tab)}
+          items={[
+            {
+              key: 'production',
+              label: t('dashboard.labAdmin.productionTasksTab'),
+              icon: 'assignment',
+              count: myProductionTasks.length,
+              countVariant: 'blue',
+            },
+            {
+              key: 'verification',
+              label: t('dashboard.labAdmin.verificationTasksTab'),
+              icon: 'verified_user',
+              count: alerts.length,
+              countVariant: 'violet',
+            },
+          ]}
+        />
 
-          <button
-            type="button"
-            onClick={() => setActiveQueueTab('verification')}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '8px 14px',
-              minHeight: '38px',
-              borderRadius: '9px',
-              border:
-                activeQueueTab === 'verification'
-                  ? '1px solid var(--border-color)'
-                  : '1px solid transparent',
-              backgroundColor:
-                activeQueueTab === 'verification' ? 'var(--bg-card)' : 'transparent',
-              color:
-                activeQueueTab === 'verification' ? '#7c3aed' : 'var(--text-muted)',
-              boxShadow: activeQueueTab === 'verification' ? 'var(--shadow-sm)' : 'none',
-              fontSize: '13px',
-              fontWeight: 700,
-              cursor: 'pointer',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            <ShieldCheck size={15} />
-            <span>{t('dashboard.labAdmin.verificationAlertsTab', 'Verification Alerts')}</span>
-            <span
-              style={{
-                padding: '1px 7px',
-                borderRadius: '6px',
-                fontSize: '11.5px',
-                fontWeight: 800,
-                backgroundColor:
-                  activeQueueTab === 'verification'
-                    ? 'rgba(139, 92, 246, 0.12)'
-                    : 'rgba(148, 163, 184, 0.18)',
-                color:
-                  activeQueueTab === 'verification' ? '#7c3aed' : 'var(--text-muted)',
-              }}
-            >
-              {alerts.length}
-            </span>
-          </button>
-        </div>
+        {/* Tab 1: Production Tasks (Max 3) */}
+        {activeQueueTab === 'production' &&
+          (displayedProductionTasks.length === 0 ? (
+            <EmptyState
+              icon="inbox"
+              title={t('dashboard.labAdmin.noProductionTasks')}
+              description={t('dashboard.labAdmin.noProductionTasksDesc')}
+            />
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {displayedProductionTasks.map((task: LabAdminProductionTaskItem) => {
+                const isBusy = actionLoadingProcessId === task.processId;
 
-        {/* ─── TAB CONTENT: PRODUCTION TASKS (MAX 3 CARDS) ─── */}
-        {activeQueueTab === 'production' && (
-          <>
-            {displayedProductionTasks.length === 0 ? (
-              <div
-                style={{
-                  padding: '32px 16px',
-                  textAlign: 'center',
-                  borderRadius: '12px',
-                  border: '1px dashed var(--border-color)',
-                  backgroundColor: 'var(--bg-surface)',
-                }}
-              >
-                <Inbox size={30} style={{ color: 'var(--text-muted)', marginBottom: '8px' }} />
-                <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                  {t('dashboard.labAdmin.noProductionTasks')}
-                </div>
-                <div style={{ fontSize: '12.5px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                  {t('dashboard.labAdmin.noProductionTasksDesc')}
-                </div>
-              </div>
-            ) : (
-              <div className="lab-priority-cards-grid">
-                {displayedProductionTasks.map((task: LabAdminProductionTaskItem) => {
-                  const isBusy = actionLoadingProcessId === task.processId;
-                  return (
-                    <div
-                      key={task.processId}
-                      style={{
-                        borderRadius: '14px',
-                        padding: '16px 18px',
-                        backgroundColor: 'var(--bg-card)',
-                        border: '1px solid var(--border-color)',
-                        boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                      }}
-                    >
-                      {/* Top badges */}
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: '8px',
-                          flexWrap: 'wrap',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                          <span
-                            style={{
-                              fontSize: '12px',
-                              fontWeight: 800,
-                              color: '#2563eb',
-                              backgroundColor: 'rgba(37, 99, 235, 0.08)',
-                              padding: '3px 9px',
-                              borderRadius: '6px',
-                              letterSpacing: '0.02em',
-                            }}
-                          >
-                            {task.folioNumber}
-                          </span>
-                          {renderStatusPill(task.status)}
-                        </div>
-
-                        {(task.repetitionActive || task.reworkActive) && (
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              fontSize: '10.5px',
-                              fontWeight: 800,
-                              padding: '2px 7px',
-                              borderRadius: '999px',
-                              backgroundColor: task.repetitionActive
-                                ? 'rgba(139, 92, 246, 0.12)'
-                                : 'rgba(239, 68, 68, 0.12)',
-                              color: task.repetitionActive ? '#7c3aed' : '#e11d48',
-                            }}
-                          >
-                            {task.repetitionActive ? <Repeat size={10} /> : <AlertTriangle size={10} />}
-                            <span>
-                              {task.repetitionActive
-                                ? t('repetition.activeBadge', 'Repetition Active')
-                                : t('rework.activeBadge', 'Rework Active')}
-                            </span>
-                          </span>
-                        )}
+                return (
+                  <article
+                    key={task.processId}
+                    className="rounded-lg border border-hairline-border bg-light-surface p-4 flex flex-col gap-3 shadow-bento"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <StageBadge variant="blue" mono bordered={false} size="sm" className="font-semibold">
+                          {task.folioNumber}
+                        </StageBadge>
+                        {renderStatusPill(task.status)}
                       </div>
 
-                      {/* Patient */}
-                      <div
-                        style={{
-                          marginTop: '10px',
-                          fontSize: '15.5px',
-                          fontWeight: 800,
-                          color: 'var(--text-heading)',
-                          lineHeight: 1.3,
-                        }}
-                      >
+                      {(task.repetitionActive || task.reworkActive) && (
+                        <StageBadge
+                          variant={task.repetitionActive ? 'violet' : 'rose'}
+                          bordered={false}
+                          size="sm"
+                          className="font-semibold"
+                        >
+                          {task.repetitionActive
+                            ? t('repetition.activeBadge')
+                            : t('rework.activeBadge')}
+                        </StageBadge>
+                      )}
+                    </div>
+
+                    <div className="min-w-0">
+                      <h3 className="font-headline text-title-md text-light-on-surface truncate">
                         {task.patient || '—'}
-                      </div>
-
-                      {/* Doctor */}
-                      <div
-                        style={{
-                          marginTop: '4px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '5px',
-                          fontSize: '12.5px',
-                          color: 'var(--text-muted)',
-                        }}
-                      >
-                        <Stethoscope size={13} style={{ flexShrink: 0 }} />
+                      </h3>
+                      <p className="font-body text-body-sm text-light-on-surface-variant flex items-center gap-1.5 mt-0.5 truncate">
+                        <AppIcon name="stethoscope" size="xs" />
                         <span>
                           {t('dashboard.labAdmin.doctor')}:{' '}
-                          <strong style={{ color: 'var(--text-main)', fontWeight: 600 }}>
+                          <strong className="text-light-on-surface font-medium">
                             {task.doctorName || '—'}
                           </strong>
                         </span>
+                      </p>
+                    </div>
+
+                    <div className="rounded-md bg-slate-well border border-hairline-border px-3 py-2.5">
+                      <div className="font-label text-[10px] font-semibold uppercase tracking-wider text-stage-blue-text">
+                        {t('dashboard.labAdmin.assignedProcessLabel')}:
                       </div>
-
-                      {/* Assigned Process Box */}
-                      <div
-                        style={{
-                          marginTop: '12px',
-                          padding: '10px 12px',
-                          borderRadius: '10px',
-                          backgroundColor: 'var(--bg-surface)',
-                          border: '1px solid var(--border-subtle)',
-                        }}
-                      >
-                        <div
-                          style={{
-                            fontSize: '10.5px',
-                            fontWeight: 800,
-                            color: '#2563eb',
-                            textTransform: 'uppercase',
-                            letterSpacing: '0.04em',
-                          }}
-                        >
-                          {t('dashboard.labAdmin.assignedProcessLabel', 'Assigned Process')}:
-                        </div>
-                        <div
-                          style={{
-                            marginTop: '4px',
-                            fontSize: '12.5px',
-                            fontWeight: 600,
-                            color: 'var(--text-heading)',
-                            lineHeight: 1.4,
-                          }}
-                        >
-                          {task.processName} (#{task.sequence})
-                        </div>
-                      </div>
-
-                      {/* Action Footer */}
-                      <div
-                        className="lab-priority-card-actions"
-                        style={{
-                          marginTop: 'auto',
-                          paddingTop: '14px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: '8px',
-                          flexWrap: 'wrap',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                          <button
-                            type="button"
-                            onClick={() => setDetailModal({ workOrderId: task.workOrderId })}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '5px',
-                              padding: '7px 10px',
-                              minHeight: '36px',
-                              borderRadius: '8px',
-                              border: '1px solid var(--border-color)',
-                              backgroundColor: 'var(--bg-surface)',
-                              color: 'var(--text-heading)',
-                              fontSize: '12px',
-                              fontWeight: 700,
-                              cursor: 'pointer',
-                            }}
-                          >
-                            <Eye size={13} />
-                            <span>{t('dashboard.labAdmin.viewWO', 'View WO')}</span>
-                          </button>
-
-                          {task.doctorPhone && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleOpenWhatsapp({
-                                  folioNumber: task.folioNumber,
-                                  patient: task.patient,
-                                  doctorName: task.doctorName,
-                                  doctorPhone: task.doctorPhone,
-                                  boxNumber: task.boxNumber,
-                                  processName: task.processName,
-                                  qrToken: task.qrToken,
-                                })
-                              }
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '5px',
-                                padding: '7px 10px',
-                                minHeight: '36px',
-                                borderRadius: '8px',
-                                border: '1px solid rgba(16, 185, 129, 0.28)',
-                                backgroundColor: 'rgba(16, 185, 129, 0.12)',
-                                color: '#059669',
-                                fontSize: '12px',
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <MessageCircle size={13} />
-                              <span>{t('dashboard.labAdmin.whatsappBtn', 'WhatsApp')}</span>
-                            </button>
-                          )}
-                        </div>
-
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                          {task.status === 'NOT_STARTED' && (
-                            <button
-                              type="button"
-                              disabled={!task.isReadyToStart || isBusy}
-                              onClick={() => handleStartProductionProcess(task.workOrderId, task.processId)}
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '6px',
-                                padding: '7px 13px',
-                                minHeight: '36px',
-                                borderRadius: '8px',
-                                border: 'none',
-                                backgroundColor: task.isReadyToStart ? '#2563eb' : 'rgba(148, 163, 184, 0.25)',
-                                color: task.isReadyToStart ? '#ffffff' : 'var(--text-muted)',
-                                fontSize: '12.5px',
-                                fontWeight: 700,
-                                cursor: task.isReadyToStart && !isBusy ? 'pointer' : 'not-allowed',
-                                opacity: isBusy ? 0.7 : 1,
-                              }}
-                            >
-                              {task.isReadyToStart ? <Play size={13} /> : <Lock size={13} />}
-                              <span>
-                                {task.isReadyToStart
-                                  ? t('dashboard.labAdmin.startProcess', 'Start Process')
-                                  : t('dashboard.labAdmin.waitingPriorStep', 'Waiting Prior Step')}
-                              </span>
-                            </button>
-                          )}
-
-                          {task.status === 'IN_PROGRESS' && (
-                            <>
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => handlePauseProcess(task.workOrderId, task.processId)}
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '5px',
-                                  padding: '7px 11px',
-                                  minHeight: '36px',
-                                  borderRadius: '8px',
-                                  border: '1px solid rgba(245, 158, 11, 0.3)',
-                                  backgroundColor: 'rgba(245, 158, 11, 0.14)',
-                                  color: '#b45309',
-                                  fontSize: '12px',
-                                  fontWeight: 700,
-                                  cursor: isBusy ? 'wait' : 'pointer',
-                                  opacity: isBusy ? 0.7 : 1,
-                                }}
-                              >
-                                <Pause size={13} />
-                                <span>{t('dashboard.labAdmin.pauseProcessBtn', 'Pause Process')}</span>
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => handleCompleteProductionProcess(task.workOrderId, task.processId)}
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '5px',
-                                  padding: '7px 12px',
-                                  minHeight: '36px',
-                                  borderRadius: '8px',
-                                  border: 'none',
-                                  backgroundColor: '#059669',
-                                  color: '#ffffff',
-                                  fontSize: '12px',
-                                  fontWeight: 700,
-                                  cursor: isBusy ? 'wait' : 'pointer',
-                                  opacity: isBusy ? 0.7 : 1,
-                                }}
-                              >
-                                <CheckCircle2 size={13} />
-                                <span>{t('dashboard.labAdmin.endProcessBtn', 'End Process')}</span>
-                              </button>
-                            </>
-                          )}
-
-                          {task.status === 'PAUSED' && (
-                            <>
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => handleResumeProcess(task.workOrderId, task.processId)}
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '5px',
-                                  padding: '7px 11px',
-                                  minHeight: '36px',
-                                  borderRadius: '8px',
-                                  border: 'none',
-                                  backgroundColor: '#2563eb',
-                                  color: '#ffffff',
-                                  fontSize: '12px',
-                                  fontWeight: 700,
-                                  cursor: isBusy ? 'wait' : 'pointer',
-                                  opacity: isBusy ? 0.7 : 1,
-                                }}
-                              >
-                                <Play size={13} />
-                                <span>{t('dashboard.labAdmin.resumeProcessBtn', 'Resume Process')}</span>
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => handleCompleteProductionProcess(task.workOrderId, task.processId)}
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '5px',
-                                  padding: '7px 12px',
-                                  minHeight: '36px',
-                                  borderRadius: '8px',
-                                  border: 'none',
-                                  backgroundColor: '#059669',
-                                  color: '#ffffff',
-                                  fontSize: '12px',
-                                  fontWeight: 700,
-                                  cursor: isBusy ? 'wait' : 'pointer',
-                                  opacity: isBusy ? 0.7 : 1,
-                                }}
-                              >
-                                <CheckCircle2 size={13} />
-                                <span>{t('dashboard.labAdmin.endProcessBtn', 'End Process')}</span>
-                              </button>
-                            </>
-                          )}
-                        </div>
+                      <div className="font-label text-label-md font-semibold text-light-on-surface mt-0.5 leading-snug">
+                        {task.processName} (#{task.sequence})
                       </div>
                     </div>
-                  );
-                })}
-              </div>
-            )}
-          </>
-        )}
 
-        {/* ─── TAB CONTENT: VERIFICATION ALERTS (MAX 3 CARDS) ─── */}
-        {activeQueueTab === 'verification' && (
-          <>
-            {displayedVerificationAlerts.length === 0 ? (
-              <div
-                style={{
-                  padding: '32px 16px',
-                  textAlign: 'center',
-                  borderRadius: '12px',
-                  border: '1px dashed var(--border-color)',
-                  backgroundColor: 'var(--bg-surface)',
-                }}
-              >
-                <ShieldCheck size={30} style={{ color: 'var(--text-muted)', marginBottom: '8px' }} />
-                <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                  {t('dashboard.labAdmin.noVerificationAlerts')}
-                </div>
-                <div style={{ fontSize: '12.5px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                  {t('dashboard.labAdmin.noVerificationAlertsDesc')}
-                </div>
-              </div>
-            ) : (
-              <div className="lab-priority-cards-grid">
-                {displayedVerificationAlerts.map((alertItem: LabAdminVerificationAlertItem) => {
-                  const isBusy = actionLoadingProcessId === alertItem.processId;
-                  const isExternal = alertItem.processType === 'EXTERNAL_VERIFICATION';
-                  const isAutoStartedLocalExternal =
-                    isExternal && alertItem.doctorType === 'LOCAL' && isDefaultAdmin;
+                    <div className="mt-auto pt-1 flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => setDetailModal({ workOrderId: task.workOrderId })}
+                          className="ui-btn-secondary !min-h-[36px] !px-2.5 !py-1.5 text-label-md"
+                        >
+                          <AppIcon name="visibility" size="sm" />
+                          <span>{t('dashboard.labAdmin.viewWO')}</span>
+                        </button>
 
-                  return (
-                    <div
-                      key={alertItem.processId}
-                      style={{
-                        borderRadius: '14px',
-                        padding: '16px 18px',
-                        backgroundColor: 'var(--bg-card)',
-                        border: '1px solid var(--border-color)',
-                        boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                      }}
-                    >
-                      {/* Top badges */}
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: '8px',
-                          flexWrap: 'wrap',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                          <span
-                            style={{
-                              fontSize: '12px',
-                              fontWeight: 800,
-                              color: '#2563eb',
-                              backgroundColor: 'rgba(37, 99, 235, 0.08)',
-                              padding: '3px 9px',
-                              borderRadius: '6px',
-                            }}
+                        {task.doctorPhone && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleOpenWhatsapp({
+                                folioNumber: task.folioNumber,
+                                patient: task.patient,
+                                doctorName: task.doctorName,
+                                doctorPhone: task.doctorPhone,
+                                boxNumber: task.boxNumber,
+                                processName: task.processName,
+                                qrToken: task.qrToken,
+                              })
+                            }
+                            className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 rounded-md border border-stage-emerald-border bg-stage-emerald-bg text-stage-emerald-text font-label text-label-md font-semibold hover:opacity-90"
                           >
-                            {alertItem.folioNumber}
-                          </span>
-                          {renderStatusPill(alertItem.status)}
-                        </div>
-
-                        <span
-                          style={{
-                            fontSize: '11px',
-                            fontWeight: 700,
-                            padding: '2px 8px',
-                            borderRadius: '999px',
-                            backgroundColor: isExternal
-                              ? 'rgba(245, 158, 11, 0.14)'
-                              : 'rgba(139, 92, 246, 0.12)',
-                            color: isExternal ? '#d97706' : '#7c3aed',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          {isExternal
-                            ? t('dashboard.labAdmin.externalVerification')
-                            : t('dashboard.labAdmin.internalVerification')}
-                        </span>
-                      </div>
-
-                      {/* Patient */}
-                      <div
-                        style={{
-                          marginTop: '10px',
-                          fontSize: '15.5px',
-                          fontWeight: 800,
-                          color: 'var(--text-heading)',
-                          lineHeight: 1.3,
-                        }}
-                      >
-                        {alertItem.patient || '—'}
-                      </div>
-
-                      {/* Doctor */}
-                      <div
-                        style={{
-                          marginTop: '4px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '5px',
-                          fontSize: '12.5px',
-                          color: 'var(--text-muted)',
-                        }}
-                      >
-                        <Stethoscope size={13} style={{ flexShrink: 0 }} />
-                        <span>
-                          {t('dashboard.labAdmin.doctor')}:{' '}
-                          <strong style={{ color: 'var(--text-main)', fontWeight: 600 }}>
-                            {alertItem.doctorName || '—'}
-                          </strong>
-                        </span>
-                      </div>
-
-                      {/* Verification Stage Box */}
-                      <div
-                        style={{
-                          marginTop: '12px',
-                          padding: '10px 12px',
-                          borderRadius: '10px',
-                          backgroundColor: 'var(--bg-surface)',
-                          border: '1px solid var(--border-subtle)',
-                        }}
-                      >
-                        <div
-                          style={{
-                            fontSize: '10.5px',
-                            fontWeight: 800,
-                            color: '#7c3aed',
-                            textTransform: 'uppercase',
-                            letterSpacing: '0.04em',
-                          }}
-                        >
-                          {t('dashboard.labAdmin.verificationStageLabel', 'Verification Stage')}:
-                        </div>
-                        <div
-                          style={{
-                            marginTop: '4px',
-                            fontSize: '12.5px',
-                            fontWeight: 600,
-                            color: 'var(--text-heading)',
-                            lineHeight: 1.4,
-                          }}
-                        >
-                          {alertItem.processName}
-                          {alertItem.sequence ? ` (#${alertItem.sequence})` : ''}
-                          {alertItem.boxNumber ? ` • #${alertItem.boxNumber}` : ''}
-                        </div>
-                        {isAutoStartedLocalExternal && (
-                          <div style={{ marginTop: '4px', fontSize: '11px', color: '#059669', fontWeight: 600 }}>
-                            {t('dashboard.labAdmin.autoStartedNotice')}
-                          </div>
+                            <AppIcon name="chat" size="sm" />
+                            <span>{t('dashboard.labAdmin.whatsappBtn')}</span>
+                          </button>
                         )}
                       </div>
 
-                      {/* Action Footer */}
-                      <div
-                        className="lab-priority-card-actions"
-                        style={{
-                          marginTop: 'auto',
-                          paddingTop: '14px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: '8px',
-                          flexWrap: 'wrap',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {task.status === 'NOT_STARTED' && (
                           <button
                             type="button"
-                            onClick={() => setDetailModal({ workOrderId: alertItem.workOrderId })}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '5px',
-                              padding: '7px 10px',
-                              minHeight: '36px',
-                              borderRadius: '8px',
-                              border: '1px solid var(--border-color)',
-                              backgroundColor: 'var(--bg-surface)',
-                              color: 'var(--text-heading)',
-                              fontSize: '12px',
-                              fontWeight: 700,
-                              cursor: 'pointer',
-                            }}
+                            disabled={!task.isReadyToStart || isBusy}
+                            onClick={() =>
+                              handleStartProductionProcess(task.workOrderId, task.processId)
+                            }
+                            className={`inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-md font-label text-label-md font-semibold transition-all ${
+                              task.isReadyToStart
+                                ? 'bg-light-primary text-light-on-primary shadow-bento hover:opacity-95'
+                                : 'bg-slate-well border border-hairline-border text-light-on-surface-variant cursor-not-allowed opacity-70'
+                            }`}
                           >
-                            <Eye size={13} />
-                            <span>{t('dashboard.labAdmin.viewWO', 'View WO')}</span>
+                            <AppIcon name={task.isReadyToStart ? 'play_arrow' : 'lock'} size="sm" />
+                            <span>
+                              {task.isReadyToStart
+                                ? t('dashboard.labAdmin.startProcess')
+                                : t('dashboard.labAdmin.waitingPriorStep')}
+                            </span>
                           </button>
+                        )}
 
-                          {alertItem.doctorPhone && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleOpenWhatsapp({
-                                  folioNumber: alertItem.folioNumber,
-                                  patient: alertItem.patient,
-                                  doctorName: alertItem.doctorName,
-                                  doctorPhone: alertItem.doctorPhone,
-                                  boxNumber: alertItem.boxNumber,
-                                  processName: alertItem.processName,
-                                  qrToken: alertItem.qrToken,
-                                })
-                              }
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '5px',
-                                padding: '7px 10px',
-                                minHeight: '36px',
-                                borderRadius: '8px',
-                                border: '1px solid rgba(16, 185, 129, 0.28)',
-                                backgroundColor: 'rgba(16, 185, 129, 0.12)',
-                                color: '#059669',
-                                fontSize: '12px',
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <MessageCircle size={13} />
-                              <span>{t('dashboard.labAdmin.whatsappBtn', 'WhatsApp')}</span>
-                            </button>
-                          )}
-                        </div>
-
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                          {alertItem.status === 'NOT_STARTED' && (
+                        {task.status === 'IN_PROGRESS' && (
+                          <>
                             <button
                               type="button"
                               disabled={isBusy}
-                              onClick={() => handleStartVerification(alertItem.workOrderId, alertItem.processId)}
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '6px',
-                                padding: '7px 13px',
-                                minHeight: '36px',
-                                borderRadius: '8px',
-                                border: 'none',
-                                backgroundColor: '#7c3aed',
-                                color: '#ffffff',
-                                fontSize: '12.5px',
-                                fontWeight: 700,
-                                cursor: isBusy ? 'wait' : 'pointer',
-                                opacity: isBusy ? 0.7 : 1,
-                              }}
+                              onClick={() => handlePauseProcess(task.workOrderId, task.processId)}
+                              className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 rounded-md border border-stage-amber-border bg-stage-amber-bg text-stage-amber-text font-label text-label-md font-semibold hover:opacity-90"
                             >
-                              <Play size={13} />
-                              <span>{t('dashboard.labAdmin.startVerification', 'Start Verification')}</span>
+                              <AppIcon name="pause" size="sm" />
+                              <span>{t('dashboard.labAdmin.pauseProcessBtn')}</span>
                             </button>
-                          )}
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                handleCompleteProductionProcess(task.workOrderId, task.processId)
+                              }
+                              className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-md bg-success text-white font-label text-label-md font-semibold shadow-bento hover:opacity-95"
+                            >
+                              <AppIcon name="check_circle" size="sm" />
+                              <span>{t('dashboard.labAdmin.endProcessBtn')}</span>
+                            </button>
+                          </>
+                        )}
 
-                          {alertItem.status === 'IN_PROGRESS' && (
-                            <>
-                              {!isAutoStartedLocalExternal && (
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() => handlePauseProcess(alertItem.workOrderId, alertItem.processId)}
-                                  style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '5px',
-                                    padding: '7px 11px',
-                                    minHeight: '36px',
-                                    borderRadius: '8px',
-                                    border: '1px solid rgba(245, 158, 11, 0.3)',
-                                    backgroundColor: 'rgba(245, 158, 11, 0.14)',
-                                    color: '#b45309',
-                                    fontSize: '12px',
-                                    fontWeight: 700,
-                                    cursor: isBusy ? 'wait' : 'pointer',
-                                    opacity: isBusy ? 0.7 : 1,
-                                  }}
-                                >
-                                  <Pause size={13} />
-                                  <span>{t('dashboard.labAdmin.pauseProcessBtn', 'Pause Process')}</span>
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => handleOpenVerifyModal(alertItem)}
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '5px',
-                                  padding: '7px 12px',
-                                  minHeight: '36px',
-                                  borderRadius: '8px',
-                                  border: 'none',
-                                  backgroundColor: '#059669',
-                                  color: '#ffffff',
-                                  fontSize: '12px',
-                                  fontWeight: 700,
-                                  cursor: isBusy ? 'wait' : 'pointer',
-                                  opacity: isBusy ? 0.7 : 1,
-                                }}
-                              >
-                                <CheckCircle2 size={13} />
-                                <span>{t('dashboard.labAdmin.endProcessBtn', 'End Process')}</span>
-                              </button>
-                            </>
-                          )}
-
-                          {alertItem.status === 'PAUSED' && (
-                            <>
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => handleResumeProcess(alertItem.workOrderId, alertItem.processId)}
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '5px',
-                                  padding: '7px 11px',
-                                  minHeight: '36px',
-                                  borderRadius: '8px',
-                                  border: 'none',
-                                  backgroundColor: '#2563eb',
-                                  color: '#ffffff',
-                                  fontSize: '12px',
-                                  fontWeight: 700,
-                                  cursor: isBusy ? 'wait' : 'pointer',
-                                  opacity: isBusy ? 0.7 : 1,
-                                }}
-                              >
-                                <Play size={13} />
-                                <span>{t('dashboard.labAdmin.resumeProcessBtn', 'Resume Process')}</span>
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => handleOpenVerifyModal(alertItem)}
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '5px',
-                                  padding: '7px 12px',
-                                  minHeight: '36px',
-                                  borderRadius: '8px',
-                                  border: 'none',
-                                  backgroundColor: '#059669',
-                                  color: '#ffffff',
-                                  fontSize: '12px',
-                                  fontWeight: 700,
-                                  cursor: isBusy ? 'wait' : 'pointer',
-                                  opacity: isBusy ? 0.7 : 1,
-                                }}
-                              >
-                                <CheckCircle2 size={13} />
-                                <span>{t('dashboard.labAdmin.endProcessBtn', 'End Process')}</span>
-                              </button>
-                            </>
-                          )}
-                        </div>
+                        {task.status === 'PAUSED' && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleResumeProcess(task.workOrderId, task.processId)}
+                              className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-md font-semibold shadow-bento hover:opacity-95"
+                            >
+                              <AppIcon name="play_arrow" size="sm" />
+                              <span>{t('dashboard.labAdmin.resumeProcessBtn')}</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                handleCompleteProductionProcess(task.workOrderId, task.processId)
+                              }
+                              className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-md bg-success text-white font-label text-label-md font-semibold shadow-bento hover:opacity-95"
+                            >
+                              <AppIcon name="check_circle" size="sm" />
+                              <span>{t('dashboard.labAdmin.endProcessBtn')}</span>
+                            </button>
+                          </>
+                        )}
                       </div>
                     </div>
-                  );
-                })}
-              </div>
-            )}
-          </>
-        )}
-      </div>
+                  </article>
+                );
+              })}
+            </div>
+          ))}
 
-      {/* ─── 4. BOTTOM 2-COLUMN ANALYTICS & TRACKING SPLIT ──────────────── */}
-      <div className="grid-split-2">
-        {/* LEFT CARD: Technician Activity & Involvement */}
-        <div
-          style={{
-            borderRadius: '16px',
-            padding: '20px 22px',
-            backgroundColor: 'var(--bg-card)',
-            border: '1px solid var(--border-color)',
-            boxShadow: 'var(--shadow-sm)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '14px',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '10px',
-              flexWrap: 'wrap',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <div
-                style={{
-                  width: '34px',
-                  height: '34px',
-                  borderRadius: '10px',
-                  backgroundColor: 'rgba(14, 165, 233, 0.12)',
-                  color: '#0284c7',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <Wrench size={16} />
-              </div>
-              <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 800, color: 'var(--text-heading)' }}>
-                {t('dashboard.labAdmin.technicianActivityTitle', 'Technician Activity & Involvement')}
+        {/* Tab 2: Verification Alerts (Max 3) */}
+        {activeQueueTab === 'verification' &&
+          (displayedVerificationAlerts.length === 0 ? (
+            <EmptyState
+              icon="verified_user"
+              title={t('dashboard.labAdmin.noVerificationAlerts')}
+              description={t('dashboard.labAdmin.noVerificationAlertsDesc')}
+            />
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {displayedVerificationAlerts.map((alertItem: LabAdminVerificationAlertItem) => {
+                const isBusy = actionLoadingProcessId === alertItem.processId;
+                const isExternal = alertItem.processType === 'EXTERNAL_VERIFICATION';
+                const isAutoStartedLocalExternal =
+                  isExternal && alertItem.doctorType === 'LOCAL' && isDefaultAdmin;
+
+                return (
+                  <article
+                    key={alertItem.processId}
+                    className="rounded-lg border border-hairline-border bg-light-surface p-4 flex flex-col gap-3 shadow-bento"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <StageBadge variant="blue" mono bordered={false} size="sm" className="font-semibold">
+                          {alertItem.folioNumber}
+                        </StageBadge>
+                        {renderStatusPill(alertItem.status)}
+                      </div>
+
+                      <StageBadge
+                        variant={isExternal ? 'amber' : 'violet'}
+                        bordered={false}
+                        size="sm"
+                        className="font-semibold"
+                      >
+                        {isExternal
+                          ? t('dashboard.labAdmin.externalVerification')
+                          : t('dashboard.labAdmin.internalVerification')}
+                      </StageBadge>
+                    </div>
+
+                    <div className="min-w-0">
+                      <h3 className="font-headline text-title-md text-light-on-surface truncate">
+                        {alertItem.patient || '—'}
+                      </h3>
+                      <p className="font-body text-body-sm text-light-on-surface-variant flex items-center gap-1.5 mt-0.5 truncate">
+                        <AppIcon name="stethoscope" size="xs" />
+                        <span>
+                          {t('dashboard.labAdmin.doctor')}:{' '}
+                          <strong className="text-light-on-surface font-medium">
+                            {alertItem.doctorName || '—'}
+                          </strong>
+                        </span>
+                      </p>
+                    </div>
+
+                    <div className="rounded-md bg-slate-well border border-hairline-border px-3 py-2.5">
+                      <div className="font-label text-[10px] font-semibold uppercase tracking-wider text-stage-violet-text">
+                        {t('dashboard.labAdmin.verificationStageLabel')}:
+                      </div>
+                      <div className="font-label text-label-md font-semibold text-light-on-surface mt-0.5 leading-snug">
+                        {alertItem.processName}
+                        {alertItem.sequence ? ` (#${alertItem.sequence})` : ''}
+                        {alertItem.boxNumber ? ` • #${alertItem.boxNumber}` : ''}
+                      </div>
+                      {isAutoStartedLocalExternal && (
+                        <div className="mt-1 font-label text-label-sm font-semibold text-stage-emerald-text">
+                          {t('dashboard.labAdmin.autoStartedNotice')}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="mt-auto pt-1 flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => setDetailModal({ workOrderId: alertItem.workOrderId })}
+                          className="ui-btn-secondary !min-h-[36px] !px-2.5 !py-1.5 text-label-md"
+                        >
+                          <AppIcon name="visibility" size="sm" />
+                          <span>{t('dashboard.labAdmin.viewWO')}</span>
+                        </button>
+
+                        {alertItem.doctorPhone && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleOpenWhatsapp({
+                                folioNumber: alertItem.folioNumber,
+                                patient: alertItem.patient,
+                                doctorName: alertItem.doctorName,
+                                doctorPhone: alertItem.doctorPhone,
+                                boxNumber: alertItem.boxNumber,
+                                processName: alertItem.processName,
+                                qrToken: alertItem.qrToken,
+                              })
+                            }
+                            className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 rounded-md border border-stage-emerald-border bg-stage-emerald-bg text-stage-emerald-text font-label text-label-md font-semibold hover:opacity-90"
+                          >
+                            <AppIcon name="chat" size="sm" />
+                            <span>{t('dashboard.labAdmin.whatsappBtn')}</span>
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {alertItem.status === 'NOT_STARTED' && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              handleStartVerification(alertItem.workOrderId, alertItem.processId)
+                            }
+                            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-md bg-light-secondary text-light-on-secondary font-label text-label-md font-semibold shadow-bento hover:opacity-95"
+                          >
+                            <AppIcon name="play_arrow" size="sm" />
+                            <span>{t('dashboard.labAdmin.startVerification')}</span>
+                          </button>
+                        )}
+
+                        {alertItem.status === 'IN_PROGRESS' && (
+                          <>
+                            {!isAutoStartedLocalExternal && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  handlePauseProcess(alertItem.workOrderId, alertItem.processId)
+                                }
+                                className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 rounded-md border border-stage-amber-border bg-stage-amber-bg text-stage-amber-text font-label text-label-md font-semibold hover:opacity-90"
+                              >
+                                <AppIcon name="pause" size="sm" />
+                                <span>{t('dashboard.labAdmin.pauseProcessBtn')}</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleOpenVerifyModal(alertItem)}
+                              className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-md bg-success text-white font-label text-label-md font-semibold shadow-bento hover:opacity-95"
+                            >
+                              <AppIcon name="check_circle" size="sm" />
+                              <span>{t('dashboard.labAdmin.endProcessBtn')}</span>
+                            </button>
+                          </>
+                        )}
+
+                        {alertItem.status === 'PAUSED' && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                handleResumeProcess(alertItem.workOrderId, alertItem.processId)
+                              }
+                              className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-md font-semibold shadow-bento hover:opacity-95"
+                            >
+                              <AppIcon name="play_arrow" size="sm" />
+                              <span>{t('dashboard.labAdmin.resumeProcessBtn')}</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleOpenVerifyModal(alertItem)}
+                              className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-md bg-success text-white font-label text-label-md font-semibold shadow-bento hover:opacity-95"
+                            >
+                              <AppIcon name="check_circle" size="sm" />
+                              <span>{t('dashboard.labAdmin.endProcessBtn')}</span>
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          ))}
+      </BentoCard>
+
+      {/* 4. 7/5 Split: Technician Activity & Repetition Work Orders */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        {/* Left: Technician Activity & Involvement (7 cols) */}
+        <BentoCard padding="none" className="lg:col-span-7 flex flex-col overflow-hidden">
+          <div className="px-5 pt-5 pb-4 flex flex-wrap items-center justify-between gap-2 border-b border-hairline-border">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <IconWell icon="engineering" variant="blue" size="md" />
+              <h2 className="font-headline text-headline-md text-light-on-surface truncate">
+                {t('dashboard.labAdmin.techActivityTitle')}
               </h2>
             </div>
 
-            <span
-              style={{
-                fontSize: '11.5px',
-                fontWeight: 700,
-                padding: '4px 10px',
-                borderRadius: '999px',
-                backgroundColor: 'rgba(14, 165, 233, 0.1)',
-                color: '#0284c7',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {t('dashboard.labAdmin.realtimeMonitoring', 'Real-time Active Monitoring')}
-            </span>
+            <StageBadge variant="blue" bordered={false} size="md">
+              {t('dashboard.labAdmin.realtimeMonitoring')}
+            </StageBadge>
           </div>
 
           {technicianActivity.length === 0 ? (
-            <div
-              style={{
-                padding: '28px 16px',
-                textAlign: 'center',
-                borderRadius: '12px',
-                border: '1px dashed var(--border-color)',
-                backgroundColor: 'var(--bg-surface)',
-                color: 'var(--text-muted)',
-                fontSize: '13px',
-              }}
-            >
-              {t('dashboard.labAdmin.noTechniciansFound', 'No active technicians found in this branch.')}
+            <div className="p-4 flex-1 flex items-center justify-center">
+              <EmptyState
+                icon="engineering"
+                title={t('dashboard.labAdmin.noTechniciansFound')}
+              />
             </div>
           ) : (
             <>
-              {/* Desktop Table */}
-              <div className="lab-tech-activity-desktop" style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-                  <thead>
-                    <tr
-                      style={{
-                        borderBottom: '1px solid var(--border-color)',
-                        textAlign: 'left',
-                      }}
-                    >
-                      <th
-                        style={{
-                          padding: '10px 8px',
-                          fontSize: '11px',
-                          fontWeight: 800,
-                          color: 'var(--text-muted)',
-                          textTransform: 'uppercase',
-                          letterSpacing: '0.04em',
-                        }}
-                      >
-                        {t('dashboard.labAdmin.colTechnician', 'Technician')}
+              {/* Desktop Table with Vertical Scroll */}
+              <div className="hidden md:block max-h-[380px] overflow-x-auto overflow-y-auto bento-thin-scroll">
+                <table className="w-full text-left border-collapse">
+                  <thead className="sticky top-0 z-10 bg-bento-input">
+                    <tr className="border-b border-hairline-border">
+                      <th className="py-3 px-5 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                        {t('dashboard.labAdmin.colTechnician')}
                       </th>
-                      <th
-                        style={{
-                          padding: '10px 8px',
-                          fontSize: '11px',
-                          fontWeight: 800,
-                          color: 'var(--text-muted)',
-                          textTransform: 'uppercase',
-                          letterSpacing: '0.04em',
-                          textAlign: 'center',
-                        }}
-                      >
-                        {t('dashboard.labAdmin.colCompleted', 'Completed')}
+                      <th className="py-3 px-3 text-center font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                        {t('dashboard.labAdmin.colCompleted')}
                       </th>
-                      <th
-                        style={{
-                          padding: '10px 8px',
-                          fontSize: '11px',
-                          fontWeight: 800,
-                          color: 'var(--text-muted)',
-                          textTransform: 'uppercase',
-                          letterSpacing: '0.04em',
-                          textAlign: 'center',
-                        }}
-                      >
-                        {t('dashboard.labAdmin.colReworks', 'Reworks')}
+                      <th className="py-3 px-3 text-center font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                        {t('dashboard.labAdmin.colReworks')}
                       </th>
-                      <th
-                        style={{
-                          padding: '10px 8px',
-                          fontSize: '11px',
-                          fontWeight: 800,
-                          color: 'var(--text-muted)',
-                          textTransform: 'uppercase',
-                          letterSpacing: '0.04em',
-                          textAlign: 'center',
-                        }}
-                      >
-                        {t('dashboard.labAdmin.colRepetitions', 'Repetitions')}
+                      <th className="py-3 px-5 text-center font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                        {t('dashboard.labAdmin.colRepetitions')}
                       </th>
                     </tr>
                   </thead>
-                  <tbody>
-                    {paginatedTechRows.map((row) => (
+                  <tbody className="divide-y divide-hairline-border font-body text-body-md">
+                    {technicianActivity.map((row) => (
                       <tr
                         key={row.technicianId}
                         onClick={() => setSelectedTechnicianId(row.technicianId)}
-                        style={{
-                          borderBottom: '1px solid var(--border-subtle)',
-                          cursor: 'pointer',
-                          transition: 'background-color 0.15s ease',
-                        }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.backgroundColor = 'var(--bg-surface)';
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.backgroundColor = 'transparent';
-                        }}
+                        title={t('dashboard.labAdmin.viewTechnicianActivityTooltip')}
+                        className="cursor-pointer hover:bg-slate-well/60 transition-colors"
                       >
-                        <td style={{ padding: '13px 8px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                          <Tooltip
-                            content={t(
-                              'dashboard.labAdmin.viewTechnicianActivityTooltip',
-                              'Click to view technician orders & repetition details',
-                            )}
-                          >
-                            <span>{row.name}</span>
-                          </Tooltip>
+                        <td className="py-3.5 px-5 font-medium text-light-on-surface">
+                          {row.name}
                         </td>
-                        <td style={{ padding: '13px 8px', textAlign: 'center', fontWeight: 700, color: 'var(--text-heading)' }}>
+                        <td className="py-3.5 px-3 text-center font-semibold text-light-on-surface tabular-nums">
                           {row.allTimeCompleted}
                         </td>
-                        <td style={{ padding: '13px 8px', textAlign: 'center' }}>
+                        <td className="py-3.5 px-3 text-center">
                           <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              minWidth: '28px',
-                              padding: '3px 9px',
-                              borderRadius: '999px',
-                              fontSize: '12px',
-                              fontWeight: 700,
-                              backgroundColor:
-                                row.reworksCount > 0 ? 'rgba(239, 68, 68, 0.12)' : 'var(--bg-surface)',
-                              color: row.reworksCount > 0 ? '#e11d48' : 'var(--text-muted)',
-                            }}
+                            className={`inline-flex items-center justify-center min-w-[26px] px-2 py-0.5 rounded-full font-mono text-label-sm font-semibold tabular-nums ${
+                              row.reworksCount > 0
+                                ? 'bg-stage-rose-bg text-stage-rose-text'
+                                : 'bg-slate-well text-light-on-surface-variant'
+                            }`}
                           >
                             {row.reworksCount}
                           </span>
                         </td>
-                        <td style={{ padding: '13px 8px', textAlign: 'center' }}>
+                        <td className="py-3.5 px-5 text-center">
                           <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              minWidth: '28px',
-                              padding: '3px 9px',
-                              borderRadius: '999px',
-                              fontSize: '12px',
-                              fontWeight: 700,
-                              backgroundColor:
-                                row.repetitionsCount > 0 ? 'rgba(139, 92, 246, 0.12)' : 'var(--bg-surface)',
-                              color: row.repetitionsCount > 0 ? '#7c3aed' : 'var(--text-muted)',
-                            }}
+                            className={`inline-flex items-center justify-center min-w-[26px] px-2 py-0.5 rounded-full font-mono text-label-sm font-semibold tabular-nums ${
+                              row.repetitionsCount > 0
+                                ? 'bg-stage-violet-bg text-stage-violet-text'
+                                : 'bg-slate-well text-light-on-surface-variant'
+                            }`}
                           >
                             {row.repetitionsCount}
                           </span>
@@ -1802,331 +938,185 @@ export const LabAdminDashboard: React.FC = () => {
                 </table>
               </div>
 
-              {/* Mobile Stacked Cards (< 768px) */}
-              <div className="lab-tech-activity-mobile">
-                {paginatedTechRows.map((row) => (
+              {/* Mobile Stacked Cards (< md) with Vertical Scroll */}
+              <div className="md:hidden divide-y divide-hairline-border max-h-[380px] overflow-y-auto bento-thin-scroll">
+                {technicianActivity.map((row) => (
                   <button
                     key={'mob-' + row.technicianId}
                     type="button"
                     onClick={() => setSelectedTechnicianId(row.technicianId)}
-                    style={{
-                      width: '100%',
-                      textAlign: 'left',
-                      padding: '12px 14px',
-                      borderRadius: '12px',
-                      border: '1px solid var(--border-color)',
-                      backgroundColor: 'var(--bg-surface)',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '8px',
-                    }}
+                    className="w-full text-left p-4 space-y-2 hover:bg-slate-well/50 transition-colors"
                   >
-                    <div style={{ fontSize: '14px', fontWeight: 800, color: 'var(--text-heading)' }}>
+                    <div className="font-headline text-title-md text-light-on-surface">
                       {row.name}
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-main)' }}>
-                        {t('dashboard.labAdmin.colCompleted', 'Completed')}: {row.allTimeCompleted}
-                      </span>
-                      <span
-                        style={{
-                          padding: '2px 8px',
-                          borderRadius: '999px',
-                          fontSize: '11.5px',
-                          fontWeight: 700,
-                          backgroundColor: row.reworksCount > 0 ? 'rgba(239, 68, 68, 0.12)' : 'var(--bg-card)',
-                          color: row.reworksCount > 0 ? '#e11d48' : 'var(--text-muted)',
-                        }}
+                    <div className="flex flex-wrap items-center gap-2 text-body-sm">
+                      <StageBadge variant="slate" mono size="sm">
+                        {t('dashboard.labAdmin.colCompleted')}: {row.allTimeCompleted}
+                      </StageBadge>
+                      <StageBadge
+                        variant={row.reworksCount > 0 ? 'rose' : 'slate'}
+                        bordered={false}
+                        mono
+                        size="sm"
                       >
-                        {t('dashboard.labAdmin.colReworks', 'Reworks')}: {row.reworksCount}
-                      </span>
-                      <span
-                        style={{
-                          padding: '2px 8px',
-                          borderRadius: '999px',
-                          fontSize: '11.5px',
-                          fontWeight: 700,
-                          backgroundColor: row.repetitionsCount > 0 ? 'rgba(139, 92, 246, 0.12)' : 'var(--bg-card)',
-                          color: row.repetitionsCount > 0 ? '#7c3aed' : 'var(--text-muted)',
-                        }}
+                        {t('dashboard.labAdmin.colReworks')}: {row.reworksCount}
+                      </StageBadge>
+                      <StageBadge
+                        variant={row.repetitionsCount > 0 ? 'violet' : 'slate'}
+                        bordered={false}
+                        mono
+                        size="sm"
                       >
-                        {t('dashboard.labAdmin.colRepetitions', 'Repetitions')}: {row.repetitionsCount}
-                      </span>
+                        {t('dashboard.labAdmin.colRepetitions')}: {row.repetitionsCount}
+                      </StageBadge>
                     </div>
                   </button>
                 ))}
               </div>
-
-              <Pagination
-                currentPage={techPage}
-                totalPages={techTotalPages}
-                totalItems={technicianActivity.length}
-                pageSize={techPageSize}
-                pageSizeOptions={[10, 25, 50, 100]}
-                onPageChange={(p) => setTechPage(p)}
-                onPageSizeChange={(sz) => {
-                  setTechPageSize(sz);
-                  setTechPage(1);
-                }}
-              />
             </>
           )}
-        </div>
+        </BentoCard>
 
-        {/* RIGHT CARD: Repetition Work Orders (WO) */}
-        <div
-          style={{
-            borderRadius: '16px',
-            padding: '20px 22px',
-            backgroundColor: 'var(--bg-card)',
-            border: '1px solid var(--border-color)',
-            boxShadow: 'var(--shadow-sm)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '14px',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '10px',
-              flexWrap: 'wrap',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <div
-                style={{
-                  width: '34px',
-                  height: '34px',
-                  borderRadius: '10px',
-                  backgroundColor: 'rgba(239, 68, 68, 0.12)',
-                  color: '#e11d48',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <History size={16} />
-              </div>
-              <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 800, color: 'var(--text-heading)' }}>
-                {t('dashboard.labAdmin.repetitionWorkOrdersTitle', 'Repetition Work Orders (WO)')}
-              </h2>
-              <span
-                style={{
-                  padding: '2px 9px',
-                  borderRadius: '999px',
-                  fontSize: '12px',
-                  fontWeight: 800,
-                  backgroundColor: 'rgba(239, 68, 68, 0.12)',
-                  color: '#e11d48',
-                }}
-              >
-                {repetitionWorkOrders.length}
-              </span>
-            </div>
+        {/* Right: Repetition Work Orders (5 cols) */}
+        <BentoCard padding="none" className="lg:col-span-5 flex flex-col overflow-hidden">
+          <div className="px-5 pt-5 pb-4 flex items-center gap-2.5 border-b border-hairline-border">
+            <IconWell icon="history" variant="rose" size="md" />
+            <h2 className="font-headline text-headline-md text-light-on-surface truncate">
+              {t('dashboard.labAdmin.repetitionOrdersTitle')}
+            </h2>
+            <StageBadge variant="rose" bordered={false} mono size="sm" className="font-semibold">
+              {repetitionWorkOrders.length}
+            </StageBadge>
           </div>
 
           {repetitionWorkOrders.length === 0 ? (
-            <div
-              style={{
-                padding: '28px 16px',
-                textAlign: 'center',
-                borderRadius: '12px',
-                border: '1px dashed var(--border-color)',
-                backgroundColor: 'var(--bg-surface)',
-              }}
-            >
-              <Repeat size={28} style={{ color: 'var(--text-muted)', marginBottom: '6px' }} />
-              <div style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                {t('dashboard.labAdmin.noActiveRepetitions', 'No active repetition work orders.')}
-              </div>
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                {t(
-                  'dashboard.labAdmin.noActiveRepetitionsDesc',
-                  'Work orders flagged for repetition will appear here for real-time tracking.',
-                )}
-              </div>
+            <div className="p-4 flex-1 flex items-center justify-center">
+              <EmptyState
+                icon="history"
+                title={t('dashboard.labAdmin.noRepetitionsTitle')}
+                description={t('dashboard.labAdmin.noRepetitionsDesc')}
+              />
             </div>
           ) : (
-            <>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                {paginatedRepOrders.map((rep) => (
-                  <div
-                    key={rep.id}
-                    style={{
-                      borderRadius: '12px',
-                      padding: '14px 16px',
-                      backgroundColor: 'var(--bg-card)',
-                      border: '1px solid var(--border-color)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '10px',
-                    }}
-                  >
-                    {/* Header row */}
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '8px',
-                        flexWrap: 'wrap',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexWrap: 'wrap' }}>
-                        <span
-                          style={{
-                            fontSize: '12.5px',
-                            fontWeight: 800,
-                            color: '#e11d48',
-                          }}
-                        >
-                          {rep.folioNumber}
-                        </span>
-                        <span
-                          style={{
-                            fontSize: '14px',
-                            fontWeight: 800,
-                            color: 'var(--text-heading)',
-                          }}
-                        >
-                          {rep.patient || '—'}
-                        </span>
-                      </div>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                        <span
-                          style={{
-                            fontSize: '11.5px',
-                            fontWeight: 700,
-                            padding: '3px 9px',
-                            borderRadius: '999px',
-                            backgroundColor: 'rgba(139, 92, 246, 0.12)',
-                            color: '#7c3aed',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          {t('dashboard.labAdmin.repetitionCycleBadge', {
-                            count: rep.cycleNumber,
-                            defaultValue: `Repetition #${rep.cycleNumber}`,
-                          })}
-                        </span>
-                        {rep.repetitionScope === 'TECHNICIAN_STEP' && (
-                          <span
-                            style={{
-                              fontSize: '11px',
-                              fontWeight: 700,
-                              padding: '2px 8px',
-                              borderRadius: '999px',
-                              backgroundColor: 'rgba(14, 165, 233, 0.12)',
-                              color: '#0284c7',
-                            }}
-                          >
-                            {t('repetition.scopeLabels.TECHNICIAN_STEP', 'Tech Step')}
-                          </span>
-                        )}
-                        <Tooltip content={t('dashboard.labAdmin.viewWO', 'View WO')}>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setDetailModal({ workOrderId: rep.workOrderId, initialTab: 'reworks' })
-                            }
-                            aria-label={t('dashboard.labAdmin.viewWO', 'View WO')}
-                            style={{
-                              width: '32px',
-                              height: '32px',
-                              borderRadius: '8px',
-                              border: '1px solid var(--border-color)',
-                              backgroundColor: 'var(--bg-surface)',
-                              color: 'var(--text-main)',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            <Eye size={14} />
-                          </button>
-                        </Tooltip>
-                      </div>
-                    </div>
-
-                    {/* Metadata row */}
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '8px',
-                        flexWrap: 'wrap',
-                        fontSize: '12px',
-                        color: 'var(--text-muted)',
-                      }}
-                    >
-                      <span>
-                        {t('dashboard.labAdmin.triggeredBy', 'Triggered By')}:{' '}
-                        <strong style={{ color: 'var(--text-heading)' }}>
-                          {rep.triggeredByName || '—'}
-                        </strong>
+            <div className="p-4 space-y-3 max-h-[380px] overflow-y-auto bento-thin-scroll">
+              {repetitionWorkOrders.map((rep) => (
+                <article
+                  key={rep.id}
+                  className="rounded-md border border-stage-rose-border bg-stage-rose-bg p-3.5 space-y-2"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-mono text-mono-md font-semibold text-stage-rose-text shrink-0">
+                        {rep.folioNumber}
                       </span>
-                      <span>
-                        {t('dashboard.labAdmin.triggeredAt', 'Triggered At')}:{' '}
-                        <strong style={{ color: 'var(--text-heading)' }}>
-                          {rep.triggeredAt ? formatDateTime(rep.triggeredAt) : '—'}
-                        </strong>
+                      <span className="font-headline text-title-md text-light-on-surface truncate">
+                        {rep.patient || '—'}
                       </span>
                     </div>
 
-                    {rep.responsibleTechnicianName && (
-                      <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                        {t('dashboard.labAdmin.responsibleTechLabel', 'Technician')}:{' '}
-                        <strong style={{ color: '#6d28d9' }}>{rep.responsibleTechnicianName}</strong>
-                      </div>
-                    )}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <StageBadge variant="violet" bordered={false} size="sm" className="font-semibold">
+                        {t('dashboard.labAdmin.repetitionCycleBadge', {
+                          count: rep.cycleNumber,
+                        })}
+                      </StageBadge>
+                      {rep.repetitionScope === 'TECHNICIAN_STEP' && (
+                        <StageBadge variant="blue" bordered={false} size="sm" className="font-semibold">
+                          {t('repetition.scopeLabels.TECHNICIAN_STEP')}
+                        </StageBadge>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDetailModal({ workOrderId: rep.workOrderId, initialTab: 'reworks' })
+                        }
+                        title={t('dashboard.labAdmin.viewWO')}
+                        aria-label={t('dashboard.labAdmin.viewWO')}
+                        className="w-8 h-8 rounded-full bg-light-surface border border-hairline-border text-light-primary hover:bg-light-primary-container flex items-center justify-center transition-colors"
+                      >
+                        <AppIcon name="visibility" size="sm" />
+                      </button>
+                    </div>
+                  </div>
 
-                    {/* Stage + Reset Steps Callout Box */}
-                    <div
-                      style={{
-                        padding: '10px 12px',
-                        borderRadius: '10px',
-                        backgroundColor: 'var(--bg-surface)',
-                        border: '1px solid var(--border-subtle)',
-                        fontSize: '12px',
-                        color: 'var(--text-main)',
-                        lineHeight: 1.5,
-                      }}
-                    >
-                      <strong>{t('dashboard.labAdmin.stageLabel', 'Stage')}:</strong>{' '}
-                      {rep.triggeringStage} •{' '}
-                      <strong>{t('dashboard.labAdmin.resetStepsLabel', 'Reset Steps')}:</strong>{' '}
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-body text-body-sm text-light-on-surface-variant">
+                    <span>
+                      {t('dashboard.labAdmin.triggeredBy')}:{' '}
+                      <strong className="text-light-on-surface">
+                        {rep.triggeredByName || '—'}
+                      </strong>
+                    </span>
+                    <span className="tabular-nums">
+                      {t('dashboard.labAdmin.triggeredAt')}:{' '}
+                      <strong className="text-light-on-surface">
+                        {rep.triggeredAt ? formatDateTime(rep.triggeredAt) : '—'}
+                      </strong>
+                    </span>
+                  </div>
+
+                  {rep.responsibleTechnicianName && (
+                    <div className="font-body text-body-sm text-light-on-surface-variant">
+                      {t('dashboard.labAdmin.responsibleTechLabel')}:{' '}
+                      <strong className="text-stage-violet-text">
+                        {rep.responsibleTechnicianName}
+                      </strong>
+                    </div>
+                  )}
+
+                  <div className="rounded-sm bg-light-surface border border-stage-rose-border px-3 py-2 font-body text-body-sm text-light-on-surface-variant">
+                    {t('dashboard.labAdmin.stageLabel')}:{' '}
+                    <strong className="text-light-on-surface">{rep.triggeringStage}</strong> •{' '}
+                    {t('dashboard.labAdmin.resetStepsLabel')}:{' '}
+                    <strong className="text-light-on-surface">
                       {rep.resetSteps?.length
                         ? rep.resetSteps.map((s) => s.processName).join(', ')
                         : rep.step1ProcessName || '—'}
-                    </div>
+                    </strong>
                   </div>
-                ))}
-              </div>
-
-              <Pagination
-                currentPage={repPage}
-                totalPages={repTotalPages}
-                totalItems={repetitionWorkOrders.length}
-                pageSize={repPageSize}
-                pageSizeOptions={[10, 25, 50, 100]}
-                onPageChange={(p) => setRepPage(p)}
-                onPageSizeChange={(sz) => {
-                  setRepPageSize(sz);
-                  setRepPage(1);
-                }}
-              />
-            </>
+                </article>
+              ))}
+            </div>
           )}
+        </BentoCard>
+      </section>
+
+      {/* 5. 8-Column Work Order Status Summary */}
+      <BentoCard padding="md" className="space-y-4">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2.5">
+            <IconWell icon="assignment" variant="blue" size="md" />
+            <h2 className="font-headline text-headline-md text-light-on-surface">
+              {t('dashboard.labAdmin.statusSummaryTitle')}
+            </h2>
+          </div>
+
+          <StageBadge variant="blue" bordered={false} mono size="md">
+            {t('dashboard.labAdmin.stagesCountPill', { count: 8 })}
+          </StageBadge>
         </div>
-      </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
+          {stageSummaryItems.map((stage) => {
+            const tokens = STAGE_STYLES[stage.variant];
+            return (
+              <button
+                key={stage.key}
+                type="button"
+                onClick={() => navigate(`/lab/work-orders?status=${stage.key}`)}
+                className={`rounded-md border ${tokens.border} ${tokens.bg} px-2.5 py-4 text-center space-y-1 hover:opacity-90 transition-opacity`}
+              >
+                <div className={`font-headline text-headline-md ${tokens.text} tabular-nums`}>
+                  {stage.count}
+                </div>
+                <div className="font-label text-[11px] font-semibold text-light-on-surface-variant uppercase leading-tight break-words">
+                  {stage.label}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </BentoCard>
 
       {/* ─── MODALS ─────────────────────────────────────────────────────── */}
       {verifyModal?.open && (

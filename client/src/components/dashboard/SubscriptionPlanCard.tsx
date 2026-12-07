@@ -1,8 +1,9 @@
 import React from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { CreditCard, Building2, Users, Layers, ShieldCheck, CheckCircle2 } from 'lucide-react';
 import { SubscriptionSectionData } from '../../services/tenantDashboardService';
 import { formatDate } from '../../core/utils/dateUtils';
+import { AppIcon, BentoCard, IconWell, StageBadge } from '../ui';
 
 interface SubscriptionPlanCardProps {
   data: SubscriptionSectionData;
@@ -10,430 +11,228 @@ interface SubscriptionPlanCardProps {
 
 export const SubscriptionPlanCard: React.FC<SubscriptionPlanCardProps> = ({ data }) => {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const { plan, quotas } = data;
 
-  const getProgressColor = (pct: number) => {
-    if (pct >= 90) return 'var(--rose-500, #ef4444)';
-    if (pct >= 75) return 'var(--amber-500, #f59e0b)';
-    return 'var(--primary-600)';
+  const getProgressBarClass = (pct: number) => {
+    if (pct >= 90) return 'bg-light-error';
+    if (pct >= 75) return 'bg-warning';
+    return 'bg-light-primary';
   };
 
   return (
-    <div
-      className="card subscription-plan-card"
-      style={{
-        padding: '24px',
-        marginBottom: '24px',
-        borderRadius: '16px',
-        border: '1px solid var(--border-color)',
-        backgroundColor: 'var(--bg-card)',
-        boxShadow: '0 4px 20px -4px rgba(0, 0, 0, 0.05)',
-      }}
-    >
-      {/* Top Row: Plan Header & Status */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '16px',
-          paddingBottom: '20px',
-          borderBottom: '1px solid var(--border-subtle)',
-          marginBottom: '20px',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div
-            style={{
-              width: '46px',
-              height: '46px',
-              borderRadius: '12px',
-              background: 'linear-gradient(135deg, var(--primary-700), var(--primary-600))',
-              color: '#ffffff',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: '0 4px 12px rgba(15, 118, 110, 0.25)',
-              flexShrink: 0,
-            }}
-          >
-            <CreditCard size={22} />
+    <BentoCard radius="xl" padding="md" className="space-y-5">
+      {/* Top Row: Plan Identity, Renewal Date, and Enabled Modules */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-hairline-border">
+        <div className="flex items-center gap-3.5 min-w-0">
+          <div className="w-11 h-11 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center shrink-0 shadow-bento">
+            <AppIcon name="credit_card" size="lg" />
           </div>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <h2
-                style={{
-                  fontSize: '18px',
-                  fontWeight: 800,
-                  color: 'var(--text-heading)',
-                  margin: 0,
-                  fontFamily: 'var(--font-heading)',
-                }}
-              >
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="font-headline text-headline-md text-light-on-surface leading-tight truncate">
                 {plan.name || t('dashboard.tenantAdmin.subscription.defaultPlanName')}
               </h2>
-              <span
-                style={{
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  padding: '3px 9px',
-                  borderRadius: '6px',
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.04em',
-                  backgroundColor: 'var(--badge-success-bg)',
-                  color: 'var(--emerald-600)',
-                  border: '1px solid rgba(16, 185, 129, 0.25)',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                }}
+              <StageBadge
+                variant={plan.status === 'ACTIVE' ? 'emerald' : 'amber'}
+                bordered={false}
+                size="sm"
+                className="font-semibold uppercase tracking-wider"
               >
-                <CheckCircle2 size={12} />
                 {plan.status === 'ACTIVE'
                   ? t('dashboard.tenantAdmin.subscription.activeStatus')
                   : plan.status}
-              </span>
+              </StageBadge>
             </div>
-            <p
-              style={{
-                fontSize: '13px',
-                color: 'var(--text-muted)',
-                margin: '4px 0 0 0',
-              }}
-            >
+            <p className="font-body text-body-sm text-light-on-surface-variant mt-0.5">
               {t('dashboard.tenantAdmin.subscription.subtitle')}
             </p>
           </div>
         </div>
 
-        {/* Plan Dates & Validity */}
-        {plan.endDate && (
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              fontSize: '12px',
-              color: 'var(--text-muted)',
-              padding: '6px 12px',
-              borderRadius: '8px',
-              backgroundColor: 'var(--bg-surface)',
-              border: '1px solid var(--border-subtle)',
-            }}
-          >
-            <ShieldCheck size={15} style={{ color: 'var(--primary-600)' }} />
-            <span>
-              {t('dashboard.tenantAdmin.subscription.renewalDate')}:{' '}
-              <strong style={{ color: 'var(--text-main)' }}>{formatDate(plan.endDate)}</strong>
-            </span>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {plan.endDate && (
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-md border border-hairline-border bg-slate-well font-body text-body-sm text-light-on-surface-variant">
+              <AppIcon name="verified_user" size="sm" className="text-stage-emerald-text" />
+              <span>
+                {t('dashboard.tenantAdmin.subscription.renewalDate')}:{' '}
+                <strong className="font-mono text-light-on-surface tabular-nums">
+                  {formatDate(plan.endDate)}
+                </strong>
+              </span>
+            </div>
+          )}
+
+          {quotas.modules.enabledList.map((modKey) => (
+            <StageBadge
+              key={modKey}
+              variant={modKey === 'CLINIC' ? 'emerald' : 'blue'}
+              size="md"
+              className="font-semibold"
+            >
+              {modKey === 'LAB'
+                ? t('common.moduleDentalLab')
+                : modKey === 'CLINIC'
+                ? t('common.moduleDentalClinic')
+                : modKey}
+            </StageBadge>
+          ))}
+        </div>
       </div>
 
-      {/* Resource Quotas Grid: Branches, Members, Modules */}
-      <div
-        className="subscription-quotas-grid"
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-          gap: '20px',
-        }}
-      >
-        {/* Quota 1: Branches Allocated vs Used */}
-        <div
-          style={{
-            padding: '16px',
-            borderRadius: '12px',
-            backgroundColor: 'var(--bg-surface)',
-            border: '1px solid var(--border-subtle)',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: '10px',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <div
-                style={{
-                  width: '32px',
-                  height: '32px',
-                  borderRadius: '8px',
-                  backgroundColor: 'var(--badge-primary-bg)',
-                  color: 'var(--primary-600)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Building2 size={18} />
-              </div>
-              <div>
-                <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-heading)' }}>
+      {/* 3-Column Resource Allocation Quotas */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-stretch">
+        {/* Quota 1: Branches Allocation */}
+        <article className="rounded-lg border border-hairline-border bg-slate-well p-4 flex flex-col justify-between gap-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <IconWell icon="apartment" variant="blue" size="md" />
+              <div className="min-w-0">
+                <div className="font-headline text-title-md text-light-on-surface leading-tight truncate">
                   {t('dashboard.tenantAdmin.subscription.branchesQuota')}
                 </div>
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                <div className="font-body text-body-sm text-light-on-surface-variant truncate">
                   {t('dashboard.tenantAdmin.subscription.branchesSubtitle')}
                 </div>
               </div>
             </div>
-            <div style={{ textAlign: 'right' }}>
-              <span style={{ fontSize: '16px', fontWeight: 800, color: 'var(--text-main)' }}>
-                {quotas.branches.used}
-              </span>
-              <span style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>
-                {' '}/ {quotas.branches.allocated}
+
+            <div className="font-headline text-headline-md text-light-on-surface tabular-nums shrink-0">
+              {quotas.branches.used}{' '}
+              <span className="text-body-sm text-light-on-surface-variant font-normal">
+                / {quotas.branches.allocated}
               </span>
             </div>
           </div>
 
-          {/* Visual Progress Bar */}
-          <div
-            style={{
-              width: '100%',
-              height: '8px',
-              borderRadius: '4px',
-              backgroundColor: 'var(--bg-app)',
-              overflow: 'hidden',
-              marginBottom: '8px',
-            }}
-          >
-            <div
-              style={{
-                width: `${quotas.branches.percentage}%`,
-                height: '100%',
-                backgroundColor: getProgressColor(quotas.branches.percentage),
-                borderRadius: '4px',
-                transition: 'width 0.4s ease',
-              }}
-            />
-          </div>
-
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              fontSize: '11.5px',
-              color: 'var(--text-muted)',
-            }}
-          >
-            <span>
-              {quotas.branches.percentage}% {t('dashboard.tenantAdmin.subscription.used')}
-            </span>
-            <span>
-              {quotas.branches.remaining}{' '}
-              {t('dashboard.tenantAdmin.subscription.remaining')}
-            </span>
-          </div>
-        </div>
-
-        {/* Quota 2: Members Allocated vs Used */}
-        <div
-          style={{
-            padding: '16px',
-            borderRadius: '12px',
-            backgroundColor: 'var(--bg-surface)',
-            border: '1px solid var(--border-subtle)',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: '10px',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div className="space-y-1.5">
+            <div className="w-full h-2 rounded-full bg-hairline-border overflow-hidden">
               <div
-                style={{
-                  width: '32px',
-                  height: '32px',
-                  borderRadius: '8px',
-                  backgroundColor: 'var(--badge-info-bg)',
-                  color: 'var(--sky-500)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
+                className={`h-full rounded-full transition-all duration-300 ${getProgressBarClass(
+                  quotas.branches.percentage,
+                )}`}
+                style={{ width: `${Math.min(100, Math.max(0, quotas.branches.percentage))}%` }}
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-2 font-body text-body-sm text-light-on-surface-variant tabular-nums">
+              <span>
+                {quotas.branches.percentage}% {t('dashboard.tenantAdmin.subscription.used')}
+              </span>
+              <span
+                className={`font-semibold ${
+                  quotas.branches.remaining === 0
+                    ? 'text-stage-rose-text'
+                    : 'text-light-on-surface'
+                }`}
               >
-                <Users size={18} />
-              </div>
-              <div>
-                <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-heading)' }}>
+                {quotas.branches.remaining} {t('dashboard.tenantAdmin.subscription.remaining')}
+              </span>
+            </div>
+          </div>
+        </article>
+
+        {/* Quota 2: Team Members */}
+        <article className="rounded-lg border border-hairline-border bg-slate-well p-4 flex flex-col justify-between gap-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <IconWell icon="group" variant="violet" size="md" />
+              <div className="min-w-0">
+                <div className="font-headline text-title-md text-light-on-surface leading-tight truncate">
                   {t('dashboard.tenantAdmin.subscription.membersQuota')}
                 </div>
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                <div className="font-body text-body-sm text-light-on-surface-variant truncate">
                   {t('dashboard.tenantAdmin.subscription.membersSubtitle')}
                 </div>
               </div>
             </div>
-            <div style={{ textAlign: 'right' }}>
-              <span style={{ fontSize: '16px', fontWeight: 800, color: 'var(--text-main)' }}>
-                {quotas.members.used}
-              </span>
-              <span style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>
-                {' '}/ {quotas.members.allocated}
+
+            <div className="font-headline text-headline-md text-light-on-surface tabular-nums shrink-0">
+              {quotas.members.used}{' '}
+              <span className="text-body-sm text-light-on-surface-variant font-normal">
+                / {quotas.members.allocated}
               </span>
             </div>
           </div>
 
-          {/* Visual Progress Bar */}
-          <div
-            style={{
-              width: '100%',
-              height: '8px',
-              borderRadius: '4px',
-              backgroundColor: 'var(--bg-app)',
-              overflow: 'hidden',
-              marginBottom: '8px',
-            }}
-          >
-            <div
-              style={{
-                width: `${quotas.members.percentage}%`,
-                height: '100%',
-                backgroundColor: getProgressColor(quotas.members.percentage),
-                borderRadius: '4px',
-                transition: 'width 0.4s ease',
-              }}
-            />
-          </div>
-
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              fontSize: '11.5px',
-              color: 'var(--text-muted)',
-            }}
-          >
-            <span>
-              {quotas.members.percentage}% {t('dashboard.tenantAdmin.subscription.used')}
-            </span>
-            <span>
-              {quotas.members.remaining}{' '}
-              {t('dashboard.tenantAdmin.subscription.remaining')}
-            </span>
-          </div>
-
-          {/* Role Breakdown Tags */}
-          {quotas.members.breakdown && quotas.members.breakdown.length > 0 && (
-            <div
-              style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                gap: '5px',
-                marginTop: '10px',
-                paddingTop: '8px',
-                borderTop: '1px dashed var(--border-subtle)',
-              }}
-            >
-              {quotas.members.breakdown.map((item) => (
-                <span
-                  key={item.role}
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: 600,
-                    padding: '2px 7px',
-                    borderRadius: '6px',
-                    backgroundColor: 'var(--bg-app)',
-                    border: '1px solid var(--border-color)',
-                    color: 'var(--text-main)',
-                  }}
-                >
-                  <strong style={{ color: 'var(--primary-600)' }}>{item.count}</strong> {item.role}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Quota 3: Enabled Modules */}
-        <div
-          style={{
-            padding: '16px',
-            borderRadius: '12px',
-            backgroundColor: 'var(--bg-surface)',
-            border: '1px solid var(--border-subtle)',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: '10px',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div className="space-y-2">
+            <div className="w-full h-2 rounded-full bg-hairline-border overflow-hidden">
               <div
-                style={{
-                  width: '32px',
-                  height: '32px',
-                  borderRadius: '8px',
-                  backgroundColor: 'var(--badge-warning-bg)',
-                  color: 'var(--amber-500)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
+                className={`h-full rounded-full transition-all duration-300 ${getProgressBarClass(
+                  quotas.members.percentage,
+                )}`}
+                style={{ width: `${Math.min(100, Math.max(0, quotas.members.percentage))}%` }}
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-2 font-body text-body-sm text-light-on-surface-variant tabular-nums">
+              <span>
+                {quotas.members.percentage}% {t('dashboard.tenantAdmin.subscription.used')}
+              </span>
+              <span
+                className={`font-semibold ${
+                  quotas.members.remaining === 0
+                    ? 'text-stage-rose-text'
+                    : 'text-light-on-surface'
+                }`}
               >
-                <Layers size={18} />
+                {quotas.members.remaining} {t('dashboard.tenantAdmin.subscription.remaining')}
+              </span>
+            </div>
+
+            {quotas.members.breakdown && quotas.members.breakdown.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {quotas.members.breakdown.map((item) => (
+                  <span
+                    key={item.role}
+                    className="px-2 py-0.5 rounded-full bg-light-surface border border-hairline-border font-label text-label-sm text-light-on-surface tabular-nums"
+                  >
+                    <strong className="text-light-primary">{item.count}</strong> {item.role}
+                  </span>
+                ))}
               </div>
-              <div>
-                <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-heading)' }}>
+            )}
+          </div>
+        </article>
+
+        {/* Quota 3: Enabled Modules & Quick Settings Link */}
+        <article className="rounded-lg border border-hairline-border bg-slate-well p-4 flex flex-col justify-between gap-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <IconWell icon="layers" variant="amber" size="md" />
+              <div className="min-w-0">
+                <div className="font-headline text-title-md text-light-on-surface leading-tight truncate">
                   {t('dashboard.tenantAdmin.subscription.modulesQuota')}
                 </div>
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                <div className="font-body text-body-sm text-light-on-surface-variant truncate">
                   {t('dashboard.tenantAdmin.subscription.modulesSubtitle')}
                 </div>
               </div>
             </div>
-            <div style={{ textAlign: 'right' }}>
-              <span style={{ fontSize: '16px', fontWeight: 800, color: 'var(--text-main)' }}>
-                {quotas.modules.used}
-              </span>
-              <span style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>
-                {' '}/ {quotas.modules.allocated}
+
+            <div className="font-headline text-headline-md text-light-on-surface tabular-nums shrink-0">
+              {quotas.modules.used}{' '}
+              <span className="text-body-sm text-light-on-surface-variant font-normal">
+                / {quotas.modules.allocated}
               </span>
             </div>
           </div>
 
-          {/* Module Pills */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginTop: '6px' }}>
-            {quotas.modules.enabledList.map((modKey) => (
-              <span
-                key={modKey}
-                style={{
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  padding: '3px 8px',
-                  borderRadius: '6px',
-                  backgroundColor: 'var(--badge-primary-bg)',
-                  color: 'var(--primary-600)',
-                  border: '1px solid rgba(15, 118, 110, 0.2)',
-                }}
-              >
-                {modKey === 'LAB'
-                  ? t('common.moduleDentalLab')
-                  : modKey === 'CLINIC'
-                  ? t('common.moduleDentalClinic')
-                  : modKey}
-              </span>
-            ))}
+          <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-hairline-border">
+            <span className="font-body text-body-sm text-light-on-surface-variant">
+              {t('dashboard.tenantAdmin.subscription.manageBranchesHint')}
+            </span>
+            <button
+              type="button"
+              onClick={() => navigate('/settings')}
+              className="inline-flex items-center gap-1 min-h-[34px] px-3 py-1.5 rounded-md bg-light-surface border border-hairline-border text-light-primary font-label text-label-md font-semibold hover:bg-light-primary-container transition-colors shrink-0"
+            >
+              <span>{t('dashboard.tenantAdmin.subscription.manageSettingsBtn')}</span>
+              <AppIcon name="arrow_forward" size="xs" />
+            </button>
           </div>
-        </div>
+        </article>
       </div>
-    </div>
+    </BentoCard>
   );
 };

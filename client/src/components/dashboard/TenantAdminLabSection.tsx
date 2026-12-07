@@ -1,18 +1,8 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import {
-  Building2,
-  Activity,
-  ShieldCheck,
-  CheckCircle2,
-  Clock,
-  Users,
-  ChevronRight,
-  FlaskConical,
-} from 'lucide-react';
 import { LabModuleSectionData } from '../../services/tenantDashboardService';
-import { Tooltip } from '../common/Tooltip';
+import { AppIcon, BentoCard, IconWell, StageBadge, type StageVariant } from '../ui';
 
 interface TenantAdminLabSectionProps {
   data: LabModuleSectionData;
@@ -23,260 +13,134 @@ export const TenantAdminLabSection: React.FC<TenantAdminLabSectionProps> = ({ da
   const navigate = useNavigate();
   const { branches, kpis } = data;
 
-  const kpiCards = [
+  const kpiCards: Array<{
+    label: string;
+    value: number;
+    icon: string;
+    variant: StageVariant;
+    pillLabel: string;
+    onClick: () => void;
+  }> = [
     {
       label: t('dashboard.tenantAdmin.lab.activeWorkOrders'),
       value: kpis.activeOrders,
-      icon: <Activity size={22} />,
-      color: 'var(--primary-600)',
-      bg: 'var(--badge-primary-bg)',
-      borderColor: 'var(--primary-400)',
+      icon: 'monitoring',
+      variant: 'blue',
+      pillLabel: t('dashboard.tenantAdmin.lab.pipelineTag'),
       onClick: () => navigate('/lab/work-orders?status=ACTIVE'),
     },
     {
       label: t('dashboard.tenantAdmin.lab.inProgressPipeline'),
       value: kpis.inProgressOrders,
-      icon: <Clock size={22} />,
-      color: 'var(--sky-500)',
-      bg: 'var(--badge-info-bg)',
-      borderColor: 'var(--sky-400)',
+      icon: 'schedule',
+      variant: 'blue',
+      pillLabel: t('enums.workOrderStatus.IN_PROGRESS'),
       onClick: () => navigate('/lab/work-orders?status=IN_PROGRESS'),
     },
     {
       label: t('dashboard.tenantAdmin.lab.pendingVerifications'),
       value: kpis.pendingVerifications,
-      icon: <ShieldCheck size={22} />,
-      color: 'var(--amber-500)',
-      bg: 'var(--badge-warning-bg)',
-      borderColor: 'var(--amber-400)',
+      icon: 'verified_user',
+      variant: 'amber',
+      pillLabel: t('dashboard.tenantAdmin.lab.actionReqTag'),
       onClick: () => navigate('/lab/work-orders?status=INTERNAL_VERIFICATION'),
     },
     {
       label: t('dashboard.tenantAdmin.lab.completedOrders'),
       value: kpis.completedOrders,
-      icon: <CheckCircle2 size={22} />,
-      color: 'var(--emerald-500)',
-      bg: 'var(--badge-success-bg)',
-      borderColor: 'var(--emerald-400)',
+      icon: 'fact_check',
+      variant: 'emerald',
+      pillLabel: t('enums.workOrderStatus.COMPLETED'),
       onClick: () => navigate('/lab/work-orders?status=COMPLETED'),
     },
     {
       label: t('dashboard.tenantAdmin.lab.totalTechnicians'),
       value: kpis.totalTechnicians,
-      icon: <Users size={22} />,
-      color: '#9333ea',
-      bg: 'rgba(147, 51, 234, 0.1)',
-      borderColor: 'rgba(147, 51, 234, 0.3)',
-      onClick: () => navigate('/lab/staff/technicians'),
+      icon: 'engineering',
+      variant: 'violet',
+      pillLabel: t('nav.technician'),
+      onClick: () => navigate('/lab/users/technicians'),
     },
   ];
 
   return (
-    <div>
+    <BentoCard padding="md" className="space-y-4">
       {/* Section Header */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          marginBottom: '16px',
-          flexWrap: 'wrap',
-          gap: '12px',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <div
-            style={{
-              width: '32px',
-              height: '32px',
-              borderRadius: '8px',
-              backgroundColor: 'var(--badge-primary-bg)',
-              color: 'var(--primary-600)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <FlaskConical size={18} />
-          </div>
-          <div>
-            <h3
-              style={{
-                fontSize: '17px',
-                fontWeight: 800,
-                color: 'var(--text-heading)',
-                margin: 0,
-                fontFamily: 'var(--font-heading)',
-              }}
-            >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <IconWell icon="biotech" variant="blue" size="md" />
+          <div className="min-w-0">
+            <h3 className="font-headline text-headline-md text-light-on-surface leading-tight">
               {t('dashboard.tenantAdmin.lab.sectionTitle')}
             </h3>
-            <p style={{ margin: '2px 0 0 0', fontSize: '12.5px', color: 'var(--text-muted)' }}>
+            <p className="font-body text-body-sm text-light-on-surface-variant mt-0.5">
               {t('dashboard.tenantAdmin.lab.sectionSubtitle')}
             </p>
           </div>
         </div>
+
+        <button
+          type="button"
+          onClick={() => navigate('/branches')}
+          className="ui-btn-secondary min-h-[38px] text-label-md"
+        >
+          <AppIcon name="apartment" size="sm" className="text-light-primary" />
+          <span>{t('dashboard.tenantAdmin.lab.viewBranches')}</span>
+          <AppIcon name="chevron_right" size="sm" />
+        </button>
       </div>
 
-      {/* Lab Branch Count Highlight Card */}
-      <div
-        className="card tenant-admin-highlight-card"
-        style={{
-          padding: '18px 24px',
-          marginBottom: '20px',
-          borderRadius: '14px',
-          border: '1px solid var(--border-color)',
-          backgroundColor: 'var(--bg-card)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '16px',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-          <div
-            style={{
-              width: '48px',
-              height: '48px',
-              borderRadius: '12px',
-              backgroundColor: 'var(--badge-primary-bg)',
-              color: 'var(--primary-600)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-          >
-            <Building2 size={24} />
-          </div>
-          <div>
-            <div
-              style={{
-                fontSize: '12px',
-                fontWeight: 700,
-                color: 'var(--text-muted)',
-                textTransform: 'uppercase',
-                letterSpacing: '0.04em',
-              }}
-            >
+      {/* Lab Branch Highlight Summary Strip */}
+      <div className="rounded-lg border border-hairline-border bg-slate-well px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <IconWell icon="apartment" variant="blue" size="lg" />
+          <div className="min-w-0">
+            <div className="font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
               {t('dashboard.tenantAdmin.lab.labBranchesCountTitle')}
             </div>
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: '10px', marginTop: '2px' }}>
-              <span
-                style={{
-                  fontSize: '28px',
-                  fontWeight: 800,
-                  color: 'var(--text-main)',
-                  lineHeight: 1.1,
-                }}
-              >
+            <div className="flex items-baseline gap-2.5 mt-0.5">
+              <span className="font-display text-headline-lg text-light-on-surface tabular-nums">
                 {branches.totalLabBranches}
               </span>
-              <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
+              <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
                 ({branches.activeLabBranches} {t('dashboard.tenantAdmin.lab.activeBranches')})
               </span>
             </div>
           </div>
         </div>
 
-        <Tooltip content={t('dashboard.tenantAdmin.lab.manageBranchesTooltip')}>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => navigate('/branches')}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              fontSize: '13px',
-              fontWeight: 600,
-            }}
-          >
-            <Building2 size={16} />
-            <span>{t('dashboard.tenantAdmin.lab.viewBranches')}</span>
-            <ChevronRight size={15} />
-          </button>
-        </Tooltip>
+        <StageBadge variant="emerald" showDot size="md" mono>
+          {t('dashboard.tenantAdmin.operationalStatus')}
+        </StageBadge>
       </div>
 
-      {/* Aggregate KPI Cards Grid */}
-      <div
-        className="tenant-admin-kpi-grid"
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-          gap: '16px',
-        }}
-      >
-        {kpiCards.map((kpi, idx) => (
-          <div
-            key={idx}
+      {/* 5-Column Lab Production KPIs */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        {kpiCards.map((kpi) => (
+          <button
+            key={kpi.label}
+            type="button"
             onClick={kpi.onClick}
-            className="tenant-admin-kpi-card"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '14px',
-              padding: '18px 20px',
-              borderRadius: '14px',
-              border: '1px solid var(--border-color)',
-              backgroundColor: 'var(--bg-card)',
-              borderLeft: `4px solid ${kpi.borderColor}`,
-              cursor: 'pointer',
-              transition: 'all 0.2s ease',
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.boxShadow = '0 6px 20px rgba(0,0,0,0.06)';
-              e.currentTarget.style.transform = 'translateY(-2px)';
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.boxShadow = 'none';
-              e.currentTarget.style.transform = 'translateY(0)';
-            }}
+            className="text-left rounded-lg border border-hairline-border bg-slate-well p-4 flex flex-col justify-between gap-3 hover:border-light-primary/40 hover:bg-light-primary-container/20 transition-all"
           >
-            <div
-              style={{
-                width: '44px',
-                height: '44px',
-                borderRadius: '12px',
-                backgroundColor: kpi.bg,
-                color: kpi.color,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-              }}
-            >
-              {kpi.icon}
-            </div>
-            <div>
-              <div
-                style={{
-                  fontSize: '26px',
-                  fontWeight: 800,
-                  color: 'var(--text-main)',
-                  lineHeight: 1.1,
-                }}
-              >
-                {kpi.value}
-              </div>
-              <div
-                style={{
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  color: 'var(--text-muted)',
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.04em',
-                  marginTop: '4px',
-                }}
-              >
+            <div className="flex items-center justify-between gap-2 w-full">
+              <span className="font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider truncate">
                 {kpi.label}
-              </div>
+              </span>
+              <IconWell icon={kpi.icon} variant={kpi.variant} size="sm" iconSize="sm" />
             </div>
-          </div>
+
+            <div className="flex items-center justify-between gap-2 w-full">
+              <span className="font-display text-headline-lg text-light-on-surface tabular-nums leading-none">
+                {kpi.value}
+              </span>
+              <StageBadge variant={kpi.variant} size="sm" bordered={false}>
+                {kpi.pillLabel}
+              </StageBadge>
+            </div>
+          </button>
         ))}
       </div>
-    </div>
+    </BentoCard>
   );
 };

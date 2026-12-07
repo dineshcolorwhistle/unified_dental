@@ -51,17 +51,19 @@ export const AppLayout: React.FC = () => {
   const isFinanceRoute = location.pathname.startsWith('/finance');
 
   return (
-    <div className="min-h-screen lg:h-screen lg:overflow-hidden w-full max-w-full flex flex-col lg:flex-row gap-3 p-2.5 sm:p-3 bg-light-background text-light-on-surface font-body antialiased transition-colors duration-state-change">
-      <Sidebar
-        activeModuleMode={activeModuleMode}
-        isMobileOpen={mobileSidebarOpen}
-        onCloseMobile={handleCloseMobile}
-        isCollapsedProp={isDesktopCollapsed}
-        onToggleCollapseProp={handleToggleCollapse}
-      />
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden w-full max-w-full flex flex-col lg:flex-row bg-light-background text-light-on-surface font-body antialiased transition-colors duration-state-change">
+      <div className="lg:py-3 lg:pl-3 lg:h-full shrink-0">
+        <Sidebar
+          activeModuleMode={activeModuleMode}
+          isMobileOpen={mobileSidebarOpen}
+          onCloseMobile={handleCloseMobile}
+          isCollapsedProp={isDesktopCollapsed}
+          onToggleCollapseProp={handleToggleCollapse}
+        />
+      </div>
 
-      {/* Unified scrollable right column: Sidebar stays fixed while Topbar + Content scroll together with 100% aligned edges */}
-      <div className="flex-1 flex flex-col gap-3 min-w-0 lg:h-full lg:overflow-y-auto bento-thin-scroll lg:pr-1">
+      {/* Right section after sidebar: generous balanced L/R body padding while keeping vertical scrollbar crisp on far right edge */}
+      <div className="flex-1 flex flex-col gap-3 sm:gap-4 min-w-0 px-3 sm:px-5 lg:px-6 xl:px-7 py-3 lg:h-full lg:overflow-y-auto bento-page-scroll">
         <AppHeader
           onToggleSidebar={handleToggleSidebar}
           onToggleMobileSidebar={handleToggleSidebar}
@@ -72,7 +74,7 @@ export const AppLayout: React.FC = () => {
           className={
             isFinanceRoute
               ? 'page-container w-full min-w-0'
-              : 'w-full min-w-0 pb-4'
+              : 'w-full min-w-0 pb-6'
           }
         >
           <Outlet />

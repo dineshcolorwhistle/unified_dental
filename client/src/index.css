@@ -1,5 +1,15 @@
 @tailwind base;
 
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-width: 0;
+    border-style: solid;
+    border-color: var(--ui-border-hairline);
+  }
+}
+
 :root {
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-heading: 'Outfit', 'Inter', sans-serif;
@@ -333,7 +343,7 @@ button, input, select, textarea, optgroup {
 button {
   cursor: pointer;
   background-color: transparent;
-  border: none;
+  border-width: 0;
   outline: none;
 }
 
@@ -4878,18 +4888,61 @@ button {
   }
 
   .bento-thin-scroll::-webkit-scrollbar {
-    width: 5px;
-    height: 5px;
+    width: 6px;
+    height: 6px;
   }
   .bento-thin-scroll::-webkit-scrollbar-track {
     background: transparent;
   }
   .bento-thin-scroll::-webkit-scrollbar-thumb {
-    background: var(--ui-border-hairline);
+    background: #CBD5E1;
     border-radius: 9999px;
   }
+  .dark .bento-thin-scroll::-webkit-scrollbar-thumb,
+  [data-theme="dark"] .bento-thin-scroll::-webkit-scrollbar-thumb {
+    background: #334155;
+  }
   .bento-thin-scroll::-webkit-scrollbar-thumb:hover {
-    background: var(--ui-text-muted);
+    background: #94A3B8;
+  }
+  .dark .bento-thin-scroll::-webkit-scrollbar-thumb:hover,
+  [data-theme="dark"] .bento-thin-scroll::-webkit-scrollbar-thumb:hover {
+    background: #475569;
+  }
+
+  .bento-page-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: #C2CEE0 transparent;
+  }
+  .dark .bento-page-scroll,
+  [data-theme="dark"] .bento-page-scroll {
+    scrollbar-color: #334155 transparent;
+  }
+  .bento-page-scroll::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  .bento-page-scroll::-webkit-scrollbar-track {
+    background: rgba(148, 163, 184, 0.08);
+  }
+  .dark .bento-page-scroll::-webkit-scrollbar-track,
+  [data-theme="dark"] .bento-page-scroll::-webkit-scrollbar-track {
+    background: rgba(15, 23, 42, 0.45);
+  }
+  .bento-page-scroll::-webkit-scrollbar-thumb {
+    background: #C2CEE0;
+    border-radius: 9999px;
+  }
+  .dark .bento-page-scroll::-webkit-scrollbar-thumb,
+  [data-theme="dark"] .bento-page-scroll::-webkit-scrollbar-thumb {
+    background: #334155;
+  }
+  .bento-page-scroll::-webkit-scrollbar-thumb:hover {
+    background: #94A3B8;
+  }
+  .dark .bento-page-scroll::-webkit-scrollbar-thumb:hover,
+  [data-theme="dark"] .bento-page-scroll::-webkit-scrollbar-thumb:hover {
+    background: #475569;
   }
 }
 
