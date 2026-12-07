@@ -1,26 +1,27 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import api from '../services/api';
-import { formatDate } from '../core/utils/dateUtils';
-import { LanguageSwitcher } from '../components/layout/LanguageSwitcher';
 import {
   Activity,
-  AlertCircle,
+  Check,
   CheckCircle2,
-  ChevronRight,
   Clock,
-  FileText,
-  Globe,
-  Heart,
   Layers,
   Palette,
   PauseCircle,
   Send,
   Sparkles,
-  X,
   XCircle,
 } from 'lucide-react';
+import api from '../services/api';
+import { formatDate } from '../core/utils/dateUtils';
+import { LanguageSwitcher } from '../components/layout/LanguageSwitcher';
+import { ThemeSwitcher } from '../components/layout/ThemeSwitcher';
+import { BentoCard } from '../components/ui/BentoCard';
+import { AlertBanner, EmptyState } from '../components/ui/AlertBanner';
+import { ModalShell } from '../components/ui/ModalShell';
+import { IconWell, StageBadge, type StageVariant } from '../components/ui/StageBadge';
+import { ToothIcon } from '../components/common/ToothIcon';
 
 interface TrackingWorkOrder {
   id: string;
@@ -89,7 +90,7 @@ export const PublicQrTrackingPage: React.FC = () => {
 
   useEffect(() => {
     if (!qrToken) {
-      setError('Invalid or missing QR tracking link');
+      setError(t('publicQr.invalidQrLink'));
       setLoading(false);
       return;
     }
@@ -103,10 +104,7 @@ export const PublicQrTrackingPage: React.FC = () => {
         setOrder(data);
       } catch (err: any) {
         console.error('Failed to load tracking data:', err);
-        setError(
-          err?.response?.data?.message ||
-            t('publicQr.errorNotFound', 'Work order not found for this QR code.'),
-        );
+        setError(err?.response?.data?.message || t('publicQr.errorNotFound'));
       } finally {
         setLoading(false);
       }
@@ -148,10 +146,7 @@ export const PublicQrTrackingPage: React.FC = () => {
       setSubmitSuccess(true);
     } catch (err: any) {
       console.error('Failed to submit interest lead:', err);
-      setSubmitError(
-        err?.response?.data?.message ||
-          t('publicQr.submitError', 'Failed to submit inquiry. Please try again.'),
-      );
+      setSubmitError(err?.response?.data?.message || t('publicQr.submitError'));
     } finally {
       setSubmitting(false);
     }
@@ -173,976 +168,595 @@ export const PublicQrTrackingPage: React.FC = () => {
     return { completedCount: completed, totalSteps: total, completionPct: pct };
   }, [order?.processes]);
 
-  // Status badge config
-  const getWorkOrderStatusBadge = (status: string) => {
+  const getWorkOrderStatusMeta = (
+    status: string,
+  ): { label: string; variant: StageVariant; icon: React.ReactNode } => {
     switch (status) {
       case 'COMPLETED':
         return {
-          label: t('enums.workOrderStatus.COMPLETED', 'Completed'),
-          bg: '#14532d',
-          color: '#86efac',
-          icon: <CheckCircle2 size={13} />,
+          label: t('enums.workOrderStatus.COMPLETED'),
+          variant: 'emerald',
+          icon: <CheckCircle2 size={14} />,
         };
       case 'IN_PROGRESS':
         return {
-          label: t('enums.workOrderStatus.IN_PROGRESS', 'In Progress'),
-          bg: '#1e3a8a',
-          color: '#93c5fd',
-          icon: <Activity size={13} />,
+          label: t('enums.workOrderStatus.IN_PROGRESS'),
+          variant: 'blue',
+          icon: <Activity size={14} />,
         };
       case 'ASSIGNED':
         return {
-          label: t('enums.workOrderStatus.ASSIGNED', 'Assigned'),
-          bg: '#1e293b',
-          color: '#38bdf8',
-          icon: <Clock size={13} />,
+          label: t('enums.workOrderStatus.ASSIGNED'),
+          variant: 'violet',
+          icon: <Clock size={14} />,
         };
       case 'INTERNAL_VERIFICATION':
       case 'EXTERNAL_VERIFICATION':
         return {
-          label: t('enums.workOrderStatus.VERIFICATION', 'Verification'),
-          bg: '#713f12',
-          color: '#fde047',
-          icon: <Clock size={13} />,
+          label: t(`enums.workOrderStatus.${status}`),
+          variant: 'amber',
+          icon: <Clock size={14} />,
         };
       case 'FAILED':
       case 'CANCELLED':
         return {
-          label: t(`enums.workOrderStatus.${status}`, status),
-          bg: '#7f1d1d',
-          color: '#fca5a5',
-          icon: <XCircle size={13} />,
+          label: t(`enums.workOrderStatus.${status}`),
+          variant: 'rose',
+          icon: <XCircle size={14} />,
         };
       case 'CREATED':
       default:
         return {
-          label: t('enums.workOrderStatus.CREATED', 'Created'),
-          bg: 'rgba(51, 65, 85, 0.7)',
-          color: '#cbd5e1',
-          icon: <Clock size={13} />,
+          label: t('enums.workOrderStatus.CREATED'),
+          variant: 'slate',
+          icon: <Clock size={14} />,
         };
     }
   };
 
-  const getProcessStepBadge = (status: string) => {
+  const getProcessStepMeta = (
+    status: string,
+  ): { label: string; variant: StageVariant; icon: React.ReactNode } => {
     switch (status) {
       case 'COMPLETED':
         return {
-          label: t('publicQr.statusCompleted', 'Completed'),
-          bg: 'rgba(34, 197, 94, 0.15)',
-          color: '#4ade80',
+          label: t('publicQr.statusCompleted'),
+          variant: 'emerald',
+          icon: <Check size={13} strokeWidth={2.5} />,
         };
       case 'IN_PROGRESS':
         return {
-          label: t('publicQr.statusInProgress', 'In Progress'),
-          bg: 'rgba(59, 130, 246, 0.18)',
-          color: '#60a5fa',
+          label: t('publicQr.statusInProgress'),
+          variant: 'blue',
+          icon: <Activity size={13} />,
         };
       case 'PAUSED':
         return {
-          label: t('publicQr.statusPaused', 'Paused'),
-          bg: 'rgba(234, 179, 8, 0.15)',
-          color: '#facc15',
+          label: t('publicQr.statusPaused'),
+          variant: 'amber',
+          icon: <PauseCircle size={13} />,
         };
       case 'FAILED':
       case 'CANCELLED':
         return {
-          label: t('publicQr.statusCancelled', 'Cancelled'),
-          bg: 'rgba(239, 68, 68, 0.15)',
-          color: '#f87171',
+          label: t('publicQr.statusCancelled'),
+          variant: 'rose',
+          icon: <XCircle size={13} />,
         };
       case 'NOT_STARTED':
       default:
         return {
-          label: t('publicQr.statusNotStarted', 'Not Started'),
-          bg: 'rgba(148, 163, 184, 0.12)',
-          color: '#94a3b8',
+          label: t('publicQr.statusNotStarted'),
+          variant: 'slate',
+          icon: null,
         };
     }
   };
 
-  // Loading State
+  // Loading View
   if (loading) {
     return (
-      <div
-        style={{
-          minHeight: '100vh',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: '#0a101d',
-          color: '#94a3b8',
-          gap: '14px',
-          fontFamily: 'var(--font-sans, "Inter", sans-serif)',
-        }}
-      >
-        <div
-          style={{
-            width: '36px',
-            height: '36px',
-            borderRadius: '50%',
-            border: '3px solid rgba(56, 189, 248, 0.2)',
-            borderTopColor: '#38bdf8',
-            animation: 'spin 0.8s linear infinite',
-          }}
-        />
-        <div style={{ fontSize: '14px', fontWeight: 600, color: '#38bdf8' }}>
-          {t('publicQr.loading', 'Loading work order details...')}
+      <div className="min-h-screen bg-ice-canvas text-light-on-surface flex flex-col">
+        <header className="w-full max-w-3xl mx-auto px-4 sm:px-6 pt-5 flex justify-end">
+          <div className="inline-flex items-center gap-1.5 bg-pure-surface border border-hairline-border rounded-full p-1 shadow-bento">
+            <LanguageSwitcher compact />
+            <ThemeSwitcher variant="icon" />
+          </div>
+        </header>
+
+        <div className="flex-1 flex items-center justify-center p-4">
+          <BentoCard radius="xl" padding="lg" className="w-full max-w-sm text-center shadow-bento-lg">
+            <div className="w-12 h-12 rounded-full border-[3px] border-hairline-border border-t-light-primary animate-spin mx-auto mb-4" />
+            <p className="font-label text-label-lg font-medium text-light-on-surface-variant">
+              {t('publicQr.loading')}
+            </p>
+          </BentoCard>
         </div>
       </div>
     );
   }
 
-  // Error State
+  // Error / Not Found View
   if (error || !order) {
     return (
-      <div
-        style={{
-          minHeight: '100vh',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: '#0a101d',
-          padding: '24px',
-          fontFamily: 'var(--font-sans, "Inter", sans-serif)',
-        }}
-      >
-        <div
-          style={{
-            maxWidth: '440px',
-            width: '100%',
-            backgroundColor: '#0f172a',
-            border: '1px solid rgba(239, 68, 68, 0.3)',
-            borderRadius: '16px',
-            padding: '36px 24px',
-            textAlign: 'center',
-            boxShadow: '0 20px 40px rgba(0, 0, 0, 0.4)',
-          }}
-        >
-          <div
-            style={{
-              width: '48px',
-              height: '48px',
-              borderRadius: '50%',
-              backgroundColor: 'rgba(239, 68, 68, 0.12)',
-              color: '#f87171',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              margin: '0 auto 16px',
-            }}
-          >
-            <AlertCircle size={26} />
+      <div className="min-h-screen bg-ice-canvas text-light-on-surface flex flex-col">
+        <header className="w-full max-w-3xl mx-auto px-4 sm:px-6 pt-5 flex justify-end">
+          <div className="inline-flex items-center gap-1.5 bg-pure-surface border border-hairline-border rounded-full p-1 shadow-bento">
+            <LanguageSwitcher compact />
+            <ThemeSwitcher variant="icon" />
           </div>
-          <h2 style={{ fontSize: '18px', fontWeight: 700, color: '#ffffff', margin: '0 0 8px' }}>
-            {t('publicQr.errorTitle', 'Tracking Information Unavailable')}
-          </h2>
-          <p style={{ fontSize: '13px', color: '#94a3b8', margin: '0 0 24px', lineHeight: 1.5 }}>
-            {error || t('publicQr.errorNotFound', 'Work order not found for this QR code.')}
-          </p>
+        </header>
+
+        <div className="flex-1 flex items-center justify-center p-4">
+          <BentoCard radius="xl" padding="lg" className="w-full max-w-md text-center shadow-bento-lg">
+            <div className="flex justify-center mb-4">
+              <IconWell icon="qr_code_2" variant="rose" size="lg" iconSize="xl" />
+            </div>
+            <h1 className="font-display text-headline-md text-light-on-surface mb-2">
+              {t('publicQr.errorTitle')}
+            </h1>
+            <p className="font-body text-body-md text-light-on-surface-variant leading-relaxed">
+              {error || t('publicQr.errorNotFound')}
+            </p>
+          </BentoCard>
         </div>
       </div>
     );
   }
 
-  const statusBadge = getWorkOrderStatusBadge(order.status);
+  const statusMeta = getWorkOrderStatusMeta(order.status);
   const tenantName = order.tenant?.name || 'CRIMA';
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        backgroundColor: '#070b14',
-        backgroundImage: 'radial-gradient(ellipse at 50% 0%, rgba(14, 165, 233, 0.12), transparent 70%)',
-        color: '#f1f5f9',
-        fontFamily: 'var(--font-sans, "Inter", sans-serif)',
-        padding: '0 0 60px 0',
-      }}
-    >
-      {/* ─── 1. TOP HEADER BAR ───────────────────────────────── */}
-      <header
-        className="public-qr-header"
-        style={{
-          borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
-          backgroundColor: 'rgba(10, 16, 29, 0.88)',
-          backdropFilter: 'blur(14px)',
-          WebkitBackdropFilter: 'blur(14px)',
-          position: 'sticky',
-          top: 0,
-          zIndex: 100,
-        }}
-      >
-        <div
-          style={{
-            maxWidth: '860px',
-            margin: '0 auto',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '12px',
-          }}
-        >
-          {/* Tenant Brand & Subtitle */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: '1 1 auto' }}>
+    <div className="min-h-screen bg-ice-canvas text-light-on-surface flex flex-col overflow-x-clip">
+      {/* Sticky Top Header Bar */}
+      <header className="sticky top-0 z-30 border-b border-hairline-border bg-pure-surface/90 backdrop-blur-md">
+        <div className="w-full max-w-3xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-3">
+          {/* Left: Tenant Brand & Subtitle */}
+          <div className="flex items-center gap-2.5 min-w-0">
             {order.tenant?.logoUrl ? (
               <img
                 src={order.tenant.logoUrl}
                 alt={tenantName}
-                style={{ height: '32px', maxWidth: '110px', objectFit: 'contain', flexShrink: 0 }}
+                className="w-9 h-9 rounded-lg object-cover border border-hairline-border shrink-0"
               />
             ) : (
-              <div
-                style={{
-                  width: '36px',
-                  height: '36px',
-                  borderRadius: '10px',
-                  background: 'linear-gradient(135deg, #0284c7, #0369a1)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontWeight: 800,
-                  fontSize: '14px',
-                  color: '#ffffff',
-                  boxShadow: '0 2px 8px rgba(2, 132, 199, 0.35)',
-                  flexShrink: 0,
-                }}
-              >
-                {tenantName.substring(0, 2).toUpperCase()}
+              <div className="w-9 h-9 rounded-lg bg-light-primary text-white flex items-center justify-center shrink-0 shadow-bento">
+                <ToothIcon size={18} color="#ffffff" />
               </div>
             )}
-            <div style={{ minWidth: 0, overflow: 'hidden' }}>
-              <div
-                className="public-qr-brand-title"
-                style={{
-                  fontSize: '14.5px',
-                  fontWeight: 800,
-                  color: '#ffffff',
-                  letterSpacing: '0.01em',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }}
-                title={tenantName}
-              >
+            <div className="min-w-0">
+              <div className="font-display text-title-md font-bold text-light-on-surface truncate leading-tight">
                 {tenantName}
               </div>
-              <div style={{ fontSize: '11px', color: '#94a3b8', fontWeight: 500, whiteSpace: 'nowrap' }}>
-                {t('publicQr.headerSubtitle', 'Work Order Tracking')}
+              <div className="font-label text-label-md text-light-on-surface-variant truncate">
+                {t('publicQr.headerSubtitle')}
               </div>
             </div>
           </div>
 
-          {/* Right Header Actions: Language Switcher Dropdown & "I'm Interested" Button */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-            {/* Language Switcher Dropdown */}
-            <LanguageSwitcher variant="dark" compact={true} />
-
-            {/* Top "I'm Interested" Button */}
+          {/* Right: Language, Theme, and Interest Lead Trigger */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <LanguageSwitcher compact />
+            <ThemeSwitcher variant="icon" />
             <button
               type="button"
               onClick={() => setIsInterestModalOpen(true)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '6px 14px',
-                borderRadius: '999px',
-                border: 'none',
-                background: 'linear-gradient(135deg, #2563eb, #1d4ed8)',
-                color: '#ffffff',
-                fontSize: '12px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                boxShadow: '0 4px 12px rgba(37, 99, 235, 0.35)',
-                transition: 'transform 0.15s ease',
-                whiteSpace: 'nowrap',
-                flexShrink: 0,
-              }}
+              className="ui-btn-primary min-h-[40px] !rounded-full px-3 sm:px-4 text-label-md sm:text-label-lg"
             >
-              <Heart size={13} fill="#ffffff" />
-              <span>{t('publicQr.interestedBtn', "I'm Interested")}</span>
+              <Sparkles size={15} className="shrink-0" />
+              <span className="hidden xs:inline sm:inline">{t('publicQr.interestedBtn')}</span>
             </button>
           </div>
         </div>
       </header>
 
-      {/* ─── MAIN CONTENT CONTAINER ─────────────────────────── */}
-      <main style={{ maxWidth: '860px', margin: '0 auto', padding: '28px 16px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-        {/* ─── CARD 1: FOLIO & STATUS BADGES ─────────────────── */}
-        <section
-          style={{
-            backgroundColor: '#0f172a',
-            borderRadius: '16px',
-            border: '1px solid rgba(255, 255, 255, 0.08)',
-            padding: '24px 28px',
-            boxShadow: '0 10px 30px rgba(0, 0, 0, 0.25)',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '14px' }}>
-            <div>
-              <div
-                style={{
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.08em',
-                  color: '#64748b',
-                  marginBottom: '4px',
-                }}
-              >
-                {t('publicQr.folioLabel', 'FOLIO')}
-              </div>
-              <div
-                style={{
-                  fontSize: '28px',
-                  fontWeight: 900,
-                  color: '#ffffff',
-                  fontFamily: 'var(--font-heading, "Outfit", "Inter", sans-serif)',
-                  letterSpacing: '0.02em',
-                }}
-              >
-                {order.folioNumber}
-              </div>
-            </div>
-
-            {/* Status Badge */}
-            <div
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '6px 14px',
-                borderRadius: '999px',
-                backgroundColor: statusBadge.bg,
-                color: statusBadge.color,
-                fontSize: '12px',
-                fontWeight: 700,
-                border: '1px solid rgba(255, 255, 255, 0.08)',
-              }}
-            >
-              {statusBadge.icon}
-              <span>{statusBadge.label}</span>
-            </div>
-          </div>
-
-          {/* Chips row: Prosthesis Type & Shade */}
-          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginTop: '16px' }}>
-            {order.prosthesisType?.name && (
-              <div
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '6px 12px',
-                  borderRadius: '20px',
-                  backgroundColor: 'rgba(30, 58, 138, 0.4)',
-                  border: '1px solid rgba(59, 130, 246, 0.3)',
-                  color: '#93c5fd',
-                  fontSize: '12.5px',
-                  fontWeight: 600,
-                }}
-              >
-                <Sparkles size={13} style={{ color: '#60a5fa' }} />
-                <span>{order.prosthesisType.name}</span>
-              </div>
-            )}
-
-            {order.color && (
-              <div
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '6px 12px',
-                  borderRadius: '20px',
-                  backgroundColor: 'rgba(51, 65, 85, 0.5)',
-                  border: '1px solid rgba(148, 163, 184, 0.2)',
-                  color: '#e2e8f0',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                }}
-              >
-                <Palette size={13} style={{ color: '#f43f5e' }} />
-                <span>{order.color}</span>
-              </div>
-            )}
-          </div>
-        </section>
-
-        {/* ─── CARD 2: GENERAL INFORMATION ───────────────────── */}
-        <section
-          style={{
-            backgroundColor: '#0f172a',
-            borderRadius: '16px',
-            border: '1px solid rgba(255, 255, 255, 0.08)',
-            padding: '24px 28px',
-            boxShadow: '0 10px 30px rgba(0, 0, 0, 0.25)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '20px' }}>
-            <FileText size={18} style={{ color: '#38bdf8' }} />
-            <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: '#ffffff' }}>
-              {t('publicQr.generalInfoTitle', 'General Information')}
-            </h3>
-          </div>
-
+      {/* Main Content Stack */}
+      <main className="w-full max-w-3xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-4 flex-1">
+        {/* 1. Folio & Order Status Hero Card */}
+        <BentoCard radius="xl" padding="lg" className="relative overflow-hidden">
           <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-20 -right-16 w-56 h-56 rounded-full blur-3xl opacity-60 dark:opacity-40"
             style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-              gap: '20px',
+              background:
+                'radial-gradient(closest-side, rgba(var(--ui-primary-rgb), 0.14), transparent)',
             }}
-          >
-            {/* Patient */}
+          />
+
+          <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: '#64748b', marginBottom: '4px' }}>
-                {t('publicQr.patient', 'Patient')}
+              <span className="block font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant mb-1">
+                {t('publicQr.folioLabel')}
+              </span>
+              <h1 className="font-display text-headline-lg sm:text-display-lg font-mono tracking-tight text-light-on-surface">
+                {order.folioNumber}
+              </h1>
+            </div>
+
+            <div className="self-start sm:self-auto">
+              <StageBadge variant={statusMeta.variant} size="md" className="px-3 py-1.5 font-semibold">
+                <span className="inline-flex items-center gap-1.5">
+                  {statusMeta.icon}
+                  <span>{statusMeta.label}</span>
+                </span>
+              </StageBadge>
+            </div>
+          </div>
+
+          {(order.prosthesisType?.name || order.color) && (
+            <div className="relative mt-4 pt-4 border-t border-hairline-border flex flex-wrap gap-2">
+              {order.prosthesisType?.name && (
+                <StageBadge variant="blue" size="md">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Layers size={13} />
+                    <span>{order.prosthesisType.name}</span>
+                  </span>
+                </StageBadge>
+              )}
+
+              {order.color && (
+                <StageBadge variant="slate" size="md">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Palette size={13} />
+                    <span>{order.color}</span>
+                  </span>
+                </StageBadge>
+              )}
+            </div>
+          )}
+        </BentoCard>
+
+        {/* 2. General Information Card */}
+        <BentoCard radius="lg" padding="lg">
+          <div className="flex items-center gap-2.5 mb-4">
+            <IconWell icon="info" variant="blue" size="sm" />
+            <h2 className="font-display text-title-md font-bold text-light-on-surface">
+              {t('publicQr.generalInfoTitle')}
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="rounded-md bg-slate-well border border-hairline-border p-3">
+              <div className="font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant mb-1">
+                {t('publicQr.patient')}
               </div>
-              <div style={{ fontSize: '14px', fontWeight: 700, color: '#f1f5f9' }}>
+              <div className="font-body text-body-md font-medium text-light-on-surface break-words">
                 {order.patient || '—'}
               </div>
             </div>
 
-            {/* Box Number */}
-            <div>
-              <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: '#64748b', marginBottom: '4px' }}>
-                {t('publicQr.boxNumber', 'Box #')}
+            <div className="rounded-md bg-slate-well border border-hairline-border p-3">
+              <div className="font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant mb-1">
+                {t('publicQr.boxNumber')}
               </div>
-              <div style={{ fontSize: '14px', fontWeight: 800, color: '#38bdf8' }}>
+              <div className="font-mono text-mono-md font-semibold text-light-on-surface tabular-nums">
                 {order.boxNumber ? `#${order.boxNumber}` : '—'}
               </div>
             </div>
 
-            {/* Doctor */}
-            <div>
-              <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: '#64748b', marginBottom: '4px' }}>
-                {t('publicQr.doctor', 'Doctor')}
+            <div className="rounded-md bg-slate-well border border-hairline-border p-3">
+              <div className="font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant mb-1">
+                {t('publicQr.doctor')}
               </div>
-              <div style={{ fontSize: '14px', fontWeight: 700, color: '#f1f5f9' }}>
+              <div className="font-body text-body-md font-medium text-light-on-surface break-words">
                 {order.doctor?.name || '—'}
               </div>
               {order.doctor?.clinicName && (
-                <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '2px' }}>
+                <div className="font-body text-body-sm text-light-on-surface-variant mt-0.5 truncate">
                   {order.doctor.clinicName}
                 </div>
               )}
             </div>
 
-            {/* Prosthesis Type */}
-            <div>
-              <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: '#64748b', marginBottom: '4px' }}>
-                {t('publicQr.prosthesisType', 'Prosthesis Type')}
+            <div className="rounded-md bg-slate-well border border-hairline-border p-3">
+              <div className="font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant mb-1">
+                {t('publicQr.prosthesisType')}
               </div>
-              <div style={{ fontSize: '14px', fontWeight: 700, color: '#38bdf8' }}>
+              <div className="font-body text-body-md font-medium text-light-on-surface break-words">
                 {order.prosthesisType?.name || '—'}
               </div>
             </div>
 
-            {/* Creation Date */}
-            <div>
-              <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: '#64748b', marginBottom: '4px' }}>
-                {t('publicQr.createdDate', 'Creation Date')}
+            <div className="rounded-md bg-slate-well border border-hairline-border p-3">
+              <div className="font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant mb-1">
+                {t('publicQr.createdDate')}
               </div>
-              <div style={{ fontSize: '14px', fontWeight: 600, color: '#f1f5f9' }}>
+              <div className="font-mono text-mono-md font-medium text-light-on-surface tabular-nums">
                 {order.createdAt ? formatDate(order.createdAt) : '—'}
               </div>
             </div>
           </div>
-        </section>
+        </BentoCard>
 
-        {/* ─── CARD 3: SPECIFICATIONS ─────────────────────────── */}
+        {/* 3. Specifications Card */}
         {order.specification && (
-          <section
-            style={{
-              backgroundColor: '#0f172a',
-              borderRadius: '16px',
-              border: '1px solid rgba(255, 255, 255, 0.08)',
-              padding: '24px 28px',
-              boxShadow: '0 10px 30px rgba(0, 0, 0, 0.25)',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
-              <Layers size={18} style={{ color: '#38bdf8' }} />
-              <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: '#ffffff' }}>
-                {t('publicQr.specificationsTitle', 'Specifications')}
-              </h3>
+          <BentoCard radius="lg" padding="lg">
+            <div className="flex items-center gap-2.5 mb-3">
+              <IconWell icon="description" variant="violet" size="sm" />
+              <h2 className="font-display text-title-md font-bold text-light-on-surface">
+                {t('publicQr.specificationsTitle')}
+              </h2>
             </div>
 
-            <div
-              style={{
-                backgroundColor: 'rgba(255, 255, 255, 0.03)',
-                border: '1px solid rgba(255, 255, 255, 0.06)',
-                borderRadius: '12px',
-                padding: '14px 16px',
-                fontSize: '13.5px',
-                color: '#cbd5e1',
-                lineHeight: 1.6,
-              }}
-            >
+            <div className="rounded-md bg-slate-well border border-hairline-border p-3.5 font-body text-body-md text-light-on-surface leading-relaxed whitespace-pre-wrap break-words">
               {order.specification}
             </div>
-          </section>
+          </BentoCard>
         )}
 
-        {/* ─── CARD 4: PROCESS FLOW (TIMELINE) ────────────────── */}
-        <section
-          style={{
-            backgroundColor: '#0f172a',
-            borderRadius: '16px',
-            border: '1px solid rgba(255, 255, 255, 0.08)',
-            padding: '24px 28px',
-            boxShadow: '0 10px 30px rgba(0, 0, 0, 0.25)',
-          }}
-        >
-          {/* Heading & Progress Percentage */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '14px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <Activity size={18} style={{ color: '#38bdf8' }} />
+        {/* 4. Process Flow Timeline Card */}
+        <BentoCard radius="lg" padding="lg">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-3.5">
+            <div className="flex items-center gap-2.5">
+              <IconWell icon="timeline" variant="emerald" size="sm" />
               <div>
-                <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: '#ffffff' }}>
-                  {t('publicQr.processFlowTitle', 'Process Flow')}
-                </h3>
-                <div style={{ fontSize: '12px', color: '#94a3b8', marginTop: '2px' }}>
+                <h2 className="font-display text-title-md font-bold text-light-on-surface">
+                  {t('publicQr.processFlowTitle')}
+                </h2>
+                <p className="font-body text-body-sm text-light-on-surface-variant mt-0.5">
                   {t('publicQr.stepsProgress', {
                     completed: completedCount,
                     total: totalSteps,
                     pct: completionPct,
-                    defaultValue: `${completedCount} of ${totalSteps} steps completed (${completionPct}%)`,
                   })}
-                </div>
+                </p>
               </div>
             </div>
 
-            {/* Percentage Pill */}
-            <div
-              style={{
-                padding: '4px 12px',
-                borderRadius: '12px',
-                backgroundColor: 'rgba(56, 189, 248, 0.12)',
-                border: '1px solid rgba(56, 189, 248, 0.3)',
-                color: '#38bdf8',
-                fontSize: '12px',
-                fontWeight: 800,
-              }}
+            <StageBadge
+              variant={completionPct === 100 ? 'emerald' : 'blue'}
+              mono
+              size="md"
+              className="self-start sm:self-auto font-semibold"
             >
               {completionPct}%
-            </div>
+            </StageBadge>
           </div>
 
           {/* Progress Bar */}
-          <div
-            style={{
-              height: '6px',
-              backgroundColor: 'rgba(255, 255, 255, 0.08)',
-              borderRadius: '999px',
-              overflow: 'hidden',
-              marginBottom: '24px',
-            }}
-          >
+          <div className="w-full h-2.5 rounded-full bg-slate-well border border-hairline-border overflow-hidden mb-5">
             <div
-              style={{
-                height: '100%',
-                width: `${completionPct}%`,
-                background: 'linear-gradient(90deg, #0284c7, #38bdf8)',
-                borderRadius: '999px',
-                transition: 'width 0.4s ease',
-              }}
+              className={`h-full rounded-full transition-all duration-500 ease-out ${
+                completionPct === 100 ? 'bg-success' : 'bg-light-primary'
+              }`}
+              style={{ width: `${completionPct}%` }}
             />
           </div>
 
-          {/* Step List */}
           {order.processes && order.processes.length > 0 ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div className="space-y-2.5">
               {order.processes.map((proc, index) => {
-                const stepBadge = getProcessStepBadge(proc.status);
+                const stepMeta = getProcessStepMeta(proc.status);
                 const isCompleted = proc.status === 'COMPLETED';
+                const isInProgress = proc.status === 'IN_PROGRESS';
 
                 return (
                   <div
                     key={proc.id}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '14px',
-                      padding: '12px 16px',
-                      borderRadius: '12px',
-                      backgroundColor: isCompleted ? 'rgba(34, 197, 94, 0.05)' : 'rgba(255, 255, 255, 0.02)',
-                      border: isCompleted
-                        ? '1px solid rgba(34, 197, 94, 0.2)'
-                        : '1px solid rgba(255, 255, 255, 0.05)',
-                      transition: 'background-color 0.15s ease',
-                    }}
+                    className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 p-3 rounded-lg border transition-colors ${
+                      isInProgress
+                        ? 'border-stage-blue-border bg-stage-blue-bg/50'
+                        : 'border-hairline-border bg-slate-well/60'
+                    }`}
                   >
-                    {/* Step Number Circle */}
-                    <div
-                      style={{
-                        width: '32px',
-                        height: '32px',
-                        borderRadius: '50%',
-                        backgroundColor: isCompleted
-                          ? '#15803d'
-                          : proc.status === 'IN_PROGRESS'
-                          ? '#1d4ed8'
-                          : 'rgba(255, 255, 255, 0.08)',
-                        color: '#ffffff',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontSize: '13px',
-                        fontWeight: 700,
-                        flexShrink: 0,
-                      }}
-                    >
-                      {index + 1}
-                    </div>
-
-                    {/* Step Details */}
-                    <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      {/* Sequence Marker Circle */}
                       <div
-                        style={{
-                          fontSize: '10.5px',
-                          fontWeight: 700,
-                          textTransform: 'uppercase',
-                          color: '#64748b',
-                          letterSpacing: '0.04em',
-                          marginBottom: '2px',
-                        }}
+                        className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 font-mono text-label-md font-semibold ${
+                          isCompleted
+                            ? 'bg-stage-emerald-bg border border-stage-emerald-border text-stage-emerald-text'
+                            : isInProgress
+                            ? 'bg-light-primary text-white shadow-bento'
+                            : 'bg-pure-surface border border-hairline-border text-light-on-surface-variant'
+                        }`}
                       >
-                        {t('publicQr.step', 'Step')} {index + 1}
+                        {isCompleted ? <Check size={15} strokeWidth={2.5} /> : index + 1}
                       </div>
-                      <div
-                        style={{
-                          fontSize: '13.5px',
-                          fontWeight: 700,
-                          color: '#f8fafc',
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                        }}
-                      >
-                        {proc.processName}
+
+                      <div className="min-w-0 flex-1">
+                        <div className="font-label text-label-sm font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                          {t('publicQr.step')} #{index + 1}
+                        </div>
+                        <div className="font-body text-body-md font-medium text-light-on-surface break-words">
+                          {proc.processName}
+                        </div>
                       </div>
                     </div>
 
-                    {/* Step Status Badge */}
-                    <div
-                      style={{
-                        padding: '4px 12px',
-                        borderRadius: '6px',
-                        backgroundColor: stepBadge.bg,
-                        color: stepBadge.color,
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        textTransform: 'capitalize',
-                        flexShrink: 0,
-                      }}
-                    >
-                      {stepBadge.label}
+                    <div className="shrink-0 pl-11 sm:pl-0">
+                      <StageBadge variant={stepMeta.variant} showDot size="sm">
+                        {stepMeta.label}
+                      </StageBadge>
                     </div>
                   </div>
                 );
               })}
             </div>
           ) : (
-            <div style={{ textAlign: 'center', padding: '24px', color: '#64748b', fontSize: '13px' }}>
-              {t('publicQr.noProcesses', 'No process steps recorded for this order yet.')}
-            </div>
+            <EmptyState icon="linear_scale" title={t('publicQr.noProcesses')} />
           )}
-        </section>
+        </BentoCard>
 
-        {/* ─── BOTTOM CTA: "I'M INTERESTED" ───────────────────── */}
-        <div style={{ textAlign: 'center', marginTop: '16px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
-          <button
-            type="button"
-            onClick={() => setIsInterestModalOpen(true)}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '10px',
-              padding: '14px 36px',
-              borderRadius: '12px',
-              border: 'none',
-              background: 'linear-gradient(135deg, #3b82f6, #2563eb)',
-              color: '#ffffff',
-              fontSize: '15px',
-              fontWeight: 800,
-              cursor: 'pointer',
-              boxShadow: '0 8px 24px rgba(37, 99, 235, 0.4)',
-              transition: 'transform 0.15s ease, box-shadow 0.15s ease',
-            }}
-          >
-            <Heart size={18} fill="#ffffff" />
-            <span>{t('publicQr.interestedBtn', "I'm Interested")}</span>
-            <ChevronRight size={18} />
-          </button>
-          <div style={{ fontSize: '12px', color: '#64748b' }}>
-            {t('publicQr.interestedSubtitle', 'Leave your details and we will get back to you.')}
+        {/* 5. CTA Card */}
+        <BentoCard radius="lg" padding="lg" className="text-center">
+          <div className="max-w-md mx-auto flex flex-col items-center gap-3">
+            <p className="font-body text-body-md text-light-on-surface-variant">
+              {t('publicQr.interestedSubtitle')}
+            </p>
+            <button
+              type="button"
+              onClick={() => setIsInterestModalOpen(true)}
+              className="ui-btn-primary min-h-[44px] px-6 !rounded-full"
+            >
+              <Sparkles size={16} />
+              <span>{t('publicQr.interestedBtn')}</span>
+            </button>
           </div>
-        </div>
-
-        {/* ─── FOOTER ─────────────────────────────────────────── */}
-        <footer style={{ textAlign: 'center', marginTop: '32px', fontSize: '12px', color: '#475569' }}>
-          {t('publicQr.poweredBy', 'Powered by')} <strong style={{ color: '#94a3b8' }}>{tenantName}</strong>
-        </footer>
+        </BentoCard>
       </main>
 
-      {/* ─── CONTACT / INTEREST MODAL ───────────────────────── */}
-      {isInterestModalOpen && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.75)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1050,
-            padding: '16px',
-            backdropFilter: 'blur(4px)',
-          }}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) closeInterestModal();
-          }}
-        >
-          <div
-            style={{
-              width: '100%',
-              maxWidth: '460px',
-              backgroundColor: '#0f172a',
-              borderRadius: '16px',
-              border: '1px solid rgba(255, 255, 255, 0.1)',
-              boxShadow: '0 25px 50px rgba(0, 0, 0, 0.5)',
-              overflow: 'hidden',
-              display: 'flex',
-              flexDirection: 'column',
-            }}
-          >
-            {/* Modal Header */}
-            <div
-              style={{
-                padding: '20px 24px',
-                borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
-                display: 'flex',
-                alignItems: 'flex-start',
-                justifyContent: 'space-between',
-              }}
+      {/* Footer */}
+      <footer className="w-full max-w-3xl mx-auto px-4 sm:px-6 pb-6 pt-1 text-center">
+        <p className="font-body text-label-md text-light-on-surface-variant">
+          {t('publicQr.poweredBy')}{' '}
+          <strong className="font-semibold text-light-on-surface">{tenantName}</strong>
+        </p>
+      </footer>
+
+      {/* Contact / Interest Modal */}
+      <ModalShell
+        isOpen={isInterestModalOpen}
+        onClose={closeInterestModal}
+        title={t('publicQr.interestModalTitle')}
+        subtitle={t('publicQr.interestedSubtitle')}
+        icon="favorite"
+        iconVariant="rose"
+        size="md"
+        footer={
+          submitSuccess ? (
+            <button
+              type="button"
+              onClick={closeInterestModal}
+              className="ui-btn-primary w-full sm:w-auto min-h-[44px] px-6"
             >
-              <div>
-                <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 800, color: '#ffffff' }}>
-                  {t('publicQr.interestModalTitle', 'Interested in Our Services?')}
-                </h3>
-                <p style={{ margin: '4px 0 0 0', fontSize: '12.5px', color: '#94a3b8' }}>
-                  {t('publicQr.interestedSubtitle', 'Leave your details and we will get back to you.')}
-                </p>
-              </div>
+              {t('common.close')}
+            </button>
+          ) : (
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 w-full">
               <button
                 type="button"
                 onClick={closeInterestModal}
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  color: '#94a3b8',
-                  cursor: 'pointer',
-                  padding: '4px',
-                  display: 'flex',
-                }}
+                disabled={submitting}
+                className="ui-btn-secondary w-full sm:w-auto min-h-[44px]"
               >
-                <X size={18} />
+                {t('common.cancel')}
+              </button>
+              <button
+                type="submit"
+                form="public-qr-interest-form"
+                disabled={submitting}
+                className="ui-btn-primary w-full sm:w-auto min-h-[44px] px-6"
+              >
+                {submitting ? (
+                  <>
+                    <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    <span>{t('publicQr.submittingBtn')}</span>
+                  </>
+                ) : (
+                  <>
+                    <Send size={15} />
+                    <span>{t('publicQr.submitBtn')}</span>
+                  </>
+                )}
               </button>
             </div>
-
-            {/* Modal Body / Form */}
-            <div style={{ padding: '24px' }}>
-              {submitSuccess ? (
-                <div style={{ textAlign: 'center', padding: '24px 0' }}>
-                  <div
-                    style={{
-                      width: '52px',
-                      height: '52px',
-                      borderRadius: '50%',
-                      backgroundColor: 'rgba(34, 197, 94, 0.15)',
-                      color: '#4ade80',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      margin: '0 auto 16px',
-                    }}
-                  >
-                    <CheckCircle2 size={30} />
-                  </div>
-                  <h4 style={{ margin: '0 0 8px', fontSize: '16px', fontWeight: 700, color: '#ffffff' }}>
-                    {t('publicQr.submitSuccessTitle', 'Thank You!')}
-                  </h4>
-                  <p style={{ margin: 0, fontSize: '13px', color: '#94a3b8', lineHeight: 1.5 }}>
-                    {t('publicQr.submitSuccessMsg', 'Your request has been received. Our team will contact you shortly.')}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={closeInterestModal}
-                    style={{
-                      marginTop: '24px',
-                      padding: '10px 24px',
-                      borderRadius: '8px',
-                      border: 'none',
-                      background: '#3b82f6',
-                      color: '#ffffff',
-                      fontSize: '13px',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {t('common.close', 'Close')}
-                  </button>
-                </div>
-              ) : (
-                <form onSubmit={handleSubmitLead} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  {submitError && (
-                    <div
-                      style={{
-                        padding: '10px 14px',
-                        borderRadius: '8px',
-                        backgroundColor: 'rgba(239, 68, 68, 0.15)',
-                        border: '1px solid rgba(239, 68, 68, 0.3)',
-                        color: '#fca5a5',
-                        fontSize: '12.5px',
-                      }}
-                    >
-                      {submitError}
-                    </div>
-                  )}
-
-                  {/* Full Name */}
-                  <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#cbd5e1', marginBottom: '6px' }}>
-                      {t('publicQr.fullName', 'Full Name')} <span style={{ color: '#ef4444' }}>*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={formData.name}
-                      onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                      placeholder={t('publicQr.fullNamePlaceholder', 'Enter your full name')}
-                      style={{
-                        width: '100%',
-                        padding: '10px 14px',
-                        borderRadius: '8px',
-                        border: '1px solid rgba(255, 255, 255, 0.12)',
-                        backgroundColor: 'rgba(255, 255, 255, 0.05)',
-                        color: '#ffffff',
-                        fontSize: '13px',
-                        outline: 'none',
-                        boxSizing: 'border-box',
-                      }}
-                    />
-                  </div>
-
-                  {/* Email */}
-                  <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#cbd5e1', marginBottom: '6px' }}>
-                      {t('publicQr.email', 'Email Address')} <span style={{ color: '#ef4444' }}>*</span>
-                    </label>
-                    <input
-                      type="email"
-                      required
-                      value={formData.email}
-                      onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                      placeholder={t('publicQr.emailPlaceholder', 'Enter your email address')}
-                      style={{
-                        width: '100%',
-                        padding: '10px 14px',
-                        borderRadius: '8px',
-                        border: '1px solid rgba(255, 255, 255, 0.12)',
-                        backgroundColor: 'rgba(255, 255, 255, 0.05)',
-                        color: '#ffffff',
-                        fontSize: '13px',
-                        outline: 'none',
-                        boxSizing: 'border-box',
-                      }}
-                    />
-                  </div>
-
-                  {/* Phone */}
-                  <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#cbd5e1', marginBottom: '6px' }}>
-                      {t('publicQr.phoneOptional', 'Phone Number (Optional)')}
-                    </label>
-                    <input
-                      type="tel"
-                      value={formData.phone}
-                      onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                      placeholder={t('publicQr.phonePlaceholder', 'Enter your phone number')}
-                      style={{
-                        width: '100%',
-                        padding: '10px 14px',
-                        borderRadius: '8px',
-                        border: '1px solid rgba(255, 255, 255, 0.12)',
-                        backgroundColor: 'rgba(255, 255, 255, 0.05)',
-                        color: '#ffffff',
-                        fontSize: '13px',
-                        outline: 'none',
-                        boxSizing: 'border-box',
-                      }}
-                    />
-                  </div>
-
-                  {/* Optional Message */}
-                  <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#cbd5e1', marginBottom: '6px' }}>
-                      {t('publicQr.message', 'Message (Optional)')}
-                    </label>
-                    <textarea
-                      rows={3}
-                      value={formData.message}
-                      onChange={(e) => setFormData({ ...formData, message: e.target.value })}
-                      placeholder={t('publicQr.messagePlaceholder', 'Any additional message or question...')}
-                      style={{
-                        width: '100%',
-                        padding: '10px 14px',
-                        borderRadius: '8px',
-                        border: '1px solid rgba(255, 255, 255, 0.12)',
-                        backgroundColor: 'rgba(255, 255, 255, 0.05)',
-                        color: '#ffffff',
-                        fontSize: '13px',
-                        outline: 'none',
-                        boxSizing: 'border-box',
-                        resize: 'vertical',
-                      }}
-                    />
-                  </div>
-
-                  {/* Submit Button */}
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    style={{
-                      marginTop: '8px',
-                      padding: '12px',
-                      borderRadius: '8px',
-                      border: 'none',
-                      background: 'linear-gradient(135deg, #3b82f6, #2563eb)',
-                      color: '#ffffff',
-                      fontSize: '14px',
-                      fontWeight: 700,
-                      cursor: submitting ? 'not-allowed' : 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '8px',
-                      boxShadow: '0 4px 12px rgba(37, 99, 235, 0.35)',
-                    }}
-                  >
-                    <Send size={15} />
-                    <span>{submitting ? t('common.loading', 'Submitting...') : t('publicQr.submitBtn', 'Submit Request')}</span>
-                  </button>
-                </form>
-              )}
-            </div>
+          )
+        }
+      >
+        {submitSuccess ? (
+          <div className="flex flex-col items-center text-center py-4">
+            <IconWell
+              icon="check_circle"
+              variant="emerald"
+              size="lg"
+              iconSize="xl"
+              className="mb-4"
+            />
+            <h3 className="font-display text-headline-md text-light-on-surface mb-1.5">
+              {t('publicQr.submitSuccessTitle')}
+            </h3>
+            <p className="font-body text-body-md text-light-on-surface-variant max-w-sm leading-relaxed">
+              {t('publicQr.submitSuccessMsg')}
+            </p>
           </div>
-        </div>
-      )}
+        ) : (
+          <form
+            id="public-qr-interest-form"
+            onSubmit={handleSubmitLead}
+            className="space-y-4"
+          >
+            {submitError && (
+              <AlertBanner
+                variant="rose"
+                message={submitError}
+                onDismiss={() => setSubmitError(null)}
+              />
+            )}
+
+            <div>
+              <label
+                htmlFor="qr-lead-name"
+                className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5"
+              >
+                {t('publicQr.fullName')} <span className="text-light-error">*</span>
+              </label>
+              <input
+                id="qr-lead-name"
+                type="text"
+                required
+                value={formData.name}
+                onChange={(e) => setFormData((prev) => ({ ...prev, name: e.target.value }))}
+                placeholder={t('publicQr.fullNamePlaceholder')}
+                className="ui-input min-h-[44px] px-3.5"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="qr-lead-email"
+                className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5"
+              >
+                {t('publicQr.email')} <span className="text-light-error">*</span>
+              </label>
+              <input
+                id="qr-lead-email"
+                type="email"
+                required
+                value={formData.email}
+                onChange={(e) => setFormData((prev) => ({ ...prev, email: e.target.value }))}
+                placeholder={t('publicQr.emailPlaceholder')}
+                className="ui-input min-h-[44px] px-3.5"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="qr-lead-phone"
+                className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5"
+              >
+                {t('publicQr.phoneOptional')}
+              </label>
+              <input
+                id="qr-lead-phone"
+                type="tel"
+                value={formData.phone}
+                onChange={(e) => setFormData((prev) => ({ ...prev, phone: e.target.value }))}
+                placeholder={t('publicQr.phonePlaceholder')}
+                className="ui-input min-h-[44px] px-3.5"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="qr-lead-message"
+                className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5"
+              >
+                {t('publicQr.message')}
+              </label>
+              <textarea
+                id="qr-lead-message"
+                rows={3}
+                value={formData.message}
+                onChange={(e) => setFormData((prev) => ({ ...prev, message: e.target.value }))}
+                placeholder={t('publicQr.messagePlaceholder')}
+                className="ui-textarea px-3.5 py-2.5"
+              />
+            </div>
+          </form>
+        )}
+      </ModalShell>
     </div>
   );
 };
+export default PublicQrTrackingPage;

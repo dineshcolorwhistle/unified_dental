@@ -1,16 +1,20 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { LanguageSwitcher } from '../components/layout/LanguageSwitcher';
-import { ThemeSwitcher } from '../components/layout/ThemeSwitcher';
-import { KeyRound, ArrowLeft, CheckCircle, AlertTriangle, Eye, EyeOff } from 'lucide-react';
+import { ArrowLeft, Check, Eye, EyeOff, LogIn } from 'lucide-react';
 import api from '../services/api';
+import { getTenantSlug } from '../core/utils/tenantContext';
+import { AuthLayout } from '../components/auth/AuthLayout';
+import { AlertBanner } from '../components/ui/AlertBanner';
+import { AppIcon } from '../components/ui/AppIcon';
+import { IconWell, StageBadge } from '../components/ui/StageBadge';
 
 export const ResetPasswordPage: React.FC = () => {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const token = searchParams.get('token');
+  const navigate = useNavigate();
+  const token = searchParams.get('token') || '';
+  const tenantSlug = getTenantSlug();
 
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -19,18 +23,27 @@ export const ResetPasswordPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
+  const redirectTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) {
+        window.clearTimeout(redirectTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
 
     if (newPassword !== confirmPassword) {
-      setError('Passwords do not match.');
+      setError(t('auth.passwordsMismatchError'));
       return;
     }
 
     if (newPassword.length < 6) {
-      setError('Password must be at least 6 characters.');
+      setError(t('auth.passwordMinLengthError'));
       return;
     }
 
@@ -39,13 +52,12 @@ export const ResetPasswordPage: React.FC = () => {
     try {
       await api.post('/auth/reset-password', { token, newPassword });
       setSuccess(true);
-      // Auto-redirect to login after 3 seconds
-      setTimeout(() => navigate('/login'), 3000);
+      redirectTimerRef.current = window.setTimeout(() => navigate('/login'), 3000);
     } catch (err: any) {
       setError(
         err.response?.data?.error?.message ||
-        err.response?.data?.message ||
-        'Failed to reset password. The link may be expired or invalid.',
+          err.response?.data?.message ||
+          t('auth.resetPasswordFailedFallback'),
       );
     } finally {
       setLoading(false);
@@ -53,340 +65,206 @@ export const ResetPasswordPage: React.FC = () => {
   };
 
   const hasNoToken = !token;
+  const passwordsMismatch = Boolean(confirmPassword && newPassword !== confirmPassword);
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: 'var(--bg-app)',
-        padding: '24px',
-        position: 'relative',
-        overflow: 'hidden',
-        transition: 'background-color 0.2s ease',
-      }}
+    <AuthLayout
+      variant="recovery"
+      portalBadge={tenantSlug ? `${tenantSlug}.portal` : t('auth.recoveryShowcaseEyebrow')}
     >
-      {/* Background ambient lighting */}
-      <div
-        style={{
-          position: 'absolute',
-          top: '-10%',
-          left: '-10%',
-          width: 'min(500px, 85vw)',
-          height: 'min(500px, 85vw)',
-          borderRadius: '50%',
-          background: 'radial-gradient(circle, rgba(15, 118, 110, 0.2) 0%, transparent 70%)',
-          filter: 'blur(40px)',
-          pointerEvents: 'none',
-        }}
-      />
-      <div
-        style={{
-          position: 'absolute',
-          bottom: '-10%',
-          right: '-10%',
-          width: 'min(500px, 85vw)',
-          height: 'min(500px, 85vw)',
-          borderRadius: '50%',
-          background: 'radial-gradient(circle, rgba(6, 182, 212, 0.15) 0%, transparent 70%)',
-          filter: 'blur(40px)',
-          pointerEvents: 'none',
-        }}
-      />
+      {hasNoToken ? (
+        <div className="flex flex-col items-center text-center py-2">
+          <IconWell icon="link_off" variant="rose" size="lg" iconSize="xl" className="mb-4" />
 
-      {/* Top right utility bar: Language Switcher & Theme Switcher */}
-      <div
-        style={{
-          position: 'absolute',
-          top: '16px',
-          right: '16px',
-          zIndex: 10,
-          display: 'flex',
-          alignItems: 'center',
-          gap: '10px',
-        }}
-      >
-        <LanguageSwitcher />
-        <ThemeSwitcher />
-      </div>
-
-      <div
-        style={{
-          width: '100%',
-          maxWidth: '440px',
-          background: 'var(--bg-card)',
-          borderRadius: '20px',
-          padding: 'clamp(22px, 5vw, 36px)',
-          marginTop: '48px',
-          marginBottom: '16px',
-          boxShadow: 'var(--shadow-xl)',
-          border: '1px solid var(--border-color)',
-          position: 'relative',
-          zIndex: 1,
-          transition: 'all 0.2s ease',
-        }}
-      >
-        {/* Header */}
-        <div style={{ textAlign: 'center', marginBottom: '28px' }}>
-          <div
-            style={{
-              width: '52px',
-              height: '52px',
-              borderRadius: '14px',
-              background: success
-                ? 'linear-gradient(135deg, #16a34a, #22c55e)'
-                : 'linear-gradient(135deg, #0f766e, #06b6d4)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: '26px',
-              margin: '0 auto 12px',
-              boxShadow: success
-                ? '0 8px 16px rgba(22, 163, 74, 0.3)'
-                : '0 8px 16px rgba(15, 118, 110, 0.3)',
-            }}
-          >
-            {success ? <CheckCircle size={26} color="#fff" /> : <KeyRound size={26} color="#fff" />}
-          </div>
-          <h1 style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-main)' }}>
-            {success ? 'Password Updated!' : 'Set New Password'}
+          <h1 className="font-display text-[22px] leading-tight font-bold text-light-on-surface tracking-tight mb-2">
+            {t('auth.invalidResetLinkTitle')}
           </h1>
-          <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>
-            {success
-              ? 'Redirecting you to the login page...'
-              : 'Choose a strong password for your account'}
+
+          <p className="font-body text-body-sm text-light-on-surface-variant leading-relaxed mb-6">
+            {t('auth.invalidResetLinkDesc')}
           </p>
-        </div>
 
-        {/* No token state */}
-        {hasNoToken && !success ? (
-          <div>
-            <div
-              style={{
-                backgroundColor: 'var(--badge-danger-bg)',
-                border: '1px solid var(--border-color)',
-                color: 'var(--badge-danger-text)',
-                padding: '16px',
-                borderRadius: '10px',
-                fontSize: '13px',
-                display: 'flex',
-                alignItems: 'flex-start',
-                gap: '10px',
-                marginBottom: '20px',
-              }}
-            >
-              <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: '1px' }} />
-              <div>
-                <strong>Invalid reset link.</strong><br />
-                This page requires a valid password reset token. Please request a new reset link.
-              </div>
-            </div>
-
+          <div className="w-full space-y-2.5">
             <Link
               to="/forgot-password"
-              className="btn btn-primary"
-              style={{
-                display: 'block',
-                width: '100%',
-                padding: '12px',
-                textAlign: 'center',
-                textDecoration: 'none',
-                fontSize: '14px',
-                boxSizing: 'border-box',
-              }}
+              className="ui-btn-primary w-full min-h-[44px] font-semibold no-underline"
             >
-              Request New Reset Link
+              <span>{t('auth.requestNewResetLink')}</span>
             </Link>
-          </div>
-        ) : success ? (
-          /* Success state */
-          <div>
-            <div
-              style={{
-                backgroundColor: 'var(--badge-success-bg)',
-                border: '1px solid var(--border-color)',
-                color: 'var(--badge-success-text)',
-                padding: '16px',
-                borderRadius: '10px',
-                fontSize: '14px',
-                display: 'flex',
-                alignItems: 'flex-start',
-                gap: '10px',
-                marginBottom: '24px',
-              }}
-            >
-              <CheckCircle size={20} style={{ flexShrink: 0, marginTop: '1px' }} />
-              <div>
-                Your password has been updated successfully. You can now log in with your new password.
-              </div>
-            </div>
 
             <Link
               to="/login"
-              className="btn btn-primary"
-              style={{
-                display: 'block',
-                width: '100%',
-                padding: '12px',
-                textAlign: 'center',
-                textDecoration: 'none',
-                fontSize: '14px',
-                boxSizing: 'border-box',
-              }}
+              className="ui-btn-secondary w-full min-h-[44px] no-underline"
             >
-              Go to Login
+              <ArrowLeft size={16} />
+              <span>{t('auth.backToLogin')}</span>
             </Link>
           </div>
-        ) : (
-          /* Reset form */
-          <>
-            {error && (
-              <div
-                style={{
-                  backgroundColor: 'var(--badge-danger-bg)',
-                  border: '1px solid var(--border-color)',
-                  color: 'var(--badge-danger-text)',
-                  padding: '10px 14px',
-                  borderRadius: '8px',
-                  fontSize: '13px',
-                  marginBottom: '18px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                }}
+        </div>
+      ) : success ? (
+        <div className="flex flex-col items-center text-center py-2">
+          <IconWell
+            icon="check_circle"
+            variant="emerald"
+            size="lg"
+            iconSize="xl"
+            className="mb-4"
+          />
+
+          <h1 className="font-display text-[22px] leading-tight font-bold text-light-on-surface tracking-tight mb-2">
+            {t('auth.passwordResetSuccessTitle')}
+          </h1>
+
+          <p className="font-body text-body-sm text-light-on-surface-variant leading-relaxed mb-6">
+            {t('auth.passwordResetSuccessDesc')}
+          </p>
+
+          <Link
+            to="/login"
+            className="ui-btn-primary w-full min-h-[44px] font-semibold no-underline"
+          >
+            <LogIn size={16} />
+            <span>{t('auth.signInNowBtn')}</span>
+          </Link>
+        </div>
+      ) : (
+        <div>
+          <div className="mb-6">
+            <div className="mb-3">
+              <StageBadge variant="blue" showDot size="sm">
+                {t('auth.recoveryShowcaseEyebrow')}
+              </StageBadge>
+            </div>
+            <h1 className="font-display text-[24px] leading-tight font-bold text-light-on-surface tracking-tight">
+              {t('auth.setNewPasswordTitle')}
+            </h1>
+            <p className="font-body text-body-sm text-light-on-surface-variant mt-1.5">
+              {t('auth.setNewPasswordSubtitle')}
+            </p>
+          </div>
+
+          {error && (
+            <AlertBanner
+              variant="rose"
+              message={error}
+              onDismiss={() => setError('')}
+              className="mb-5"
+            />
+          )}
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label
+                htmlFor="reset-new-password"
+                className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5"
               >
-                <AlertTriangle size={15} style={{ flexShrink: 0 }} />
-                {error}
-              </div>
-            )}
-
-            <form onSubmit={handleSubmit}>
-              <div className="form-group">
-                <label className="form-label">New Password</label>
-                <div style={{ position: 'relative' }}>
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    className="form-input"
-                    required
-                    placeholder="Min 6 characters"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    minLength={6}
-                    autoFocus
-                    style={{ paddingRight: '40px' }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    style={{
-                      position: 'absolute',
-                      right: '10px',
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      background: 'none',
-                      border: 'none',
-                      cursor: 'pointer',
-                      color: 'var(--text-subtle)',
-                      padding: '4px',
-                    }}
-                  >
-                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                  </button>
-                </div>
-              </div>
-
-              <div className="form-group">
-                <label className="form-label">Confirm Password</label>
-                <div style={{ position: 'relative' }}>
-                  <input
-                    type={showConfirm ? 'text' : 'password'}
-                    className="form-input"
-                    required
-                    placeholder="Re-enter your password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    minLength={6}
-                    style={{ paddingRight: '40px' }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowConfirm(!showConfirm)}
-                    style={{
-                      position: 'absolute',
-                      right: '10px',
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      background: 'none',
-                      border: 'none',
-                      cursor: 'pointer',
-                      color: 'var(--text-subtle)',
-                      padding: '4px',
-                    }}
-                  >
-                    {showConfirm ? <EyeOff size={18} /> : <Eye size={18} />}
-                  </button>
-                </div>
-              </div>
-
-              {/* Password match indicator */}
-              {confirmPassword && (
-                <div
-                  style={{
-                    fontSize: '12px',
-                    color: newPassword === confirmPassword ? 'var(--emerald-500)' : 'var(--rose-500)',
-                    marginBottom: '12px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                  }}
+                {t('auth.newPasswordLabel')}
+              </label>
+              <div className="relative">
+                <input
+                  id="reset-new-password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder={t('auth.newPasswordPlaceholder')}
+                  className="ui-input min-h-[44px] pl-3.5 pr-11 text-body-md"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={
+                    showPassword ? t('auth.hidePassword') : t('auth.showPassword')
+                  }
+                  className="absolute inset-y-0 right-1 flex items-center justify-center w-10 text-light-on-surface-variant hover:text-light-on-surface rounded-md transition-colors"
                 >
-                  {newPassword === confirmPassword ? (
-                    <><CheckCircle size={13} /> Passwords match</>
-                  ) : (
-                    <><AlertTriangle size={13} /> Passwords do not match</>
-                  )}
-                </div>
-              )}
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+              <p className="mt-1.5 font-body text-label-md text-light-on-surface-variant">
+                {t('auth.passwordMinLengthHint')}
+              </p>
+            </div>
 
+            <div>
+              <label
+                htmlFor="reset-confirm-password"
+                className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5"
+              >
+                {t('auth.confirmPasswordLabel')}
+              </label>
+              <div className="relative">
+                <input
+                  id="reset-confirm-password"
+                  type={showConfirm ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder={t('auth.confirmPasswordPlaceholder')}
+                  className={`ui-input min-h-[44px] pl-3.5 pr-11 text-body-md ${
+                    passwordsMismatch
+                      ? '!border-stage-rose-border focus:!ring-stage-rose-border'
+                      : ''
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirm((prev) => !prev)}
+                  aria-label={
+                    showConfirm ? t('auth.hidePassword') : t('auth.showPassword')
+                  }
+                  className="absolute inset-y-0 right-1 flex items-center justify-center w-10 text-light-on-surface-variant hover:text-light-on-surface rounded-md transition-colors"
+                >
+                  {showConfirm ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+              {passwordsMismatch && (
+                <p className="mt-1.5 font-label text-label-md font-medium text-stage-rose-text flex items-center gap-1">
+                  <AppIcon name="error" size="sm" />
+                  <span>{t('auth.passwordsMismatchInline')}</span>
+                </p>
+              )}
+            </div>
+
+            <div className="pt-2">
               <button
                 type="submit"
-                className="btn btn-primary"
-                disabled={loading || newPassword !== confirmPassword}
-                style={{ width: '100%', padding: '12px', marginTop: '8px', fontSize: '15px' }}
-              >
-                {loading ? 'Updating...' : 'Set New Password'}
-              </button>
-            </form>
-
-            <div style={{ textAlign: 'center', marginTop: '20px' }}>
-              <Link
-                to="/login"
+                disabled={loading || passwordsMismatch}
+                className="w-full min-h-[44px] px-4 py-2.5 rounded-md font-label text-label-lg font-semibold text-white inline-flex items-center justify-center gap-2 shadow-bento transition-all duration-150 hover:opacity-95 hover:-translate-y-0.5 active:translate-y-0 disabled:opacity-55 disabled:cursor-not-allowed disabled:transform-none focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/40"
                 style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  color: 'var(--primary-600)',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  textDecoration: 'none',
+                  background: 'linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%)',
                 }}
               >
-                <ArrowLeft size={14} />
-                Back to Login
-              </Link>
+                {loading ? (
+                  <>
+                    <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    <span>{t('auth.resettingPassword')}</span>
+                  </>
+                ) : (
+                  <>
+                    <Check size={16} />
+                    <span>{t('auth.resetPasswordBtn')}</span>
+                  </>
+                )}
+              </button>
             </div>
-          </>
-        )}
+          </form>
 
-        {/* Footer */}
-        <div style={{ marginTop: '24px', paddingTop: '16px', borderTop: '1px solid var(--border-color)', textAlign: 'center' }}>
-          <span style={{ fontSize: '11px', color: 'var(--text-subtle)' }}>
-            🦷 Unified Dental Platform
-          </span>
+          <div className="mt-5 pt-4 border-t border-hairline-border text-center">
+            <Link
+              to="/login"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[36px] px-3 font-label text-label-md font-medium text-light-on-surface-variant hover:text-light-primary transition-colors no-underline"
+            >
+              <ArrowLeft size={14} />
+              <span>{t('auth.backToLogin')}</span>
+            </Link>
+          </div>
         </div>
-      </div>
-    </div>
+      )}
+    </AuthLayout>
   );
 };

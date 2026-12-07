@@ -1,18 +1,20 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { LanguageSwitcher } from '../components/layout/LanguageSwitcher';
-import { ThemeSwitcher } from '../components/layout/ThemeSwitcher';
-import { Mail, ArrowLeft, CheckCircle } from 'lucide-react';
+import { ArrowLeft, Send } from 'lucide-react';
 import api from '../services/api';
+import { getTenantSlug } from '../core/utils/tenantContext';
+import { AuthLayout } from '../components/auth/AuthLayout';
+import { AlertBanner } from '../components/ui/AlertBanner';
+import { IconWell, StageBadge } from '../components/ui/StageBadge';
 
 export const ForgotPasswordPage: React.FC = () => {
-  const { t, i18n } = useTranslation();
-
+  const { i18n, t } = useTranslation();
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState('');
+  const tenantSlug = getTenantSlug();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -25,8 +27,8 @@ export const ForgotPasswordPage: React.FC = () => {
     } catch (err: any) {
       setError(
         err.response?.data?.error?.message ||
-        err.response?.data?.message ||
-        'Something went wrong. Please try again.',
+          err.response?.data?.message ||
+          t('auth.forgotPasswordErrorFallback'),
       );
     } finally {
       setLoading(false);
@@ -34,222 +36,122 @@ export const ForgotPasswordPage: React.FC = () => {
   };
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: 'var(--bg-app)',
-        padding: '24px',
-        position: 'relative',
-        overflow: 'hidden',
-        transition: 'background-color 0.2s ease',
-      }}
+    <AuthLayout
+      variant="recovery"
+      portalBadge={tenantSlug ? `${tenantSlug}.portal` : t('auth.recoveryShowcaseEyebrow')}
     >
-      {/* Background ambient lighting */}
-      <div
-        style={{
-          position: 'absolute',
-          top: '-10%',
-          left: '-10%',
-          width: 'min(500px, 85vw)',
-          height: 'min(500px, 85vw)',
-          borderRadius: '50%',
-          background: 'radial-gradient(circle, rgba(15, 118, 110, 0.2) 0%, transparent 70%)',
-          filter: 'blur(40px)',
-          pointerEvents: 'none',
-        }}
-      />
-      <div
-        style={{
-          position: 'absolute',
-          bottom: '-10%',
-          right: '-10%',
-          width: 'min(500px, 85vw)',
-          height: 'min(500px, 85vw)',
-          borderRadius: '50%',
-          background: 'radial-gradient(circle, rgba(6, 182, 212, 0.15) 0%, transparent 70%)',
-          filter: 'blur(40px)',
-          pointerEvents: 'none',
-        }}
-      />
+      {submitted ? (
+        <div className="flex flex-col items-center text-center py-2">
+          <IconWell
+            icon="mark_email_read"
+            variant="emerald"
+            size="lg"
+            iconSize="xl"
+            className="mb-4"
+          />
 
-      {/* Top right utility bar: Language Switcher & Theme Switcher */}
-      <div
-        style={{
-          position: 'absolute',
-          top: '16px',
-          right: '16px',
-          zIndex: 10,
-          display: 'flex',
-          alignItems: 'center',
-          gap: '10px',
-        }}
-      >
-        <LanguageSwitcher />
-        <ThemeSwitcher />
-      </div>
-
-      <div
-        style={{
-          width: '100%',
-          maxWidth: '440px',
-          background: 'var(--bg-card)',
-          borderRadius: '20px',
-          padding: 'clamp(22px, 5vw, 36px)',
-          marginTop: '48px',
-          marginBottom: '16px',
-          boxShadow: 'var(--shadow-xl)',
-          border: '1px solid var(--border-color)',
-          position: 'relative',
-          zIndex: 1,
-          transition: 'all 0.2s ease',
-        }}
-      >
-        {/* Header */}
-        <div style={{ textAlign: 'center', marginBottom: '28px' }}>
-          <div
-            style={{
-              width: '52px',
-              height: '52px',
-              borderRadius: '14px',
-              background: 'linear-gradient(135deg, #0f766e, #06b6d4)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: '26px',
-              margin: '0 auto 12px',
-              boxShadow: '0 8px 16px rgba(15, 118, 110, 0.3)',
-            }}
-          >
-            <Mail size={26} color="#fff" />
-          </div>
-          <h1 style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-main)' }}>
-            {submitted ? 'Check Your Email' : 'Forgot Password'}
+          <h1 className="font-display text-[22px] leading-tight font-bold text-light-on-surface tracking-tight mb-2">
+            {t('auth.checkEmailTitle')}
           </h1>
-          <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>
-            {submitted
-              ? 'We\'ve sent you password reset instructions'
-              : 'Enter your email and we\'ll send you a reset link'}
-          </p>
-        </div>
 
-        {submitted ? (
-          /* Success State */
-          <div>
-            <div
-              style={{
-                backgroundColor: 'var(--badge-success-bg)',
-                border: '1px solid var(--border-color)',
-                color: 'var(--badge-success-text)',
-                padding: '16px',
-                borderRadius: '10px',
-                fontSize: '14px',
-                display: 'flex',
-                alignItems: 'flex-start',
-                gap: '10px',
-                marginBottom: '24px',
-              }}
-            >
-              <CheckCircle size={20} style={{ flexShrink: 0, marginTop: '1px' }} />
-              <div>
-                If <strong>{email}</strong> is registered, you'll receive an email with instructions to reset your password. Please check your inbox and spam folder.
-              </div>
+          <p className="font-body text-body-sm text-light-on-surface-variant leading-relaxed mb-5">
+            {t('auth.resetLinkSentPrefix')}{' '}
+            <span className="font-semibold text-light-on-surface break-all">{email}</span>
+            {t('auth.resetLinkSentSuffix')}
+          </p>
+
+          <AlertBanner
+            variant="blue"
+            icon="schedule"
+            message={t('auth.resetLinkExpiryNote')}
+            className="w-full text-left mb-5"
+          />
+
+          <Link to="/login" className="ui-btn-secondary w-full min-h-[44px] no-underline">
+            <ArrowLeft size={16} />
+            <span>{t('auth.backToLogin')}</span>
+          </Link>
+        </div>
+      ) : (
+        <div>
+          <div className="mb-6">
+            <div className="mb-3">
+              <StageBadge variant="blue" showDot size="sm">
+                {t('auth.recoveryShowcaseEyebrow')}
+              </StageBadge>
+            </div>
+            <h1 className="font-display text-[24px] leading-tight font-bold text-light-on-surface tracking-tight">
+              {t('auth.forgotPasswordTitle')}
+            </h1>
+            <p className="font-body text-body-sm text-light-on-surface-variant mt-1.5 leading-relaxed">
+              {t('auth.forgotPasswordSubtitle')}
+            </p>
+          </div>
+
+          {error && (
+            <AlertBanner
+              variant="rose"
+              message={error}
+              onDismiss={() => setError('')}
+              className="mb-5"
+            />
+          )}
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label
+                htmlFor="forgot-email"
+                className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5"
+              >
+                {t('auth.emailAddressLabel')}
+              </label>
+              <input
+                id="forgot-email"
+                type="email"
+                required
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder={t('auth.emailPlaceholder')}
+                className="ui-input min-h-[44px] px-3.5 text-body-md"
+              />
             </div>
 
-            <Link
-              to="/login"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '8px',
-                color: 'var(--primary-600)',
-                fontSize: '14px',
-                fontWeight: 600,
-                textDecoration: 'none',
-                padding: '12px',
-                borderRadius: '8px',
-                border: '1px solid var(--border-color)',
-                backgroundColor: 'var(--bg-surface)',
-                transition: 'all 0.2s',
-              }}
-            >
-              <ArrowLeft size={16} />
-              Back to Login
-            </Link>
-          </div>
-        ) : (
-          /* Form State */
-          <>
-            {error && (
-              <div
-                style={{
-                  backgroundColor: 'var(--badge-danger-bg)',
-                  border: '1px solid var(--border-color)',
-                  color: 'var(--badge-danger-text)',
-                  padding: '10px 14px',
-                  borderRadius: '8px',
-                  fontSize: '13px',
-                  marginBottom: '18px',
-                }}
-              >
-                {error}
-              </div>
-            )}
-
-            <form onSubmit={handleSubmit}>
-              <div className="form-group">
-                <label className="form-label">{t('auth.emailLabel')}</label>
-                <input
-                  type="email"
-                  className="form-input"
-                  required
-                  placeholder="user@organization.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  autoFocus
-                />
-              </div>
-
+            <div className="pt-2">
               <button
                 type="submit"
-                className="btn btn-primary"
                 disabled={loading}
-                style={{ width: '100%', padding: '12px', marginTop: '8px', fontSize: '15px' }}
-              >
-                {loading ? 'Sending...' : 'Send Reset Link'}
-              </button>
-            </form>
-
-            <div style={{ textAlign: 'center', marginTop: '20px' }}>
-              <Link
-                to="/login"
+                className="w-full min-h-[44px] px-4 py-2.5 rounded-md font-label text-label-lg font-semibold text-white inline-flex items-center justify-center gap-2 shadow-bento transition-all duration-150 hover:opacity-95 hover:-translate-y-0.5 active:translate-y-0 disabled:opacity-55 disabled:cursor-not-allowed disabled:transform-none focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/40"
                 style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  color: 'var(--primary-600)',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  textDecoration: 'none',
+                  background: 'linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%)',
                 }}
               >
-                <ArrowLeft size={14} />
-                Back to Login
-              </Link>
+                {loading ? (
+                  <>
+                    <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    <span>{t('auth.sendingResetLink')}</span>
+                  </>
+                ) : (
+                  <>
+                    <Send size={15} />
+                    <span>{t('auth.sendResetLinkBtn')}</span>
+                  </>
+                )}
+              </button>
             </div>
-          </>
-        )}
+          </form>
 
-        {/* Footer */}
-        <div style={{ marginTop: '24px', paddingTop: '16px', borderTop: '1px solid var(--border-color)', textAlign: 'center' }}>
-          <span style={{ fontSize: '11px', color: 'var(--text-subtle)' }}>
-            🦷 Unified Dental Platform
-          </span>
+          <div className="mt-5 pt-4 border-t border-hairline-border text-center">
+            <Link
+              to="/login"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[36px] px-3 font-label text-label-md font-medium text-light-on-surface-variant hover:text-light-primary transition-colors no-underline"
+            >
+              <ArrowLeft size={14} />
+              <span>{t('auth.backToLogin')}</span>
+            </Link>
+          </div>
         </div>
-      </div>
-    </div>
+      )}
+    </AuthLayout>
   );
 };

@@ -1,37 +1,49 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { useAuth } from '../core/context/AuthContext';
 import { useTranslation } from 'react-i18next';
-import { LanguageSwitcher } from '../components/layout/LanguageSwitcher';
-import { ThemeSwitcher } from '../components/layout/ThemeSwitcher';
-import { Shield, Building2, AlertTriangle } from 'lucide-react';
-import { getTenantSlug, isPlatformDomain } from '../core/utils/tenantContext';
+import { Eye, EyeOff, LogIn, ShieldCheck } from 'lucide-react';
+import { useAuth } from '../core/context/AuthContext';
 import api from '../services/api';
+import { getTenantSlug, isPlatformDomain } from '../core/utils/tenantContext';
+import { AuthLayout } from '../components/auth/AuthLayout';
+import { AlertBanner } from '../components/ui/AlertBanner';
+import { AppIcon } from '../components/ui/AppIcon';
+import { IconWell, StageBadge } from '../components/ui/StageBadge';
 
 export const LoginPage: React.FC = () => {
   const { login } = useAuth();
-  const { t } = useTranslation();
   const navigate = useNavigate();
+  const { t } = useTranslation();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  // Subdomain-based tenant detection
+  // Dynamic Subdomain Detection
   const tenantSlug = getTenantSlug();
   const isPlatform = isPlatformDomain();
 
   // Tenant info fetched from subdomain
-  const [tenantInfo, setTenantInfo] = useState<{ name: string; slug: string } | null>(null);
+  const [tenantInfo, setTenantInfo] = useState<{
+    name: string;
+    slug: string;
+    logoUrl?: string | null;
+  } | null>(null);
   const [tenantNotFound, setTenantNotFound] = useState(false);
 
   useEffect(() => {
     if (tenantSlug) {
-      // Fetch tenant info to display name and validate existence
-      api.get(`/tenants/by-slug/${tenantSlug}`)
+      api
+        .get(`/tenants/by-slug/${tenantSlug}`)
         .then((res) => {
-          setTenantInfo({ name: res.data.name, slug: res.data.slug });
+          const data = res.data;
+          setTenantInfo({
+            name: data.name,
+            slug: data.slug,
+            logoUrl: data?.settings?.logoUrl || data?.logoUrl || null,
+          });
           setTenantNotFound(false);
         })
         .catch(() => {
@@ -52,274 +64,193 @@ export const LoginPage: React.FC = () => {
     } catch (err: any) {
       setError(
         err.response?.data?.error?.message ||
-        err.response?.data?.message ||
-        'Authentication failed. Please check your credentials.',
+          err.response?.data?.message ||
+          t('auth.authFailedFallback'),
       );
     } finally {
       setLoading(false);
     }
   };
 
-  return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: 'var(--bg-app)',
-        padding: '24px',
-        position: 'relative',
-        overflow: 'hidden',
-        transition: 'background-color 0.2s ease',
-      }}
-    >
-      {/* Background ambient lighting */}
-      <div
-        style={{
-          position: 'absolute',
-          top: '-10%',
-          left: '-10%',
-          width: 'min(500px, 85vw)',
-          height: 'min(500px, 85vw)',
-          borderRadius: '50%',
-          background: isPlatform
-            ? 'radial-gradient(circle, rgba(245, 158, 11, 0.15) 0%, transparent 70%)'
-            : 'radial-gradient(circle, rgba(15, 118, 110, 0.2) 0%, transparent 70%)',
-          filter: 'blur(40px)',
-          pointerEvents: 'none',
-        }}
-      />
-      <div
-        style={{
-          position: 'absolute',
-          bottom: '-10%',
-          right: '-10%',
-          width: 'min(500px, 85vw)',
-          height: 'min(500px, 85vw)',
-          borderRadius: '50%',
-          background: isPlatform
-            ? 'radial-gradient(circle, rgba(234, 88, 12, 0.15) 0%, transparent 70%)'
-            : 'radial-gradient(circle, rgba(6, 182, 212, 0.15) 0%, transparent 70%)',
-          filter: 'blur(40px)',
-          pointerEvents: 'none',
-        }}
-      />
+  // Unknown organization portal screen
+  if (tenantNotFound && tenantSlug) {
+    return (
+      <AuthLayout singleColumn>
+        <div className="flex flex-col items-center text-center py-2">
+          <IconWell
+            icon="domain_disabled"
+            variant="rose"
+            size="lg"
+            iconSize="xl"
+            className="mb-4"
+          />
 
-      {/* Top right utility bar: Language Switcher & Theme Switcher */}
-      <div
-        style={{
-          position: 'absolute',
-          top: '16px',
-          right: '16px',
-          zIndex: 10,
-          display: 'flex',
-          alignItems: 'center',
-          gap: '10px',
-        }}
-      >
-        <LanguageSwitcher />
-        <ThemeSwitcher />
-      </div>
+          <h1 className="font-display text-headline-lg text-light-on-surface tracking-tight mb-2">
+            {t('auth.orgNotFoundTitle')}
+          </h1>
 
-      <div
-        style={{
-          width: '100%',
-          maxWidth: '440px',
-          background: 'var(--bg-card)',
-          borderRadius: '20px',
-          padding: 'clamp(22px, 5vw, 36px)',
-          marginTop: '48px',
-          marginBottom: '16px',
-          boxShadow: 'var(--shadow-xl)',
-          border: '1px solid var(--border-color)',
-          position: 'relative',
-          zIndex: 1,
-          transition: 'all 0.2s ease',
-        }}
-      >
-        {/* Brand Header */}
-        <div style={{ textAlign: 'center', marginBottom: '28px' }}>
-          <div
-            style={{
-              width: '52px',
-              height: '52px',
-              borderRadius: '14px',
-              background: isPlatform
-                ? 'linear-gradient(135deg, #f59e0b, #ea580c)'
-                : 'linear-gradient(135deg, #0f766e, #06b6d4)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: '26px',
-              margin: '0 auto 12px',
-              boxShadow: isPlatform
-                ? '0 8px 16px rgba(245, 158, 11, 0.3)'
-                : '0 8px 16px rgba(15, 118, 110, 0.3)',
-            }}
+          <p className="font-body text-body-md text-light-on-surface-variant leading-relaxed mb-5">
+            {t('auth.orgNotFoundPrefix')}{' '}
+            <code className="px-2 py-0.5 rounded-sm bg-stage-rose-bg border border-stage-rose-border text-stage-rose-text font-mono text-mono-md font-semibold">
+              {tenantSlug}
+            </code>{' '}
+            {t('auth.orgNotFoundSuffix')}
+          </p>
+
+          <a
+            href={window.location.origin.replace(`${tenantSlug}.`, '') + '/login'}
+            className="ui-btn-primary w-full min-h-[44px] no-underline"
           >
-            {isPlatform ? <Shield size={26} color="#fff" /> : '🦷'}
-          </div>
-
-          {/* Title changes based on context */}
-          {isPlatform ? (
-            <>
-              <h1 style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-main)' }}>
-                Platform Admin Login
-              </h1>
-              <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                Unified Dental Platform — Super Admin Access
-              </p>
-            </>
-          ) : tenantNotFound ? (
-            <>
-              <h1 style={{ fontSize: '22px', fontWeight: 800, color: 'var(--rose-500)' }}>
-                Organization Not Found
-              </h1>
-              <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                The organization <strong>"{tenantSlug}"</strong> does not exist.
-              </p>
-            </>
-          ) : (
-            <>
-              <h1 style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-main)' }}>
-                {tenantInfo ? tenantInfo.name : 'Loading...'}
-              </h1>
-              <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                Sign in to your organization workspace
-              </p>
-            </>
-          )}
+            <AppIcon name="arrow_back" size="md" />
+            <span>{t('auth.goToPlatformLogin')}</span>
+          </a>
         </div>
+      </AuthLayout>
+    );
+  }
 
-        {/* Tenant not found — don't show login form */}
-        {tenantNotFound ? (
-          <div
-            style={{
-              backgroundColor: 'var(--badge-danger-bg)',
-              border: '1px solid var(--border-color)',
-              color: 'var(--badge-danger-text)',
-              padding: '16px',
-              borderRadius: '10px',
-              fontSize: '13px',
-              display: 'flex',
-              alignItems: 'flex-start',
-              gap: '10px',
-            }}
-          >
-            <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: '1px' }} />
-            <div>
-              <strong>Organization not found.</strong>
-              <br />
-              Please check the URL or contact your administrator for the correct login address.
-            </div>
-          </div>
-        ) : (
-          <>
-            {error && (
-              <div
-                style={{
-                  backgroundColor: 'var(--badge-danger-bg)',
-                  border: '1px solid var(--border-color)',
-                  color: 'var(--badge-danger-text)',
-                  padding: '10px 14px',
-                  borderRadius: '8px',
-                  fontSize: '13px',
-                  marginBottom: '18px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                }}
-              >
-                <AlertTriangle size={15} style={{ flexShrink: 0 }} />
-                {error}
-              </div>
-            )}
+  const brandDisplayName = tenantInfo?.name
+    ? tenantInfo.name
+    : isPlatform
+    ? t('auth.platformAdminBrand')
+    : undefined;
 
-            {/* Tenant subdomain badge (when on tenant domain) */}
-            {!isPlatform && tenantInfo && (
-              <div
-                style={{
-                  backgroundColor: 'var(--badge-primary-bg)',
-                  border: '1px solid var(--border-color)',
-                  padding: '8px 12px',
-                  borderRadius: '8px',
-                  fontSize: '12px',
-                  color: 'var(--badge-primary-text)',
-                  marginBottom: '18px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                }}
-              >
-                <Building2 size={14} />
-                <span>
-                  Signing in to <strong>{tenantInfo.name}</strong>{' '}
-                  <span style={{ color: 'var(--text-muted)', fontFamily: 'monospace' }}>
-                    ({tenantInfo.slug})
-                  </span>
-                </span>
-              </div>
-            )}
-
-            <form onSubmit={handleSubmit}>
-              <div className="form-group">
-                <label className="form-label">{t('auth.emailLabel')}</label>
-                <input
-                  type="email"
-                  className="form-input"
-                  required
-                  placeholder="user@organization.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  autoFocus
-                />
-              </div>
-
-              <div className="form-group">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <label className="form-label">{t('auth.passwordLabel')}</label>
-                  <Link
-                    to="/forgot-password"
-                    style={{
-                      fontSize: '12px',
-                      color: 'var(--primary-600)',
-                      textDecoration: 'none',
-                      fontWeight: 600,
-                    }}
-                  >
-                    Forgot password?
-                  </Link>
-                </div>
-                <input
-                  type="password"
-                  className="form-input"
-                  required
-                  placeholder="••••••••"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={loading}
-                style={{ width: '100%', padding: '12px', marginTop: '8px', fontSize: '15px' }}
-              >
-                {loading ? t('common.loading') : t('auth.signInBtn')}
-              </button>
-            </form>
-          </>
-        )}
-
-        {/* Footer context info */}
-        <div style={{ marginTop: '24px', paddingTop: '16px', borderTop: '1px solid var(--border-color)', textAlign: 'center' }}>
-          <span style={{ fontSize: '11px', color: 'var(--text-subtle)' }}>
-            🦷 Unified Dental Platform
-          </span>
-        </div>
-      </div>
+  const platformBrandIcon = isPlatform ? (
+    <div className="w-11 h-11 rounded-xl bg-stage-amber-bg border border-stage-amber-border text-stage-amber-text flex items-center justify-center shadow-bento shrink-0">
+      <ShieldCheck size={22} />
     </div>
+  ) : undefined;
+
+  const activeScopeBadge = tenantSlug
+    ? `${tenantSlug}.portal`
+    : isPlatform
+    ? t('auth.platformScopeLabel')
+    : t('auth.tenantPortalBadge');
+
+  return (
+    <AuthLayout
+      variant="login"
+      brandName={brandDisplayName}
+      brandLogoUrl={tenantInfo?.logoUrl}
+      brandIcon={platformBrandIcon}
+      portalBadge={activeScopeBadge}
+    >
+      {/* Top Form Header */}
+      <div className="mb-6">
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <StageBadge
+            variant={isPlatform ? 'amber' : 'blue'}
+            showDot
+            mono={Boolean(tenantSlug)}
+            size="sm"
+          >
+            {activeScopeBadge}
+          </StageBadge>
+        </div>
+
+        <h1 className="font-display text-[24px] leading-tight font-bold text-light-on-surface tracking-tight">
+          {isPlatform ? t('auth.platformLoginTitle') : t('auth.welcomeBack')}
+        </h1>
+        <p className="font-body text-body-sm text-light-on-surface-variant mt-1.5">
+          {isPlatform ? t('auth.platformLoginSubtitle') : t('auth.signInToContinue')}
+        </p>
+      </div>
+
+      {/* Inline Authentication Error */}
+      {error && (
+        <AlertBanner
+          variant="rose"
+          message={error}
+          onDismiss={() => setError('')}
+          className="mb-5"
+        />
+      )}
+
+      {/* Clean Interactive Credentials Form */}
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div>
+          <label
+            htmlFor="login-email"
+            className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5"
+          >
+            {t('auth.emailAddressLabel')}
+          </label>
+          <input
+            id="login-email"
+            type="email"
+            required
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder={t('auth.emailPlaceholder')}
+            className="ui-input min-h-[44px] px-3.5 text-body-md"
+          />
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between gap-2 mb-1.5">
+            <label
+              htmlFor="login-password"
+              className="font-label text-label-md font-semibold text-light-on-surface"
+            >
+              {t('auth.passwordLabel')}
+            </label>
+            <Link
+              to="/forgot-password"
+              className="font-label text-label-md font-medium text-light-primary hover:underline inline-flex items-center"
+            >
+              {t('auth.forgotPassword')}
+            </Link>
+          </div>
+
+          <div className="relative">
+            <input
+              id="login-password"
+              type={showPassword ? 'text' : 'password'}
+              required
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="••••••••"
+              className="ui-input min-h-[44px] pl-3.5 pr-11 text-body-md"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={
+                showPassword ? t('auth.hidePassword') : t('auth.showPassword')
+              }
+              title={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
+              className="absolute inset-y-0 right-1 flex items-center justify-center w-10 text-light-on-surface-variant hover:text-light-on-surface rounded-md transition-colors"
+            >
+              {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+            </button>
+          </div>
+        </div>
+
+        <div className="pt-2">
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full min-h-[44px] px-4 py-2.5 rounded-md font-label text-label-lg font-semibold text-white inline-flex items-center justify-center gap-2 shadow-bento transition-all duration-150 hover:opacity-95 hover:-translate-y-0.5 active:translate-y-0 disabled:opacity-55 disabled:cursor-not-allowed disabled:transform-none focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/40"
+            style={{
+              background: 'linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%)',
+            }}
+          >
+            {loading ? (
+              <>
+                <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                <span>{t('auth.signingIn')}</span>
+              </>
+            ) : (
+              <>
+                <LogIn size={16} />
+                <span>{t('auth.signInBtn')}</span>
+              </>
+            )}
+          </button>
+        </div>
+      </form>
+    </AuthLayout>
   );
 };
