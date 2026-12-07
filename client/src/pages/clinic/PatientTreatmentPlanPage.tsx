@@ -2,39 +2,16 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
-  ArrowLeft,
-  LayoutGrid,
-  User,
-  Phone,
-  Mail,
-  Loader2,
-  AlertCircle,
-  FileSpreadsheet,
-  ChevronDown,
-  ChevronUp,
-  Plus,
-  Trash2,
-  GripVertical,
-  Calendar,
-  Save,
-  Check,
-  Layers,
-  X,
-  FileText,
-  Clock,
-  Printer,
-  AlertTriangle,
-  Pill,
-  ShieldAlert,
-  ShieldCheck,
-  CheckCircle2,
-  Lock,
-  Info,
-  Stethoscope,
-  History,
-  CalendarCheck,
-  Edit2,
-} from 'lucide-react';
+  PageHeader,
+  BentoCard,
+  StageBadge,
+  AlertBanner,
+  EmptyState,
+  ModalShell,
+  SegmentedTabs,
+  AppIcon,
+} from '../../components/ui';
+import type { StageVariant } from '../../components/ui';
 import api from '../../services/api';
 import { Tooltip } from '../../components/common/Tooltip';
 import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
@@ -276,19 +253,8 @@ export const PatientTreatmentPlanPage: React.FC = () => {
   const [singleSlots, setSingleSlots] = useState<Array<{ startTime: string; endTime: string; available: boolean }>>([]);
   const [singleSlotsLoading, setSingleSlotsLoading] = useState<boolean>(false);
 
-  // Responsive mobile tracking for appointment modal (< 768px)
-  const [isMobileScreen, setIsMobileScreen] = useState<boolean>(() => {
-    return typeof window !== 'undefined' ? window.innerWidth < 768 : false;
-  });
+  // Responsive mobile tab switcher for appointment modal (< 768px)
   const [activeApptMobileTab, setActiveApptMobileTab] = useState<'form' | 'slots'>('form');
-
-  useEffect(() => {
-    const handleResize = () => {
-      setIsMobileScreen(window.innerWidth < 768);
-    };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
 
   // Delete Plan Confirmation state
   const [planToDelete, setPlanToDelete] = useState<ProposedGroup | null>(null);
@@ -1732,23 +1698,9 @@ export const PatientTreatmentPlanPage: React.FC = () => {
 
   if (loading) {
     return (
-      <div
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          minHeight: '400px',
-          padding: '32px',
-          color: 'var(--text-muted, #64748b)',
-        }}
-      >
-        <Loader2
-          size={36}
-          className="animate-spin"
-          style={{ color: 'var(--primary-600, #0d9488)', marginBottom: '12px' }}
-        />
-        <span style={{ fontSize: '14px', fontWeight: 500 }}>
+      <div className="min-h-[400px] flex flex-col items-center justify-center gap-3 p-8 text-light-on-surface-variant">
+        <AppIcon name="progress_activity" size="xl" className="animate-spin text-light-primary" />
+        <span className="font-body text-body-md font-medium">
           {t('patientTreatmentPlan.loading', 'Loading patient treatment plan...')}
         </span>
       </div>
@@ -1757,34 +1709,21 @@ export const PatientTreatmentPlanPage: React.FC = () => {
 
   if (!patient) {
     return (
-      <div style={{ width: '100%', padding: '16px 0' }}>
-        <button
-          type="button"
-          onClick={() => navigate('/clinic/patients')}
-          className="btn btn-secondary"
-          style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', marginBottom: '16px' }}
-        >
-          <ArrowLeft size={16} />
-          <span>{t('patientTreatmentPlan.backToPatients', 'Back to Patients')}</span>
-        </button>
-        <div
-          className="card"
-          style={{
-            padding: '24px',
-            backgroundColor: 'var(--badge-danger-bg, #ffe4e6)',
-            borderColor: 'var(--rose-500, #f43f5e)',
-            color: 'var(--badge-danger-text, #be123c)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '12px',
-            borderRadius: '12px',
-          }}
-        >
-          <AlertCircle size={22} />
-          <span style={{ fontWeight: 600 }}>
-            {t('patientTreatmentPlan.notFound', 'Patient data not found.')}
-          </span>
+      <div className="flex flex-col gap-5 py-4">
+        <div>
+          <button
+            type="button"
+            onClick={() => navigate('/clinic/patients')}
+            className="ui-btn-secondary"
+          >
+            <AppIcon name="arrow_back" size="sm" />
+            <span>{t('patientTreatmentPlan.backToPatients', 'Back to Patients')}</span>
+          </button>
         </div>
+        <AlertBanner
+          variant="danger"
+          title={t('patientTreatmentPlan.notFound', 'Patient data not found.')}
+        />
       </div>
     );
   }
@@ -1805,271 +1744,233 @@ export const PatientTreatmentPlanPage: React.FC = () => {
     );
   }
 
-  return (
-    <div
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '24px',
-        width: '100%',
-        boxSizing: 'border-box',
-      }}
-    >
-      {/* ─── Top Header & Navigation Bar ─── */}
+  const renderQuadrantCard = (q: (typeof quadrantsData)[number]) => {
+    const hasItems = q.totalCount > 0;
+    const zones = [
+      {
+        key: 'posterior' as const,
+        title: t('patientTreatmentPlan.posteriorZone', 'Posterior (Premolars & Molars)'),
+        items: q.posterior,
+      },
+      {
+        key: 'anterior' as const,
+        title: t('patientTreatmentPlan.anteriorZone', 'Anterior (Incisors & Canines)'),
+        items: q.anterior,
+      },
+    ].filter((z) => z.items.length > 0);
+
+    return (
       <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '16px',
-        }}
+        key={q.key}
+        className={`rounded-lg overflow-hidden flex flex-col transition-colors duration-state-change ${
+          hasItems
+            ? 'bg-light-surface border border-hairline-border shadow-bento'
+            : 'bg-light-surface-container-low border border-dashed border-hairline-border'
+        }`}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        {/* Card Header */}
+        <div
+          className={`px-4 py-3 border-b border-hairline-border flex items-center justify-between gap-2 ${
+            hasItems ? 'bg-light-primary/5' : ''
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className={`px-2 py-0.5 rounded-sm font-label text-label-sm font-bold text-light-on-primary tracking-wide shrink-0 ${
+                hasItems ? 'bg-light-primary' : 'bg-light-on-surface-variant'
+              }`}
+            >
+              {q.key}
+            </span>
+            <div className="min-w-0">
+              <div className="font-headline text-body-md font-bold text-light-on-surface truncate">
+                {q.label}
+              </div>
+              <div className="font-body text-[11px] text-light-on-surface-variant truncate">
+                {q.subLabel}
+              </div>
+            </div>
+          </div>
+
+          <StageBadge variant={hasItems ? 'emerald' : 'slate'} size="sm">
+            {q.totalCount}{' '}
+            {q.totalCount === 1
+              ? t('patientTreatmentPlan.procedure', 'procedure')
+              : t('patientTreatmentPlan.procedures', 'procedures')}
+          </StageBadge>
+        </div>
+
+        {/* Card Body */}
+        <div className="p-4 flex-1 flex flex-col gap-3">
+          {!hasItems ? (
+            <div className="py-6 px-3 text-center text-light-on-surface-variant font-body text-body-sm flex flex-col items-center justify-center gap-1.5">
+              <ToothIcon size={22} color="currentColor" />
+              <span>
+                {t(
+                  'patientTreatmentPlan.noProceduresInQuad',
+                  'No planned procedures in this quadrant'
+                )}
+              </span>
+            </div>
+          ) : (
+            zones.map((zone) => (
+              <div key={zone.key}>
+                <div className="font-label text-[11px] uppercase tracking-wider font-bold text-light-on-surface-variant mb-2 flex items-center justify-between">
+                  <span>{zone.title}</span>
+                  <span className="text-light-on-surface font-semibold">({zone.items.length})</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {zone.items.map((item) => {
+                    const statusKey =
+                      item.status === 'COMPLETED'
+                        ? 'statusCompleted'
+                        : item.status === 'IN_PROGRESS'
+                        ? 'statusInProgress'
+                        : item.status === 'CANCELLED'
+                        ? 'statusCancelled'
+                        : 'statusPlanned';
+                    const badgeVariant: StageVariant =
+                      item.status === 'COMPLETED'
+                        ? 'emerald'
+                        : item.status === 'IN_PROGRESS'
+                        ? 'amber'
+                        : item.status === 'CANCELLED'
+                        ? 'rose'
+                        : 'blue';
+
+                    return (
+                      <div
+                        key={item.id}
+                        className="px-2.5 py-1.5 rounded-md bg-light-surface-container-low border border-hairline-border inline-flex items-center gap-2 flex-1 min-w-[150px] max-w-full"
+                      >
+                        <span className="font-mono text-[12px] font-bold px-1.5 py-0.5 rounded-sm bg-light-surface border border-hairline-border text-light-on-surface shrink-0">
+                          #{item.toothNumber}
+                        </span>
+                        <span className="font-body text-[12px] text-light-on-surface-variant shrink-0 whitespace-nowrap">
+                          {getSurfaceDisplayName(item.surface, item.toothNumber)}
+                        </span>
+                        <div className="inline-flex items-center gap-1.5 min-w-0">
+                          {item.color && (
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: item.color }}
+                            />
+                          )}
+                          <span
+                            className="font-body text-[12.5px] font-semibold text-light-on-surface truncate"
+                            title={item.treatmentName}
+                          >
+                            {item.treatmentName}
+                          </span>
+                        </div>
+
+                        {item.status && item.status !== 'PLANNED' && (
+                          <StageBadge
+                            variant={badgeVariant}
+                            size="sm"
+                            className="ml-auto shrink-0"
+                          >
+                            {t(`patientTreatmentPlan.${statusKey}`, item.status)}
+                          </StageBadge>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="flex flex-col gap-5 pb-6">
+      {/* ─── Top Header & Navigation Bar ─── */}
+      <PageHeader
+        title={t('patientTreatmentPlan.pageTitle', 'Treatment Plan')}
+        subtitle={t('patientTreatmentPlan.summarySubtitle', 'Counts of clinical treatment per zone')}
+        leadingIcon={
           <Tooltip content={t('patientTreatmentPlan.backToPatients', 'Back to Patients')}>
             <button
               type="button"
               onClick={() => navigate('/clinic/patients')}
-              className="btn btn-secondary"
-              style={{
-                width: '38px',
-                height: '38px',
-                padding: 0,
-                borderRadius: '8px',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                border: '1px solid var(--border-color, #cbd5e1)',
-                backgroundColor: 'var(--bg-card, #ffffff)',
-                color: 'var(--text-heading, #0f172a)',
-                boxShadow: '0 1px 2px rgba(0, 0, 0, 0.05)',
-                cursor: 'pointer',
-              }}
+              className="ui-btn-secondary !px-2.5 !min-h-[40px] !min-w-[40px]"
               aria-label={t('patientTreatmentPlan.backToPatients', 'Back to Patients')}
             >
-              <ArrowLeft size={18} />
+              <AppIcon name="arrow_back" size="sm" />
             </button>
           </Tooltip>
-          <div>
-            <h1
-              style={{
-                fontSize: '22px',
-                fontWeight: 800,
-                color: 'var(--text-heading, #0f172a)',
-                margin: 0,
-                letterSpacing: '-0.02em',
-              }}
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+            <button
+              type="button"
+              className="ui-btn-secondary flex-1 sm:flex-initial border-stage-blue-border bg-stage-blue-bg/40 text-light-primary hover:bg-stage-blue-bg/70"
+              onClick={() => setIsAddNoteOpen(true)}
             >
-              {t('patientTreatmentPlan.pageTitle', 'Treatment Plan')}
-            </h1>
-            <div
-              style={{
-                fontSize: '13px',
-                color: 'var(--text-muted, #64748b)',
-                marginTop: '2px',
-              }}
+              <AppIcon name="description" size="sm" className="text-light-primary" />
+              <span>{t('patientTreatmentPlan.addNote', 'Add Note')}</span>
+            </button>
+
+            <button
+              type="button"
+              className="ui-btn-secondary flex-1 sm:flex-initial border-stage-blue-border bg-stage-blue-bg/40 text-light-primary hover:bg-stage-blue-bg/70"
+              onClick={() => navigate(`/clinic/patients/${patient?.id}/odontogram`)}
             >
-              {t('patientTreatmentPlan.summarySubtitle', 'Counts of clinical treatment per zone')}
-            </div>
+              <ToothIcon size={16} />
+              <span>{t('patientTreatmentPlan.viewOdontogram', 'View Odontogram')}</span>
+            </button>
+
+            <button
+              type="button"
+              className="ui-btn-primary flex-1 sm:flex-initial"
+              onClick={() => setViewMode('print-preview')}
+            >
+              <AppIcon name="print" size="sm" />
+              <span>{t('patientTreatmentPlan.printPlan', 'Print Plan')}</span>
+            </button>
           </div>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => setIsAddNoteOpen(true)}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              minHeight: '40px',
-              padding: '0 14px',
-              borderRadius: '8px',
-              fontSize: '13px',
-              fontWeight: 600,
-              border: '1px solid var(--primary-300, #5eead4)',
-              backgroundColor: 'var(--badge-primary-bg, #f0fdfa)',
-              color: 'var(--primary-700, #0f766e)',
-              cursor: 'pointer',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            <FileText size={16} style={{ color: 'var(--primary-600, #0d9488)' }} />
-            <span>{t('patientTreatmentPlan.addNote', 'Add Note')}</span>
-          </button>
-
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => navigate(`/clinic/patients/${patient?.id}/odontogram`)}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              minHeight: '40px',
-              padding: '0 14px',
-              borderRadius: '8px',
-              fontSize: '13px',
-              fontWeight: 600,
-              border: '1px solid var(--primary-300, #5eead4)',
-              backgroundColor: 'var(--badge-primary-bg, #f0fdfa)',
-              color: 'var(--primary-700, #0f766e)',
-              cursor: 'pointer',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            <ToothIcon size={16} />
-            <span>{t('patientTreatmentPlan.viewOdontogram', 'View Odontogram')}</span>
-          </button>
-
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => setViewMode('print-preview')}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              minHeight: '40px',
-              padding: '0 16px',
-              borderRadius: '8px',
-              fontSize: '13px',
-              fontWeight: 600,
-              cursor: 'pointer',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            <Printer size={16} />
-            <span>{t('patientTreatmentPlan.printPlan', 'Print Plan')}</span>
-          </button>
-        </div>
-      </div>
+        }
+      />
 
       {/* ─── Patient Header: Name, Contact & Essential Medical Alerts ─── */}
-      <div
-        className="card"
-        style={{
-          backgroundColor: 'var(--bg-card, #ffffff)',
-          borderRadius: '14px',
-          border: '1px solid var(--border-color, #e2e8f0)',
-          padding: '16px 22px',
-          boxShadow: 'var(--shadow-sm, 0 1px 2px 0 rgb(0 0 0 / 0.05))',
-        }}
-      >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '16px',
-          }}
-        >
+      <BentoCard padding="md" radius="xl">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           {/* Patient Name & Record Number */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: '220px' }}>
-            <div
-              style={{
-                width: '44px',
-                height: '44px',
-                borderRadius: '12px',
-                backgroundColor: 'rgba(13, 148, 136, 0.12)',
-                color: 'var(--primary-600, #0d9488)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-              }}
-            >
-              <User size={22} />
+          <div className="flex items-center gap-3 min-w-[220px]">
+            <div className="w-11 h-11 rounded-lg bg-light-primary/10 text-light-primary flex items-center justify-center shrink-0">
+              <AppIcon name="person" size="lg" />
             </div>
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.05em',
-                    color: 'var(--text-muted, #64748b)',
-                  }}
-                >
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="font-label text-[11px] font-bold uppercase tracking-wider text-light-on-surface-variant">
                   {t('patientTreatmentPlan.name', 'Patient Name')}
                 </span>
                 {patient?.recordNumber && (
-                  <span
-                    style={{
-                      fontSize: '11px',
-                      fontWeight: 700,
-                      fontFamily: 'monospace',
-                      padding: '1px 6px',
-                      borderRadius: '4px',
-                      backgroundColor: 'var(--bg-surface-muted, #f1f5f9)',
-                      border: '1px solid var(--border-color, #cbd5e1)',
-                      color: 'var(--primary-700, #0f766e)',
-                    }}
-                  >
+                  <StageBadge variant="slate" size="sm" mono>
                     #{patient.recordNumber}
-                  </span>
+                  </StageBadge>
                 )}
               </div>
-              <div
-                style={{
-                  fontSize: '17px',
-                  fontWeight: 800,
-                  color: 'var(--text-heading, #0f172a)',
-                  marginTop: '1px',
-                }}
-              >
+              <div className="font-headline text-title-md sm:text-headline-md font-bold text-light-on-surface mt-0.5">
                 {patientFullName || t('common.unnamed', 'Unnamed Patient')}
               </div>
             </div>
           </div>
 
           {/* Contact Details (Phone & Email) */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '20px',
-              flexWrap: 'wrap',
-            }}
-          >
-            {/* Phone */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <div
-                style={{
-                  width: '32px',
-                  height: '32px',
-                  borderRadius: '8px',
-                  backgroundColor: 'var(--bg-surface-muted, #f8fafc)',
-                  border: '1px solid var(--border-color, #e2e8f0)',
-                  color: 'var(--text-muted, #64748b)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Phone size={15} />
+          <div className="flex flex-wrap items-center gap-5">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-md bg-slate-well border border-hairline-border text-light-on-surface-variant flex items-center justify-center shrink-0">
+                <AppIcon name="call" size="xs" />
               </div>
               <div>
-                <div
-                  style={{
-                    fontSize: '10.5px',
-                    fontWeight: 700,
-                    textTransform: 'uppercase',
-                    color: 'var(--text-muted, #94a3b8)',
-                  }}
-                >
+                <div className="font-label text-[10.5px] font-bold uppercase text-light-on-surface-variant">
                   {t('patientTreatmentPlan.phone', 'Phone')}
                 </div>
-                <div
-                  style={{
-                    fontSize: '12.5px',
-                    fontWeight: 600,
-                    color: 'var(--text-main, #1e293b)',
-                  }}
-                >
+                <div className="font-body text-body-sm font-semibold text-light-on-surface">
                   {patient?.phoneNumber
                     ? `${patient.phoneCountryCode || '+52'} ${patient.phoneNumber}`
                     : '—'}
@@ -2077,41 +1978,15 @@ export const PatientTreatmentPlanPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Email */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <div
-                style={{
-                  width: '32px',
-                  height: '32px',
-                  borderRadius: '8px',
-                  backgroundColor: 'var(--bg-surface-muted, #f8fafc)',
-                  border: '1px solid var(--border-color, #e2e8f0)',
-                  color: 'var(--text-muted, #64748b)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Mail size={15} />
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-md bg-slate-well border border-hairline-border text-light-on-surface-variant flex items-center justify-center shrink-0">
+                <AppIcon name="mail" size="xs" />
               </div>
               <div>
-                <div
-                  style={{
-                    fontSize: '10.5px',
-                    fontWeight: 700,
-                    textTransform: 'uppercase',
-                    color: 'var(--text-muted, #94a3b8)',
-                  }}
-                >
+                <div className="font-label text-[10.5px] font-bold uppercase text-light-on-surface-variant">
                   {t('patientTreatmentPlan.email', 'Email')}
                 </div>
-                <div
-                  style={{
-                    fontSize: '12.5px',
-                    fontWeight: 600,
-                    color: 'var(--text-main, #1e293b)',
-                  }}
-                >
+                <div className="font-body text-body-sm font-semibold text-light-on-surface break-all">
                   {patient?.email || '—'}
                 </div>
               </div>
@@ -2119,75 +1994,31 @@ export const PatientTreatmentPlanPage: React.FC = () => {
           </div>
 
           {/* Important Medical Information (Allergies & Medications) */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '10px',
-              flexWrap: 'wrap',
-            }}
-          >
-            {/* Allergies Pill */}
+          <div className="flex flex-wrap items-center gap-2.5">
             {patient?.allergies ? (
               <div
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '5px 10px',
-                  borderRadius: '8px',
-                  backgroundColor: '#fef2f2',
-                  border: '1px solid #fecaca',
-                  color: '#b91c1c',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-stage-rose-bg border border-stage-rose-border text-stage-rose-text font-label text-label-md font-semibold"
                 title={patient.allergies}
               >
-                <AlertTriangle size={14} style={{ color: '#ef4444', flexShrink: 0 }} />
+                <AppIcon name="warning" size="xs" className="shrink-0" />
                 <span>
                   <strong>{t('patientTreatmentPlan.allergies', 'Allergies')}:</strong>{' '}
                   {patient.allergies}
                 </span>
               </div>
             ) : (
-              <div
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  padding: '5px 10px',
-                  borderRadius: '8px',
-                  backgroundColor: '#f0fdf4',
-                  border: '1px solid #bbf7d0',
-                  color: '#15803d',
-                  fontSize: '11.5px',
-                  fontWeight: 600,
-                }}
-              >
-                <ShieldCheck size={13} style={{ color: '#16a34a', flexShrink: 0 }} />
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-stage-emerald-bg border border-stage-emerald-border text-stage-emerald-text font-label text-label-md font-semibold">
+                <AppIcon name="verified_user" size="xs" className="shrink-0" />
                 <span>{t('patientTreatmentPlan.noKnownAllergies', 'No known allergies')}</span>
               </div>
             )}
 
-            {/* Medications Pill */}
             {patient?.medications ? (
               <div
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '5px 10px',
-                  borderRadius: '8px',
-                  backgroundColor: '#fffbeb',
-                  border: '1px solid #fde68a',
-                  color: '#b45309',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-stage-amber-bg border border-stage-amber-border text-stage-amber-text font-label text-label-md font-semibold"
                 title={patient.medications}
               >
-                <Pill size={14} style={{ color: '#f59e0b', flexShrink: 0 }} />
+                <AppIcon name="medication" size="xs" className="shrink-0" />
                 <span>
                   <strong>{t('patientTreatmentPlan.medications', 'Medications')}:</strong>{' '}
                   {patient.medications}
@@ -2196,35 +2027,16 @@ export const PatientTreatmentPlanPage: React.FC = () => {
             ) : null}
           </div>
         </div>
-      </div>
+      </BentoCard>
 
       {/* ─── Main Section: Treatments Summary (by Quadrant) ─── */}
-      <div
-        className="card"
-        style={{
-          backgroundColor: 'var(--bg-card, #ffffff)',
-          borderRadius: '14px',
-          border: '1px solid var(--border-color, #e2e8f0)',
-          overflow: 'hidden',
-          boxShadow: 'var(--shadow-sm, 0 1px 2px 0 rgb(0 0 0 / 0.05))',
-        }}
-      >
+      <BentoCard padding="none" radius="xl" className="overflow-hidden">
         {/* Section Header with Expand / Collapse Toggle (Collapsed by default) */}
         <div
           onClick={() => setSummaryExpanded((prev) => !prev)}
-          style={{
-            padding: '16px 20px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '12px',
-            cursor: 'pointer',
-            backgroundColor: 'var(--bg-card, #ffffff)',
-            borderBottom: summaryExpanded ? '1px solid var(--border-color, #e2e8f0)' : 'none',
-            userSelect: 'none',
-            transition: 'background-color 0.15s ease',
-          }}
+          className={`px-4 sm:px-5 py-4 flex items-center justify-between flex-wrap gap-3 cursor-pointer bg-light-surface hover:bg-slate-well/40 transition-colors duration-state-change select-none ${
+            summaryExpanded ? 'border-b border-hairline-border' : ''
+          }`}
           role="button"
           tabIndex={0}
           aria-expanded={summaryExpanded}
@@ -2235,92 +2047,35 @@ export const PatientTreatmentPlanPage: React.FC = () => {
             }
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <div
-              style={{
-                width: '38px',
-                height: '38px',
-                borderRadius: '10px',
-                backgroundColor: 'var(--bg-surface-muted, #f1f5f9)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--text-heading, #0f172a)',
-                flexShrink: 0,
-              }}
-            >
-              <LayoutGrid size={18} />
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-lg bg-slate-well border border-hairline-border flex items-center justify-center text-light-on-surface shrink-0">
+              <AppIcon name="grid_view" size="md" />
             </div>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <h2
-                  style={{
-                    fontSize: '15px',
-                    fontWeight: 700,
-                    color: 'var(--text-heading, #0f172a)',
-                    margin: 0,
-                  }}
-                >
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="font-headline text-title-md font-bold text-light-on-surface m-0">
                   {t('patientTreatmentPlan.summaryTitle', 'Treatments Summary (by Quadrant)')}
                 </h2>
-                <span
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    padding: '2px 8px',
-                    borderRadius: '10px',
-                    backgroundColor:
-                      treatments.length > 0
-                        ? 'var(--badge-primary-bg, rgba(13, 148, 136, 0.12))'
-                        : 'var(--bg-surface, #f1f5f9)',
-                    color:
-                      treatments.length > 0
-                        ? 'var(--primary-700, #0f766e)'
-                        : 'var(--text-muted, #94a3b8)',
-                  }}
-                >
+                <StageBadge variant={treatments.length > 0 ? 'emerald' : 'slate'} size="sm">
                   {treatments.length}{' '}
                   {treatments.length === 1
                     ? t('patientTreatmentPlan.procedure', 'procedure')
                     : t('patientTreatmentPlan.procedures', 'procedures')}
-                </span>
+                </StageBadge>
               </div>
-              <div
-                style={{
-                  fontSize: '12px',
-                  color: 'var(--text-muted, #94a3b8)',
-                  marginTop: '1px',
-                }}
-              >
+              <div className="font-body text-body-sm text-light-on-surface-variant mt-0.5">
                 {t('patientTreatmentPlan.summarySubtitle', 'Counts of clinical treatment per zone')}
               </div>
             </div>
           </div>
 
-          {/* Expand/Collapse Button (Rule 10: Touch target >= 40px) */}
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
               setSummaryExpanded((prev) => !prev);
             }}
-            className="btn btn-secondary"
-            style={{
-              minHeight: '40px',
-              minWidth: '40px',
-              padding: '8px 14px',
-              borderRadius: '8px',
-              fontSize: '12.5px',
-              fontWeight: 600,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              border: '1px solid var(--border-color, #cbd5e1)',
-              backgroundColor: 'var(--bg-card, #ffffff)',
-              color: 'var(--text-heading, #0f172a)',
-              boxShadow: '0 1px 2px rgba(0, 0, 0, 0.05)',
-              cursor: 'pointer',
-            }}
+            className="ui-btn-secondary !min-h-[40px]"
             aria-label={
               summaryExpanded
                 ? t('patientTreatmentPlan.collapseSummary', 'Collapse Summary')
@@ -2332,7 +2087,10 @@ export const PatientTreatmentPlanPage: React.FC = () => {
                 ? t('patientTreatmentPlan.hideSummary', 'Hide Summary')
                 : t('patientTreatmentPlan.showSummary', 'Show Summary')}
             </span>
-            {summaryExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+            <AppIcon
+              name={summaryExpanded ? 'keyboard_arrow_up' : 'keyboard_arrow_down'}
+              size="sm"
+            />
           </button>
         </div>
 
@@ -2340,2449 +2098,620 @@ export const PatientTreatmentPlanPage: React.FC = () => {
         {summaryExpanded && (
           <>
             {treatments.length === 0 ? (
-              <div
-                style={{
-                  padding: '40px 20px',
-                  textAlign: 'center',
-                  color: 'var(--text-muted, #94a3b8)',
-                }}
-              >
-                <FileSpreadsheet size={36} style={{ margin: '0 auto 8px', opacity: 0.5 }} />
-                <div style={{ fontSize: '13px', fontWeight: 500 }}>
-                  {t(
+              <div className="p-5">
+                <EmptyState
+                  icon="grid_on"
+                  title={t(
                     'patientTreatmentPlan.noTreatmentsFound',
                     'No treatments marked on the odontogram yet.'
                   )}
-                </div>
+                />
               </div>
             ) : (
               <>
-            {/* ─── Interactive Treatment Selector Bar ─── */}
-            <div
-              style={{
-                padding: '14px 20px',
-                backgroundColor: 'var(--bg-surface-muted, #f8fafc)',
-                borderBottom: '1px solid var(--border-color, #e2e8f0)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '10px',
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: '8px',
-                }}
-              >
-                <span
-                  style={{
-                    fontSize: '12px',
-                    fontWeight: 700,
-                    color: 'var(--text-heading, #0f172a)',
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.03em',
-                  }}
-                >
-                  {t('patientTreatmentPlan.filterByTreatment', 'Filter by Treatment Plan:')}
-                </span>
-                <span style={{ fontSize: '12px', color: 'var(--text-muted, #64748b)' }}>
-                  {activeTreatments.length}{' '}
-                  {activeTreatments.length === 1
-                    ? t('patientTreatmentPlan.procedure', 'procedure')
-                    : t('patientTreatmentPlan.procedures', 'procedures')}
-                </span>
-              </div>
-
-              {/* Treatment Filter Chips */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                {treatmentOptions.map((opt) => {
-                  const isSelected = selectedTreatment === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setSelectedTreatment(opt.id)}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        padding: '6px 14px',
-                        borderRadius: '20px',
-                        fontSize: '12.5px',
-                        fontWeight: isSelected ? 700 : 500,
-                        cursor: 'pointer',
-                        transition: 'all 0.15s ease',
-                        backgroundColor: isSelected
-                          ? 'var(--primary-600, #0d9488)'
-                          : 'var(--bg-card, #ffffff)',
-                        color: isSelected ? '#ffffff' : 'var(--text-heading, #0f172a)',
-                        border: isSelected
-                          ? '1px solid var(--primary-600, #0d9488)'
-                          : '1px solid var(--border-color, #cbd5e1)',
-                        boxShadow: isSelected
-                          ? '0 2px 6px rgba(13, 148, 136, 0.25)'
-                          : 'none',
-                      }}
-                    >
-                      {opt.color && (
-                        <span
-                          style={{
-                            width: '8px',
-                            height: '8px',
-                            borderRadius: '50%',
-                            backgroundColor: isSelected ? '#ffffff' : opt.color,
-                            flexShrink: 0,
-                          }}
-                        />
-                      )}
-                      <span>{opt.name}</span>
-                      <span
-                        style={{
-                          padding: '1px 6px',
-                          borderRadius: '10px',
-                          fontSize: '11px',
-                          fontWeight: 800,
-                          backgroundColor: isSelected
-                            ? 'rgba(255, 255, 255, 0.25)'
-                            : 'var(--bg-surface-muted, #f1f5f9)',
-                          color: isSelected ? '#ffffff' : 'var(--text-muted, #64748b)',
-                        }}
-                      >
-                        {opt.count}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* ─── Interactive 4-Quadrant Anatomical Dental Chart (Option 1) ─── */}
-            <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
-                {/* ─── 4-Quadrant Anatomical Cross ─── */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  {/* Upper Arch Label & Midline orientation */}
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      flexWrap: 'wrap',
-                      gap: '8px',
-                      padding: '0 4px',
-                    }}
-                  >
-                    <span
-                      style={{
-                        fontSize: '12px',
-                        fontWeight: 800,
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.06em',
-                        color: 'var(--primary-700, #0f766e)',
-                      }}
-                    >
-                      ▲ {t('patientTreatmentPlan.upperArch', 'Maxilla (Upper Arch)')}
+                {/* ─── Interactive Treatment Selector Bar ─── */}
+                <div className="px-4 sm:px-5 py-3.5 bg-light-surface-container-low border-b border-hairline-border flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <span className="font-label text-label-sm uppercase tracking-wider font-bold text-light-on-surface">
+                      {t('patientTreatmentPlan.filterByTreatment', 'Filter by Treatment Plan:')}
                     </span>
-                    <span
-                      style={{
-                        fontSize: '11px',
-                        color: 'var(--text-muted, #94a3b8)',
-                        fontStyle: 'italic',
-                      }}
-                    >
-                      {t('patientTreatmentPlan.patientRight', 'Patient Right')} ⟵ {t('patientTreatmentPlan.midline', 'Dental Midline')} ⟶ {t('patientTreatmentPlan.patientLeft', 'Patient Left')}
+                    <span className="font-body text-body-sm text-light-on-surface-variant">
+                      {activeTreatments.length}{' '}
+                      {activeTreatments.length === 1
+                        ? t('patientTreatmentPlan.procedure', 'procedure')
+                        : t('patientTreatmentPlan.procedures', 'procedures')}
                     </span>
                   </div>
 
-                  {/* Upper Row: Q1 (Upper Right) & Q2 (Upper Left) */}
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))',
-                      gap: '16px',
-                    }}
-                  >
+                  {/* Treatment Filter Chips */}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {treatmentOptions.map((opt) => {
+                      const isSelected = selectedTreatment === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setSelectedTreatment(opt.id)}
+                          className={`inline-flex items-center gap-2 min-h-[36px] px-3.5 py-1.5 rounded-full font-label text-label-md transition-all duration-state-change ${
+                            isSelected
+                              ? 'bg-light-primary text-light-on-primary font-bold shadow-bento border border-light-primary'
+                              : 'bg-light-surface text-light-on-surface font-medium border border-hairline-border hover:bg-slate-well'
+                          }`}
+                        >
+                          {opt.color && (
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: isSelected ? '#ffffff' : opt.color }}
+                            />
+                          )}
+                          <span>{opt.name}</span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded-full text-[11px] font-bold ${
+                              isSelected
+                                ? 'bg-white/20 text-light-on-primary'
+                                : 'bg-slate-well text-light-on-surface-variant'
+                            }`}
+                          >
+                            {opt.count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* ─── Interactive 4-Quadrant Anatomical Dental Chart ─── */}
+                <div className="p-4 sm:p-5 flex flex-col gap-4">
+                  {/* Upper Arch Label & Midline orientation */}
+                  <div className="flex items-center justify-between flex-wrap gap-2 px-1">
+                    <span className="font-label text-label-sm font-bold uppercase tracking-wider text-light-primary">
+                      ▲ {t('patientTreatmentPlan.upperArch', 'Maxilla (Upper Arch)')}
+                    </span>
+                    <span className="font-body text-[11px] text-light-on-surface-variant italic">
+                      {t('patientTreatmentPlan.patientRight', 'Patient Right')} ⟵{' '}
+                      {t('patientTreatmentPlan.midline', 'Dental Midline')} ⟶{' '}
+                      {t('patientTreatmentPlan.patientLeft', 'Patient Left')}
+                    </span>
+                  </div>
+
+                  {/* Upper Row: Q1 & Q2 */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {quadrantsData
                       .filter((q) => q.arch === 'MAXILLA')
-                      .map((q) => {
-                        const hasItems = q.totalCount > 0;
-                        return (
-                          <div
-                            key={q.key}
-                            style={{
-                              backgroundColor: hasItems
-                                ? 'var(--bg-card, #ffffff)'
-                                : 'var(--bg-surface-muted, #f8fafc)',
-                              borderRadius: '12px',
-                              border: hasItems
-                                ? '1px solid var(--border-color, #e2e8f0)'
-                                : '1px dashed var(--border-color, #cbd5e1)',
-                              overflow: 'hidden',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              boxShadow: hasItems ? '0 1px 3px rgba(0,0,0,0.04)' : 'none',
-                              transition: 'all 0.2s ease',
-                            }}
-                          >
-                            {/* Card Header */}
-                            <div
-                              style={{
-                                padding: '12px 16px',
-                                borderBottom: '1px solid var(--border-color, #e2e8f0)',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                backgroundColor: hasItems
-                                  ? 'rgba(13, 148, 136, 0.04)'
-                                  : 'transparent',
-                              }}
-                            >
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                                <span
-                                  style={{
-                                    fontSize: '11px',
-                                    fontWeight: 800,
-                                    padding: '2px 7px',
-                                    borderRadius: '6px',
-                                    backgroundColor: hasItems
-                                      ? 'var(--primary-600, #0d9488)'
-                                      : 'var(--text-muted, #94a3b8)',
-                                    color: '#ffffff',
-                                    letterSpacing: '0.02em',
-                                  }}
-                                >
-                                  {q.key}
-                                </span>
-                                <div>
-                                  <div
-                                    style={{
-                                      fontSize: '13.5px',
-                                      fontWeight: 700,
-                                      color: 'var(--text-heading, #0f172a)',
-                                    }}
-                                  >
-                                    {q.label}
-                                  </div>
-                                  <div
-                                    style={{
-                                      fontSize: '11px',
-                                      color: 'var(--text-muted, #64748b)',
-                                      marginTop: '1px',
-                                    }}
-                                  >
-                                    {q.subLabel}
-                                  </div>
-                                </div>
-                              </div>
-
-                              <span
-                                style={{
-                                  fontSize: '11.5px',
-                                  fontWeight: 700,
-                                  padding: '3px 9px',
-                                  borderRadius: '12px',
-                                  backgroundColor: hasItems
-                                    ? 'var(--badge-success-bg, #dcfce7)'
-                                    : 'var(--bg-surface, #f1f5f9)',
-                                  color: hasItems
-                                    ? 'var(--badge-success-text, #15803d)'
-                                    : 'var(--text-muted, #94a3b8)',
-                                }}
-                              >
-                                {q.totalCount}{' '}
-                                {q.totalCount === 1
-                                  ? t('patientTreatmentPlan.procedure', 'procedure')
-                                  : t('patientTreatmentPlan.procedures', 'procedures')}
-                              </span>
-                            </div>
-
-                            {/* Card Body */}
-                            <div
-                              style={{
-                                padding: '14px 16px',
-                                flex: 1,
-                                display: 'flex',
-                                flexDirection: 'column',
-                                gap: '12px',
-                              }}
-                            >
-                              {!hasItems ? (
-                                <div
-                                  style={{
-                                    padding: '26px 12px',
-                                    textAlign: 'center',
-                                    color: 'var(--text-muted, #94a3b8)',
-                                    fontSize: '12px',
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    gap: '6px',
-                                  }}
-                                >
-                                  <ToothIcon size={22} color="var(--border-color, #cbd5e1)" />
-                                  <span>
-                                    {t(
-                                      'patientTreatmentPlan.noProceduresInQuad',
-                                      'No planned procedures in this quadrant'
-                                    )}
-                                  </span>
-                                </div>
-                              ) : (
-                                <>
-                                  {/* Posterior Zone */}
-                                  {q.posterior.length > 0 && (
-                                    <div>
-                                      <div
-                                        style={{
-                                          fontSize: '11px',
-                                          fontWeight: 700,
-                                          textTransform: 'uppercase',
-                                          letterSpacing: '0.04em',
-                                          color: 'var(--text-muted, #64748b)',
-                                          marginBottom: '8px',
-                                          display: 'flex',
-                                          alignItems: 'center',
-                                          justifyContent: 'space-between',
-                                        }}
-                                      >
-                                        <span>
-                                          {t(
-                                            'patientTreatmentPlan.posteriorZone',
-                                            'Posterior (Premolars & Molars)'
-                                          )}
-                                        </span>
-                                        <span style={{ fontWeight: 600, color: 'var(--text-main, #334155)' }}>
-                                          ({q.posterior.length})
-                                        </span>
-                                      </div>
-                                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                                        {q.posterior.map((item) => {
-                                          const statusKey =
-                                            item.status === 'COMPLETED'
-                                              ? 'statusCompleted'
-                                              : item.status === 'IN_PROGRESS'
-                                              ? 'statusInProgress'
-                                              : item.status === 'CANCELLED'
-                                              ? 'statusCancelled'
-                                              : 'statusPlanned';
-                                          const statusBg =
-                                            item.status === 'COMPLETED'
-                                              ? 'var(--badge-success-bg, #dcfce7)'
-                                              : item.status === 'IN_PROGRESS'
-                                              ? 'var(--badge-warning-bg, #fef3c7)'
-                                              : item.status === 'CANCELLED'
-                                              ? 'var(--badge-danger-bg, #ffe4e6)'
-                                              : 'var(--badge-info-bg, #e0f2fe)';
-                                          const statusColor =
-                                            item.status === 'COMPLETED'
-                                              ? 'var(--badge-success-text, #15803d)'
-                                              : item.status === 'IN_PROGRESS'
-                                              ? 'var(--badge-warning-text, #b45309)'
-                                              : item.status === 'CANCELLED'
-                                              ? 'var(--badge-danger-text, #be123c)'
-                                              : 'var(--badge-info-text, #0369a1)';
-
-                                          return (
-                                            <div
-                                              key={item.id}
-                                              style={{
-                                                padding: '7px 10px',
-                                                borderRadius: '8px',
-                                                backgroundColor: 'var(--bg-surface, #f8fafc)',
-                                                border: '1px solid var(--border-color, #e2e8f0)',
-                                                display: 'inline-flex',
-                                                alignItems: 'center',
-                                                gap: '8px',
-                                                flex: '1 1 auto',
-                                                minWidth: '150px',
-                                                maxWidth: '100%',
-                                                boxSizing: 'border-box',
-                                              }}
-                                            >
-                                              <span
-                                                style={{
-                                                  fontFamily: 'monospace',
-                                                  fontWeight: 800,
-                                                  fontSize: '12px',
-                                                  padding: '2px 6px',
-                                                  borderRadius: '4px',
-                                                  backgroundColor: 'var(--bg-card, #ffffff)',
-                                                  border: '1px solid var(--border-color, #cbd5e1)',
-                                                  color: 'var(--text-heading, #0f172a)',
-                                                  flexShrink: 0,
-                                                }}
-                                              >
-                                                #{item.toothNumber}
-                                              </span>
-                                              <span
-                                                style={{
-                                                  fontSize: '12px',
-                                                  color: 'var(--text-muted, #64748b)',
-                                                  flexShrink: 0,
-                                                  whiteSpace: 'nowrap',
-                                                }}
-                                              >
-                                                {getSurfaceDisplayName(item.surface, item.toothNumber)}
-                                              </span>
-                                              <div
-                                                style={{
-                                                  display: 'inline-flex',
-                                                  alignItems: 'center',
-                                                  gap: '6px',
-                                                  minWidth: 0,
-                                                }}
-                                              >
-                                                {item.color && (
-                                                  <span
-                                                    style={{
-                                                      width: '8px',
-                                                      height: '8px',
-                                                      borderRadius: '50%',
-                                                      backgroundColor: item.color,
-                                                      flexShrink: 0,
-                                                    }}
-                                                  />
-                                                )}
-                                                <span
-                                                  style={{
-                                                    fontSize: '12.5px',
-                                                    fontWeight: 600,
-                                                    color: 'var(--text-heading, #0f172a)',
-                                                    overflow: 'hidden',
-                                                    textOverflow: 'ellipsis',
-                                                    whiteSpace: 'nowrap',
-                                                  }}
-                                                  title={item.treatmentName}
-                                                >
-                                                  {item.treatmentName}
-                                                </span>
-                                              </div>
-
-                                              {item.status && item.status !== 'PLANNED' && (
-                                                <span
-                                                  style={{
-                                                    fontSize: '10.5px',
-                                                    fontWeight: 700,
-                                                    padding: '2px 8px',
-                                                    borderRadius: '10px',
-                                                    backgroundColor: statusBg,
-                                                    color: statusColor,
-                                                    marginLeft: 'auto',
-                                                    flexShrink: 0,
-                                                  }}
-                                                >
-                                                  {t(`patientTreatmentPlan.${statusKey}`, item.status)}
-                                                </span>
-                                              )}
-                                            </div>
-                                          );
-                                        })}
-                                      </div>
-                                    </div>
-                                  )}
-
-                                  {/* Anterior Zone */}
-                                  {q.anterior.length > 0 && (
-                                    <div>
-                                      <div
-                                        style={{
-                                          fontSize: '11px',
-                                          fontWeight: 700,
-                                          textTransform: 'uppercase',
-                                          letterSpacing: '0.04em',
-                                          color: 'var(--text-muted, #64748b)',
-                                          marginBottom: '8px',
-                                          display: 'flex',
-                                          alignItems: 'center',
-                                          justifyContent: 'space-between',
-                                        }}
-                                      >
-                                        <span>
-                                          {t(
-                                            'patientTreatmentPlan.anteriorZone',
-                                            'Anterior (Incisors & Canines)'
-                                          )}
-                                        </span>
-                                        <span style={{ fontWeight: 600, color: 'var(--text-main, #334155)' }}>
-                                          ({q.anterior.length})
-                                        </span>
-                                      </div>
-                                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                                        {q.anterior.map((item) => {
-                                          const statusKey =
-                                            item.status === 'COMPLETED'
-                                              ? 'statusCompleted'
-                                              : item.status === 'IN_PROGRESS'
-                                              ? 'statusInProgress'
-                                              : item.status === 'CANCELLED'
-                                              ? 'statusCancelled'
-                                              : 'statusPlanned';
-                                          const statusBg =
-                                            item.status === 'COMPLETED'
-                                              ? 'var(--badge-success-bg, #dcfce7)'
-                                              : item.status === 'IN_PROGRESS'
-                                              ? 'var(--badge-warning-bg, #fef3c7)'
-                                              : item.status === 'CANCELLED'
-                                              ? 'var(--badge-danger-bg, #ffe4e6)'
-                                              : 'var(--badge-info-bg, #e0f2fe)';
-                                          const statusColor =
-                                            item.status === 'COMPLETED'
-                                              ? 'var(--badge-success-text, #15803d)'
-                                              : item.status === 'IN_PROGRESS'
-                                              ? 'var(--badge-warning-text, #b45309)'
-                                              : item.status === 'CANCELLED'
-                                              ? 'var(--badge-danger-text, #be123c)'
-                                              : 'var(--badge-info-text, #0369a1)';
-
-                                          return (
-                                            <div
-                                              key={item.id}
-                                              style={{
-                                                padding: '7px 10px',
-                                                borderRadius: '8px',
-                                                backgroundColor: 'var(--bg-surface, #f8fafc)',
-                                                border: '1px solid var(--border-color, #e2e8f0)',
-                                                display: 'inline-flex',
-                                                alignItems: 'center',
-                                                gap: '8px',
-                                                flex: '1 1 auto',
-                                                minWidth: '150px',
-                                                maxWidth: '100%',
-                                                boxSizing: 'border-box',
-                                              }}
-                                            >
-                                              <span
-                                                style={{
-                                                  fontFamily: 'monospace',
-                                                  fontWeight: 800,
-                                                  fontSize: '12px',
-                                                  padding: '2px 6px',
-                                                  borderRadius: '4px',
-                                                  backgroundColor: 'var(--bg-card, #ffffff)',
-                                                  border: '1px solid var(--border-color, #cbd5e1)',
-                                                  color: 'var(--text-heading, #0f172a)',
-                                                  flexShrink: 0,
-                                                }}
-                                              >
-                                                #{item.toothNumber}
-                                              </span>
-                                              <span
-                                                style={{
-                                                  fontSize: '12px',
-                                                  color: 'var(--text-muted, #64748b)',
-                                                  flexShrink: 0,
-                                                  whiteSpace: 'nowrap',
-                                                }}
-                                              >
-                                                {getSurfaceDisplayName(item.surface, item.toothNumber)}
-                                              </span>
-                                              <div
-                                                style={{
-                                                  display: 'inline-flex',
-                                                  alignItems: 'center',
-                                                  gap: '6px',
-                                                  minWidth: 0,
-                                                }}
-                                              >
-                                                {item.color && (
-                                                  <span
-                                                    style={{
-                                                      width: '8px',
-                                                      height: '8px',
-                                                      borderRadius: '50%',
-                                                      backgroundColor: item.color,
-                                                      flexShrink: 0,
-                                                    }}
-                                                  />
-                                                )}
-                                                <span
-                                                  style={{
-                                                    fontSize: '12.5px',
-                                                    fontWeight: 600,
-                                                    color: 'var(--text-heading, #0f172a)',
-                                                    overflow: 'hidden',
-                                                    textOverflow: 'ellipsis',
-                                                    whiteSpace: 'nowrap',
-                                                  }}
-                                                  title={item.treatmentName}
-                                                >
-                                                  {item.treatmentName}
-                                                </span>
-                                              </div>
-
-                                              {item.status && item.status !== 'PLANNED' && (
-                                                <span
-                                                  style={{
-                                                    fontSize: '10.5px',
-                                                    fontWeight: 700,
-                                                    padding: '2px 8px',
-                                                    borderRadius: '10px',
-                                                    backgroundColor: statusBg,
-                                                    color: statusColor,
-                                                    marginLeft: 'auto',
-                                                    flexShrink: 0,
-                                                  }}
-                                                >
-                                                  {t(`patientTreatmentPlan.${statusKey}`, item.status)}
-                                                </span>
-                                              )}
-                                            </div>
-                                          );
-                                        })}
-                                      </div>
-                                    </div>
-                                  )}
-                                </>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
+                      .map((q) => renderQuadrantCard(q))}
                   </div>
 
                   {/* Anatomical Arch Separation Line / Dental Midline */}
-                  <div
-                    style={{
-                      position: 'relative',
-                      margin: '6px 0',
-                      borderTop: '2px dashed var(--border-color, #cbd5e1)',
-                    }}
-                  >
-                    <span
-                      style={{
-                        position: 'absolute',
-                        top: '50%',
-                        left: '50%',
-                        transform: 'translate(-50%, -50%)',
-                        backgroundColor: 'var(--bg-card, #ffffff)',
-                        padding: '3px 14px',
-                        borderRadius: '12px',
-                        border: '1px solid var(--border-color, #e2e8f0)',
-                        fontSize: '10.5px',
-                        fontWeight: 700,
-                        color: 'var(--text-muted, #64748b)',
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.04em',
-                      }}
-                    >
+                  <div className="relative my-2 border-t-2 border-dashed border-hairline-border">
+                    <span className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-light-surface px-3.5 py-0.5 rounded-full border border-hairline-border font-label text-[10.5px] font-bold uppercase tracking-wider text-light-on-surface-variant whitespace-nowrap">
                       {t('patientTreatmentPlan.midline', 'Dental Midline & Occlusal Plane')}
                     </span>
                   </div>
 
                   {/* Lower Arch Label */}
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 4px' }}>
-                    <span
-                      style={{
-                        fontSize: '12px',
-                        fontWeight: 800,
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.06em',
-                        color: 'var(--primary-700, #0f766e)',
-                      }}
-                    >
+                  <div className="flex items-center justify-between px-1">
+                    <span className="font-label text-label-sm font-bold uppercase tracking-wider text-light-primary">
                       ▼ {t('patientTreatmentPlan.lowerArch', 'Mandible (Lower Arch)')}
                     </span>
                   </div>
 
-                  {/* Lower Row: Q4 (Lower Right) & Q3 (Lower Left) */}
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))',
-                      gap: '16px',
-                    }}
-                  >
+                  {/* Lower Row: Q4 & Q3 */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {quadrantsData
                       .filter((q) => q.arch === 'MANDIBLE')
-                      .map((q) => {
-                        const hasItems = q.totalCount > 0;
-                        return (
-                          <div
-                            key={q.key}
-                            style={{
-                              backgroundColor: hasItems
-                                ? 'var(--bg-card, #ffffff)'
-                                : 'var(--bg-surface-muted, #f8fafc)',
-                              borderRadius: '12px',
-                              border: hasItems
-                                ? '1px solid var(--border-color, #e2e8f0)'
-                                : '1px dashed var(--border-color, #cbd5e1)',
-                              overflow: 'hidden',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              boxShadow: hasItems ? '0 1px 3px rgba(0,0,0,0.04)' : 'none',
-                              transition: 'all 0.2s ease',
-                            }}
-                          >
-                            {/* Card Header */}
-                            <div
-                              style={{
-                                padding: '12px 16px',
-                                borderBottom: '1px solid var(--border-color, #e2e8f0)',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                backgroundColor: hasItems
-                                  ? 'rgba(13, 148, 136, 0.04)'
-                                  : 'transparent',
-                              }}
-                            >
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                                <span
-                                  style={{
-                                    fontSize: '11px',
-                                    fontWeight: 800,
-                                    padding: '2px 7px',
-                                    borderRadius: '6px',
-                                    backgroundColor: hasItems
-                                      ? 'var(--primary-600, #0d9488)'
-                                      : 'var(--text-muted, #94a3b8)',
-                                    color: '#ffffff',
-                                    letterSpacing: '0.02em',
-                                  }}
-                                >
-                                  {q.key}
-                                </span>
-                                <div>
-                                  <div
-                                    style={{
-                                      fontSize: '13.5px',
-                                      fontWeight: 700,
-                                      color: 'var(--text-heading, #0f172a)',
-                                    }}
-                                  >
-                                    {q.label}
-                                  </div>
-                                  <div
-                                    style={{
-                                      fontSize: '11px',
-                                      color: 'var(--text-muted, #64748b)',
-                                      marginTop: '1px',
-                                    }}
-                                  >
-                                    {q.subLabel}
-                                  </div>
-                                </div>
-                              </div>
-
-                              <span
-                                style={{
-                                  fontSize: '11.5px',
-                                  fontWeight: 700,
-                                  padding: '3px 9px',
-                                  borderRadius: '12px',
-                                  backgroundColor: hasItems
-                                    ? 'var(--badge-success-bg, #dcfce7)'
-                                    : 'var(--bg-surface, #f1f5f9)',
-                                  color: hasItems
-                                    ? 'var(--badge-success-text, #15803d)'
-                                    : 'var(--text-muted, #94a3b8)',
-                                }}
-                              >
-                                {q.totalCount}{' '}
-                                {q.totalCount === 1
-                                  ? t('patientTreatmentPlan.procedure', 'procedure')
-                                  : t('patientTreatmentPlan.procedures', 'procedures')}
-                              </span>
-                            </div>
-
-                            {/* Card Body */}
-                            <div
-                              style={{
-                                padding: '14px 16px',
-                                flex: 1,
-                                display: 'flex',
-                                flexDirection: 'column',
-                                gap: '12px',
-                              }}
-                            >
-                              {!hasItems ? (
-                                <div
-                                  style={{
-                                    padding: '26px 12px',
-                                    textAlign: 'center',
-                                    color: 'var(--text-muted, #94a3b8)',
-                                    fontSize: '12px',
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    gap: '6px',
-                                  }}
-                                >
-                                  <ToothIcon size={22} color="var(--border-color, #cbd5e1)" />
-                                  <span>
-                                    {t(
-                                      'patientTreatmentPlan.noProceduresInQuad',
-                                      'No planned procedures in this quadrant'
-                                    )}
-                                  </span>
-                                </div>
-                              ) : (
-                                <>
-                                  {/* Posterior Zone */}
-                                  {q.posterior.length > 0 && (
-                                    <div>
-                                      <div
-                                        style={{
-                                          fontSize: '11px',
-                                          fontWeight: 700,
-                                          textTransform: 'uppercase',
-                                          letterSpacing: '0.04em',
-                                          color: 'var(--text-muted, #64748b)',
-                                          marginBottom: '8px',
-                                          display: 'flex',
-                                          alignItems: 'center',
-                                          justifyContent: 'space-between',
-                                        }}
-                                      >
-                                        <span>
-                                          {t(
-                                            'patientTreatmentPlan.posteriorZone',
-                                            'Posterior (Premolars & Molars)'
-                                          )}
-                                        </span>
-                                        <span style={{ fontWeight: 600, color: 'var(--text-main, #334155)' }}>
-                                          ({q.posterior.length})
-                                        </span>
-                                      </div>
-                                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                                        {q.posterior.map((item) => {
-                                          const statusKey =
-                                            item.status === 'COMPLETED'
-                                              ? 'statusCompleted'
-                                              : item.status === 'IN_PROGRESS'
-                                              ? 'statusInProgress'
-                                              : item.status === 'CANCELLED'
-                                              ? 'statusCancelled'
-                                              : 'statusPlanned';
-                                          const statusBg =
-                                            item.status === 'COMPLETED'
-                                              ? 'var(--badge-success-bg, #dcfce7)'
-                                              : item.status === 'IN_PROGRESS'
-                                              ? 'var(--badge-warning-bg, #fef3c7)'
-                                              : item.status === 'CANCELLED'
-                                              ? 'var(--badge-danger-bg, #ffe4e6)'
-                                              : 'var(--badge-info-bg, #e0f2fe)';
-                                          const statusColor =
-                                            item.status === 'COMPLETED'
-                                              ? 'var(--badge-success-text, #15803d)'
-                                              : item.status === 'IN_PROGRESS'
-                                              ? 'var(--badge-warning-text, #b45309)'
-                                              : item.status === 'CANCELLED'
-                                              ? 'var(--badge-danger-text, #be123c)'
-                                              : 'var(--badge-info-text, #0369a1)';
-
-                                          return (
-                                            <div
-                                              key={item.id}
-                                              style={{
-                                                padding: '7px 10px',
-                                                borderRadius: '8px',
-                                                backgroundColor: 'var(--bg-surface, #f8fafc)',
-                                                border: '1px solid var(--border-color, #e2e8f0)',
-                                                display: 'inline-flex',
-                                                alignItems: 'center',
-                                                gap: '8px',
-                                                flex: '1 1 auto',
-                                                minWidth: '150px',
-                                                maxWidth: '100%',
-                                                boxSizing: 'border-box',
-                                              }}
-                                            >
-                                              <span
-                                                style={{
-                                                  fontFamily: 'monospace',
-                                                  fontWeight: 800,
-                                                  fontSize: '12px',
-                                                  padding: '2px 6px',
-                                                  borderRadius: '4px',
-                                                  backgroundColor: 'var(--bg-card, #ffffff)',
-                                                  border: '1px solid var(--border-color, #cbd5e1)',
-                                                  color: 'var(--text-heading, #0f172a)',
-                                                  flexShrink: 0,
-                                                }}
-                                              >
-                                                #{item.toothNumber}
-                                              </span>
-                                              <span
-                                                style={{
-                                                  fontSize: '12px',
-                                                  color: 'var(--text-muted, #64748b)',
-                                                  flexShrink: 0,
-                                                  whiteSpace: 'nowrap',
-                                                }}
-                                              >
-                                                {getSurfaceDisplayName(item.surface, item.toothNumber)}
-                                              </span>
-                                              <div
-                                                style={{
-                                                  display: 'inline-flex',
-                                                  alignItems: 'center',
-                                                  gap: '6px',
-                                                  minWidth: 0,
-                                                }}
-                                              >
-                                                {item.color && (
-                                                  <span
-                                                    style={{
-                                                      width: '8px',
-                                                      height: '8px',
-                                                      borderRadius: '50%',
-                                                      backgroundColor: item.color,
-                                                      flexShrink: 0,
-                                                    }}
-                                                  />
-                                                )}
-                                                <span
-                                                  style={{
-                                                    fontSize: '12.5px',
-                                                    fontWeight: 600,
-                                                    color: 'var(--text-heading, #0f172a)',
-                                                    overflow: 'hidden',
-                                                    textOverflow: 'ellipsis',
-                                                    whiteSpace: 'nowrap',
-                                                  }}
-                                                  title={item.treatmentName}
-                                                >
-                                                  {item.treatmentName}
-                                                </span>
-                                              </div>
-
-                                              {item.status && item.status !== 'PLANNED' && (
-                                                <span
-                                                  style={{
-                                                    fontSize: '10.5px',
-                                                    fontWeight: 700,
-                                                    padding: '2px 8px',
-                                                    borderRadius: '10px',
-                                                    backgroundColor: statusBg,
-                                                    color: statusColor,
-                                                    marginLeft: 'auto',
-                                                    flexShrink: 0,
-                                                  }}
-                                                >
-                                                  {t(`patientTreatmentPlan.${statusKey}`, item.status)}
-                                                </span>
-                                              )}
-                                            </div>
-                                          );
-                                        })}
-                                      </div>
-                                    </div>
-                                  )}
-
-                                  {/* Anterior Zone */}
-                                  {q.anterior.length > 0 && (
-                                    <div>
-                                      <div
-                                        style={{
-                                          fontSize: '11px',
-                                          fontWeight: 700,
-                                          textTransform: 'uppercase',
-                                          letterSpacing: '0.04em',
-                                          color: 'var(--text-muted, #64748b)',
-                                          marginBottom: '8px',
-                                          display: 'flex',
-                                          alignItems: 'center',
-                                          justifyContent: 'space-between',
-                                        }}
-                                      >
-                                        <span>
-                                          {t(
-                                            'patientTreatmentPlan.anteriorZone',
-                                            'Anterior (Incisors & Canines)'
-                                          )}
-                                        </span>
-                                        <span style={{ fontWeight: 600, color: 'var(--text-main, #334155)' }}>
-                                          ({q.anterior.length})
-                                        </span>
-                                      </div>
-                                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                                        {q.anterior.map((item) => {
-                                          const statusKey =
-                                            item.status === 'COMPLETED'
-                                              ? 'statusCompleted'
-                                              : item.status === 'IN_PROGRESS'
-                                              ? 'statusInProgress'
-                                              : item.status === 'CANCELLED'
-                                              ? 'statusCancelled'
-                                              : 'statusPlanned';
-                                          const statusBg =
-                                            item.status === 'COMPLETED'
-                                              ? 'var(--badge-success-bg, #dcfce7)'
-                                              : item.status === 'IN_PROGRESS'
-                                              ? 'var(--badge-warning-bg, #fef3c7)'
-                                              : item.status === 'CANCELLED'
-                                              ? 'var(--badge-danger-bg, #ffe4e6)'
-                                              : 'var(--badge-info-bg, #e0f2fe)';
-                                          const statusColor =
-                                            item.status === 'COMPLETED'
-                                              ? 'var(--badge-success-text, #15803d)'
-                                              : item.status === 'IN_PROGRESS'
-                                              ? 'var(--badge-warning-text, #b45309)'
-                                              : item.status === 'CANCELLED'
-                                              ? 'var(--badge-danger-text, #be123c)'
-                                              : 'var(--badge-info-text, #0369a1)';
-
-                                          return (
-                                            <div
-                                              key={item.id}
-                                              style={{
-                                                padding: '7px 10px',
-                                                borderRadius: '8px',
-                                                backgroundColor: 'var(--bg-surface, #f8fafc)',
-                                                border: '1px solid var(--border-color, #e2e8f0)',
-                                                display: 'inline-flex',
-                                                alignItems: 'center',
-                                                gap: '8px',
-                                                flex: '1 1 auto',
-                                                minWidth: '150px',
-                                                maxWidth: '100%',
-                                                boxSizing: 'border-box',
-                                              }}
-                                            >
-                                              <span
-                                                style={{
-                                                  fontFamily: 'monospace',
-                                                  fontWeight: 800,
-                                                  fontSize: '12px',
-                                                  padding: '2px 6px',
-                                                  borderRadius: '4px',
-                                                  backgroundColor: 'var(--bg-card, #ffffff)',
-                                                  border: '1px solid var(--border-color, #cbd5e1)',
-                                                  color: 'var(--text-heading, #0f172a)',
-                                                  flexShrink: 0,
-                                                }}
-                                              >
-                                                #{item.toothNumber}
-                                              </span>
-                                              <span
-                                                style={{
-                                                  fontSize: '12px',
-                                                  color: 'var(--text-muted, #64748b)',
-                                                  flexShrink: 0,
-                                                  whiteSpace: 'nowrap',
-                                                }}
-                                              >
-                                                {getSurfaceDisplayName(item.surface, item.toothNumber)}
-                                              </span>
-                                              <div
-                                                style={{
-                                                  display: 'inline-flex',
-                                                  alignItems: 'center',
-                                                  gap: '6px',
-                                                  minWidth: 0,
-                                                }}
-                                              >
-                                                {item.color && (
-                                                  <span
-                                                    style={{
-                                                      width: '8px',
-                                                      height: '8px',
-                                                      borderRadius: '50%',
-                                                      backgroundColor: item.color,
-                                                      flexShrink: 0,
-                                                    }}
-                                                  />
-                                                )}
-                                                <span
-                                                  style={{
-                                                    fontSize: '12.5px',
-                                                    fontWeight: 600,
-                                                    color: 'var(--text-heading, #0f172a)',
-                                                    overflow: 'hidden',
-                                                    textOverflow: 'ellipsis',
-                                                    whiteSpace: 'nowrap',
-                                                  }}
-                                                  title={item.treatmentName}
-                                                >
-                                                  {item.treatmentName}
-                                                </span>
-                                              </div>
-
-                                              {item.status && item.status !== 'PLANNED' && (
-                                                <span
-                                                  style={{
-                                                    fontSize: '10.5px',
-                                                    fontWeight: 700,
-                                                    padding: '2px 8px',
-                                                    borderRadius: '10px',
-                                                    backgroundColor: statusBg,
-                                                    color: statusColor,
-                                                    marginLeft: 'auto',
-                                                    flexShrink: 0,
-                                                  }}
-                                                >
-                                                  {t(`patientTreatmentPlan.${statusKey}`, item.status)}
-                                                </span>
-                                              )}
-                                            </div>
-                                          );
-                                        })}
-                                      </div>
-                                    </div>
-                                  )}
-                                </>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
+                      .map((q) => renderQuadrantCard(q))}
                   </div>
                 </div>
+              </>
+            )}
+          </>
+        )}
+      </BentoCard>
+
+      {/* ─── Proposed Treatment Plan Section (Requirement 1 - 5) ─── */}
+      <BentoCard padding="none" radius="xl">
+        {/* ─── Section Header ─── */}
+        <div className="px-4 sm:px-5 py-4 border-b border-hairline-border rounded-t-xl flex items-center justify-between flex-wrap gap-3 bg-light-surface">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-lg bg-slate-well border border-hairline-border flex items-center justify-center text-light-on-surface shrink-0">
+              <AppIcon name="description" size="md" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="font-headline text-title-md font-bold text-light-on-surface m-0">
+                {t('patientTreatmentPlan.proposedPlanTitle', 'Treatment Plans')}
+              </h2>
+              <div className="font-body text-body-sm text-light-on-surface-variant mt-0.5">
+                {t(
+                  'patientTreatmentPlan.proposedPlanSubtitle',
+                  'Group treatments into plans to discuss them with the patient. Each plan organizes services and appointments.'
+                )}
               </div>
-            </>
-          )}
-        </>
-      )}
-    </div>
-
-    {/* ─── Proposed Treatment Plan Section (Requirement 1 - 5) ─── */}
-    <div
-      className="card"
-      style={{
-        backgroundColor: 'var(--bg-card, #ffffff)',
-        borderRadius: '14px',
-        border: '1px solid var(--border-color, #e2e8f0)',
-        boxShadow: 'var(--shadow-sm, 0 1px 2px 0 rgb(0 0 0 / 0.05))',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '0',
-      }}
-    >
-      {/* ─── Section Header ─── */}
-      <div
-        style={{
-          padding: '18px 20px',
-          borderBottom: '1px solid var(--border-color, #e2e8f0)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '12px',
-          backgroundColor: 'var(--bg-card, #ffffff)',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <div
-            style={{
-              width: '38px',
-              height: '38px',
-              borderRadius: '10px',
-              backgroundColor: 'var(--bg-surface-muted, #f1f5f9)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: 'var(--text-heading, #0f172a)',
-              flexShrink: 0,
-            }}
-          >
-            <FileText size={18} />
-          </div>
-          <div>
-            <h2
-              style={{
-                fontSize: '16px',
-                fontWeight: 800,
-                color: 'var(--text-heading, #0f172a)',
-                margin: 0,
-                letterSpacing: '-0.01em',
-              }}
-            >
-              {t('patientTreatmentPlan.proposedPlanTitle', 'Treatment Plans')}
-            </h2>
-            <div
-              style={{
-                fontSize: '12.5px',
-                color: 'var(--text-muted, #64748b)',
-                marginTop: '1px',
-              }}
-            >
-              {t(
-                'patientTreatmentPlan.proposedPlanSubtitle',
-                'Group treatments into plans to discuss them with the patient. Each plan organizes services and appointments.'
-              )}
             </div>
           </div>
-        </div>
 
-        {/* Audit History & Add Treatment Plan Action Buttons */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => setAuditModalState({ isOpen: true, groupId: 'ALL' })}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              minHeight: '40px',
-              padding: '0 14px',
-              borderRadius: '10px',
-              fontSize: '13px',
-              fontWeight: 600,
-              border: '1px solid var(--border-color, #cbd5e1)',
-              backgroundColor: 'var(--bg-card, #ffffff)',
-              color: 'var(--text-heading, #0f172a)',
-              cursor: 'pointer',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            <History size={16} style={{ color: 'var(--primary-600, #0d9488)' }} />
-            <span>{t('patientTreatmentPlan.auditHistory', 'Audit History')}</span>
-          </button>
+          {/* Audit History & Add Treatment Plan Action Buttons */}
+          <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+            <button
+              type="button"
+              className="ui-btn-secondary flex-1 sm:flex-initial"
+              onClick={() => setAuditModalState({ isOpen: true, groupId: 'ALL' })}
+            >
+              <AppIcon name="history" size="sm" className="text-light-primary" />
+              <span>{t('patientTreatmentPlan.auditHistory', 'Audit History')}</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={handleAddPlanGroup}
-            className="btn btn-primary"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '9px 18px',
-              borderRadius: '10px',
-              fontWeight: 700,
-              fontSize: '13px',
-              color: '#ffffff',
-              backgroundColor: '#0d9488',
-              border: 'none',
-              boxShadow: '0 2px 4px rgba(13, 148, 136, 0.25)',
-              minHeight: '40px',
-              cursor: 'pointer',
-            }}
-          >
-            <Plus size={16} />
-            <span>{t('patientTreatmentPlan.addTreatmentPlan', 'New Treatment Plan')}</span>
-          </button>
-        </div>
-      </div>
-
-      <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-        {/* ─── Groups List (Treatment Plans) ─── */}
-        {planGroups.length === 0 ? (
-          <div
-            style={{
-              padding: '40px 20px',
-              textAlign: 'center',
-              color: 'var(--text-muted, #94a3b8)',
-              border: '1px dashed var(--border-color, #cbd5e1)',
-              borderRadius: '12px',
-            }}
-          >
-            <FileSpreadsheet size={36} style={{ margin: '0 auto 8px', opacity: 0.5 }} />
-            <div style={{ fontSize: '13px', fontWeight: 500, marginBottom: '12px' }}>
-              {t(
-                'patientTreatmentPlan.noTreatmentsInPlan',
-                'No planned treatments to organize yet. Mark treatments on the Odontogram or click "+ New Treatment Plan" below.'
-              )}
-            </div>
             <button
               type="button"
               onClick={handleAddPlanGroup}
-              className="btn btn-primary"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '8px 16px',
-                borderRadius: '8px',
-                fontSize: '13px',
-                fontWeight: 700,
-                backgroundColor: '#0d9488',
-                color: '#ffffff',
-                border: 'none',
-                cursor: 'pointer',
-              }}
+              className="ui-btn-primary flex-1 sm:flex-initial"
             >
-              <Plus size={15} />
+              <AppIcon name="add" size="sm" />
               <span>{t('patientTreatmentPlan.addTreatmentPlan', 'New Treatment Plan')}</span>
             </button>
           </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-            {planGroups.map((group) => {
-              const groupSubtotal = group.items.reduce(
-                (sum, it) => sum + (it.subtotal || 0),
-                0
-              );
-              const isDragOver = dragOverGroupId === group.id;
-              const groupAppts = activeGroupAppointmentsMap.get(group.id) || [];
-              const hasActiveAppt = groupAppts.length > 0;
-              const unscheduledItems = group.items.filter(
-                (it) => !activeItemAppointmentMap.has(it.id)
-              );
-              const selectedCount = group.items.filter(
-                (it) => it.isSelected && !activeItemAppointmentMap.has(it.id)
-              ).length;
-              const currentStatus = group.status || 'CREATED';
-              const statusCfg = STATUS_CONFIG[currentStatus] || STATUS_CONFIG.CREATED;
-              const statusLabel = t(
-                `patientTreatmentPlan.${statusCfg.labelKey}`,
-                statusCfg.defaultLabel
-              );
-              const isAccepted = currentStatus === 'ACCEPTED';
-              const isStatusSaving = Boolean(statusSavingGroupIds[group.id]);
-              const createApptDisabledReason = t(
-                'patientTreatmentPlan.createAppointmentDisabledStatus',
-                'Treatment plan must be Accepted before creating an appointment (current status: {{status}}).',
-                { status: statusLabel }
-              );
-              const movableTargetGroups = planGroups.filter(
-                (g) =>
-                  g.id !== group.id &&
-                  (activeGroupAppointmentsMap.get(g.id) || []).length === 0
-              );
-              const allUnbookedSelected =
-                unscheduledItems.length > 0 &&
-                unscheduledItems.every((it) => it.isSelected);
+        </div>
 
-              return (
-                <div
-                  key={group.id}
-                  onDragOver={(e) => {
-                    if (hasActiveAppt) return;
-                    if (
-                      draggedItems &&
-                      (activeGroupAppointmentsMap.get(draggedItems.sourceGroupId) || [])
-                        .length > 0
-                    ) {
-                      return;
-                    }
-                    if (
-                      draggedRow &&
-                      (activeGroupAppointmentsMap.get(draggedRow.groupId) || [])
-                        .length > 0
-                    ) {
-                      return;
-                    }
-                    e.preventDefault();
-                    if (dragOverGroupId !== group.id) setDragOverGroupId(group.id);
-                  }}
-                  onDragLeave={() => {
-                    if (dragOverGroupId === group.id) setDragOverGroupId(null);
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setDragOverGroupId(null);
-                    if (hasActiveAppt) return;
-                    if (draggedItems) {
-                      handleMoveItems(
-                        draggedItems.itemIds,
-                        draggedItems.sourceGroupId,
-                        group.id
-                      );
-                      setDraggedItems(null);
-                    }
-                  }}
-                  style={{
-                    borderRadius: '12px',
-                    border: isDragOver
-                      ? '2px dashed var(--primary-600, #0d9488)'
-                      : '1px solid var(--border-color, #e2e8f0)',
-                    backgroundColor: isDragOver
-                      ? 'rgba(13, 148, 136, 0.05)'
-                      : 'var(--bg-card, #ffffff)',
-                    transition: 'all 0.2s ease',
-                    boxShadow: 'var(--shadow-sm, 0 1px 2px 0 rgb(0 0 0 / 0.05))',
-                  }}
+        <div className="p-4 sm:p-5 flex flex-col gap-5">
+          {/* ─── Groups List (Treatment Plans) ─── */}
+          {planGroups.length === 0 ? (
+            <EmptyState
+              icon="description"
+              title={t(
+                'patientTreatmentPlan.noTreatmentsInPlan',
+                'No planned treatments to organize yet. Mark treatments on the Odontogram or click "+ New Treatment Plan" below.'
+              )}
+              action={
+                <button
+                  type="button"
+                  onClick={handleAddPlanGroup}
+                  className="ui-btn-primary"
                 >
-                  {/* Group Header Bar (Plan Name, Status, Count, Actions) */}
-                  <div
-                    style={{
-                      padding: '12px 16px',
-                      backgroundColor: 'var(--bg-surface-muted, #f0f7ff)',
-                      borderBottom: '1px solid var(--border-color, #e2e8f0)',
-                      borderTopLeftRadius: '11px',
-                      borderTopRightRadius: '11px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      flexWrap: 'wrap',
-                      gap: '12px',
-                    }}
-                  >
-                    {/* Left: Service Count + Plan Title + Status SearchableSelect + Lock Badge */}
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '10px',
-                        flexWrap: 'wrap',
-                        flex: '1 1 auto',
-                        minWidth: 0,
-                      }}
-                    >
-                      <div
-                        style={{
-                          width: '32px',
-                          height: '32px',
-                          borderRadius: '8px',
-                          backgroundColor:
-                            group.items.length > 0
-                              ? 'var(--primary-600, #0d9488)'
-                              : 'var(--bg-card, #ffffff)',
-                          border:
-                            group.items.length > 0
-                              ? '1px solid var(--primary-600, #0d9488)'
-                              : '1px solid var(--border-color, #cbd5e1)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          color:
-                            group.items.length > 0
-                              ? '#ffffff'
-                              : 'var(--text-muted, #64748b)',
-                          fontSize: '13px',
-                          fontWeight: 700,
-                          flexShrink: 0,
-                          boxShadow:
-                            group.items.length > 0
-                              ? '0 1px 3px rgba(13, 148, 136, 0.3)'
-                              : '0 1px 2px rgba(0, 0, 0, 0.04)',
-                          transition: 'all 0.15s ease',
-                        }}
-                        title={t(
-                          'patientTreatmentPlan.serviceCountTooltip',
-                          '{{count}} services in this plan',
-                          { count: group.items.length }
-                        )}
-                      >
-                        {group.items.length}
-                      </div>
+                  <AppIcon name="add" size="sm" />
+                  <span>{t('patientTreatmentPlan.addTreatmentPlan', 'New Treatment Plan')}</span>
+                </button>
+              }
+            />
+          ) : (
+            <div className="flex flex-col gap-5">
+              {planGroups.map((group) => {
+                const isDragOver = dragOverGroupId === group.id;
+                const groupAppts = activeGroupAppointmentsMap.get(group.id) || [];
+                const hasActiveAppt = groupAppts.length > 0;
+                const unscheduledItems = group.items.filter(
+                  (it) => !activeItemAppointmentMap.has(it.id)
+                );
+                const selectedCount = group.items.filter(
+                  (it) => it.isSelected && !activeItemAppointmentMap.has(it.id)
+                ).length;
+                const currentStatus = group.status || 'CREATED';
+                const statusCfg = STATUS_CONFIG[currentStatus] || STATUS_CONFIG.CREATED;
+                const statusLabel = t(
+                  `patientTreatmentPlan.${statusCfg.labelKey}`,
+                  statusCfg.defaultLabel
+                );
+                const isAccepted = currentStatus === 'ACCEPTED';
+                const isStatusSaving = Boolean(statusSavingGroupIds[group.id]);
+                const createApptDisabledReason = t(
+                  'patientTreatmentPlan.createAppointmentDisabledStatus',
+                  'Treatment plan must be Accepted before creating an appointment (current status: {{status}}).',
+                  { status: statusLabel }
+                );
+                const movableTargetGroups = planGroups.filter(
+                  (g) =>
+                    g.id !== group.id &&
+                    (activeGroupAppointmentsMap.get(g.id) || []).length === 0
+                );
+                const allUnbookedSelected =
+                  unscheduledItems.length > 0 &&
+                  unscheduledItems.every((it) => it.isSelected);
 
-                      {/* Editable Group Title Input (locked once appointment is active) */}
-                      <input
-                        type="text"
-                        value={group.name}
-                        disabled={hasActiveAppt}
-                        onChange={(e) => handleGroupNameChange(group.id, e.target.value)}
-                        placeholder="Plan 1"
-                        style={{
-                          fontSize: '14px',
-                          fontWeight: 700,
-                          padding: '6px 12px',
-                          minHeight: '40px',
-                          borderRadius: '8px',
-                          border: '1px solid var(--border-color, #cbd5e1)',
-                          outline: 'none',
-                          backgroundColor: hasActiveAppt
-                            ? 'var(--bg-surface-muted, #f1f5f9)'
-                            : 'var(--bg-card, #ffffff)',
-                          color: 'var(--text-heading, #0f172a)',
-                          boxShadow: 'none',
-                          width: isMobileScreen ? '145px' : '180px',
-                          cursor: hasActiveAppt ? 'not-allowed' : 'text',
-                          opacity: hasActiveAppt ? 0.78 : 1,
-                        }}
-                        onFocus={(e) => {
-                          if (!hasActiveAppt) e.target.style.borderColor = '#0d9488';
-                        }}
-                        onBlur={(e) =>
-                          (e.target.style.borderColor = 'var(--border-color, #cbd5e1)')
-                        }
-                      />
-
-                      {/* Treatment Plan Status Dropdown Selector */}
-                      <div style={{ minWidth: '150px', width: isMobileScreen ? '100%' : '160px' }}>
-                        <SearchableSelect
-                          options={statusSelectOptions}
-                          value={currentStatus}
-                          disabled={isStatusSaving}
-                          onChange={(newSt) =>
-                            handlePlanStatusChange(group.id, newSt as TreatmentPlanStatus)
-                          }
-                          placeholder={t('patientTreatmentPlan.planStatus', 'Plan Status')}
-                        />
-                      </div>
-
-                      {hasActiveAppt && (
-                        <span
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '5px',
-                            padding: '4px 9px',
-                            borderRadius: '999px',
-                            fontSize: '11px',
-                            fontWeight: 700,
-                            backgroundColor: 'rgba(99, 102, 241, 0.1)',
-                            color: '#4338ca',
-                            border: '1px solid rgba(99, 102, 241, 0.25)',
-                          }}
-                        >
-                          <Lock size={11} />
-                          <span>
-                            {groupAppts.length}{' '}
-                            {t('patientTreatmentPlan.linkedAppointments', 'Linked Appointments')}
-                          </span>
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Right: Move To + Add Service + Create/Edit Appointment + Delete Plan */}
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        flexWrap: 'wrap',
-                      }}
-                    >
-                      {selectedCount > 0 && movableTargetGroups.length > 0 && !hasActiveAppt && (
-                        <div style={{ width: '150px' }}>
-                          <SearchableSelect
-                            options={movableTargetGroups.map((targetG) => ({
-                              value: targetG.id,
-                              label: targetG.name,
-                            }))}
-                            value=""
-                            onChange={(targetGId) => {
-                              if (targetGId) {
-                                const selectedIds = group.items
-                                  .filter(
-                                    (it) =>
-                                      it.isSelected &&
-                                      !activeItemAppointmentMap.has(it.id)
-                                  )
-                                  .map((it) => it.id);
-                                handleMoveItems(selectedIds, group.id, targetGId);
-                              }
-                            }}
-                            placeholder={t('patientTreatmentPlan.moveToVisit', 'Move to...')}
-                            searchPlaceholder={t(
-                              'patientTreatmentPlan.searchVisit',
-                              'Search plan...'
-                            )}
-                          />
-                        </div>
-                      )}
-
-                      {/* Add Service Button (Disabled after appointment is created) */}
-                      <Tooltip
-                        content={t(
-                          'patientTreatmentPlan.addServiceDisabledLocked',
-                          'Cannot add services after an appointment has been created for this plan.'
-                        )}
-                        disabled={!hasActiveAppt}
-                      >
-                        <span
-                          style={{
-                            display: 'inline-block',
-                            cursor: hasActiveAppt ? 'not-allowed' : 'pointer',
-                          }}
+                const renderItemActionButtons = (
+                  item: ProposedItem,
+                  itemAppt: LinkedPlanAppointment | undefined,
+                  isItemBooked: boolean,
+                  isSingleServiceAppt: boolean,
+                  isMobileView: boolean
+                ) => {
+                  const sizeClass = isMobileView ? '!w-10 !h-10' : '!w-8 !h-8';
+                  return (
+                    <div className="inline-flex items-center justify-center gap-1.5">
+                      {isSingleServiceAppt && itemAppt ? (
+                        <Tooltip
+                          content={t(
+                            'patientTreatmentPlan.editServiceAppointment',
+                            'Edit Appointment ({{aptNumber}})',
+                            { aptNumber: itemAppt.appointmentNumber }
+                          )}
                         >
                           <button
                             type="button"
-                            disabled={hasActiveAppt}
-                            onClick={() => handleAddServiceToGroup(group.id)}
-                            className="btn btn-secondary"
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '6px',
-                              padding: '7px 12px',
-                              borderRadius: '8px',
-                              fontSize: '12px',
-                              fontWeight: 700,
-                              color: hasActiveAppt
-                                ? 'var(--text-muted, #94a3b8)'
-                                : 'var(--primary-700, #0f766e)',
-                              backgroundColor: hasActiveAppt
-                                ? 'var(--bg-surface-muted, #f1f5f9)'
-                                : 'var(--bg-card, #ffffff)',
-                              border: hasActiveAppt
-                                ? '1px solid var(--border-color, #cbd5e1)'
-                                : '1px solid var(--primary-500, #0d9488)',
-                              boxShadow: '0 1px 2px rgba(0, 0, 0, 0.04)',
-                              cursor: hasActiveAppt ? 'not-allowed' : 'pointer',
-                              opacity: hasActiveAppt ? 0.55 : 1,
-                              pointerEvents: hasActiveAppt ? 'none' : 'auto',
-                              minHeight: '40px',
-                            }}
+                            onClick={() =>
+                              navigate(
+                                `/clinic/appointments/${itemAppt.id}/edit?returnTo=treatment-plan&patientId=${patientId}`
+                              )
+                            }
+                            className={`ui-action-well-violet ${sizeClass}`}
+                            aria-label={t(
+                              'patientTreatmentPlan.editAppointment',
+                              'Edit Appointment'
+                            )}
                           >
-                            <Plus size={14} />
-                            <span>{t('patientTreatmentPlan.addService', 'Add Service')}</span>
+                            <AppIcon name="event_available" size="xs" />
                           </button>
-                        </span>
-                      </Tooltip>
-
-                      {/* Create Appointment OR Edit Appointment Dropdown */}
-                      {hasActiveAppt ? (
-                        <EditAppointmentDropdown
-                          appointments={groupAppts}
-                          isOpen={openEditDropdownGroupId === group.id}
-                          onToggle={() =>
-                            setOpenEditDropdownGroupId((prev) =>
-                              prev === group.id ? null : group.id
-                            )
-                          }
-                          onClose={() => setOpenEditDropdownGroupId(null)}
-                          onSelectAppointment={(aptId) =>
-                            navigate(
-                              `/clinic/appointments/${aptId}/edit?returnTo=treatment-plan&patientId=${patientId}`
-                            )
-                          }
-                          unscheduledCount={unscheduledItems.length}
-                          canScheduleRemaining={isAccepted}
-                          onScheduleRemaining={() => handleOpenApptModalForGroup(group)}
-                        />
+                        </Tooltip>
+                      ) : isItemBooked ? (
+                        <Tooltip
+                          content={t(
+                            'patientTreatmentPlan.calendarDisabledGroupBooked',
+                            'Appointment already created at the treatment plan level. Use Edit Appointment above.'
+                          )}
+                        >
+                          <span className="inline-block cursor-not-allowed">
+                            <button
+                              type="button"
+                              disabled
+                              className={`ui-action-well-slate ${sizeClass} opacity-45 pointer-events-none`}
+                              aria-label={t(
+                                'patientTreatmentPlan.calendarDisabledGroupBooked',
+                                'Appointment already created at the treatment plan level.'
+                              )}
+                            >
+                              <AppIcon name="calendar_today" size="xs" />
+                            </button>
+                          </span>
+                        </Tooltip>
                       ) : (
-                        <Tooltip content={createApptDisabledReason} disabled={isAccepted}>
+                        <Tooltip
+                          content={
+                            !isAccepted
+                              ? createApptDisabledReason
+                              : t(
+                                  'patientTreatmentPlan.createAppointment',
+                                  'Create appointment'
+                                )
+                          }
+                        >
                           <span
-                            style={{
-                              display: 'inline-block',
-                              cursor: !isAccepted ? 'not-allowed' : 'pointer',
-                            }}
+                            className={`inline-block ${
+                              !isAccepted ? 'cursor-not-allowed' : 'cursor-pointer'
+                            }`}
                           >
                             <button
                               type="button"
                               disabled={!isAccepted}
-                              onClick={() => handleOpenApptModalForGroup(group)}
-                              className="btn btn-secondary"
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '6px',
-                                padding: '7px 12px',
-                                borderRadius: '8px',
-                                fontSize: '12px',
-                                fontWeight: 700,
-                                color: !isAccepted
-                                  ? 'var(--text-muted, #94a3b8)'
-                                  : 'var(--indigo-700, #4338ca)',
-                                backgroundColor: !isAccepted
-                                  ? 'var(--bg-surface-muted, #f1f5f9)'
-                                  : 'var(--bg-card, #ffffff)',
-                                border: !isAccepted
-                                  ? '1px solid var(--border-color, #cbd5e1)'
-                                  : '1px solid var(--indigo-400, #818cf8)',
-                                boxShadow: '0 1px 2px rgba(0, 0, 0, 0.04)',
-                                cursor: !isAccepted ? 'not-allowed' : 'pointer',
-                                opacity: !isAccepted ? 0.55 : 1,
-                                pointerEvents: !isAccepted ? 'none' : 'auto',
-                                minHeight: '40px',
-                              }}
+                              onClick={() => handleOpenApptModalForItem(item, group)}
+                              className={`${
+                                !isAccepted
+                                  ? `ui-action-well-slate ${sizeClass} opacity-45 pointer-events-none`
+                                  : `ui-action-well-emerald ${sizeClass}`
+                              }`}
                               aria-label={t(
                                 'patientTreatmentPlan.createAppointment',
                                 'Create appointment'
                               )}
                             >
-                              <Calendar size={14} />
-                              <span>
-                                {t(
-                                  'patientTreatmentPlan.createAppointment',
-                                  'Create appointment'
-                                )}
-                              </span>
+                              <AppIcon name="calendar_today" size="xs" />
                             </button>
                           </span>
                         </Tooltip>
                       )}
 
-                      {/* Delete Plan Button (Disabled after appointment is created) */}
                       <Tooltip
                         content={
-                          hasActiveAppt
+                          isItemBooked
                             ? t(
-                                'patientTreatmentPlan.deletePlanDisabledLocked',
-                                'Cannot delete a treatment plan that has active appointments.'
+                                'patientTreatmentPlan.deleteServiceDisabledLocked',
+                                'Cannot delete this service because an appointment has already been created for it.'
                               )
-                            : t('patientTreatmentPlan.deletePlan', 'Delete Plan')
+                            : t('patientTreatmentPlan.deleteService', 'Delete Service')
                         }
                       >
                         <span
-                          style={{
-                            display: 'inline-block',
-                            cursor: hasActiveAppt ? 'not-allowed' : 'pointer',
-                          }}
+                          className={`inline-block ${
+                            isItemBooked ? 'cursor-not-allowed' : 'cursor-pointer'
+                          }`}
                         >
                           <button
                             type="button"
-                            disabled={hasActiveAppt}
-                            onClick={() => handleDeleteGroup(group.id)}
-                            style={{
-                              width: '40px',
-                              height: '40px',
-                              borderRadius: '8px',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              border: hasActiveAppt
-                                ? '1px solid var(--border-color, #cbd5e1)'
-                                : '1px solid #fecaca',
-                              backgroundColor: hasActiveAppt
-                                ? 'var(--bg-surface-muted, #f1f5f9)'
-                                : '#fee2e2',
-                              color: hasActiveAppt
-                                ? 'var(--text-muted, #94a3b8)'
-                                : '#b91c1c',
-                              cursor: hasActiveAppt ? 'not-allowed' : 'pointer',
-                              opacity: hasActiveAppt ? 0.55 : 1,
-                              pointerEvents: hasActiveAppt ? 'none' : 'auto',
-                              boxShadow: '0 1px 2px rgba(0, 0, 0, 0.04)',
-                            }}
-                            aria-label={t('patientTreatmentPlan.deletePlan', 'Delete Plan')}
+                            disabled={isItemBooked}
+                            onClick={() => handleRemoveServiceFromGroup(group.id, item.id)}
+                            className={`${
+                              isItemBooked
+                                ? `ui-action-well-slate ${sizeClass} opacity-45 pointer-events-none`
+                                : `ui-action-well-rose ${sizeClass}`
+                            }`}
+                            aria-label={t(
+                              'patientTreatmentPlan.deleteService',
+                              'Delete Service'
+                            )}
                           >
-                            <Trash2 size={15} />
+                            <AppIcon name="delete" size="xs" />
                           </button>
                         </span>
                       </Tooltip>
                     </div>
-                  </div>
+                  );
+                };
 
-                  {/* ─── Group Treatment Items Table / Mobile Stacked Cards ─── */}
-                  {group.items.length === 0 ? (
-                    <div
-                      style={{
-                        padding: '32px 20px',
-                        textAlign: 'center',
-                        color: 'var(--text-muted, #94a3b8)',
-                        backgroundColor: 'var(--bg-card, #ffffff)',
-                        borderBottomLeftRadius: '11px',
-                        borderBottomRightRadius: '11px',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '10px',
-                      }}
-                    >
-                      <Layers size={26} style={{ opacity: 0.35 }} />
-                      <div style={{ fontSize: '13px', fontWeight: 500 }}>
-                        {t(
-                          'patientTreatmentPlan.dropHere',
-                          'Drop treatments here or click "+ Add Service" to add procedures'
+                return (
+                  <div
+                    key={group.id}
+                    onDragOver={(e) => {
+                      if (hasActiveAppt) return;
+                      if (
+                        draggedItems &&
+                        (activeGroupAppointmentsMap.get(draggedItems.sourceGroupId) || [])
+                          .length > 0
+                      ) {
+                        return;
+                      }
+                      if (
+                        draggedRow &&
+                        (activeGroupAppointmentsMap.get(draggedRow.groupId) || [])
+                          .length > 0
+                      ) {
+                        return;
+                      }
+                      e.preventDefault();
+                      if (dragOverGroupId !== group.id) setDragOverGroupId(group.id);
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverGroupId === group.id) setDragOverGroupId(null);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setDragOverGroupId(null);
+                      if (hasActiveAppt) return;
+                      if (draggedItems) {
+                        handleMoveItems(
+                          draggedItems.itemIds,
+                          draggedItems.sourceGroupId,
+                          group.id
+                        );
+                        setDraggedItems(null);
+                      }
+                    }}
+                    className={`rounded-lg transition-all duration-state-change shadow-bento ${
+                      isDragOver
+                        ? 'border-2 border-dashed border-light-primary bg-light-primary/5'
+                        : 'border border-hairline-border bg-light-surface'
+                    }`}
+                  >
+                    {/* Group Header Bar (Plan Name, Status, Count, Actions) */}
+                    <div className="px-3.5 sm:px-4 py-3 bg-light-surface-container-low border-b border-hairline-border rounded-t-lg flex items-center justify-between flex-wrap gap-3">
+                      {/* Left: Service Count + Plan Title + Status SearchableSelect + Lock Badge */}
+                      <div className="flex items-center gap-2.5 flex-wrap flex-1 min-w-0">
+                        <div
+                          className={`w-8 h-8 rounded-md flex items-center justify-center font-label text-label-md font-bold shrink-0 transition-colors duration-state-change ${
+                            group.items.length > 0
+                              ? 'bg-light-primary text-light-on-primary shadow-bento border border-light-primary'
+                              : 'bg-light-surface text-light-on-surface-variant border border-hairline-border'
+                          }`}
+                          title={t(
+                            'patientTreatmentPlan.serviceCountTooltip',
+                            '{{count}} services in this plan',
+                            { count: group.items.length }
+                          )}
+                        >
+                          {group.items.length}
+                        </div>
+
+                        {/* Editable Group Title Input */}
+                        <input
+                          type="text"
+                          value={group.name}
+                          disabled={hasActiveAppt}
+                          onChange={(e) => handleGroupNameChange(group.id, e.target.value)}
+                          placeholder="Plan 1"
+                          className="ui-input !w-[160px] sm:!w-[180px] !min-h-[40px] !font-bold"
+                        />
+
+                        {/* Treatment Plan Status Dropdown Selector */}
+                        <div className="w-full sm:w-[170px] shrink-0">
+                          <SearchableSelect
+                            options={statusSelectOptions}
+                            value={currentStatus}
+                            disabled={isStatusSaving}
+                            onChange={(newSt) =>
+                              handlePlanStatusChange(group.id, newSt as TreatmentPlanStatus)
+                            }
+                            placeholder={t('patientTreatmentPlan.planStatus', 'Plan Status')}
+                          />
+                        </div>
+
+                        {hasActiveAppt && (
+                          <StageBadge variant="violet" size="sm">
+                            <AppIcon name="lock" size="xs" className="mr-1" />
+                            <span>
+                              {groupAppts.length}{' '}
+                              {t(
+                                'patientTreatmentPlan.linkedAppointments',
+                                'Linked Appointments'
+                              )}
+                            </span>
+                          </StageBadge>
                         )}
                       </div>
-                      <Tooltip
-                        content={t(
-                          'patientTreatmentPlan.addServiceDisabledLocked',
-                          'Cannot add services after an appointment has been created for this plan.'
-                        )}
-                        disabled={!hasActiveAppt}
-                      >
-                        <span
-                          style={{
-                            display: 'inline-block',
-                            cursor: hasActiveAppt ? 'not-allowed' : 'pointer',
-                          }}
-                        >
-                          <button
-                            type="button"
-                            disabled={hasActiveAppt}
-                            onClick={() => handleAddServiceToGroup(group.id)}
-                            className="btn btn-secondary"
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '6px',
-                              padding: '8px 14px',
-                              minHeight: '40px',
-                              borderRadius: '8px',
-                              fontSize: '12px',
-                              fontWeight: 700,
-                              color: hasActiveAppt
-                                ? 'var(--text-muted, #94a3b8)'
-                                : '#0f766e',
-                              border: hasActiveAppt
-                                ? '1px solid var(--border-color, #cbd5e1)'
-                                : '1px solid #0d9488',
-                              backgroundColor: hasActiveAppt
-                                ? 'var(--bg-surface-muted, #f1f5f9)'
-                                : 'rgba(13, 148, 136, 0.08)',
-                              cursor: hasActiveAppt ? 'not-allowed' : 'pointer',
-                              opacity: hasActiveAppt ? 0.55 : 1,
-                              pointerEvents: hasActiveAppt ? 'none' : 'auto',
-                            }}
-                          >
-                            <Plus size={14} />
-                            <span>{t('patientTreatmentPlan.addService', 'Add Service')}</span>
-                          </button>
-                        </span>
-                      </Tooltip>
-                    </div>
-                  ) : isMobileScreen ? (
-                    <div
-                      style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '10px',
-                        padding: '12px',
-                      }}
-                    >
-                      {group.items.map((item, itemIdx) => {
-                        const selectedDoctor = doctors.find((d) => d.id === item.doctorId);
-                        const doctorServices = selectedDoctor?.services || [];
-                        const treatmentOpts = getTreatmentOptionsForItem(
-                          item.id,
-                          item.treatmentName
-                        );
-                        const cleanTreatmentName = item.treatmentName
-                          .replace(/\s*\([#\d\s,]+\)/g, '')
-                          .replace(/#\d+/g, '')
-                          .trim();
-                        const cleanToothStr = (
-                          item.otTeethNumber ||
-                          (item.toothNumbers?.[0] ? String(item.toothNumbers[0]) : '')
-                        )
-                          .replace(/#/g, '')
-                          .trim();
-                        const currentTreatmentVal = cleanToothStr
-                          ? `${cleanTreatmentName}__${cleanToothStr}`
-                          : cleanTreatmentName;
 
-                        const itemAppt = activeItemAppointmentMap.get(item.id);
-                        const isItemBooked = Boolean(itemAppt);
-                        const isSingleServiceAppt = itemAppt?.treatmentPlanScope === 'ITEM';
-                        const isInvalidRow = invalidItemIds.has(item.id);
-                        const isTreatmentInvalid =
-                          isInvalidRow && !(item.treatmentName && item.treatmentName.trim());
-                        const isDoctorInvalid = isInvalidRow && !item.doctorId;
-                        const isServiceInvalid = isInvalidRow && !item.serviceId;
-                        const isQtyInvalid =
-                          isInvalidRow && !(item.quantity && Number(item.quantity) >= 1);
-                        const isPriceInvalid =
-                          isInvalidRow &&
-                          !(
-                            item.unitPrice !== undefined &&
-                            item.unitPrice !== null &&
-                            Number(item.unitPrice) > 0
-                          );
-
-                        return (
-                          <div
-                            key={item.id}
-                            style={{
-                              borderRadius: '10px',
-                              border: isInvalidRow
-                                ? '1.5px solid #ef4444'
-                                : '1px solid var(--border-color, #e2e8f0)',
-                              backgroundColor: isInvalidRow
-                                ? 'rgba(239, 68, 68, 0.03)'
-                                : isItemBooked
-                                ? 'var(--bg-surface-muted, #f8fafc)'
-                                : 'var(--bg-card, #ffffff)',
-                              padding: '12px',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: '10px',
-                            }}
-                          >
-                            {/* Mobile Card Header */}
-                            <div
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                gap: '8px',
-                              }}
-                            >
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                <input
-                                  type="checkbox"
-                                  disabled={isItemBooked}
-                                  checked={Boolean(item.isSelected)}
-                                  onChange={() => handleItemSelectionToggle(group.id, item.id)}
-                                  style={{
-                                    width: '18px',
-                                    height: '18px',
-                                    cursor: isItemBooked ? 'not-allowed' : 'pointer',
-                                    accentColor: 'var(--primary-600, #0d9488)',
-                                    opacity: isItemBooked ? 0.45 : 1,
-                                  }}
-                                />
-                                <span
-                                  style={{
-                                    fontSize: '12px',
-                                    fontWeight: 800,
-                                    color: 'var(--text-heading)',
-                                  }}
-                                >
-                                  #{itemIdx + 1}
-                                </span>
-                                {cleanToothStr && (
-                                  <span
-                                    style={{
-                                      fontSize: '11px',
-                                      fontWeight: 700,
-                                      fontFamily: 'monospace',
-                                      color: '#0f766e',
-                                      backgroundColor: 'rgba(13, 148, 136, 0.08)',
-                                      border: '1px solid rgba(13, 148, 136, 0.25)',
-                                      padding: '2px 6px',
-                                      borderRadius: '6px',
-                                    }}
-                                  >
-                                    OT {cleanToothStr}
-                                  </span>
-                                )}
-                                {isItemBooked && itemAppt && (
-                                  <span
-                                    style={{
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      gap: '4px',
-                                      fontSize: '10.5px',
-                                      fontWeight: 700,
-                                      color: '#4338ca',
-                                      backgroundColor: 'rgba(99, 102, 241, 0.1)',
-                                      padding: '2px 7px',
-                                      borderRadius: '999px',
-                                    }}
-                                  >
-                                    <Lock size={10} />
-                                    #{itemAppt.appointmentNumber}
-                                  </span>
-                                )}
-                              </div>
-
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                {isSingleServiceAppt && itemAppt ? (
-                                  <Tooltip
-                                    content={t(
-                                      'patientTreatmentPlan.editServiceAppointment',
-                                      'Edit Appointment ({{aptNumber}})',
-                                      { aptNumber: itemAppt.appointmentNumber }
-                                    )}
-                                  >
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        navigate(
-                                          `/clinic/appointments/${itemAppt.id}/edit?returnTo=treatment-plan&patientId=${patientId}`
-                                        )
-                                      }
-                                      style={{
-                                        minWidth: '40px',
-                                        height: '40px',
-                                        padding: '0 10px',
-                                        borderRadius: '8px',
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                        gap: '5px',
-                                        border: '1px solid rgba(99, 102, 241, 0.45)',
-                                        backgroundColor: 'rgba(99, 102, 241, 0.1)',
-                                        color: '#4338ca',
-                                        fontSize: '12px',
-                                        fontWeight: 700,
-                                        cursor: 'pointer',
-                                      }}
-                                      aria-label={t(
-                                        'patientTreatmentPlan.editAppointment',
-                                        'Edit Appointment'
-                                      )}
-                                    >
-                                      <CalendarCheck size={15} />
-                                    </button>
-                                  </Tooltip>
-                                ) : isItemBooked ? (
-                                  <Tooltip
-                                    content={t(
-                                      'patientTreatmentPlan.calendarDisabledGroupBooked',
-                                      'Appointment already created at the treatment plan level. Use Edit Appointment above.'
-                                    )}
-                                  >
-                                    <span style={{ display: 'inline-block', cursor: 'not-allowed' }}>
-                                      <button
-                                        type="button"
-                                        disabled
-                                        style={{
-                                          width: '40px',
-                                          height: '40px',
-                                          borderRadius: '8px',
-                                          display: 'inline-flex',
-                                          alignItems: 'center',
-                                          justifyContent: 'center',
-                                          border: '1px solid var(--border-color, #cbd5e1)',
-                                          backgroundColor: 'var(--bg-surface-muted, #f1f5f9)',
-                                          color: 'var(--text-muted, #94a3b8)',
-                                          opacity: 0.5,
-                                          pointerEvents: 'none',
-                                        }}
-                                        aria-label={t(
-                                          'patientTreatmentPlan.calendarDisabledGroupBooked',
-                                          'Appointment already created at the treatment plan level.'
-                                        )}
-                                      >
-                                        <Calendar size={15} />
-                                      </button>
-                                    </span>
-                                  </Tooltip>
-                                ) : (
-                                  <Tooltip
-                                    content={
-                                      !isAccepted
-                                        ? createApptDisabledReason
-                                        : t(
-                                            'patientTreatmentPlan.createAppointment',
-                                            'Create appointment'
-                                          )
-                                    }
-                                  >
-                                    <span
-                                      style={{
-                                        display: 'inline-block',
-                                        cursor: !isAccepted ? 'not-allowed' : 'pointer',
-                                      }}
-                                    >
-                                      <button
-                                        type="button"
-                                        disabled={!isAccepted}
-                                        onClick={() => handleOpenApptModalForItem(item, group)}
-                                        style={{
-                                          width: '40px',
-                                          height: '40px',
-                                          borderRadius: '8px',
-                                          display: 'inline-flex',
-                                          alignItems: 'center',
-                                          justifyContent: 'center',
-                                          border: !isAccepted
-                                            ? '1px solid var(--border-color, #cbd5e1)'
-                                            : '1px solid var(--primary-500, #0d9488)',
-                                          backgroundColor: !isAccepted
-                                            ? 'var(--bg-surface-muted, #f1f5f9)'
-                                            : 'rgba(13, 148, 136, 0.08)',
-                                          color: !isAccepted
-                                            ? 'var(--text-muted, #94a3b8)'
-                                            : 'var(--primary-700, #0f766e)',
-                                          cursor: !isAccepted ? 'not-allowed' : 'pointer',
-                                          opacity: !isAccepted ? 0.5 : 1,
-                                          pointerEvents: !isAccepted ? 'none' : 'auto',
-                                        }}
-                                        aria-label={t(
-                                          'patientTreatmentPlan.createAppointment',
-                                          'Create appointment'
-                                        )}
-                                      >
-                                        <Calendar size={15} />
-                                      </button>
-                                    </span>
-                                  </Tooltip>
-                                )}
-
-                                <Tooltip
-                                  content={
-                                    isItemBooked
-                                      ? t(
-                                          'patientTreatmentPlan.deleteServiceDisabledLocked',
-                                          'Cannot delete this service because an appointment has already been created for it.'
-                                        )
-                                      : t('patientTreatmentPlan.deleteService', 'Delete Service')
-                                  }
-                                >
-                                  <span
-                                    style={{
-                                      display: 'inline-block',
-                                      cursor: isItemBooked ? 'not-allowed' : 'pointer',
-                                    }}
-                                  >
-                                    <button
-                                      type="button"
-                                      disabled={isItemBooked}
-                                      onClick={() =>
-                                        handleRemoveServiceFromGroup(group.id, item.id)
-                                      }
-                                      style={{
-                                        width: '40px',
-                                        height: '40px',
-                                        borderRadius: '8px',
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                        border: isItemBooked
-                                          ? '1px solid var(--border-color, #cbd5e1)'
-                                          : '1px solid #fecaca',
-                                        backgroundColor: isItemBooked
-                                          ? 'var(--bg-surface-muted, #f1f5f9)'
-                                          : 'rgba(239, 68, 68, 0.08)',
-                                        color: isItemBooked
-                                          ? 'var(--text-muted, #94a3b8)'
-                                          : '#ef4444',
-                                        cursor: isItemBooked ? 'not-allowed' : 'pointer',
-                                        opacity: isItemBooked ? 0.5 : 1,
-                                        pointerEvents: isItemBooked ? 'none' : 'auto',
-                                      }}
-                                      aria-label={t(
-                                        'patientTreatmentPlan.deleteService',
-                                        'Delete Service'
-                                      )}
-                                    >
-                                      <Trash2 size={15} />
-                                    </button>
-                                  </span>
-                                </Tooltip>
-                              </div>
-                            </div>
-
-                            {/* Mobile Fields */}
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                              <div>
-                                <div
-                                  style={{
-                                    fontSize: '11px',
-                                    fontWeight: 600,
-                                    color: 'var(--text-muted)',
-                                    marginBottom: '4px',
-                                  }}
-                                >
-                                  {t('patientTreatmentPlan.treatmentColumn', 'Treatment')}
-                                </div>
-                                <SearchableSelect
-                                  disabled={isItemBooked}
-                                  options={treatmentOpts}
-                                  value={
-                                    treatmentOpts.some((o) => o.value === currentTreatmentVal)
-                                      ? currentTreatmentVal
-                                      : cleanTreatmentName
-                                  }
-                                  onChange={(val) =>
-                                    handleItemTreatmentSelect(group.id, item.id, val)
-                                  }
-                                  placeholder={t(
-                                    'patientTreatmentPlan.treatmentPlaceholder',
-                                    'Select treatment...'
-                                  )}
-                                  triggerStyle={
-                                    isTreatmentInvalid
-                                      ? {
-                                          borderColor: '#ef4444',
-                                          boxShadow: '0 0 0 1px rgba(239, 68, 68, 0.25)',
-                                          minHeight: '40px',
-                                        }
-                                      : { minHeight: '40px' }
-                                  }
-                                />
-                              </div>
-
-                              <div>
-                                <div
-                                  style={{
-                                    fontSize: '11px',
-                                    fontWeight: 600,
-                                    color: 'var(--text-muted)',
-                                    marginBottom: '4px',
-                                  }}
-                                >
-                                  {t('patientTreatmentPlan.doctorColumn', 'Doctor *')}
-                                </div>
-                                <SearchableSelect
-                                  disabled={isItemBooked}
-                                  options={doctorOptions}
-                                  value={item.doctorId}
-                                  onChange={(val) =>
-                                    handleItemDoctorChange(group.id, item.id, val)
-                                  }
-                                  placeholder={t(
-                                    'patientTreatmentPlan.selectDoctor',
-                                    'Select Doctor...'
-                                  )}
-                                  triggerStyle={
-                                    isDoctorInvalid
-                                      ? {
-                                          borderColor: '#ef4444',
-                                          boxShadow: '0 0 0 1px rgba(239, 68, 68, 0.25)',
-                                          minHeight: '40px',
-                                        }
-                                      : { minHeight: '40px' }
-                                  }
-                                />
-                              </div>
-
-                              <div>
-                                <div
-                                  style={{
-                                    fontSize: '11px',
-                                    fontWeight: 600,
-                                    color: 'var(--text-muted)',
-                                    marginBottom: '4px',
-                                  }}
-                                >
-                                  {t('patientTreatmentPlan.serviceColumn', 'Service *')}
-                                </div>
-                                <SearchableSelect
-                                  disabled={isItemBooked}
-                                  options={
-                                    !item.doctorId
-                                      ? []
-                                      : doctorServices.length > 0
-                                      ? doctorServices.map((srv) => ({
-                                          value: srv.serviceId,
-                                          label: srv.serviceName || srv.serviceId,
-                                          sublabel:
-                                            srv.customPrice !== undefined
-                                              ? `${srv.customPrice} MXN`
-                                              : undefined,
-                                        }))
-                                      : clinicServices.map((srv) => ({
-                                          value: srv.id,
-                                          label: srv.name,
-                                          sublabel: `${srv.price} MXN`,
-                                        }))
-                                  }
-                                  value={item.serviceId}
-                                  onChange={(val) =>
-                                    handleItemServiceChange(group.id, item.id, val)
-                                  }
-                                  placeholder={
-                                    !item.doctorId
-                                      ? t(
-                                          'patientTreatmentPlan.selectDoctorFirst',
-                                          'Select doctor first...'
-                                        )
-                                      : doctorServices.length === 0 &&
-                                        clinicServices.length === 0
-                                      ? t(
-                                          'patientTreatmentPlan.noServicesForDoctor',
-                                          'No services available'
-                                        )
-                                      : t(
-                                          'patientTreatmentPlan.selectService',
-                                          'Select Service...'
-                                        )
-                                  }
-                                  triggerStyle={
-                                    isServiceInvalid
-                                      ? {
-                                          borderColor: '#ef4444',
-                                          boxShadow: '0 0 0 1px rgba(239, 68, 68, 0.25)',
-                                          minHeight: '40px',
-                                        }
-                                      : { minHeight: '40px' }
-                                  }
-                                />
-                              </div>
-
-                              <div
-                                className="rg-tp-card"
-                                style={{
-                                  alignItems: 'end',
-                                }}
-                              >
-                                <div>
-                                  <div
-                                    style={{
-                                      fontSize: '11px',
-                                      fontWeight: 600,
-                                      color: 'var(--text-muted)',
-                                      marginBottom: '4px',
-                                    }}
-                                  >
-                                    {t('patientTreatmentPlan.qtyColumn', 'Qty')}
-                                  </div>
-                                  <input
-                                    type="number"
-                                    min={1}
-                                    disabled={isItemBooked}
-                                    value={item.quantity}
-                                    onChange={(e) =>
-                                      handleItemQtyChange(group.id, item.id, e.target.value)
-                                    }
-                                    style={{
-                                      width: '100%',
-                                      minHeight: '40px',
-                                      padding: '6px',
-                                      fontSize: '13px',
-                                      textAlign: 'center',
-                                      fontWeight: 700,
-                                      borderRadius: '8px',
-                                      border: isQtyInvalid
-                                        ? '1.5px solid #ef4444'
-                                        : '1px solid var(--border-color, #cbd5e1)',
-                                      backgroundColor: isItemBooked
-                                        ? 'var(--bg-surface-muted, #f1f5f9)'
-                                        : 'var(--bg-card, #ffffff)',
-                                      color: 'var(--text-heading, #0f172a)',
-                                    }}
-                                  />
-                                </div>
-                                <div>
-                                  <div
-                                    style={{
-                                      fontSize: '11px',
-                                      fontWeight: 600,
-                                      color: 'var(--text-muted)',
-                                      marginBottom: '4px',
-                                    }}
-                                  >
-                                    {t('patientTreatmentPlan.unitPriceColumn', 'Price (MXN)')}
-                                  </div>
-                                  <input
-                                    type="number"
-                                    min={0}
-                                    step="0.01"
-                                    disabled={isItemBooked}
-                                    value={item.unitPrice === 0 ? '' : item.unitPrice}
-                                    onChange={(e) =>
-                                      handleItemUnitPriceChange(
-                                        group.id,
-                                        item.id,
-                                        e.target.value
-                                      )
-                                    }
-                                    placeholder="0.00"
-                                    style={{
-                                      width: '100%',
-                                      minHeight: '40px',
-                                      padding: '6px 8px',
-                                      fontSize: '13px',
-                                      textAlign: 'right',
-                                      fontWeight: 600,
-                                      borderRadius: '8px',
-                                      border: isPriceInvalid
-                                        ? '1.5px solid #ef4444'
-                                        : '1px solid var(--border-color, #cbd5e1)',
-                                      backgroundColor: isItemBooked
-                                        ? 'var(--bg-surface-muted, #f1f5f9)'
-                                        : 'var(--bg-card, #ffffff)',
-                                      color: 'var(--text-heading, #0f172a)',
-                                    }}
-                                  />
-                                </div>
-                                <div
-                                  style={{
-                                    minHeight: '40px',
-                                    padding: '6px 8px',
-                                    borderRadius: '8px',
-                                    backgroundColor: 'var(--bg-surface-muted, #f8fafc)',
-                                    border: '1px solid var(--border-color, #e2e8f0)',
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    justifyContent: 'center',
-                                    textAlign: 'right',
-                                  }}
-                                >
-                                  <span
-                                    style={{
-                                      fontSize: '10px',
-                                      color: 'var(--text-muted)',
-                                      lineHeight: 1.1,
-                                    }}
-                                  >
-                                    {t('patientTreatmentPlan.subtotalColumn', 'Subtotal')}
-                                  </span>
-                                  <span
-                                    style={{
-                                      fontSize: '13px',
-                                      fontWeight: 800,
-                                      color: 'var(--text-heading)',
-                                    }}
-                                  >
-                                    {item.subtotal.toFixed(2)}
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <div
-                      style={{
-                        width: '100%',
-                        overflowX: 'auto',
-                      }}
-                    >
-                      <table
-                        className="table"
-                        style={{
-                          width: '100%',
-                          minWidth: '820px',
-                          tableLayout: 'fixed',
-                          borderCollapse: 'collapse',
-                          textAlign: 'left',
-                          fontSize: '12.5px',
-                        }}
-                      >
-                        <colgroup>
-                          <col style={{ width: '4%' }} />
-                          <col style={{ width: '20%' }} />
-                          <col style={{ width: '5%' }} />
-                          <col style={{ width: '19%' }} />
-                          <col style={{ width: '19%' }} />
-                          <col style={{ width: '5%' }} />
-                          <col style={{ width: '9%' }} />
-                          <col style={{ width: '9%' }} />
-                          <col style={{ width: '10%' }} />
-                        </colgroup>
-                        <thead>
-                          <tr
-                            style={{
-                              backgroundColor: 'var(--table-th-bg, #f8fafc)',
-                              borderBottom: '2px solid var(--border-color, #e2e8f0)',
-                            }}
-                          >
-                            <th style={{ padding: '10px 4px', textAlign: 'center' }}>
-                              <input
-                                type="checkbox"
-                                disabled={hasActiveAppt || unscheduledItems.length === 0}
-                                checked={allUnbookedSelected}
-                                onChange={(e) =>
-                                  handleGroupSelectAllToggle(group.id, e.target.checked)
+                      {/* Right: Move To + Add Service + Create/Edit Appointment + Delete Plan */}
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {selectedCount > 0 && movableTargetGroups.length > 0 && !hasActiveAppt && (
+                          <div className="w-full sm:w-[160px]">
+                            <SearchableSelect
+                              options={movableTargetGroups.map((targetG) => ({
+                                value: targetG.id,
+                                label: targetG.name,
+                              }))}
+                              value=""
+                              onChange={(targetGId) => {
+                                if (targetGId) {
+                                  const selectedIds = group.items
+                                    .filter(
+                                      (it) =>
+                                        it.isSelected &&
+                                        !activeItemAppointmentMap.has(it.id)
+                                    )
+                                    .map((it) => it.id);
+                                  handleMoveItems(selectedIds, group.id, targetGId);
                                 }
-                                title={t('patientTreatmentPlan.selectAll', 'Select all')}
-                                style={{
-                                  width: '15px',
-                                  height: '15px',
-                                  cursor:
-                                    hasActiveAppt || unscheduledItems.length === 0
-                                      ? 'not-allowed'
-                                      : 'pointer',
-                                  opacity:
-                                    hasActiveAppt || unscheduledItems.length === 0 ? 0.45 : 1,
-                                  accentColor: 'var(--primary-600, #0d9488)',
-                                }}
-                              />
-                            </th>
-                            <th style={{ padding: '10px 6px', fontWeight: 600, color: 'var(--text-muted, #64748b)', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                              {t('patientTreatmentPlan.treatmentColumn', 'Treatment')}
-                            </th>
-                            <th style={{ padding: '10px 4px', fontWeight: 600, color: 'var(--text-muted, #64748b)', fontSize: '11px', textAlign: 'center', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                              OT
-                            </th>
-                            <th style={{ padding: '10px 4px', fontWeight: 600, color: 'var(--text-muted, #64748b)', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                              {t('patientTreatmentPlan.doctorColumn', 'Doctor *')}
-                            </th>
-                            <th style={{ padding: '10px 4px', fontWeight: 600, color: 'var(--text-muted, #64748b)', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                              {t('patientTreatmentPlan.serviceColumn', 'Service *')}
-                            </th>
-                            <th style={{ padding: '10px 2px', fontWeight: 600, color: 'var(--text-muted, #64748b)', fontSize: '11px', textAlign: 'center', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                              {t('patientTreatmentPlan.qtyColumn', 'Qty')}
-                            </th>
-                            <th style={{ padding: '10px 4px', fontWeight: 600, color: 'var(--text-muted, #64748b)', fontSize: '11px', textAlign: 'right', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                              <span>Price</span>{' '}
-                              <span style={{ fontSize: '9px', fontWeight: 500, color: 'var(--text-muted, #94a3b8)', textTransform: 'none' }}>
-                                (MXN)
-                              </span>
-                            </th>
-                            <th style={{ padding: '10px 4px', fontWeight: 600, color: 'var(--text-muted, #64748b)', fontSize: '11px', textAlign: 'right', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                              <span>Subtotal</span>{' '}
-                              <span style={{ fontSize: '9px', fontWeight: 500, color: 'var(--text-muted, #94a3b8)', textTransform: 'none' }}>
-                                (MXN)
-                              </span>
-                            </th>
-                            <th style={{ padding: '10px 4px', fontWeight: 600, color: 'var(--text-muted, #64748b)', fontSize: '11px', textAlign: 'center', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                              {t('patientTreatmentPlan.appointmentColumn', 'Actions')}
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
+                              }}
+                              placeholder={t('patientTreatmentPlan.moveToVisit', 'Move to...')}
+                              searchPlaceholder={t(
+                                'patientTreatmentPlan.searchVisit',
+                                'Search plan...'
+                              )}
+                            />
+                          </div>
+                        )}
+
+                        {/* Add Service Button (Disabled after appointment is created) */}
+                        <Tooltip
+                          content={t(
+                            'patientTreatmentPlan.addServiceDisabledLocked',
+                            'Cannot add services after an appointment has been created for this plan.'
+                          )}
+                          disabled={!hasActiveAppt}
+                        >
+                          <span
+                            className={`inline-block ${
+                              hasActiveAppt ? 'cursor-not-allowed' : 'cursor-pointer'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              disabled={hasActiveAppt}
+                              onClick={() => handleAddServiceToGroup(group.id)}
+                              className="ui-btn-secondary !min-h-[40px] !px-3 !text-label-md border-light-primary/60 text-light-primary"
+                            >
+                              <AppIcon name="add" size="xs" />
+                              <span>{t('patientTreatmentPlan.addService', 'Add Service')}</span>
+                            </button>
+                          </span>
+                        </Tooltip>
+
+                        {/* Create Appointment OR Edit Appointment Dropdown */}
+                        {hasActiveAppt ? (
+                          <EditAppointmentDropdown
+                            appointments={groupAppts}
+                            isOpen={openEditDropdownGroupId === group.id}
+                            onToggle={() =>
+                              setOpenEditDropdownGroupId((prev) =>
+                                prev === group.id ? null : group.id
+                              )
+                            }
+                            onClose={() => setOpenEditDropdownGroupId(null)}
+                            onSelectAppointment={(aptId) =>
+                              navigate(
+                                `/clinic/appointments/${aptId}/edit?returnTo=treatment-plan&patientId=${patientId}`
+                              )
+                            }
+                            unscheduledCount={unscheduledItems.length}
+                            canScheduleRemaining={isAccepted}
+                            onScheduleRemaining={() => handleOpenApptModalForGroup(group)}
+                          />
+                        ) : (
+                          <Tooltip content={createApptDisabledReason} disabled={isAccepted}>
+                            <span
+                              className={`inline-block ${
+                                !isAccepted ? 'cursor-not-allowed' : 'cursor-pointer'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                disabled={!isAccepted}
+                                onClick={() => handleOpenApptModalForGroup(group)}
+                                className="ui-btn-secondary !min-h-[40px] !px-3 !text-label-md border-stage-violet-border text-stage-violet-text"
+                                aria-label={t(
+                                  'patientTreatmentPlan.createAppointment',
+                                  'Create appointment'
+                                )}
+                              >
+                                <AppIcon name="calendar_today" size="xs" />
+                                <span>
+                                  {t(
+                                    'patientTreatmentPlan.createAppointment',
+                                    'Create appointment'
+                                  )}
+                                </span>
+                              </button>
+                            </span>
+                          </Tooltip>
+                        )}
+
+                        {/* Delete Plan Button */}
+                        <Tooltip
+                          content={
+                            hasActiveAppt
+                              ? t(
+                                  'patientTreatmentPlan.deletePlanDisabledLocked',
+                                  'Cannot delete a treatment plan that has active appointments.'
+                                )
+                              : t('patientTreatmentPlan.deletePlan', 'Delete Plan')
+                          }
+                        >
+                          <span
+                            className={`inline-block ${
+                              hasActiveAppt ? 'cursor-not-allowed' : 'cursor-pointer'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              disabled={hasActiveAppt}
+                              onClick={() => handleDeleteGroup(group.id)}
+                              className={
+                                hasActiveAppt
+                                  ? 'ui-action-well-slate !w-10 !h-10 opacity-50 pointer-events-none'
+                                  : 'ui-action-well-rose !w-10 !h-10'
+                              }
+                              aria-label={t('patientTreatmentPlan.deletePlan', 'Delete Plan')}
+                            >
+                              <AppIcon name="delete" size="sm" />
+                            </button>
+                          </span>
+                        </Tooltip>
+                      </div>
+                    </div>
+
+                    {/* ─── Group Treatment Items Table / Mobile Stacked Cards ─── */}
+                    {group.items.length === 0 ? (
+                      <div className="p-6 text-center bg-light-surface rounded-b-lg flex flex-col items-center justify-center gap-2.5 text-light-on-surface-variant">
+                        <AppIcon name="layers" size="lg" className="opacity-40" />
+                        <div className="font-body text-body-sm font-medium">
+                          {t(
+                            'patientTreatmentPlan.dropHere',
+                            'Drop treatments here or click "+ Add Service" to add procedures'
+                          )}
+                        </div>
+                        <Tooltip
+                          content={t(
+                            'patientTreatmentPlan.addServiceDisabledLocked',
+                            'Cannot add services after an appointment has been created for this plan.'
+                          )}
+                          disabled={!hasActiveAppt}
+                        >
+                          <span
+                            className={`inline-block ${
+                              hasActiveAppt ? 'cursor-not-allowed' : 'cursor-pointer'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              disabled={hasActiveAppt}
+                              onClick={() => handleAddServiceToGroup(group.id)}
+                              className="ui-btn-secondary !min-h-[40px] !px-3.5 !text-label-md border-light-primary/60 text-light-primary"
+                            >
+                              <AppIcon name="add" size="xs" />
+                              <span>{t('patientTreatmentPlan.addService', 'Add Service')}</span>
+                            </button>
+                          </span>
+                        </Tooltip>
+                      </div>
+                    ) : (
+                      <>
+                        {/* Mobile Stacked Item Cards (< md) */}
+                        <div className="md:hidden flex flex-col gap-3 p-3">
                           {group.items.map((item, itemIdx) => {
-                            const isBeingDragged =
-                              Boolean(draggedItems?.itemIds.includes(item.id)) ||
-                              draggedRow?.itemId === item.id;
-                            const isDragTarget =
-                              dragOverTarget?.groupId === group.id &&
-                              dragOverTarget?.index === itemIdx;
-                            const selectedDoctor = doctors.find(
-                              (d) => d.id === item.doctorId
-                            );
+                            const selectedDoctor = doctors.find((d) => d.id === item.doctorId);
                             const doctorServices = selectedDoctor?.services || [];
                             const treatmentOpts = getTreatmentOptionsForItem(
                               item.id,
@@ -4804,12 +2733,10 @@ export const PatientTreatmentPlanPage: React.FC = () => {
 
                             const itemAppt = activeItemAppointmentMap.get(item.id);
                             const isItemBooked = Boolean(itemAppt);
-                            const isSingleServiceAppt =
-                              itemAppt?.treatmentPlanScope === 'ITEM';
+                            const isSingleServiceAppt = itemAppt?.treatmentPlanScope === 'ITEM';
                             const isInvalidRow = invalidItemIds.has(item.id);
                             const isTreatmentInvalid =
-                              isInvalidRow &&
-                              !(item.treatmentName && item.treatmentName.trim());
+                              isInvalidRow && !(item.treatmentName && item.treatmentName.trim());
                             const isDoctorInvalid = isInvalidRow && !item.doctorId;
                             const isServiceInvalid = isInvalidRow && !item.serviceId;
                             const isQtyInvalid =
@@ -4823,183 +2750,19 @@ export const PatientTreatmentPlanPage: React.FC = () => {
                               );
 
                             return (
-                              <tr
+                              <div
                                 key={item.id}
-                                draggable={!isItemBooked}
-                                onDragStart={(e) => {
-                                  if (isItemBooked) {
-                                    e.preventDefault();
-                                    return;
-                                  }
-                                  const selectedIds = group.items
-                                    .filter(
-                                      (it) =>
-                                        it.isSelected &&
-                                        !activeItemAppointmentMap.has(it.id)
-                                    )
-                                    .map((it) => it.id);
-                                  const itemIdsToDrag =
-                                    item.isSelected && selectedIds.length > 1
-                                      ? selectedIds
-                                      : [item.id];
-                                  e.dataTransfer.setData(
-                                    'text/plain',
-                                    JSON.stringify({
-                                      groupId: group.id,
-                                      itemId: item.id,
-                                      index: itemIdx,
-                                    })
-                                  );
-                                  e.dataTransfer.effectAllowed = 'move';
-                                  setDraggedRow({
-                                    groupId: group.id,
-                                    itemId: item.id,
-                                    index: itemIdx,
-                                  });
-                                  setDraggedItems({
-                                    itemIds: itemIdsToDrag,
-                                    sourceGroupId: group.id,
-                                  });
-                                }}
-                                onDragEnd={() => {
-                                  setDraggedRow(null);
-                                  setDraggedItems(null);
-                                  setDragOverTarget(null);
-                                  setDragOverGroupId(null);
-                                }}
-                                onDragOver={(e) => {
-                                  if (isItemBooked) return;
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                  e.dataTransfer.dropEffect = 'move';
-                                  if (
-                                    !dragOverTarget ||
-                                    dragOverTarget.groupId !== group.id ||
-                                    dragOverTarget.index !== itemIdx
-                                  ) {
-                                    setDragOverTarget({
-                                      groupId: group.id,
-                                      index: itemIdx,
-                                    });
-                                  }
-                                }}
-                                onDrop={(e) => {
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                  if (!draggedRow) return;
-
-                                  const srcGroupId = draggedRow.groupId;
-                                  const srcIndex = draggedRow.index;
-                                  const targetGroupId = group.id;
-                                  const targetIndex = itemIdx;
-
-                                  if (activeItemAppointmentMap.has(draggedRow.itemId)) {
-                                    setDraggedRow(null);
-                                    setDraggedItems(null);
-                                    setDragOverTarget(null);
-                                    setDragOverGroupId(null);
-                                    return;
-                                  }
-
-                                  if (srcGroupId === targetGroupId) {
-                                    if (!isItemBooked && srcIndex !== targetIndex) {
-                                      setPlanGroups((prev) =>
-                                        prev.map((g) => {
-                                          if (g.id !== srcGroupId) return g;
-                                          const newItems = [...g.items];
-                                          const [moved] = newItems.splice(srcIndex, 1);
-                                          newItems.splice(targetIndex, 0, moved);
-                                          return { ...g, items: newItems };
-                                        })
-                                      );
-                                    }
-                                  } else {
-                                    const crossLocked =
-                                      (activeGroupAppointmentsMap.get(targetGroupId) || [])
-                                        .length > 0 ||
-                                      (activeGroupAppointmentsMap.get(srcGroupId) || [])
-                                        .length > 0;
-                                    if (!crossLocked) {
-                                      setPlanGroups((prev) => {
-                                        let movedItem: ProposedItem | null = null;
-                                        const updated = prev.map((g) => {
-                                          if (g.id === srcGroupId) {
-                                            const newItems = [...g.items];
-                                            const [extracted] = newItems.splice(srcIndex, 1);
-                                            movedItem = extracted;
-                                            return { ...g, items: newItems };
-                                          }
-                                          return g;
-                                        });
-                                        if (!movedItem) return prev;
-                                        return updated.map((g) => {
-                                          if (g.id === targetGroupId) {
-                                            const newItems = [...g.items];
-                                            newItems.splice(targetIndex, 0, movedItem!);
-                                            return { ...g, items: newItems };
-                                          }
-                                          return g;
-                                        });
-                                      });
-                                    }
-                                  }
-
-                                  setDraggedRow(null);
-                                  setDraggedItems(null);
-                                  setDragOverTarget(null);
-                                  setDragOverGroupId(null);
-                                }}
-                                style={{
-                                  borderBottom: '1px solid var(--border-color, #e2e8f0)',
-                                  backgroundColor: isInvalidRow
-                                    ? 'rgba(239, 68, 68, 0.04)'
-                                    : isBeingDragged
-                                    ? 'rgba(13, 148, 136, 0.08)'
-                                    : item.isSelected
-                                    ? 'rgba(13, 148, 136, 0.03)'
-                                    : 'var(--bg-card, #ffffff)',
-                                  boxShadow: isDragTarget ? '0 -2px 0 0 #0d9488' : undefined,
-                                  opacity: isBeingDragged ? 0.45 : 1,
-                                  cursor: isItemBooked ? 'default' : 'grab',
-                                  transition: 'background-color 0.15s ease, box-shadow 0.15s ease',
-                                }}
+                                className={`rounded-lg p-3 flex flex-col gap-2.5 border ${
+                                  isInvalidRow
+                                    ? 'border-stage-rose-border bg-stage-rose-bg/20'
+                                    : isItemBooked
+                                    ? 'border-hairline-border bg-light-surface-container-low'
+                                    : 'border-hairline-border bg-light-surface'
+                                }`}
                               >
-                                {/* Drag Handle & Selection Checkbox */}
-                                <td style={{ padding: '8px 4px', verticalAlign: 'middle' }}>
-                                  <div
-                                    style={{
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      justifyContent: 'center',
-                                      gap: '2px',
-                                    }}
-                                  >
-                                    <Tooltip
-                                      content={
-                                        isItemBooked
-                                          ? t(
-                                              'patientTreatmentPlan.calendarDisabledGroupBooked',
-                                              'Locked because an appointment is scheduled'
-                                            )
-                                          : t(
-                                              'patientTreatmentPlan.dragToMove',
-                                              'Drag to move or reorder'
-                                            )
-                                      }
-                                    >
-                                      <span
-                                        style={{
-                                          display: 'inline-flex',
-                                          cursor: isItemBooked ? 'not-allowed' : 'grab',
-                                          opacity: isItemBooked ? 0.35 : 1,
-                                        }}
-                                      >
-                                        <GripVertical
-                                          size={13}
-                                          style={{ color: 'var(--text-muted, #94a3b8)' }}
-                                        />
-                                      </span>
-                                    </Tooltip>
+                                {/* Mobile Card Header */}
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2 flex-wrap">
                                     <input
                                       type="checkbox"
                                       disabled={isItemBooked}
@@ -5007,602 +2770,762 @@ export const PatientTreatmentPlanPage: React.FC = () => {
                                       onChange={() =>
                                         handleItemSelectionToggle(group.id, item.id)
                                       }
-                                      style={{
-                                        width: '14px',
-                                        height: '14px',
-                                        cursor: isItemBooked ? 'not-allowed' : 'pointer',
-                                        opacity: isItemBooked ? 0.45 : 1,
-                                        accentColor: 'var(--primary-600, #0d9488)',
-                                      }}
+                                      className="ui-checkbox !w-[18px] !h-[18px] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                                    />
+                                    <span className="font-label text-label-md font-bold text-light-on-surface">
+                                      #{itemIdx + 1}
+                                    </span>
+                                    {cleanToothStr && (
+                                      <StageBadge variant="emerald" size="sm" mono>
+                                        OT {cleanToothStr}
+                                      </StageBadge>
+                                    )}
+                                    {isItemBooked && itemAppt && (
+                                      <StageBadge variant="violet" size="sm">
+                                        <AppIcon name="lock" size="xs" className="mr-1" />
+                                        #{itemAppt.appointmentNumber}
+                                      </StageBadge>
+                                    )}
+                                  </div>
+
+                                  {renderItemActionButtons(
+                                    item,
+                                    itemAppt,
+                                    isItemBooked,
+                                    isSingleServiceAppt,
+                                    true
+                                  )}
+                                </div>
+
+                                {/* Mobile Fields */}
+                                <div className="flex flex-col gap-2">
+                                  <div>
+                                    <div className="font-label text-[11px] font-semibold text-light-on-surface-variant mb-1">
+                                      {t('patientTreatmentPlan.treatmentColumn', 'Treatment')}
+                                    </div>
+                                    <SearchableSelect
+                                      disabled={isItemBooked}
+                                      options={treatmentOpts}
+                                      value={
+                                        treatmentOpts.some((o) => o.value === currentTreatmentVal)
+                                          ? currentTreatmentVal
+                                          : cleanTreatmentName
+                                      }
+                                      onChange={(val) =>
+                                        handleItemTreatmentSelect(group.id, item.id, val)
+                                      }
+                                      placeholder={t(
+                                        'patientTreatmentPlan.treatmentPlaceholder',
+                                        'Select treatment...'
+                                      )}
+                                      triggerStyle={
+                                        isTreatmentInvalid
+                                          ? {
+                                              borderColor: '#ef4444',
+                                              boxShadow: '0 0 0 1px rgba(239, 68, 68, 0.25)',
+                                              minHeight: '40px',
+                                            }
+                                          : { minHeight: '40px' }
+                                      }
                                     />
                                   </div>
-                                </td>
 
-                                {/* Treatment: Compact SearchableSelect */}
-                                <td style={{ padding: '6px 4px', verticalAlign: 'middle' }}>
-                                  <SearchableSelect
-                                    compact={true}
-                                    disabled={isItemBooked}
-                                    options={treatmentOpts}
-                                    value={
-                                      treatmentOpts.some(
-                                        (o) => o.value === currentTreatmentVal
-                                      )
-                                        ? currentTreatmentVal
-                                        : cleanTreatmentName
-                                    }
-                                    onChange={(val) =>
-                                      handleItemTreatmentSelect(group.id, item.id, val)
-                                    }
-                                    placeholder={t(
-                                      'patientTreatmentPlan.treatmentPlaceholder',
-                                      'Select treatment...'
-                                    )}
-                                    searchPlaceholder={t(
-                                      'patientTreatmentPlan.treatmentPlaceholder',
-                                      'Search treatment...'
-                                    )}
-                                    triggerStyle={
-                                      isTreatmentInvalid
-                                        ? {
-                                            borderColor: '#ef4444',
-                                            boxShadow: '0 0 0 1px rgba(239, 68, 68, 0.25)',
-                                          }
-                                        : isItemBooked
-                                        ? {
-                                            backgroundColor: 'var(--bg-surface-muted, #f8fafc)',
-                                            opacity: 0.78,
-                                          }
-                                        : undefined
-                                    }
-                                  />
-                                </td>
-
-                                {/* OT (teeth number): Clean read-only text display, no # */}
-                                <td
-                                  style={{
-                                    padding: '6px 4px',
-                                    verticalAlign: 'middle',
-                                    textAlign: 'center',
-                                  }}
-                                >
-                                  {cleanToothStr ? (
-                                    <span
-                                      style={{
-                                        display: 'inline-block',
-                                        fontSize: '11px',
-                                        fontWeight: 700,
-                                        fontFamily: 'monospace',
-                                        color: '#0f766e',
-                                        backgroundColor: 'rgba(13, 148, 136, 0.08)',
-                                        border: '1px solid rgba(13, 148, 136, 0.25)',
-                                        padding: '2px 5px',
-                                        borderRadius: '6px',
-                                      }}
-                                    >
-                                      {cleanToothStr}
-                                    </span>
-                                  ) : (
-                                    <span
-                                      style={{
-                                        color: 'var(--text-muted, #94a3b8)',
-                                        fontSize: '11px',
-                                      }}
-                                    >
-                                      —
-                                    </span>
-                                  )}
-                                </td>
-
-                                {/* Doctor * Dropdown: Compact SearchableSelect */}
-                                <td style={{ padding: '6px 4px', verticalAlign: 'middle' }}>
-                                  <SearchableSelect
-                                    compact={true}
-                                    disabled={isItemBooked}
-                                    options={doctorOptions}
-                                    value={item.doctorId}
-                                    onChange={(val) =>
-                                      handleItemDoctorChange(group.id, item.id, val)
-                                    }
-                                    placeholder={t(
-                                      'patientTreatmentPlan.selectDoctor',
-                                      'Select Doctor...'
-                                    )}
-                                    searchPlaceholder={t(
-                                      'patientTreatmentPlan.searchDoctor',
-                                      'Search doctor...'
-                                    )}
-                                    triggerStyle={
-                                      isDoctorInvalid
-                                        ? {
-                                            borderColor: '#ef4444',
-                                            boxShadow: '0 0 0 1px rgba(239, 68, 68, 0.25)',
-                                          }
-                                        : isItemBooked
-                                        ? {
-                                            backgroundColor: 'var(--bg-surface-muted, #f8fafc)',
-                                            opacity: 0.78,
-                                          }
-                                        : undefined
-                                    }
-                                  />
-                                </td>
-
-                                {/* Service * Dropdown: Compact SearchableSelect */}
-                                <td style={{ padding: '6px 4px', verticalAlign: 'middle' }}>
-                                  <SearchableSelect
-                                    compact={true}
-                                    disabled={isItemBooked}
-                                    options={
-                                      !item.doctorId
-                                        ? []
-                                        : doctorServices.length > 0
-                                        ? doctorServices.map((srv) => ({
-                                            value: srv.serviceId,
-                                            label: srv.serviceName || srv.serviceId,
-                                            sublabel:
-                                              srv.customPrice !== undefined
-                                                ? `${srv.customPrice} MXN`
-                                                : undefined,
-                                          }))
-                                        : clinicServices.map((srv) => ({
-                                            value: srv.id,
-                                            label: srv.name,
-                                            sublabel: `${srv.price} MXN`,
-                                          }))
-                                    }
-                                    value={item.serviceId}
-                                    onChange={(val) =>
-                                      handleItemServiceChange(group.id, item.id, val)
-                                    }
-                                    placeholder={
-                                      !item.doctorId
-                                        ? t(
-                                            'patientTreatmentPlan.selectDoctorFirst',
-                                            'Select doctor first...'
-                                          )
-                                        : doctorServices.length === 0 &&
-                                          clinicServices.length === 0
-                                        ? t(
-                                            'patientTreatmentPlan.noServicesForDoctor',
-                                            'No services available'
-                                          )
-                                        : t(
-                                            'patientTreatmentPlan.selectService',
-                                            'Select Service...'
-                                          )
-                                    }
-                                    searchPlaceholder={t(
-                                      'patientTreatmentPlan.searchService',
-                                      'Search service...'
-                                    )}
-                                    triggerStyle={
-                                      isServiceInvalid
-                                        ? {
-                                            borderColor: '#ef4444',
-                                            boxShadow: '0 0 0 1px rgba(239, 68, 68, 0.25)',
-                                          }
-                                        : isItemBooked
-                                        ? {
-                                            backgroundColor: 'var(--bg-surface-muted, #f8fafc)',
-                                            opacity: 0.78,
-                                          }
-                                        : undefined
-                                    }
-                                  />
-                                </td>
-
-                                {/* Qty Input */}
-                                <td
-                                  style={{
-                                    padding: '6px 2px',
-                                    verticalAlign: 'middle',
-                                    textAlign: 'center',
-                                  }}
-                                >
-                                  <input
-                                    type="number"
-                                    min={1}
-                                    disabled={isItemBooked}
-                                    value={item.quantity}
-                                    onChange={(e) =>
-                                      handleItemQtyChange(group.id, item.id, e.target.value)
-                                    }
-                                    className="form-control"
-                                    style={{
-                                      width: '100%',
-                                      maxWidth: '42px',
-                                      padding: '4px 2px',
-                                      fontSize: '12px',
-                                      textAlign: 'center',
-                                      fontWeight: 700,
-                                      borderRadius: '6px',
-                                      border: isQtyInvalid
-                                        ? '1.5px solid #ef4444'
-                                        : '1px solid var(--border-color, #cbd5e1)',
-                                      margin: '0 auto',
-                                      display: 'block',
-                                      backgroundColor: isItemBooked
-                                        ? 'var(--bg-surface-muted, #f1f5f9)'
-                                        : 'var(--bg-card, #ffffff)',
-                                      color: 'var(--text-heading, #0f172a)',
-                                      cursor: isItemBooked ? 'not-allowed' : 'text',
-                                      opacity: isItemBooked ? 0.78 : 1,
-                                    }}
-                                  />
-                                </td>
-
-                                {/* Price (MXN): Editable input field */}
-                                <td
-                                  style={{
-                                    padding: '6px 4px',
-                                    verticalAlign: 'middle',
-                                    textAlign: 'right',
-                                  }}
-                                >
-                                  <input
-                                    type="number"
-                                    min={0}
-                                    step="0.01"
-                                    disabled={isItemBooked}
-                                    value={item.unitPrice === 0 ? '' : item.unitPrice}
-                                    onChange={(e) =>
-                                      handleItemUnitPriceChange(
-                                        group.id,
-                                        item.id,
-                                        e.target.value
-                                      )
-                                    }
-                                    placeholder="0.00"
-                                    className="form-control"
-                                    style={{
-                                      width: '100%',
-                                      padding: '4px 4px',
-                                      fontSize: '12px',
-                                      textAlign: 'right',
-                                      fontWeight: 600,
-                                      borderRadius: '6px',
-                                      border: isPriceInvalid
-                                        ? '1.5px solid #ef4444'
-                                        : '1px solid var(--border-color, #cbd5e1)',
-                                      margin: '0 0 0 auto',
-                                      display: 'block',
-                                      backgroundColor: isItemBooked
-                                        ? 'var(--bg-surface-muted, #f1f5f9)'
-                                        : 'var(--bg-card, #ffffff)',
-                                      color: 'var(--text-heading, #0f172a)',
-                                      boxSizing: 'border-box',
-                                      cursor: isItemBooked ? 'not-allowed' : 'text',
-                                      opacity: isItemBooked ? 0.78 : 1,
-                                    }}
-                                  />
-                                </td>
-
-                                {/* Subtotal Display */}
-                                <td
-                                  style={{
-                                    padding: '6px 6px',
-                                    verticalAlign: 'middle',
-                                    fontWeight: 700,
-                                    color: 'var(--text-heading, #0f172a)',
-                                    whiteSpace: 'nowrap',
-                                    fontSize: '12px',
-                                    textAlign: 'right',
-                                  }}
-                                >
-                                  {item.subtotal.toFixed(2)}
-                                </td>
-
-                                {/* Appointment & Delete Actions */}
-                                <td
-                                  style={{
-                                    padding: '6px 4px',
-                                    verticalAlign: 'middle',
-                                    textAlign: 'center',
-                                  }}
-                                >
-                                  <div
-                                    style={{
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      justifyContent: 'center',
-                                      gap: '4px',
-                                    }}
-                                  >
-                                    {isSingleServiceAppt && itemAppt ? (
-                                      <Tooltip
-                                        content={t(
-                                          'patientTreatmentPlan.editServiceAppointment',
-                                          'Edit Appointment ({{aptNumber}})',
-                                          { aptNumber: itemAppt.appointmentNumber }
-                                        )}
-                                      >
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            navigate(
-                                              `/clinic/appointments/${itemAppt.id}/edit?returnTo=treatment-plan&patientId=${patientId}`
-                                            )
-                                          }
-                                          style={{
-                                            width: '32px',
-                                            height: '32px',
-                                            borderRadius: '6px',
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            border: '1px solid rgba(99, 102, 241, 0.45)',
-                                            backgroundColor: 'rgba(99, 102, 241, 0.1)',
-                                            color: '#4338ca',
-                                            cursor: 'pointer',
-                                            transition: 'all 0.15s ease',
-                                            padding: 0,
-                                          }}
-                                          aria-label={t(
-                                            'patientTreatmentPlan.editAppointment',
-                                            'Edit Appointment'
-                                          )}
-                                        >
-                                          <CalendarCheck size={14} />
-                                        </button>
-                                      </Tooltip>
-                                    ) : isItemBooked ? (
-                                      <Tooltip
-                                        content={t(
-                                          'patientTreatmentPlan.calendarDisabledGroupBooked',
-                                          'Appointment already created at the treatment plan level. Use Edit Appointment above.'
-                                        )}
-                                      >
-                                        <span
-                                          style={{
-                                            display: 'inline-block',
-                                            cursor: 'not-allowed',
-                                          }}
-                                        >
-                                          <button
-                                            type="button"
-                                            disabled
-                                            style={{
-                                              width: '32px',
-                                              height: '32px',
-                                              borderRadius: '6px',
-                                              display: 'inline-flex',
-                                              alignItems: 'center',
-                                              justifyContent: 'center',
-                                              border: '1px solid var(--border-color, #cbd5e1)',
-                                              backgroundColor: 'var(--bg-surface-muted, #f1f5f9)',
-                                              color: 'var(--text-muted, #94a3b8)',
-                                              cursor: 'not-allowed',
-                                              opacity: 0.45,
-                                              pointerEvents: 'none',
-                                              padding: 0,
-                                            }}
-                                            aria-label={t(
-                                              'patientTreatmentPlan.calendarDisabledGroupBooked',
-                                              'Appointment already created at the treatment plan level.'
-                                            )}
-                                          >
-                                            <Calendar size={14} />
-                                          </button>
-                                        </span>
-                                      </Tooltip>
-                                    ) : (
-                                      <Tooltip
-                                        content={
-                                          !isAccepted
-                                            ? createApptDisabledReason
-                                            : t(
-                                                'patientTreatmentPlan.createAppointment',
-                                                'Create appointment'
-                                              )
-                                        }
-                                      >
-                                        <span
-                                          style={{
-                                            display: 'inline-block',
-                                            cursor: !isAccepted ? 'not-allowed' : 'pointer',
-                                          }}
-                                        >
-                                          <button
-                                            type="button"
-                                            disabled={!isAccepted}
-                                            onClick={() =>
-                                              handleOpenApptModalForItem(item, group)
+                                  <div>
+                                    <div className="font-label text-[11px] font-semibold text-light-on-surface-variant mb-1">
+                                      {t('patientTreatmentPlan.doctorColumn', 'Doctor *')}
+                                    </div>
+                                    <SearchableSelect
+                                      disabled={isItemBooked}
+                                      options={doctorOptions}
+                                      value={item.doctorId}
+                                      onChange={(val) =>
+                                        handleItemDoctorChange(group.id, item.id, val)
+                                      }
+                                      placeholder={t(
+                                        'patientTreatmentPlan.selectDoctor',
+                                        'Select Doctor...'
+                                      )}
+                                      triggerStyle={
+                                        isDoctorInvalid
+                                          ? {
+                                              borderColor: '#ef4444',
+                                              boxShadow: '0 0 0 1px rgba(239, 68, 68, 0.25)',
+                                              minHeight: '40px',
                                             }
-                                            style={{
-                                              width: '32px',
-                                              height: '32px',
-                                              borderRadius: '6px',
-                                              display: 'inline-flex',
-                                              alignItems: 'center',
-                                              justifyContent: 'center',
-                                              border: !isAccepted
-                                                ? '1px solid var(--border-color, #cbd5e1)'
-                                                : '1px solid var(--primary-500, #0d9488)',
-                                              backgroundColor: !isAccepted
-                                                ? 'var(--bg-surface-muted, #f1f5f9)'
-                                                : 'rgba(13, 148, 136, 0.08)',
-                                              color: !isAccepted
-                                                ? 'var(--text-muted, #94a3b8)'
-                                                : 'var(--primary-700, #0f766e)',
-                                              cursor: !isAccepted ? 'not-allowed' : 'pointer',
-                                              opacity: !isAccepted ? 0.45 : 1,
-                                              pointerEvents: !isAccepted ? 'none' : 'auto',
-                                              transition: 'all 0.15s ease',
-                                              padding: 0,
-                                            }}
-                                            aria-label={t(
-                                              'patientTreatmentPlan.createAppointment',
-                                              'Create appointment'
-                                            )}
-                                          >
-                                            <Calendar size={14} />
-                                          </button>
-                                        </span>
-                                      </Tooltip>
-                                    )}
+                                          : { minHeight: '40px' }
+                                      }
+                                    />
+                                  </div>
 
-                                    <Tooltip
-                                      content={
-                                        isItemBooked
+                                  <div>
+                                    <div className="font-label text-[11px] font-semibold text-light-on-surface-variant mb-1">
+                                      {t('patientTreatmentPlan.serviceColumn', 'Service *')}
+                                    </div>
+                                    <SearchableSelect
+                                      disabled={isItemBooked}
+                                      options={
+                                        !item.doctorId
+                                          ? []
+                                          : doctorServices.length > 0
+                                          ? doctorServices.map((srv) => ({
+                                              value: srv.serviceId,
+                                              label: srv.serviceName || srv.serviceId,
+                                              sublabel:
+                                                srv.customPrice !== undefined
+                                                  ? `${srv.customPrice} MXN`
+                                                  : undefined,
+                                            }))
+                                          : clinicServices.map((srv) => ({
+                                              value: srv.id,
+                                              label: srv.name,
+                                              sublabel: `${srv.price} MXN`,
+                                            }))
+                                      }
+                                      value={item.serviceId}
+                                      onChange={(val) =>
+                                        handleItemServiceChange(group.id, item.id, val)
+                                      }
+                                      placeholder={
+                                        !item.doctorId
                                           ? t(
-                                              'patientTreatmentPlan.deleteServiceDisabledLocked',
-                                              'Cannot delete this service because an appointment has already been created for it.'
+                                              'patientTreatmentPlan.selectDoctorFirst',
+                                              'Select doctor first...'
+                                            )
+                                          : doctorServices.length === 0 &&
+                                            clinicServices.length === 0
+                                          ? t(
+                                              'patientTreatmentPlan.noServicesForDoctor',
+                                              'No services available'
                                             )
                                           : t(
-                                              'patientTreatmentPlan.deleteService',
-                                              'Delete Service'
+                                              'patientTreatmentPlan.selectService',
+                                              'Select Service...'
                                             )
                                       }
-                                    >
-                                      <span
-                                        style={{
-                                          display: 'inline-block',
-                                          cursor: isItemBooked ? 'not-allowed' : 'pointer',
-                                        }}
-                                      >
-                                        <button
-                                          type="button"
-                                          disabled={isItemBooked}
-                                          onClick={() =>
-                                            handleRemoveServiceFromGroup(group.id, item.id)
-                                          }
-                                          style={{
-                                            width: '32px',
-                                            height: '32px',
-                                            borderRadius: '6px',
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            border: isItemBooked
-                                              ? '1px solid var(--border-color, #cbd5e1)'
-                                              : '1px solid #fecaca',
-                                            backgroundColor: isItemBooked
-                                              ? 'var(--bg-surface-muted, #f1f5f9)'
-                                              : 'rgba(239, 68, 68, 0.08)',
-                                            color: isItemBooked
-                                              ? 'var(--text-muted, #94a3b8)'
-                                              : '#ef4444',
-                                            cursor: isItemBooked ? 'not-allowed' : 'pointer',
-                                            opacity: isItemBooked ? 0.45 : 1,
-                                            pointerEvents: isItemBooked ? 'none' : 'auto',
-                                            transition: 'all 0.15s ease',
-                                            padding: 0,
-                                          }}
-                                          aria-label={t(
-                                            'patientTreatmentPlan.deleteService',
-                                            'Delete Service'
-                                          )}
-                                        >
-                                          <Trash2 size={14} />
-                                        </button>
-                                      </span>
-                                    </Tooltip>
+                                      triggerStyle={
+                                        isServiceInvalid
+                                          ? {
+                                              borderColor: '#ef4444',
+                                              boxShadow: '0 0 0 1px rgba(239, 68, 68, 0.25)',
+                                              minHeight: '40px',
+                                            }
+                                          : { minHeight: '40px' }
+                                      }
+                                    />
                                   </div>
-                                </td>
-                              </tr>
+
+                                  <div className="grid grid-cols-3 gap-2 items-end">
+                                    <div>
+                                      <div className="font-label text-[11px] font-semibold text-light-on-surface-variant mb-1">
+                                        {t('patientTreatmentPlan.qtyColumn', 'Qty')}
+                                      </div>
+                                      <input
+                                        type="number"
+                                        min={1}
+                                        disabled={isItemBooked}
+                                        value={item.quantity}
+                                        onChange={(e) =>
+                                          handleItemQtyChange(group.id, item.id, e.target.value)
+                                        }
+                                        className={`ui-input !px-2 !py-1.5 !text-center !font-bold ${
+                                          isQtyInvalid ? '!border-stage-rose-border' : ''
+                                        }`}
+                                      />
+                                    </div>
+                                    <div>
+                                      <div className="font-label text-[11px] font-semibold text-light-on-surface-variant mb-1">
+                                        {t('patientTreatmentPlan.unitPriceColumn', 'Price (MXN)')}
+                                      </div>
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        step="0.01"
+                                        disabled={isItemBooked}
+                                        value={item.unitPrice === 0 ? '' : item.unitPrice}
+                                        onChange={(e) =>
+                                          handleItemUnitPriceChange(
+                                            group.id,
+                                            item.id,
+                                            e.target.value
+                                          )
+                                        }
+                                        placeholder="0.00"
+                                        className={`ui-input !px-2 !py-1.5 !text-right !font-semibold ${
+                                          isPriceInvalid ? '!border-stage-rose-border' : ''
+                                        }`}
+                                      />
+                                    </div>
+                                    <div className="min-h-[40px] px-2.5 py-1.5 rounded-md bg-light-surface-container-low border border-hairline-border flex flex-col justify-center text-right">
+                                      <span className="font-label text-[10px] text-light-on-surface-variant leading-tight">
+                                        {t('patientTreatmentPlan.subtotalColumn', 'Subtotal')}
+                                      </span>
+                                      <span className="font-mono text-[13px] font-bold text-light-on-surface">
+                                        {item.subtotal.toFixed(2)}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
                             );
                           })}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
+                        </div>
 
-        {/* ─── Grand Total & Save Bar (Requirement 4) ─── */}
-        <div
-          style={{
-            backgroundColor: 'var(--bg-surface-muted, #f8fafc)',
-            borderRadius: '12px',
-            border: '1px solid var(--border-color, #e2e8f0)',
-            padding: '16px 20px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '16px',
-          }}
-        >
-          {/* Summary Stats */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '20px', flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '13px', color: 'var(--text-muted, #64748b)' }}>
-                {t('patientTreatmentPlan.totalVisits', 'Total Visits')}:
-              </span>
-              <span style={{ fontSize: '14px', fontWeight: 800, color: 'var(--text-heading, #0f172a)' }}>
-                {planGroups.length}
-              </span>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '13px', color: 'var(--text-muted, #64748b)' }}>
-                {t('patientTreatmentPlan.totalProcedures', 'Total Procedures')}:
-              </span>
-              <span style={{ fontSize: '14px', fontWeight: 800, color: 'var(--text-heading, #0f172a)' }}>
-                {planGroups.reduce((acc, g) => acc + g.items.reduce((s, it) => s + it.quantity, 0), 0)}
-              </span>
-            </div>
-          </div>
+                        {/* Desktop Table (>= md) */}
+                        <div className="hidden md:block w-full overflow-x-auto">
+                          <table className="w-full min-w-[820px] table-fixed border-collapse text-left text-[12.5px]">
+                            <colgroup>
+                              <col style={{ width: '4%' }} />
+                              <col style={{ width: '20%' }} />
+                              <col style={{ width: '5%' }} />
+                              <col style={{ width: '19%' }} />
+                              <col style={{ width: '19%' }} />
+                              <col style={{ width: '5%' }} />
+                              <col style={{ width: '9%' }} />
+                              <col style={{ width: '9%' }} />
+                              <col style={{ width: '10%' }} />
+                            </colgroup>
+                            <thead>
+                              <tr className="bg-slate-well border-b border-hairline-border">
+                                <th className="py-2.5 px-1 text-center">
+                                  <input
+                                    type="checkbox"
+                                    disabled={hasActiveAppt || unscheduledItems.length === 0}
+                                    checked={allUnbookedSelected}
+                                    onChange={(e) =>
+                                      handleGroupSelectAllToggle(group.id, e.target.checked)
+                                    }
+                                    title={t('patientTreatmentPlan.selectAll', 'Select all')}
+                                    className="ui-checkbox !w-[15px] !h-[15px] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                                  />
+                                </th>
+                                <th className="py-2.5 px-1.5 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                                  {t('patientTreatmentPlan.treatmentColumn', 'Treatment')}
+                                </th>
+                                <th className="py-2.5 px-1 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center">
+                                  OT
+                                </th>
+                                <th className="py-2.5 px-1 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                                  {t('patientTreatmentPlan.doctorColumn', 'Doctor *')}
+                                </th>
+                                <th className="py-2.5 px-1 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                                  {t('patientTreatmentPlan.serviceColumn', 'Service *')}
+                                </th>
+                                <th className="py-2.5 px-0.5 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center">
+                                  {t('patientTreatmentPlan.qtyColumn', 'Qty')}
+                                </th>
+                                <th className="py-2.5 px-1 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right">
+                                  <span>{t('patientTreatmentPlan.priceLabel', 'Price')}</span>{' '}
+                                  <span className="text-[9px] font-medium normal-case opacity-75">
+                                    (MXN)
+                                  </span>
+                                </th>
+                                <th className="py-2.5 px-1 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right">
+                                  <span>{t('patientTreatmentPlan.subtotalColumn', 'Subtotal')}</span>{' '}
+                                  <span className="text-[9px] font-medium normal-case opacity-75">
+                                    (MXN)
+                                  </span>
+                                </th>
+                                <th className="py-2.5 px-1 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center">
+                                  {t('patientTreatmentPlan.appointmentColumn', 'Actions')}
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-hairline-border">
+                              {group.items.map((item, itemIdx) => {
+                                const isBeingDragged =
+                                  Boolean(draggedItems?.itemIds.includes(item.id)) ||
+                                  draggedRow?.itemId === item.id;
+                                const isDragTarget =
+                                  dragOverTarget?.groupId === group.id &&
+                                  dragOverTarget?.index === itemIdx;
+                                const selectedDoctor = doctors.find(
+                                  (d) => d.id === item.doctorId
+                                );
+                                const doctorServices = selectedDoctor?.services || [];
+                                const treatmentOpts = getTreatmentOptionsForItem(
+                                  item.id,
+                                  item.treatmentName
+                                );
+                                const cleanTreatmentName = item.treatmentName
+                                  .replace(/\s*\([#\d\s,]+\)/g, '')
+                                  .replace(/#\d+/g, '')
+                                  .trim();
+                                const cleanToothStr = (
+                                  item.otTeethNumber ||
+                                  (item.toothNumbers?.[0] ? String(item.toothNumbers[0]) : '')
+                                )
+                                  .replace(/#/g, '')
+                                  .trim();
+                                const currentTreatmentVal = cleanToothStr
+                                  ? `${cleanTreatmentName}__${cleanToothStr}`
+                                  : cleanTreatmentName;
 
-          {/* Grand Total & Save Button */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '18px', flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span
-                style={{
-                  fontSize: '13.5px',
-                  fontWeight: 700,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.04em',
-                  color: 'var(--text-muted, #64748b)',
-                }}
-              >
-                {t('patientTreatmentPlan.grandTotal', 'Grand Total')}:
-              </span>
-              <span
-                style={{
-                  fontSize: '20px',
-                  fontWeight: 800,
-                  color: 'var(--primary-700, #0f766e)',
-                  letterSpacing: '-0.02em',
-                }}
-              >
-                {grandTotal.toFixed(2)} MXN
-              </span>
-            </div>
+                                const itemAppt = activeItemAppointmentMap.get(item.id);
+                                const isItemBooked = Boolean(itemAppt);
+                                const isSingleServiceAppt =
+                                  itemAppt?.treatmentPlanScope === 'ITEM';
+                                const isInvalidRow = invalidItemIds.has(item.id);
+                                const isTreatmentInvalid =
+                                  isInvalidRow &&
+                                  !(item.treatmentName && item.treatmentName.trim());
+                                const isDoctorInvalid = isInvalidRow && !item.doctorId;
+                                const isServiceInvalid = isInvalidRow && !item.serviceId;
+                                const isQtyInvalid =
+                                  isInvalidRow && !(item.quantity && Number(item.quantity) >= 1);
+                                const isPriceInvalid =
+                                  isInvalidRow &&
+                                  !(
+                                    item.unitPrice !== undefined &&
+                                    item.unitPrice !== null &&
+                                    Number(item.unitPrice) > 0
+                                  );
 
-            {canEditPlan && (
-              <button
-                type="button"
-                onClick={handleSavePlan}
-                disabled={savingPlan}
-                className="btn btn-primary"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  height: '38px',
-                  padding: '0 20px',
-                  borderRadius: '8px',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  cursor: savingPlan ? 'not-allowed' : 'pointer',
-                }}
-              >
-                {savingPlan ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
-                <span>
-                  {savingPlan
-                    ? t('patientTreatmentPlan.savingPlan', 'Saving...')
-                    : t('patientTreatmentPlan.savePlan', 'Save Plan')}
+                                return (
+                                  <tr
+                                    key={item.id}
+                                    draggable={!isItemBooked}
+                                    onDragStart={(e) => {
+                                      if (isItemBooked) {
+                                        e.preventDefault();
+                                        return;
+                                      }
+                                      const selectedIds = group.items
+                                        .filter(
+                                          (it) =>
+                                            it.isSelected &&
+                                            !activeItemAppointmentMap.has(it.id)
+                                        )
+                                        .map((it) => it.id);
+                                      const itemIdsToDrag =
+                                        item.isSelected && selectedIds.length > 1
+                                          ? selectedIds
+                                          : [item.id];
+                                      e.dataTransfer.setData(
+                                        'text/plain',
+                                        JSON.stringify({
+                                          groupId: group.id,
+                                          itemId: item.id,
+                                          index: itemIdx,
+                                        })
+                                      );
+                                      e.dataTransfer.effectAllowed = 'move';
+                                      setDraggedRow({
+                                        groupId: group.id,
+                                        itemId: item.id,
+                                        index: itemIdx,
+                                      });
+                                      setDraggedItems({
+                                        itemIds: itemIdsToDrag,
+                                        sourceGroupId: group.id,
+                                      });
+                                    }}
+                                    onDragEnd={() => {
+                                      setDraggedRow(null);
+                                      setDraggedItems(null);
+                                      setDragOverTarget(null);
+                                      setDragOverGroupId(null);
+                                    }}
+                                    onDragOver={(e) => {
+                                      if (isItemBooked) return;
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      e.dataTransfer.dropEffect = 'move';
+                                      if (
+                                        !dragOverTarget ||
+                                        dragOverTarget.groupId !== group.id ||
+                                        dragOverTarget.index !== itemIdx
+                                      ) {
+                                        setDragOverTarget({
+                                          groupId: group.id,
+                                          index: itemIdx,
+                                        });
+                                      }
+                                    }}
+                                    onDrop={(e) => {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      if (!draggedRow) return;
+
+                                      const srcGroupId = draggedRow.groupId;
+                                      const srcIndex = draggedRow.index;
+                                      const targetGroupId = group.id;
+                                      const targetIndex = itemIdx;
+
+                                      if (activeItemAppointmentMap.has(draggedRow.itemId)) {
+                                        setDraggedRow(null);
+                                        setDraggedItems(null);
+                                        setDragOverTarget(null);
+                                        setDragOverGroupId(null);
+                                        return;
+                                      }
+
+                                      if (srcGroupId === targetGroupId) {
+                                        if (!isItemBooked && srcIndex !== targetIndex) {
+                                          setPlanGroups((prev) =>
+                                            prev.map((g) => {
+                                              if (g.id !== srcGroupId) return g;
+                                              const newItems = [...g.items];
+                                              const [moved] = newItems.splice(srcIndex, 1);
+                                              newItems.splice(targetIndex, 0, moved);
+                                              return { ...g, items: newItems };
+                                            })
+                                          );
+                                        }
+                                      } else {
+                                        const crossLocked =
+                                          (activeGroupAppointmentsMap.get(targetGroupId) || [])
+                                            .length > 0 ||
+                                          (activeGroupAppointmentsMap.get(srcGroupId) || [])
+                                            .length > 0;
+                                        if (!crossLocked) {
+                                          setPlanGroups((prev) => {
+                                            let movedItem: ProposedItem | null = null;
+                                            const updated = prev.map((g) => {
+                                              if (g.id === srcGroupId) {
+                                                const newItems = [...g.items];
+                                                const [extracted] = newItems.splice(srcIndex, 1);
+                                                movedItem = extracted;
+                                                return { ...g, items: newItems };
+                                              }
+                                              return g;
+                                            });
+                                            if (!movedItem) return prev;
+                                            return updated.map((g) => {
+                                              if (g.id === targetGroupId) {
+                                                const newItems = [...g.items];
+                                                newItems.splice(targetIndex, 0, movedItem!);
+                                                return { ...g, items: newItems };
+                                              }
+                                              return g;
+                                            });
+                                          });
+                                        }
+                                      }
+
+                                      setDraggedRow(null);
+                                      setDraggedItems(null);
+                                      setDragOverTarget(null);
+                                      setDragOverGroupId(null);
+                                    }}
+                                    className={`transition-colors duration-state-change ${
+                                      isInvalidRow
+                                        ? 'bg-stage-rose-bg/20'
+                                        : isBeingDragged
+                                        ? 'bg-light-primary/10 opacity-45'
+                                        : item.isSelected
+                                        ? 'bg-light-primary/5'
+                                        : 'bg-light-surface hover:bg-slate-well/40'
+                                    } ${isItemBooked ? 'cursor-default' : 'cursor-grab'}`}
+                                    style={{
+                                      boxShadow: isDragTarget ? '0 -2px 0 0 rgb(var(--ui-primary-rgb))' : undefined,
+                                    }}
+                                  >
+                                    {/* Drag Handle & Selection Checkbox */}
+                                    <td className="py-2 px-1 align-middle">
+                                      <div className="flex items-center justify-center gap-0.5">
+                                        <Tooltip
+                                          content={
+                                            isItemBooked
+                                              ? t(
+                                                  'patientTreatmentPlan.calendarDisabledGroupBooked',
+                                                  'Locked because an appointment is scheduled'
+                                                )
+                                              : t(
+                                                  'patientTreatmentPlan.dragToMove',
+                                                  'Drag to move or reorder'
+                                                )
+                                          }
+                                        >
+                                          <span
+                                            className={`inline-flex text-light-on-surface-variant ${
+                                              isItemBooked
+                                                ? 'cursor-not-allowed opacity-35'
+                                                : 'cursor-grab'
+                                            }`}
+                                          >
+                                            <AppIcon name="drag_indicator" size="xs" />
+                                          </span>
+                                        </Tooltip>
+                                        <input
+                                          type="checkbox"
+                                          disabled={isItemBooked}
+                                          checked={Boolean(item.isSelected)}
+                                          onChange={() =>
+                                            handleItemSelectionToggle(group.id, item.id)
+                                          }
+                                          className="ui-checkbox !w-[14px] !h-[14px] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                                        />
+                                      </div>
+                                    </td>
+
+                                    {/* Treatment: Compact SearchableSelect */}
+                                    <td className="py-1.5 px-1 align-middle">
+                                      <SearchableSelect
+                                        compact={true}
+                                        disabled={isItemBooked}
+                                        options={treatmentOpts}
+                                        value={
+                                          treatmentOpts.some(
+                                            (o) => o.value === currentTreatmentVal
+                                          )
+                                            ? currentTreatmentVal
+                                            : cleanTreatmentName
+                                        }
+                                        onChange={(val) =>
+                                          handleItemTreatmentSelect(group.id, item.id, val)
+                                        }
+                                        placeholder={t(
+                                          'patientTreatmentPlan.treatmentPlaceholder',
+                                          'Select treatment...'
+                                        )}
+                                        searchPlaceholder={t(
+                                          'patientTreatmentPlan.treatmentPlaceholder',
+                                          'Search treatment...'
+                                        )}
+                                        triggerStyle={
+                                          isTreatmentInvalid
+                                            ? {
+                                                borderColor: '#ef4444',
+                                                boxShadow: '0 0 0 1px rgba(239, 68, 68, 0.25)',
+                                              }
+                                            : isItemBooked
+                                            ? { opacity: 0.78 }
+                                            : undefined
+                                        }
+                                      />
+                                    </td>
+
+                                    {/* OT (teeth number) */}
+                                    <td className="py-1.5 px-1 align-middle text-center">
+                                      {cleanToothStr ? (
+                                        <StageBadge variant="emerald" size="sm" mono>
+                                          {cleanToothStr}
+                                        </StageBadge>
+                                      ) : (
+                                        <span className="text-light-on-surface-variant text-[11px]">
+                                          —
+                                        </span>
+                                      )}
+                                    </td>
+
+                                    {/* Doctor * Dropdown */}
+                                    <td className="py-1.5 px-1 align-middle">
+                                      <SearchableSelect
+                                        compact={true}
+                                        disabled={isItemBooked}
+                                        options={doctorOptions}
+                                        value={item.doctorId}
+                                        onChange={(val) =>
+                                          handleItemDoctorChange(group.id, item.id, val)
+                                        }
+                                        placeholder={t(
+                                          'patientTreatmentPlan.selectDoctor',
+                                          'Select Doctor...'
+                                        )}
+                                        searchPlaceholder={t(
+                                          'patientTreatmentPlan.searchDoctor',
+                                          'Search doctor...'
+                                        )}
+                                        triggerStyle={
+                                          isDoctorInvalid
+                                            ? {
+                                                borderColor: '#ef4444',
+                                                boxShadow: '0 0 0 1px rgba(239, 68, 68, 0.25)',
+                                              }
+                                            : isItemBooked
+                                            ? { opacity: 0.78 }
+                                            : undefined
+                                        }
+                                      />
+                                    </td>
+
+                                    {/* Service * Dropdown */}
+                                    <td className="py-1.5 px-1 align-middle">
+                                      <SearchableSelect
+                                        compact={true}
+                                        disabled={isItemBooked}
+                                        options={
+                                          !item.doctorId
+                                            ? []
+                                            : doctorServices.length > 0
+                                            ? doctorServices.map((srv) => ({
+                                                value: srv.serviceId,
+                                                label: srv.serviceName || srv.serviceId,
+                                                sublabel:
+                                                  srv.customPrice !== undefined
+                                                    ? `${srv.customPrice} MXN`
+                                                    : undefined,
+                                              }))
+                                            : clinicServices.map((srv) => ({
+                                                value: srv.id,
+                                                label: srv.name,
+                                                sublabel: `${srv.price} MXN`,
+                                              }))
+                                        }
+                                        value={item.serviceId}
+                                        onChange={(val) =>
+                                          handleItemServiceChange(group.id, item.id, val)
+                                        }
+                                        placeholder={
+                                          !item.doctorId
+                                            ? t(
+                                                'patientTreatmentPlan.selectDoctorFirst',
+                                                'Select doctor first...'
+                                              )
+                                            : doctorServices.length === 0 &&
+                                              clinicServices.length === 0
+                                            ? t(
+                                                'patientTreatmentPlan.noServicesForDoctor',
+                                                'No services available'
+                                              )
+                                            : t(
+                                                'patientTreatmentPlan.selectService',
+                                                'Select Service...'
+                                              )
+                                        }
+                                        searchPlaceholder={t(
+                                          'patientTreatmentPlan.searchService',
+                                          'Search service...'
+                                        )}
+                                        triggerStyle={
+                                          isServiceInvalid
+                                            ? {
+                                                borderColor: '#ef4444',
+                                                boxShadow: '0 0 0 1px rgba(239, 68, 68, 0.25)',
+                                              }
+                                            : isItemBooked
+                                            ? { opacity: 0.78 }
+                                            : undefined
+                                        }
+                                      />
+                                    </td>
+
+                                    {/* Qty Input */}
+                                    <td className="py-1.5 px-0.5 align-middle text-center">
+                                      <input
+                                        type="number"
+                                        min={1}
+                                        disabled={isItemBooked}
+                                        value={item.quantity}
+                                        onChange={(e) =>
+                                          handleItemQtyChange(group.id, item.id, e.target.value)
+                                        }
+                                        className={`ui-input !min-h-[32px] !max-w-[44px] !px-1 !py-1 !text-[12px] !text-center !font-bold mx-auto ${
+                                          isQtyInvalid ? '!border-stage-rose-border' : ''
+                                        }`}
+                                      />
+                                    </td>
+
+                                    {/* Price (MXN) Input */}
+                                    <td className="py-1.5 px-1 align-middle text-right">
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        step="0.01"
+                                        disabled={isItemBooked}
+                                        value={item.unitPrice === 0 ? '' : item.unitPrice}
+                                        onChange={(e) =>
+                                          handleItemUnitPriceChange(
+                                            group.id,
+                                            item.id,
+                                            e.target.value
+                                          )
+                                        }
+                                        placeholder="0.00"
+                                        className={`ui-input !min-h-[32px] !px-1.5 !py-1 !text-[12px] !text-right !font-semibold ${
+                                          isPriceInvalid ? '!border-stage-rose-border' : ''
+                                        }`}
+                                      />
+                                    </td>
+
+                                    {/* Subtotal Display */}
+                                    <td className="py-1.5 px-1.5 align-middle font-mono font-bold text-light-on-surface whitespace-nowrap text-[12px] text-right">
+                                      {item.subtotal.toFixed(2)}
+                                    </td>
+
+                                    {/* Appointment & Delete Actions */}
+                                    <td className="py-1.5 px-1 align-middle text-center">
+                                      {renderItemActionButtons(
+                                        item,
+                                        itemAppt,
+                                        isItemBooked,
+                                        isSingleServiceAppt,
+                                        false
+                                      )}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* ─── Grand Total & Save Bar (Requirement 4) ─── */}
+          <div className="rounded-lg bg-light-surface-container-low border border-hairline-border px-4 sm:px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            {/* Summary Stats */}
+            <div className="flex flex-wrap items-center gap-5">
+              <div className="flex items-center gap-2">
+                <span className="font-body text-body-sm text-light-on-surface-variant">
+                  {t('patientTreatmentPlan.totalVisits', 'Total Visits')}:
                 </span>
-              </button>
-            )}
+                <span className="font-headline text-title-md font-bold text-light-on-surface">
+                  {planGroups.length}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="font-body text-body-sm text-light-on-surface-variant">
+                  {t('patientTreatmentPlan.totalProcedures', 'Total Procedures')}:
+                </span>
+                <span className="font-headline text-title-md font-bold text-light-on-surface">
+                  {planGroups.reduce(
+                    (acc, g) => acc + g.items.reduce((s, it) => s + it.quantity, 0),
+                    0
+                  )}
+                </span>
+              </div>
+            </div>
+
+            {/* Grand Total & Save Button */}
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
+              <div className="flex items-center justify-between sm:justify-start gap-2">
+                <span className="font-label text-label-sm uppercase tracking-wider font-bold text-light-on-surface-variant">
+                  {t('patientTreatmentPlan.grandTotal', 'Grand Total')}:
+                </span>
+                <span className="font-headline text-headline-md font-extrabold text-light-primary tracking-tight">
+                  {grandTotal.toFixed(2)} MXN
+                </span>
+              </div>
+
+              {canEditPlan && (
+                <button
+                  type="button"
+                  onClick={handleSavePlan}
+                  disabled={savingPlan}
+                  className="ui-btn-primary w-full sm:w-auto"
+                >
+                  {savingPlan ? (
+                    <AppIcon name="progress_activity" size="sm" className="animate-spin" />
+                  ) : (
+                    <AppIcon name="save" size="sm" />
+                  )}
+                  <span>
+                    {savingPlan
+                      ? t('patientTreatmentPlan.savingPlan', 'Saving...')
+                      : t('patientTreatmentPlan.savePlan', 'Save Plan')}
+                  </span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
-      </div>
-    </div>
+      </BentoCard>
 
     {/* ─── Schedule Appointment Modal (Single Doctor or Multi-Doctor Auto-Division) ─── */}
     {isApptModalOpen && (() => {
@@ -5644,999 +3567,515 @@ export const PatientTreatmentPlanPage: React.FC = () => {
       const freeSlotsCount = activeSlots.filter((s) => s.available).length;
 
       return (
-        <div
-          className="modal-backdrop"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 1060,
-            backgroundColor: 'rgba(15, 23, 42, 0.65)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: isMobileScreen ? '10px' : '16px',
-          }}
-          onClick={() => setIsApptModalOpen(false)}
+        <ModalShell
+          isOpen={isApptModalOpen}
+          onClose={() => setIsApptModalOpen(false)}
+          title={
+            isMultiDoctorModal
+              ? t('patientTreatmentPlan.scheduleAllDoctorAppointments', 'Schedule Doctor Appointments')
+              : t('patientTreatmentPlan.scheduleAppointmentModal', 'Schedule Appointment')
+          }
+          subtitle={t(
+            'patientTreatmentPlan.scheduleSubtitle',
+            'Select date, duration, and time slot to schedule procedure appointments.'
+          )}
+          icon={<AppIcon name="calendar_today" size="md" />}
+          iconVariant="blue"
+          size="4xl"
+          zIndex={1060}
+          bodyClassName="!p-0 !overflow-hidden flex flex-col"
         >
-          <div
-            className="add-note-modal-dialog"
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              maxWidth: isMultiDoctorModal ? '1120px' : '1040px',
-              height: isMobileScreen ? 'calc(100vh - 28px)' : '84vh',
-              maxHeight: isMobileScreen ? 'none' : '760px',
-              backgroundColor: 'var(--card-bg, #ffffff)',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
-              display: 'flex',
-              flexDirection: 'column',
-              overflow: 'hidden',
-            }}
-          >
-            {/* Modal Header */}
+          {/* Mobile Segmented Switcher (< 768px) */}
+          <div className="md:hidden px-3 py-2 border-b border-hairline-border bg-slate-well shrink-0">
+            <SegmentedTabs<'form' | 'slots'>
+              fullWidth
+              ariaLabel={t('patientTreatmentPlan.scheduleAppointmentModal', 'Schedule Appointment')}
+              value={activeApptMobileTab}
+              onChange={setActiveApptMobileTab}
+              items={[
+                {
+                  key: 'form',
+                  label: t('patientTreatmentPlan.tabDetails', 'Details & Notes'),
+                  icon: <AppIcon name="description" size="xs" />,
+                },
+                {
+                  key: 'slots',
+                  label: t('patientTreatmentPlan.tabSlots', 'Available Slots'),
+                  icon: <AppIcon name="schedule" size="xs" />,
+                  count: freeSlotsCount > 0 ? freeSlotsCount : undefined,
+                  countVariant: 'emerald',
+                },
+              ]}
+            />
+          </div>
+
+          {/* Modal Main Split Body */}
+          <div className="flex flex-col md:flex-row flex-1 min-h-0 overflow-hidden h-[75vh] md:h-[68vh] max-h-[680px]">
+            {/* ════════════ LEFT PANE: APPOINTMENT DETAILS & NOTES FORM ════════════ */}
             <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '16px 22px',
-                borderBottom: '1px solid var(--border-color)',
-                backgroundColor: 'var(--card-bg, #ffffff)',
-                flexShrink: 0,
-                gap: '12px',
-              }}
+              className={`${
+                activeApptMobileTab === 'form' ? 'flex' : 'hidden'
+              } md:flex w-full md:w-[52%] md:border-r border-hairline-border flex-col min-h-0 bg-light-surface flex-1`}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
-                <div
-                  style={{
-                    width: '38px',
-                    height: '38px',
-                    borderRadius: '10px',
-                    backgroundColor: 'rgba(13, 148, 136, 0.12)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: 'var(--primary-600, #0d9488)',
-                    flexShrink: 0,
-                  }}
-                >
-                  <Calendar size={20} />
-                </div>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <h2
-                      style={{
-                        fontSize: '17px',
-                        fontWeight: 800,
-                        margin: 0,
-                        color: 'var(--text-heading, #0f172a)',
-                        lineHeight: '1.2',
-                      }}
-                    >
-                      {isMultiDoctorModal
-                        ? t('patientTreatmentPlan.scheduleAllDoctorAppointments', 'Schedule Doctor Appointments')
-                        : t('patientTreatmentPlan.scheduleAppointmentModal', 'Schedule Appointment')}
-                    </h2>
-                  </div>
-                  <span
-                    style={{
-                      fontSize: '12px',
-                      color: 'var(--text-muted, #64748b)',
-                      display: 'block',
-                      marginTop: '2px',
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                    }}
-                  >
-                    {t(
-                      'patientTreatmentPlan.scheduleSubtitle',
-                      'Select date, duration, and time slot to schedule procedure appointments.'
-                    )}
-                  </span>
-                </div>
-              </div>
-
-              <Tooltip content={t('common.close', 'Close')}>
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  onClick={() => setIsApptModalOpen(false)}
-                  style={{
-                    width: '34px',
-                    height: '34px',
-                    padding: 0,
-                    borderRadius: '8px',
-                    flexShrink: 0,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    border: 'none',
-                    backgroundColor: 'transparent',
-                    color: 'var(--text-muted, #64748b)',
-                    cursor: 'pointer',
-                  }}
-                  aria-label={t('common.close', 'Close')}
-                >
-                  <X size={18} />
-                </button>
-              </Tooltip>
-            </div>
-
-            {/* Mobile Segmented Switcher (< 768px) */}
-            {isMobileScreen && (
-              <div
-                style={{
-                  display: 'flex',
-                  borderBottom: '1px solid var(--border-color)',
-                  backgroundColor: 'var(--bg-muted, #f8fafc)',
-                  padding: '6px 10px',
-                  gap: '8px',
-                  flexShrink: 0,
-                }}
+              <form
+                onSubmit={handleSubmitAppointment}
+                className="flex flex-col flex-1 min-h-0 justify-between"
               >
-                <button
-                  type="button"
-                  onClick={() => setActiveApptMobileTab('form')}
-                  style={{
-                    flex: 1,
-                    padding: '8px 12px',
-                    borderRadius: '8px',
-                    border: 'none',
-                    fontSize: '13px',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px',
-                    backgroundColor: activeApptMobileTab === 'form' ? 'var(--card-bg, #ffffff)' : 'transparent',
-                    color: activeApptMobileTab === 'form' ? 'var(--primary-600, #0d9488)' : 'var(--text-muted, #64748b)',
-                    boxShadow: activeApptMobileTab === 'form' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
-                    transition: 'all 0.15s ease',
-                  }}
-                >
-                  <FileText size={15} />
-                  <span>{t('patientTreatmentPlan.tabDetails', 'Details & Notes')}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveApptMobileTab('slots')}
-                  style={{
-                    flex: 1,
-                    padding: '8px 12px',
-                    borderRadius: '8px',
-                    border: 'none',
-                    fontSize: '13px',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px',
-                    backgroundColor: activeApptMobileTab === 'slots' ? 'var(--card-bg, #ffffff)' : 'transparent',
-                    color: activeApptMobileTab === 'slots' ? 'var(--primary-600, #0d9488)' : 'var(--text-muted, #64748b)',
-                    boxShadow: activeApptMobileTab === 'slots' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
-                    transition: 'all 0.15s ease',
-                  }}
-                >
-                  <Clock size={15} />
-                  <span>{t('patientTreatmentPlan.tabSlots', 'Available Slots')}</span>
-                  {freeSlotsCount > 0 && (
-                    <span
-                      style={{
-                        padding: '1px 6px',
-                        borderRadius: '999px',
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        backgroundColor: 'rgba(13, 148, 136, 0.15)',
-                        color: 'var(--primary-700, #0f766e)',
-                      }}
-                    >
-                      {freeSlotsCount}
-                    </span>
+                <div className="p-4 sm:p-6 flex flex-col gap-4 overflow-y-auto bento-thin-scroll flex-1">
+                  {/* Unassigned Services Excluded Banner */}
+                  {unassignedCount > 0 && (
+                    <AlertBanner
+                      variant="warning"
+                      message={t('patientTreatmentPlan.unassignedServicesIgnored', {
+                        count: unassignedCount,
+                      })}
+                    />
                   )}
-                </button>
-              </div>
-            )}
 
-            {/* Modal Main Split Body */}
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'row',
-                flex: 1,
-                minHeight: 0,
-                overflow: 'hidden',
-              }}
-            >
-              {/* ════════════ LEFT PANE: APPOINTMENT DETAILS & NOTES FORM ════════════ */}
-              {(!isMobileScreen || activeApptMobileTab === 'form') && (
-                <div
-                  style={{
-                    width: isMobileScreen ? '100%' : '52%',
-                    borderRight: isMobileScreen ? 'none' : '1px solid var(--border-color)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    minHeight: 0,
-                    backgroundColor: 'var(--card-bg, #ffffff)',
-                  }}
-                >
-                  <form
-                    onSubmit={handleSubmitAppointment}
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      flex: 1,
-                      minHeight: 0,
-                      justifyContent: 'space-between',
-                    }}
-                  >
-                    <div
-                      style={{
-                        padding: '20px 24px',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '16px',
-                        overflowY: 'auto',
-                        flex: 1,
-                      }}
-                    >
-                      {/* Unassigned Services Excluded Banner */}
-                      {unassignedCount > 0 && (
-                        <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '8px',
-                            padding: '9px 12px',
-                            borderRadius: '8px',
-                            backgroundColor: 'rgba(245, 158, 11, 0.1)',
-                            border: '1px solid rgba(245, 158, 11, 0.3)',
-                            color: '#b45309',
-                            fontSize: '12px',
-                            fontWeight: 500,
-                          }}
-                        >
-                          <Info size={16} style={{ flexShrink: 0 }} />
-                          <span>{t('patientTreatmentPlan.unassignedServicesIgnored', { count: unassignedCount })}</span>
-                        </div>
-                      )}
-
-                      {/* Multi-Doctor Division Tabs (When > 1 Doctor) */}
-                      {isMultiDoctorModal && (
-                        <div>
-                          <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-heading, #0f172a)', display: 'block', marginBottom: '8px' }}>
-                            {t('patientTreatmentPlan.selectDoctor', 'Doctor Appointments')} ({multiDoctorAppts.length})
-                          </label>
-                          <div
-                            style={{
-                              display: 'flex',
-                              gap: '8px',
-                              overflowX: 'auto',
-                              paddingBottom: '4px',
-                            }}
-                          >
-                            {multiDoctorAppts.map((sched, idx) => {
-                              const isTabActive = activeDocTabIdx === idx;
-                              return (
-                                <div
-                                  key={sched.doctorId || idx}
-                                  onClick={() => setActiveDocTabIdx(idx)}
-                                  style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '8px',
-                                    padding: '8px 12px',
-                                    borderRadius: '10px',
-                                    border: isTabActive
-                                      ? '2px solid var(--primary-600, #0d9488)'
-                                      : '1px solid var(--border-color, #cbd5e1)',
-                                    backgroundColor: isTabActive
-                                      ? 'rgba(13, 148, 136, 0.08)'
-                                      : 'var(--bg-muted, #f8fafc)',
-                                    cursor: 'pointer',
-                                    transition: 'all 0.15s ease',
-                                    flexShrink: 0,
-                                  }}
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={sched.selected}
-                                    onChange={(e) => {
-                                      e.stopPropagation();
-                                      handleUpdateDoctorApptSchedule(idx, 'selected', e.target.checked);
-                                    }}
-                                    style={{ width: '15px', height: '15px', accentColor: 'var(--primary-600, #0d9488)', cursor: 'pointer' }}
-                                  />
-                                  <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'left' }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                      <span style={{ fontSize: '13px', fontWeight: isTabActive ? 700 : 600, color: isTabActive ? 'var(--primary-800, #115e59)' : 'var(--text-heading, #0f172a)' }}>
-                                        {sched.doctorName}
-                                      </span>
-                                      {sched.status === 'success' && (
-                                        <CheckCircle2 size={14} style={{ color: '#16a34a' }} />
-                                      )}
-                                      {sched.status === 'error' && (
-                                        <AlertCircle size={14} style={{ color: '#dc2626' }} />
-                                      )}
-                                    </div>
-                                    <span style={{ fontSize: '11px', color: 'var(--text-muted, #64748b)' }}>
-                                      {sched.services.length}{' '}
-                                      {sched.services.length === 1
-                                        ? t('patientTreatmentPlan.procedure', 'procedure')
-                                        : t('patientTreatmentPlan.procedures', 'procedures')}
-                                      {sched.startTime ? ` · ${sched.startTime}` : ''}
-                                    </span>
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Multi-Doctor Tab Status Banners */}
-                      {isMultiDoctorModal && currentSched?.status === 'success' && (
-                        <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '10px',
-                            padding: '12px 14px',
-                            borderRadius: '8px',
-                            backgroundColor: 'rgba(22, 163, 74, 0.1)',
-                            border: '1px solid rgba(22, 163, 74, 0.3)',
-                            color: '#15803d',
-                            fontSize: '13px',
-                            fontWeight: 600,
-                          }}
-                        >
-                          <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
-                          <div>
-                            <div>{t('patientTreatmentPlan.appointmentCreatedForDoctor', { doctorName: currentSched.doctorName })}</div>
-                            <div style={{ fontSize: '11.5px', fontWeight: 500, color: '#166534', marginTop: '2px' }}>
-                              {currentSched.date} · {currentSched.startTime}–{currentSched.endTime} ({currentSched.durationMinutes} {t('patientTreatmentPlan.minutesShort', 'min')})
-                            </div>
-                          </div>
-                        </div>
-                      )}
-
-                      {isMultiDoctorModal && currentSched?.status === 'error' && (
-                        <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '10px',
-                            padding: '12px 14px',
-                            borderRadius: '8px',
-                            backgroundColor: 'rgba(239, 68, 68, 0.1)',
-                            border: '1px solid rgba(239, 68, 68, 0.3)',
-                            color: '#b91c1c',
-                            fontSize: '12.5px',
-                            fontWeight: 500,
-                          }}
-                        >
-                          <AlertCircle size={18} style={{ flexShrink: 0 }} />
-                          <span>
-                            {t('patientTreatmentPlan.appointmentFailedForDoctor', {
-                              doctorName: currentSched.doctorName,
-                              error: currentSched.errorMessage || 'Failed to schedule',
-                            })}
-                          </span>
-                        </div>
-                      )}
-
-                      {/* Top Read-Only Summary Card: Patient, Doctor & Included Services */}
-                      <div
-                        style={{
-                          padding: '14px 16px',
-                          borderRadius: '12px',
-                          backgroundColor: 'var(--bg-muted, #f8fafc)',
-                          border: '1px solid var(--border-color)',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: '12px',
-                        }}
-                      >
-                        {/* Patient & Doctor Row (Read-Only) */}
-                        <div
-                          style={{
-                            display: 'grid',
-                            gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
-                            gap: '12px',
-                          }}
-                        >
-                          {/* Patient Info */}
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                            <span
-                              style={{
-                                fontSize: '11px',
-                                fontWeight: 700,
-                                textTransform: 'uppercase',
-                                color: 'var(--text-muted, #64748b)',
-                                letterSpacing: '0.04em',
-                              }}
-                            >
-                              {t('patientTreatmentPlan.patientLabel', 'Patient')}
-                            </span>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
-                              <div
-                                style={{
-                                  width: '26px',
-                                  height: '26px',
-                                  borderRadius: '6px',
-                                  backgroundColor: 'rgba(13, 148, 136, 0.1)',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  color: 'var(--primary-600, #0d9488)',
-                                  flexShrink: 0,
-                                }}
-                              >
-                                <User size={14} />
-                              </div>
-                              <span
-                                style={{
-                                  fontSize: '13.5px',
-                                  fontWeight: 700,
-                                  color: 'var(--text-heading, #0f172a)',
-                                }}
-                              >
-                                {patientFullName || t('common.unnamed', 'Unnamed Patient')}
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Doctor Info (Read-Only) */}
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                            <span
-                              style={{
-                                fontSize: '11px',
-                                fontWeight: 700,
-                                textTransform: 'uppercase',
-                                color: 'var(--text-muted, #64748b)',
-                                letterSpacing: '0.04em',
-                              }}
-                            >
-                              {t('patientTreatmentPlan.doctorLabel', 'Doctor')}
-                            </span>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
-                              <div
-                                style={{
-                                  width: '26px',
-                                  height: '26px',
-                                  borderRadius: '6px',
-                                  backgroundColor: 'rgba(13, 148, 136, 0.1)',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  color: 'var(--primary-600, #0d9488)',
-                                  flexShrink: 0,
-                                }}
-                              >
-                                <Stethoscope size={14} />
-                              </div>
-                              <span
-                                style={{
-                                  fontSize: '13.5px',
-                                  fontWeight: 700,
-                                  color: 'var(--text-heading, #0f172a)',
-                                }}
-                              >
-                                {activeDoctorName}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Included Services Row (Read-Only) */}
-                        {activeServices && activeServices.length > 0 && (
-                          <div
-                            style={{
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: '6px',
-                              borderTop: '1px solid var(--border-color)',
-                              paddingTop: '10px',
-                            }}
-                          >
-                            <span
-                              style={{
-                                fontSize: '11px',
-                                fontWeight: 700,
-                                textTransform: 'uppercase',
-                                color: 'var(--text-muted, #64748b)',
-                                letterSpacing: '0.04em',
-                              }}
-                            >
-                              {t('patientTreatmentPlan.includedServices', 'Included Services')}
-                            </span>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                              {activeServices.map((srv) => (
-                                <span
-                                  key={srv.id}
-                                  style={{
-                                    fontSize: '11.5px',
-                                    fontWeight: 600,
-                                    padding: '4px 10px',
-                                    borderRadius: '6px',
-                                    backgroundColor: 'rgba(13, 148, 136, 0.08)',
-                                    border: '1px solid rgba(13, 148, 136, 0.25)',
-                                    color: 'var(--primary-700, #0f766e)',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '4px',
-                                  }}
-                                >
-                                  <span>{srv.treatmentName || 'Treatment'}</span>
-                                  {srv.otTeethNumber ? (
-                                    <span style={{ opacity: 0.9 }}>{`(OT: ${srv.otTeethNumber})`}</span>
-                                  ) : srv.toothNumbers?.length ? (
-                                    <span style={{ opacity: 0.9 }}>{`(#${srv.toothNumbers.join(', #')})`}</span>
-                                  ) : null}
-                                  {srv.quantity > 1 && (
-                                    <span style={{ opacity: 0.85, fontWeight: 700 }}>{`x${srv.quantity}`}</span>
-                                  )}
-                                </span>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Date & Duration Row */}
-                      <div style={{ display: 'grid', gridTemplateColumns: isMobileScreen ? '1fr' : '1fr 1fr', gap: '14px' }}>
-                        <div>
-                          <label className="form-label" style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--text-heading, #1e293b)', display: 'block', marginBottom: '4px' }}>
-                            {t('patientTreatmentPlan.appointmentDate', 'Date')} <span style={{ color: '#ef4444' }}>*</span>
-                          </label>
-                          <input
-                            type="date"
-                            required
-                            disabled={isMultiDoctorModal && currentSched?.status === 'success'}
-                            min={todayStr}
-                            value={isMultiDoctorModal ? currentSched?.date : apptForm.date}
-                            onChange={(e) => {
-                              const d = e.target.value;
-                              if (isMultiDoctorModal) {
-                                handleUpdateDoctorApptSchedule(activeDocTabIdx, 'date', d);
-                                handleUpdateDoctorApptSchedule(activeDocTabIdx, 'startTime', '');
-                                handleUpdateDoctorApptSchedule(activeDocTabIdx, 'endTime', '');
-                                loadMultiSlots(activeDocTabIdx, currentSched.doctorId, d, currentSched.durationMinutes);
-                              } else {
-                                setApptForm((prev) => ({ ...prev, date: d, startTime: '', endTime: '' }));
-                                if (apptForm.doctorId) {
-                                  loadSingleSlots(apptForm.doctorId, d, apptForm.durationMinutes);
-                                }
-                              }
-                            }}
-                            className="input"
-                            style={{
-                              width: '100%',
-                              height: '40px',
-                              padding: '8px 12px',
-                              borderRadius: '8px',
-                              border: '1px solid var(--border-color)',
-                              fontSize: '13px',
-                            }}
-                          />
-                        </div>
-
-                        <div>
-                          <label className="form-label" style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--text-heading, #1e293b)', display: 'block', marginBottom: '4px' }}>
-                            {t('patientTreatmentPlan.duration', 'Duration')}
-                          </label>
-                          <select
-                            disabled={isMultiDoctorModal && currentSched?.status === 'success'}
-                            value={isMultiDoctorModal ? currentSched?.durationMinutes : apptForm.durationMinutes}
-                            onChange={(e) => {
-                              const dur = Number(e.target.value);
-                              if (isMultiDoctorModal) {
-                                handleUpdateDoctorApptSchedule(activeDocTabIdx, 'durationMinutes', dur);
-                                handleUpdateDoctorApptSchedule(activeDocTabIdx, 'startTime', '');
-                                handleUpdateDoctorApptSchedule(activeDocTabIdx, 'endTime', '');
-                                loadMultiSlots(activeDocTabIdx, currentSched.doctorId, currentSched.date, dur);
-                              } else {
-                                setApptForm((prev) => ({ ...prev, durationMinutes: dur, startTime: '', endTime: '' }));
-                                if (apptForm.doctorId) {
-                                  loadSingleSlots(apptForm.doctorId, apptForm.date, dur);
-                                }
-                              }
-                            }}
-                            className="input"
-                            style={{
-                              width: '100%',
-                              height: '40px',
-                              padding: '8px 12px',
-                              borderRadius: '8px',
-                              border: '1px solid var(--border-color)',
-                              fontSize: '13px',
-                            }}
-                          >
-                            <option value={15}>15 {t('patientTreatmentPlan.minutes', 'minutes')}</option>
-                            <option value={30}>30 {t('patientTreatmentPlan.minutes', 'minutes')}</option>
-                            <option value={45}>45 {t('patientTreatmentPlan.minutes', 'minutes')}</option>
-                            <option value={60}>60 {t('patientTreatmentPlan.minutes', 'minutes')}</option>
-                            <option value={90}>90 {t('patientTreatmentPlan.minutes', 'minutes')}</option>
-                            <option value={120}>120 {t('patientTreatmentPlan.minutes', 'minutes')}</option>
-                          </select>
-                        </div>
-                      </div>
-
-                      {/* Selected Time Slot Feedback Pill */}
-                      {activeStartTime && (
-                        <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            padding: '10px 14px',
-                            borderRadius: '8px',
-                            backgroundColor: 'rgba(13, 148, 136, 0.08)',
-                            border: '1px solid rgba(13, 148, 136, 0.25)',
-                            fontSize: '12.5px',
-                            color: 'var(--primary-700, #0f766e)',
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <CheckCircle2 size={16} style={{ flexShrink: 0 }} />
-                            <span>
-                              <strong>Selected Slot:</strong> {activeStartTime} – {activeEndTime} ({activeDuration} min)
-                            </span>
-                          </div>
-                          {isMobileScreen && (
-                            <button
-                              type="button"
-                              onClick={() => setActiveApptMobileTab('slots')}
-                              style={{
-                                background: 'none',
-                                border: 'none',
-                                color: 'var(--primary-600, #0d9488)',
-                                fontSize: '11.5px',
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                                textDecoration: 'underline',
-                              }}
-                            >
-                              Change
-                            </button>
-                          )}
-                        </div>
-                      )}
-
-                      {/* Appointment Notes (Formatted Numbered List) */}
-                      <div>
-                        <label className="form-label" style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--text-heading, #1e293b)', display: 'block', marginBottom: '6px' }}>
-                          {t('patientTreatmentPlan.appointmentNotes', 'Appointment Notes')}
-                        </label>
-                        <textarea
-                          disabled={isMultiDoctorModal && currentSched?.status === 'success'}
-                          value={isMultiDoctorModal ? (currentSched?.notes || '') : apptForm.notes}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            if (isMultiDoctorModal) {
-                              handleUpdateDoctorApptSchedule(activeDocTabIdx, 'notes', val);
-                            } else {
-                              setApptForm((prev) => ({ ...prev, notes: val }));
-                            }
-                          }}
-                          rows={4}
-                          placeholder="1. Corona (OT: 18)..."
-                          className="input"
-                          style={{
-                            width: '100%',
-                            padding: '10px 14px',
-                            borderRadius: '8px',
-                            border: '1px solid var(--border-color)',
-                            fontSize: '12.5px',
-                            lineHeight: '1.5',
-                            resize: 'vertical',
-                            boxSizing: 'border-box',
-                            fontFamily: 'inherit',
-                          }}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Left Pane Form Footer */}
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'flex-end',
-                        gap: '12px',
-                        padding: '16px 24px',
-                        borderTop: '1px solid var(--border-color)',
-                        backgroundColor: 'var(--bg-muted, #f8fafc)',
-                        flexShrink: 0,
-                      }}
-                    >
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={() => setIsApptModalOpen(false)}
-                        disabled={apptSubmitting}
-                        style={{ fontSize: '13px', minHeight: '40px', padding: '0 18px', borderRadius: '8px' }}
-                      >
-                        {t('patientTreatmentPlan.cancel', 'Cancel')}
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={apptSubmitting || (isMultiDoctorModal && pendingMultiCount === 0)}
-                        className="btn btn-primary"
-                        style={{
-                          fontSize: '13.5px',
-                          fontWeight: 700,
-                          minHeight: '40px',
-                          padding: '0 20px',
-                          borderRadius: '8px',
-                          backgroundColor: 'var(--primary-600, #0d9488)',
-                          color: '#ffffff',
-                          border: 'none',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '8px',
-                          cursor: (apptSubmitting || (isMultiDoctorModal && pendingMultiCount === 0)) ? 'not-allowed' : 'pointer',
-                          opacity: (apptSubmitting || (isMultiDoctorModal && pendingMultiCount === 0)) ? 0.6 : 1,
-                        }}
-                      >
-                        {apptSubmitting ? <Loader2 size={16} className="animate-spin" /> : <Calendar size={16} />}
-                        <span>
-                          {isMultiDoctorModal
-                            ? anyMultiError
-                              ? t('patientTreatmentPlan.retrySchedule', 'Retry')
-                              : `${t('patientTreatmentPlan.scheduleAllDoctorAppointments', 'Schedule All Appointments')} (${pendingMultiCount})`
-                            : t('patientTreatmentPlan.schedule', 'Schedule')}
-                        </span>
-                      </button>
-                    </div>
-                  </form>
-                </div>
-              )}
-
-              {/* ════════════ RIGHT PANE: AVAILABLE SLOTS GRID ════════════ */}
-              {(!isMobileScreen || activeApptMobileTab === 'slots') && (
-                <div
-                  style={{
-                    width: isMobileScreen ? '100%' : '48%',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    minHeight: 0,
-                    backgroundColor: 'var(--bg-muted, #f8fafc)',
-                    overflow: 'hidden',
-                  }}
-                >
-                  {/* Slots Pane Header */}
-                  <div
-                    style={{
-                      padding: '14px 18px',
-                      borderBottom: '1px solid var(--border-color)',
-                      backgroundColor: 'var(--card-bg, #ffffff)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '4px',
-                      flexShrink: 0,
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '8px',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <Clock size={16} style={{ color: 'var(--primary-600, #0d9488)' }} />
-                        <span style={{ fontSize: '13.5px', fontWeight: 800, color: 'var(--text-heading, #0f172a)' }}>
-                          {t('patientTreatmentPlan.availableSlots', 'Available Slots')} ({activeDuration} {t('patientTreatmentPlan.minutesShort', 'min')})
-                        </span>
-                      </div>
-                      {freeSlotsCount > 0 && (
-                        <span
-                          style={{
-                            padding: '2px 8px',
-                            borderRadius: '12px',
-                            fontSize: '11px',
-                            fontWeight: 700,
-                            backgroundColor: 'rgba(16, 185, 129, 0.12)',
-                            color: '#047857',
-                          }}
-                        >
-                          {freeSlotsCount} {t('patientTreatmentPlan.slotsFree', 'free')}
-                        </span>
-                      )}
-                    </div>
-                    <span style={{ fontSize: '11.5px', color: 'var(--text-muted, #64748b)' }}>
-                      Click on an available slot below to choose the appointment time.
-                    </span>
-                  </div>
-
-                  {/* Slots Pane Body */}
-                  <div
-                    style={{
-                      padding: '18px',
-                      overflowY: 'auto',
-                      flex: 1,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '12px',
-                    }}
-                  >
-                    {!apptForm.doctorId && !isMultiDoctorModal ? (
-                      <div
-                        style={{
-                          fontSize: '12.5px',
-                          color: 'var(--text-muted, #64748b)',
-                          padding: '12px 14px',
-                          borderRadius: '8px',
-                          backgroundColor: 'var(--card-bg, #ffffff)',
-                          border: '1px dashed var(--border-color)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '8px',
-                        }}
-                      >
-                        <Info size={16} style={{ color: 'var(--primary-600, #0d9488)', flexShrink: 0 }} />
-                        <span>{t('patientTreatmentPlan.selectDoctorAndDate', 'Select a doctor and date to view available slots.')}</span>
-                      </div>
-                    ) : activeSlotsLoading ? (
-                      <div
-                        style={{
-                          display: 'flex',
-                          flexDirection: 'column',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '10px',
-                          padding: '40px 20px',
-                          color: 'var(--text-muted, #64748b)',
-                          fontSize: '13px',
-                        }}
-                      >
-                        <Loader2 size={24} className="animate-spin" style={{ color: 'var(--primary-600, #0d9488)' }} />
-                        <span>{t('patientTreatmentPlan.checkingSlots', 'Checking availability...')}</span>
-                      </div>
-                    ) : !activeSlots || activeSlots.length === 0 ? (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                        <div
-                          style={{
-                            fontSize: '12.5px',
-                            color: '#b45309',
-                            backgroundColor: 'rgba(245, 158, 11, 0.1)',
-                            border: '1px solid rgba(245, 158, 11, 0.25)',
-                            padding: '10px 14px',
-                            borderRadius: '8px',
-                          }}
-                        >
-                          {t('patientTreatmentPlan.noSlotsAvailable', 'No available slots for this doctor on the selected date.')}
-                        </div>
-                        <div>
-                          <label className="form-label" style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-heading, #1e293b)', display: 'block', marginBottom: '4px' }}>
-                            {t('patientTreatmentPlan.appointmentTime', 'Start Time')} <span style={{ color: '#ef4444' }}>*</span>
-                          </label>
-                          <input
-                            type="time"
-                            required
-                            value={activeStartTime}
-                            onChange={(e) => {
-                              const st = e.target.value;
-                              if (isMultiDoctorModal) {
-                                handleUpdateDoctorApptSchedule(activeDocTabIdx, 'startTime', st);
-                                handleUpdateDoctorApptSchedule(activeDocTabIdx, 'endTime', calculateEndTime(st, activeDuration));
-                              } else {
-                                setApptForm((prev) => ({
-                                  ...prev,
-                                  startTime: st,
-                                  endTime: calculateEndTime(st, prev.durationMinutes),
-                                }));
-                              }
-                            }}
-                            className="input"
-                            style={{
-                              width: '100%',
-                              height: '40px',
-                              padding: '8px 12px',
-                              borderRadius: '8px',
-                              border: '1px solid var(--border-color)',
-                              fontSize: '13px',
-                            }}
-                          />
-                        </div>
-                      </div>
-                    ) : (
-                      <div
-                        style={{
-                          display: 'grid',
-                          gridTemplateColumns: 'repeat(auto-fill, minmax(135px, 1fr))',
-                          gap: '10px',
-                          padding: '2px',
-                        }}
-                      >
-                        {activeSlots.map((slot) => {
-                          const isSelected = activeStartTime === slot.startTime;
-                          const isBooked = !slot.available;
-                          const label = `${slot.startTime}–${slot.endTime}`;
-
-                          if (isBooked) {
-                            return (
-                              <div
-                                key={slot.startTime}
-                                title={t('patientTreatmentPlan.slotsBooked', 'Booked')}
-                                style={{
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  gap: '6px',
-                                  padding: '8px 12px',
-                                  borderRadius: '9999px',
-                                  border: '1px solid var(--border-color)',
-                                  backgroundColor: 'rgba(239, 68, 68, 0.04)',
-                                  color: 'var(--text-muted, #64748b)',
-                                  fontSize: '12px',
-                                  fontWeight: 500,
-                                  opacity: 0.5,
-                                  cursor: 'not-allowed',
-                                  userSelect: 'none',
-                                }}
-                              >
-                                <Lock size={12} style={{ flexShrink: 0 }} />
-                                <span>{label}</span>
-                              </div>
-                            );
-                          }
-
+                  {/* Multi-Doctor Division Tabs (When > 1 Doctor) */}
+                  {isMultiDoctorModal && (
+                    <div>
+                      <label className="font-label text-label-md font-bold text-light-on-surface block mb-2">
+                        {t('patientTreatmentPlan.selectDoctor', 'Doctor Appointments')} ({multiDoctorAppts.length})
+                      </label>
+                      <div className="flex gap-2 overflow-x-auto pb-1 bento-thin-scroll">
+                        {multiDoctorAppts.map((sched, idx) => {
+                          const isTabActive = activeDocTabIdx === idx;
                           return (
-                            <button
-                              key={slot.startTime}
-                              type="button"
-                              onClick={() => {
-                                if (isMultiDoctorModal) {
-                                  handleUpdateDoctorApptSchedule(activeDocTabIdx, 'startTime', slot.startTime);
-                                  handleUpdateDoctorApptSchedule(activeDocTabIdx, 'endTime', slot.endTime);
-                                } else {
-                                  setApptForm((prev) => ({
-                                    ...prev,
-                                    startTime: slot.startTime,
-                                    endTime: slot.endTime,
-                                  }));
-                                }
-                                if (isMobileScreen) {
-                                  setActiveApptMobileTab('form');
-                                }
-                              }}
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                gap: '4px',
-                                padding: '8px 12px',
-                                borderRadius: '9999px',
-                                border: isSelected ? '1.5px solid var(--primary-600, #0d9488)' : '1px solid rgba(13, 148, 136, 0.4)',
-                                backgroundColor: isSelected ? 'var(--primary-600, #0d9488)' : 'var(--card-bg, #ffffff)',
-                                color: isSelected ? '#ffffff' : 'var(--primary-700, #0f766e)',
-                                fontSize: '12px',
-                                fontWeight: isSelected ? 700 : 500,
-                                cursor: 'pointer',
-                                transition: 'all 0.15s ease',
-                                boxShadow: isSelected ? '0 2px 6px rgba(13, 148, 136, 0.25)' : 'none',
-                              }}
+                            <div
+                              key={sched.doctorId || idx}
+                              onClick={() => setActiveDocTabIdx(idx)}
+                              className={`flex items-center gap-2 px-3 py-2 rounded-lg cursor-pointer shrink-0 transition-all duration-state-change ${
+                                isTabActive
+                                  ? 'border-2 border-light-primary bg-light-primary/10'
+                                  : 'border border-hairline-border bg-light-surface-container-low hover:bg-slate-well'
+                              }`}
                             >
-                              {isSelected && <Check size={13} style={{ flexShrink: 0 }} />}
-                              <span>{label}</span>
-                            </button>
+                              <input
+                                type="checkbox"
+                                checked={sched.selected}
+                                onChange={(e) => {
+                                  e.stopPropagation();
+                                  handleUpdateDoctorApptSchedule(idx, 'selected', e.target.checked);
+                                }}
+                                className="ui-checkbox !w-[15px] !h-[15px] cursor-pointer"
+                              />
+                              <div className="flex flex-col text-left">
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    className={`font-body text-body-sm ${
+                                      isTabActive
+                                        ? 'font-bold text-light-primary'
+                                        : 'font-semibold text-light-on-surface'
+                                    }`}
+                                  >
+                                    {sched.doctorName}
+                                  </span>
+                                  {sched.status === 'success' && (
+                                    <AppIcon
+                                      name="check_circle"
+                                      size="xs"
+                                      className="text-stage-emerald-text"
+                                    />
+                                  )}
+                                  {sched.status === 'error' && (
+                                    <AppIcon
+                                      name="error"
+                                      size="xs"
+                                      className="text-stage-rose-text"
+                                    />
+                                  )}
+                                </div>
+                                <span className="font-body text-[11px] text-light-on-surface-variant">
+                                  {sched.services.length}{' '}
+                                  {sched.services.length === 1
+                                    ? t('patientTreatmentPlan.procedure', 'procedure')
+                                    : t('patientTreatmentPlan.procedures', 'procedures')}
+                                  {sched.startTime ? ` · ${sched.startTime}` : ''}
+                                </span>
+                              </div>
+                            </div>
                           );
                         })}
                       </div>
+                    </div>
+                  )}
+
+                  {/* Multi-Doctor Tab Status Banners */}
+                  {isMultiDoctorModal && currentSched?.status === 'success' && (
+                    <AlertBanner
+                      variant="success"
+                      title={t('patientTreatmentPlan.appointmentCreatedForDoctor', {
+                        doctorName: currentSched.doctorName,
+                      })}
+                      message={`${currentSched.date} · ${currentSched.startTime}–${currentSched.endTime} (${currentSched.durationMinutes} ${t('patientTreatmentPlan.minutesShort', 'min')})`}
+                    />
+                  )}
+
+                  {isMultiDoctorModal && currentSched?.status === 'error' && (
+                    <AlertBanner
+                      variant="danger"
+                      message={t('patientTreatmentPlan.appointmentFailedForDoctor', {
+                        doctorName: currentSched.doctorName,
+                        error: currentSched.errorMessage || 'Failed to schedule',
+                      })}
+                    />
+                  )}
+
+                  {/* Top Read-Only Summary Card: Patient, Doctor & Included Services */}
+                  <div className="p-3.5 rounded-lg bg-light-surface-container-low border border-hairline-border flex flex-col gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="flex flex-col gap-1">
+                        <span className="font-label text-[11px] font-bold uppercase tracking-wider text-light-on-surface-variant">
+                          {t('patientTreatmentPlan.patientLabel', 'Patient')}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <div className="w-7 h-7 rounded-sm bg-light-primary/10 text-light-primary flex items-center justify-center shrink-0">
+                            <AppIcon name="person" size="xs" />
+                          </div>
+                          <span className="font-body text-body-sm font-bold text-light-on-surface">
+                            {patientFullName || t('common.unnamed', 'Unnamed Patient')}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col gap-1">
+                        <span className="font-label text-[11px] font-bold uppercase tracking-wider text-light-on-surface-variant">
+                          {t('patientTreatmentPlan.doctorLabel', 'Doctor')}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <div className="w-7 h-7 rounded-sm bg-light-primary/10 text-light-primary flex items-center justify-center shrink-0">
+                            <AppIcon name="stethoscope" size="xs" />
+                          </div>
+                          <span className="font-body text-body-sm font-bold text-light-on-surface">
+                            {activeDoctorName}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Included Services Row (Read-Only) */}
+                    {activeServices && activeServices.length > 0 && (
+                      <div className="flex flex-col gap-1.5 border-t border-hairline-border pt-2.5">
+                        <span className="font-label text-[11px] font-bold uppercase tracking-wider text-light-on-surface-variant">
+                          {t('patientTreatmentPlan.includedServices', 'Included Services')}
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {activeServices.map((srv) => (
+                            <span
+                              key={srv.id}
+                              className="text-[11.5px] font-semibold px-2.5 py-1 rounded-md bg-light-primary/10 border border-light-primary/25 text-light-primary inline-flex items-center gap-1"
+                            >
+                              <span>{srv.treatmentName || 'Treatment'}</span>
+                              {srv.otTeethNumber ? (
+                                <span className="opacity-90">{`(OT: ${srv.otTeethNumber})`}</span>
+                              ) : srv.toothNumbers?.length ? (
+                                <span className="opacity-90">{`(#${srv.toothNumbers.join(', #')})`}</span>
+                              ) : null}
+                              {srv.quantity > 1 && (
+                                <span className="opacity-85 font-bold">{`x${srv.quantity}`}</span>
+                              )}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
                     )}
                   </div>
+
+                  {/* Date & Duration Row */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div>
+                      <label className="font-label text-label-md font-bold text-light-on-surface block mb-1">
+                        {t('patientTreatmentPlan.appointmentDate', 'Date')}{' '}
+                        <span className="text-stage-rose-text">*</span>
+                      </label>
+                      <input
+                        type="date"
+                        required
+                        disabled={isMultiDoctorModal && currentSched?.status === 'success'}
+                        min={todayStr}
+                        value={isMultiDoctorModal ? currentSched?.date : apptForm.date}
+                        onChange={(e) => {
+                          const d = e.target.value;
+                          if (isMultiDoctorModal) {
+                            handleUpdateDoctorApptSchedule(activeDocTabIdx, 'date', d);
+                            handleUpdateDoctorApptSchedule(activeDocTabIdx, 'startTime', '');
+                            handleUpdateDoctorApptSchedule(activeDocTabIdx, 'endTime', '');
+                            loadMultiSlots(activeDocTabIdx, currentSched.doctorId, d, currentSched.durationMinutes);
+                          } else {
+                            setApptForm((prev) => ({ ...prev, date: d, startTime: '', endTime: '' }));
+                            if (apptForm.doctorId) {
+                              loadSingleSlots(apptForm.doctorId, d, apptForm.durationMinutes);
+                            }
+                          }
+                        }}
+                        className="ui-input"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="font-label text-label-md font-bold text-light-on-surface block mb-1">
+                        {t('patientTreatmentPlan.duration', 'Duration')}
+                      </label>
+                      <select
+                        disabled={isMultiDoctorModal && currentSched?.status === 'success'}
+                        value={isMultiDoctorModal ? currentSched?.durationMinutes : apptForm.durationMinutes}
+                        onChange={(e) => {
+                          const dur = Number(e.target.value);
+                          if (isMultiDoctorModal) {
+                            handleUpdateDoctorApptSchedule(activeDocTabIdx, 'durationMinutes', dur);
+                            handleUpdateDoctorApptSchedule(activeDocTabIdx, 'startTime', '');
+                            handleUpdateDoctorApptSchedule(activeDocTabIdx, 'endTime', '');
+                            loadMultiSlots(activeDocTabIdx, currentSched.doctorId, currentSched.date, dur);
+                          } else {
+                            setApptForm((prev) => ({ ...prev, durationMinutes: dur, startTime: '', endTime: '' }));
+                            if (apptForm.doctorId) {
+                              loadSingleSlots(apptForm.doctorId, apptForm.date, dur);
+                            }
+                          }
+                        }}
+                        className="ui-select w-full"
+                      >
+                        <option value={15}>15 {t('patientTreatmentPlan.minutes', 'minutes')}</option>
+                        <option value={30}>30 {t('patientTreatmentPlan.minutes', 'minutes')}</option>
+                        <option value={45}>45 {t('patientTreatmentPlan.minutes', 'minutes')}</option>
+                        <option value={60}>60 {t('patientTreatmentPlan.minutes', 'minutes')}</option>
+                        <option value={90}>90 {t('patientTreatmentPlan.minutes', 'minutes')}</option>
+                        <option value={120}>120 {t('patientTreatmentPlan.minutes', 'minutes')}</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Selected Time Slot Feedback Pill */}
+                  {activeStartTime && (
+                    <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-md bg-light-primary/10 border border-light-primary/25 text-body-sm text-light-primary">
+                      <div className="flex items-center gap-2">
+                        <AppIcon name="check_circle" size="sm" className="shrink-0" />
+                        <span>
+                          <strong>{t('patientTreatmentPlan.selectedSlotLabel', 'Selected Slot')}:</strong>{' '}
+                          {activeStartTime} – {activeEndTime} ({activeDuration}{' '}
+                          {t('patientTreatmentPlan.minutesShort', 'min')})
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setActiveApptMobileTab('slots')}
+                        className="md:hidden font-label text-label-md font-bold text-light-primary underline bg-transparent border-0 cursor-pointer shrink-0"
+                      >
+                        {t('common.change', 'Change')}
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Appointment Notes */}
+                  <div>
+                    <label className="font-label text-label-md font-bold text-light-on-surface block mb-1.5">
+                      {t('patientTreatmentPlan.appointmentNotes', 'Appointment Notes')}
+                    </label>
+                    <textarea
+                      disabled={isMultiDoctorModal && currentSched?.status === 'success'}
+                      value={isMultiDoctorModal ? (currentSched?.notes || '') : apptForm.notes}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (isMultiDoctorModal) {
+                          handleUpdateDoctorApptSchedule(activeDocTabIdx, 'notes', val);
+                        } else {
+                          setApptForm((prev) => ({ ...prev, notes: val }));
+                        }
+                      }}
+                      rows={4}
+                      placeholder="1. Corona (OT: 18)..."
+                      className="ui-textarea resize-y leading-relaxed"
+                    />
+                  </div>
                 </div>
-              )}
+
+                {/* Left Pane Form Footer */}
+                <div className="flex items-center justify-end gap-3 px-4 sm:px-6 py-3.5 border-t border-hairline-border bg-slate-well shrink-0">
+                  <button
+                    type="button"
+                    className="ui-btn-secondary"
+                    onClick={() => setIsApptModalOpen(false)}
+                    disabled={apptSubmitting}
+                  >
+                    {t('patientTreatmentPlan.cancel', 'Cancel')}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={apptSubmitting || (isMultiDoctorModal && pendingMultiCount === 0)}
+                    className="ui-btn-primary"
+                  >
+                    {apptSubmitting ? (
+                      <AppIcon name="progress_activity" size="sm" className="animate-spin" />
+                    ) : (
+                      <AppIcon name="calendar_today" size="sm" />
+                    )}
+                    <span>
+                      {isMultiDoctorModal
+                        ? anyMultiError
+                          ? t('patientTreatmentPlan.retrySchedule', 'Retry')
+                          : `${t('patientTreatmentPlan.scheduleAllDoctorAppointments', 'Schedule All Appointments')} (${pendingMultiCount})`
+                        : t('patientTreatmentPlan.schedule', 'Schedule')}
+                    </span>
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            {/* ════════════ RIGHT PANE: AVAILABLE SLOTS GRID ════════════ */}
+            <div
+              className={`${
+                activeApptMobileTab === 'slots' ? 'flex' : 'hidden'
+              } md:flex w-full md:w-[48%] flex-col min-h-0 bg-light-surface-container-low overflow-hidden flex-1`}
+            >
+              {/* Slots Pane Header */}
+              <div className="px-4 py-3.5 border-b border-hairline-border bg-light-surface flex flex-col gap-1 shrink-0">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <AppIcon name="schedule" size="sm" className="text-light-primary" />
+                    <span className="font-headline text-body-md font-bold text-light-on-surface">
+                      {t('patientTreatmentPlan.availableSlots', 'Available Slots')} ({activeDuration}{' '}
+                      {t('patientTreatmentPlan.minutesShort', 'min')})
+                    </span>
+                  </div>
+                  {freeSlotsCount > 0 && (
+                    <StageBadge variant="emerald" size="sm">
+                      {freeSlotsCount} {t('patientTreatmentPlan.slotsFree', 'free')}
+                    </StageBadge>
+                  )}
+                </div>
+                <span className="font-body text-[11.5px] text-light-on-surface-variant">
+                  {t(
+                    'patientTreatmentPlan.clickSlotInstruction',
+                    'Click on an available slot below to choose the appointment time.'
+                  )}
+                </span>
+              </div>
+
+              {/* Slots Pane Body */}
+              <div className="p-4 overflow-y-auto bento-thin-scroll flex-1 flex flex-col gap-3">
+                {!apptForm.doctorId && !isMultiDoctorModal ? (
+                  <div className="font-body text-body-sm text-light-on-surface-variant p-3.5 rounded-lg bg-light-surface border border-dashed border-hairline-border flex items-center gap-2">
+                    <AppIcon name="info" size="sm" className="text-light-primary shrink-0" />
+                    <span>
+                      {t(
+                        'patientTreatmentPlan.selectDoctorAndDate',
+                        'Select a doctor and date to view available slots.'
+                      )}
+                    </span>
+                  </div>
+                ) : activeSlotsLoading ? (
+                  <div className="flex flex-col items-center justify-center gap-2.5 py-10 px-5 text-light-on-surface-variant text-body-sm">
+                    <AppIcon
+                      name="progress_activity"
+                      size="lg"
+                      className="animate-spin text-light-primary"
+                    />
+                    <span>{t('patientTreatmentPlan.checkingSlots', 'Checking availability...')}</span>
+                  </div>
+                ) : !activeSlots || activeSlots.length === 0 ? (
+                  <div className="flex flex-col gap-3.5">
+                    <AlertBanner
+                      variant="warning"
+                      message={t(
+                        'patientTreatmentPlan.noSlotsAvailable',
+                        'No available slots for this doctor on the selected date.'
+                      )}
+                    />
+                    <div>
+                      <label className="font-label text-label-md font-bold text-light-on-surface block mb-1">
+                        {t('patientTreatmentPlan.appointmentTime', 'Start Time')}{' '}
+                        <span className="text-stage-rose-text">*</span>
+                      </label>
+                      <input
+                        type="time"
+                        required
+                        value={activeStartTime}
+                        onChange={(e) => {
+                          const st = e.target.value;
+                          if (isMultiDoctorModal) {
+                            handleUpdateDoctorApptSchedule(activeDocTabIdx, 'startTime', st);
+                            handleUpdateDoctorApptSchedule(
+                              activeDocTabIdx,
+                              'endTime',
+                              calculateEndTime(st, activeDuration)
+                            );
+                          } else {
+                            setApptForm((prev) => ({
+                              ...prev,
+                              startTime: st,
+                              endTime: calculateEndTime(st, prev.durationMinutes),
+                            }));
+                          }
+                        }}
+                        className="ui-input"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 p-0.5">
+                    {activeSlots.map((slot) => {
+                      const isSelected = activeStartTime === slot.startTime;
+                      const isBooked = !slot.available;
+                      const label = `${slot.startTime}–${slot.endTime}`;
+
+                      if (isBooked) {
+                        return (
+                          <div
+                            key={slot.startTime}
+                            title={t('patientTreatmentPlan.slotsBooked', 'Booked')}
+                            className="min-h-[40px] flex items-center justify-center gap-1.5 px-3 py-2 rounded-full border border-hairline-border bg-stage-rose-bg/40 text-light-on-surface-variant text-[12px] font-medium opacity-55 cursor-not-allowed select-none"
+                          >
+                            <AppIcon name="lock" size="xs" className="shrink-0" />
+                            <span>{label}</span>
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <button
+                          key={slot.startTime}
+                          type="button"
+                          onClick={() => {
+                            if (isMultiDoctorModal) {
+                              handleUpdateDoctorApptSchedule(
+                                activeDocTabIdx,
+                                'startTime',
+                                slot.startTime
+                              );
+                              handleUpdateDoctorApptSchedule(
+                                activeDocTabIdx,
+                                'endTime',
+                                slot.endTime
+                              );
+                            } else {
+                              setApptForm((prev) => ({
+                                ...prev,
+                                startTime: slot.startTime,
+                                endTime: slot.endTime,
+                              }));
+                            }
+                            if (typeof window !== 'undefined' && window.innerWidth < 768) {
+                              setActiveApptMobileTab('form');
+                            }
+                          }}
+                          className={`min-h-[40px] flex items-center justify-center gap-1 px-3 py-2 rounded-full text-[12px] transition-all duration-state-change cursor-pointer ${
+                            isSelected
+                              ? 'border-2 border-light-primary bg-light-primary text-light-on-primary font-bold shadow-bento'
+                              : 'border border-light-primary/40 bg-light-surface text-light-primary font-medium hover:bg-light-primary/10'
+                          }`}
+                        >
+                          {isSelected && <AppIcon name="check" size="xs" className="shrink-0" />}
+                          <span>{label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
-        </div>
+        </ModalShell>
       );
     })()}
 
@@ -6665,245 +4104,75 @@ export const PatientTreatmentPlanPage: React.FC = () => {
     />
 
     {/* ─── Service Completeness Validation Alert Modal ─── */}
-    {validationAlertData && (
-      <div
-        className="modal-backdrop"
-        onClick={() => setValidationAlertData(null)}
-        style={{
-          position: 'fixed',
-          inset: 0,
-          backgroundColor: 'rgba(15, 23, 42, 0.55)',
-          backdropFilter: 'blur(3px)',
-          zIndex: 10050,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: '16px',
-        }}
-      >
-        <div
-          className="modal-content"
-          onClick={(e) => e.stopPropagation()}
-          style={{
-            backgroundColor: 'var(--bg-card, #ffffff)',
-            borderRadius: '16px',
-            maxWidth: '560px',
-            width: '100%',
-            maxHeight: '88vh',
-            display: 'flex',
-            flexDirection: 'column',
-            overflow: 'hidden',
-            border: '1px solid var(--border-color, #e2e8f0)',
-            boxShadow: '0 24px 48px rgba(15, 23, 42, 0.22)',
-          }}
+    <ModalShell
+      isOpen={Boolean(validationAlertData)}
+      onClose={() => setValidationAlertData(null)}
+      title={validationAlertData?.title || ''}
+      icon={<AppIcon name="warning" size="md" />}
+      iconVariant="amber"
+      size="lg"
+      zIndex={10050}
+      footer={
+        <button
+          type="button"
+          onClick={() => setValidationAlertData(null)}
+          className="ui-btn-primary w-full sm:w-auto"
         >
-          {/* Alert Header */}
-          <div
-            style={{
-              padding: '16px 20px',
-              backgroundColor: 'rgba(245, 158, 11, 0.1)',
-              borderBottom: '1px solid rgba(245, 158, 11, 0.25)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '12px',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <div
-                style={{
-                  width: '38px',
-                  height: '38px',
-                  borderRadius: '10px',
-                  backgroundColor: '#fef3c7',
-                  color: '#d97706',
-                  border: '1px solid #fcd34d',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <AlertTriangle size={20} />
-              </div>
-              <h3
-                style={{
-                  margin: 0,
-                  fontSize: '16px',
-                  fontWeight: 800,
-                  color: 'var(--text-heading, #0f172a)',
-                }}
-              >
-                {validationAlertData.title}
-              </h3>
-            </div>
-            <button
-              type="button"
-              onClick={() => setValidationAlertData(null)}
-              style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: '8px',
-                border: '1px solid var(--border-color, #e2e8f0)',
-                backgroundColor: 'var(--bg-card, #ffffff)',
-                color: 'var(--text-muted, #64748b)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer',
-              }}
-              aria-label={t('common.close', 'Close')}
-            >
-              <X size={16} />
-            </button>
-          </div>
+          {t('patientTreatmentPlan.validationUnderstood', 'Understood')}
+        </button>
+      }
+    >
+      {validationAlertData && (
+        <div className="flex flex-col gap-3.5">
+          <p className="m-0 font-body text-body-md leading-relaxed text-light-on-surface">
+            {validationAlertData.instruction}
+          </p>
 
-          {/* Alert Body */}
-          <div
-            style={{
-              padding: '18px 20px',
-              overflowY: 'auto',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '14px',
-            }}
-          >
-            <p
-              style={{
-                margin: 0,
-                fontSize: '13.5px',
-                lineHeight: 1.55,
-                color: 'var(--text-body, #334155)',
-              }}
-            >
-              {validationAlertData.instruction}
-            </p>
-
-            {validationAlertData.invalidRows.length > 0 && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {validationAlertData.invalidRows.map((row) => (
-                  <div
-                    key={row.itemId}
-                    style={{
-                      padding: '12px 14px',
-                      borderRadius: '10px',
-                      backgroundColor: 'rgba(239, 68, 68, 0.05)',
-                      border: '1px solid rgba(239, 68, 68, 0.25)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '6px',
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '8px',
-                        flexWrap: 'wrap',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <span
-                          style={{
-                            padding: '2px 8px',
-                            borderRadius: '6px',
-                            backgroundColor: '#fee2e2',
-                            color: '#b91c1c',
-                            fontSize: '11.5px',
-                            fontWeight: 800,
-                          }}
-                        >
-                          {t('patientTreatmentPlan.validationRowLabel', 'Row #{{row}}', {
-                            row: row.rowNumber,
-                          })}
-                        </span>
-                        <span
-                          style={{
-                            fontSize: '13px',
-                            fontWeight: 700,
-                            color: 'var(--text-heading, #0f172a)',
-                          }}
-                        >
-                          {row.isEmptyRow
-                            ? t(
-                                'patientTreatmentPlan.validationEmptyRow',
-                                'Empty row (all fields blank — fill or remove)'
-                              )
-                            : row.treatmentName || '—'}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        flexWrap: 'wrap',
-                        gap: '6px',
-                      }}
-                    >
-                      <span
-                        style={{
-                          fontSize: '11.5px',
-                          fontWeight: 700,
-                          color: '#b91c1c',
-                        }}
-                      >
-                        {t('patientTreatmentPlan.validationMissingLabel', 'Missing')}:
+          {validationAlertData.invalidRows.length > 0 && (
+            <div className="flex flex-col gap-2">
+              {validationAlertData.invalidRows.map((row) => (
+                <div
+                  key={row.itemId}
+                  className="p-3 rounded-lg bg-stage-rose-bg/50 border border-stage-rose-border flex flex-col gap-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <StageBadge variant="rose" size="sm">
+                        {t('patientTreatmentPlan.validationRowLabel', 'Row #{{row}}', {
+                          row: row.rowNumber,
+                        })}
+                      </StageBadge>
+                      <span className="font-body text-body-sm font-bold text-light-on-surface">
+                        {row.isEmptyRow
+                          ? t(
+                              'patientTreatmentPlan.validationEmptyRow',
+                              'Empty row (all fields blank — fill or remove)'
+                            )
+                          : row.treatmentName || '—'}
                       </span>
-                      {row.missingFields.map((field) => (
-                        <span
-                          key={field}
-                          style={{
-                            padding: '2px 8px',
-                            borderRadius: '999px',
-                            backgroundColor: '#ffffff',
-                            border: '1px solid #fca5a5',
-                            color: '#991b1b',
-                            fontSize: '11px',
-                            fontWeight: 700,
-                          }}
-                        >
-                          {field}
-                        </span>
-                      ))}
                     </div>
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
 
-          {/* Alert Footer */}
-          <div
-            style={{
-              padding: '14px 20px',
-              borderTop: '1px solid var(--border-color, #e2e8f0)',
-              backgroundColor: 'var(--bg-surface-muted, #f8fafc)',
-              display: 'flex',
-              justifyContent: 'flex-end',
-            }}
-          >
-            <button
-              type="button"
-              onClick={() => setValidationAlertData(null)}
-              className="btn btn-primary"
-              style={{
-                minHeight: '42px',
-                padding: '0 22px',
-                borderRadius: '8px',
-                fontSize: '13px',
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              {t('patientTreatmentPlan.validationUnderstood', 'Understood')}
-            </button>
-          </div>
+                  <div className="flex items-center flex-wrap gap-1.5">
+                    <span className="font-label text-[11.5px] font-bold text-stage-rose-text">
+                      {t('patientTreatmentPlan.validationMissingLabel', 'Missing')}:
+                    </span>
+                    {row.missingFields.map((field) => (
+                      <span
+                        key={field}
+                        className="px-2 py-0.5 rounded-full bg-light-surface border border-stage-rose-border text-stage-rose-text font-label text-[11px] font-bold"
+                      >
+                        {field}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
-      </div>
-    )}
+      )}
+    </ModalShell>
 
     {/* ─── Treatment Plan Audit History Modal ─── */}
     {(patient?.id || patientId) && (

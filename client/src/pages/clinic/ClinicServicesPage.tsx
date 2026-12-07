@@ -5,20 +5,25 @@ import { useAuth } from '../../core/context/AuthContext';
 import { useToast } from '../../core/context/ToastContext';
 import { SearchableSelect, SearchableSelectOption } from '../../components/common/SearchableSelect';
 import { Tooltip } from '../../components/common/Tooltip';
-import { Pagination } from '../../components/common/Pagination';
 import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
+import {
+  ActionWellButton,
+  AppIcon,
+  DataTableShell,
+  IconWell,
+  KpiStatCard,
+  ModalShell,
+  PageHeader,
+  StageBadge,
+  TableFilterBar,
+} from '../../components/ui';
 import {
   Wrench,
   Plus,
-  Search,
   Building2,
   Trash2,
   Edit2,
   Eye,
-  X,
-  AlertTriangle,
-  CheckCircle2,
-  XCircle,
   DollarSign,
   UserCheck,
 } from 'lucide-react';
@@ -69,7 +74,6 @@ export const ClinicServicesPage: React.FC = () => {
 
   const [formErrors, setFormErrors] = useState<{ [key: string]: string }>({});
 
-  // Fetch Clinic Branches
   useEffect(() => {
     const fetchBranches = async () => {
       try {
@@ -89,7 +93,6 @@ export const ClinicServicesPage: React.FC = () => {
     fetchBranches();
   }, [user?.activeBranchId, selectedBranchFilter]);
 
-  // Fetch Services
   const fetchServices = async () => {
     setLoading(true);
     try {
@@ -119,7 +122,6 @@ export const ClinicServicesPage: React.FC = () => {
     fetchServices();
   }, [selectedBranchFilter, statusFilter]);
 
-  // Branch Options
   const branchFilterOptions: SearchableSelectOption[] = useMemo(() => {
     const opts: SearchableSelectOption[] = [
       { value: 'all', label: t('common.allBranches', 'All Branches') },
@@ -134,7 +136,6 @@ export const ClinicServicesPage: React.FC = () => {
     return branches.map((b) => ({ value: b.id, label: b.name }));
   }, [branches]);
 
-  // Status Options
   const statusFilterOptions: SearchableSelectOption[] = useMemo(
     () => [
       { value: 'ALL', label: t('common.allStatuses', 'All Statuses') },
@@ -152,7 +153,6 @@ export const ClinicServicesPage: React.FC = () => {
     [t],
   );
 
-  // Open Create Modal
   const handleOpenCreateModal = () => {
     setEditingItem(null);
     setFormData({
@@ -166,7 +166,6 @@ export const ClinicServicesPage: React.FC = () => {
     setShowModal(true);
   };
 
-  // Open Edit Modal
   const handleOpenEditModal = (item: ClinicServiceItem) => {
     setEditingItem(item);
     setFormData({
@@ -180,7 +179,6 @@ export const ClinicServicesPage: React.FC = () => {
     setShowModal(true);
   };
 
-  // Validate form
   const validateForm = () => {
     const errors: { [key: string]: string } = {};
     if (!formData.name.trim()) {
@@ -188,13 +186,15 @@ export const ClinicServicesPage: React.FC = () => {
     }
     const numPrice = parseFloat(formData.price);
     if (!formData.price.trim() || isNaN(numPrice) || numPrice < 0) {
-      errors.price = t('clinicServices.validation.priceInvalid', 'A valid non-negative price is required.');
+      errors.price = t(
+        'clinicServices.validation.priceInvalid',
+        'A valid non-negative price is required.',
+      );
     }
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
   };
 
-  // Handle Submit Create / Edit
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validateForm()) return;
@@ -237,15 +237,12 @@ export const ClinicServicesPage: React.FC = () => {
     }
   };
 
-  // Handle Delete
   const handleDeleteConfirm = async () => {
     if (!deletingItem) return;
     setSubmitting(true);
     try {
       await clinicServiceService.delete(deletingItem.id);
-      toast.success(
-        t('clinicServices.alerts.deleteSuccess', 'Service removed successfully.'),
-      );
+      toast.success(t('clinicServices.alerts.deleteSuccess', 'Service removed successfully.'));
       setDeletingItem(null);
       fetchServices();
     } finally {
@@ -253,7 +250,6 @@ export const ClinicServicesPage: React.FC = () => {
     }
   };
 
-  // Format currency
   const formatPrice = (val: number | string) => {
     const num = Number(val);
     if (isNaN(num)) return '$0.00';
@@ -263,7 +259,6 @@ export const ClinicServicesPage: React.FC = () => {
     }).format(num);
   };
 
-  // Filter & Pagination calculations
   const filteredServices = useMemo(() => {
     return services.filter((item) => {
       if (statusFilter !== 'ALL' && item.status !== statusFilter) return false;
@@ -284,642 +279,348 @@ export const ClinicServicesPage: React.FC = () => {
     return filteredServices.slice(start, start + pageSize);
   }, [filteredServices, currentPage, pageSize]);
 
-  return (
-    <div style={{ paddingBottom: '60px' }}>
-      {/* Page Header */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          marginBottom: '20px',
-          flexWrap: 'wrap',
-          gap: '16px',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <div
-            style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '12px',
-              backgroundColor: 'rgba(56, 189, 248, 0.12)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#0284c7',
-            }}
-          >
-            <Wrench size={22} />
-          </div>
-          <div>
-            <h1
-              style={{
-                fontSize: '22px',
-                fontWeight: 800,
-                color: 'var(--text-heading)',
-                margin: 0,
-                letterSpacing: '-0.02em',
-              }}
-            >
-              {t('clinicServices.title', 'Services')}
-            </h1>
-            <p style={{ fontSize: '13.5px', color: 'var(--text-muted)', margin: '2px 0 0' }}>
-              {t(
-                'clinicServices.subtitle',
-                'Manage clinic service offerings, treatment procedures, and pricing',
-              )}
-            </p>
-          </div>
-        </div>
+  const stats = useMemo(() => {
+    const total = services.length;
+    const active = services.filter((s) => s.status === 'ACTIVE').length;
+    const linkedDoctors = services.filter((s) => (s.doctorCount || 0) > 0).length;
+    return { total, active, linkedDoctors };
+  }, [services]);
+
+  const renderStatusBadge = (status: ServiceStatus) => (
+    <StageBadge variant={status === 'ACTIVE' ? 'emerald' : 'rose'} size="sm" showDot>
+      {status === 'ACTIVE' ? t('common.active', 'Active') : t('common.inactive', 'Inactive')}
+    </StageBadge>
+  );
+
+  const renderRowActions = (item: ClinicServiceItem, isMobile = false) => {
+    const dim = isMobile ? '!min-h-[40px] !min-w-[40px]' : '';
+    return (
+      <div className="inline-flex items-center justify-end gap-1.5">
+        <Tooltip content={t('common.view', 'View Details')}>
+          <ActionWellButton
+            icon={<Eye size={14} />}
+            variant="blue"
+            label={t('common.view', 'View Details')}
+            onClick={() => setViewingItem(item)}
+            className={dim}
+          />
+        </Tooltip>
 
         {!isTenantAdmin && (
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={handleOpenCreateModal}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}
-          >
-            <Plus size={16} />
-            <span>{t('clinicServices.addBtn', 'Add Service')}</span>
-          </button>
+          <Tooltip content={t('common.edit', 'Edit')}>
+            <ActionWellButton
+              icon={<Edit2 size={14} />}
+              variant="slate"
+              label={t('common.edit', 'Edit')}
+              onClick={() => handleOpenEditModal(item)}
+              className={dim}
+            />
+          </Tooltip>
+        )}
+
+        {isTenantAdmin && (
+          <Tooltip content={t('common.delete', 'Delete')}>
+            <ActionWellButton
+              icon={<Trash2 size={14} />}
+              variant="rose"
+              label={t('common.delete', 'Delete')}
+              onClick={() => setDeletingItem(item)}
+              className={dim}
+            />
+          </Tooltip>
         )}
       </div>
+    );
+  };
 
-      {/* Filter Bar (No redundant search button) */}
-      <div
-        className="card"
-        style={{
-          padding: '16px',
-          marginBottom: '20px',
-          borderRadius: '12px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'flex-start',
-          flexWrap: 'wrap',
-          gap: '12px',
-        }}
-      >
-        {/* Branch filter */}
-        {branches.length > 1 && (
-          <div className="filter-select-fluid">
-            <SearchableSelect
-              options={branchFilterOptions}
-              value={selectedBranchFilter}
-              onChange={(val) => {
-                setSelectedBranchFilter(val);
-                setCurrentPage(1);
-              }}
-              icon={<Building2 size={16} style={{ color: '#0284c7' }} />}
-              placeholder={t('common.selectBranch', 'Filter Branch')}
-            />
-          </div>
+  return (
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        title={t('clinicServices.title', 'Services')}
+        subtitle={t(
+          'clinicServices.subtitle',
+          'Manage clinic service offerings, treatment procedures, and pricing',
         )}
-
-        {/* Status filter */}
-        <div className="filter-select-fluid">
-          <SearchableSelect
-            options={statusFilterOptions}
-            value={statusFilter}
-            onChange={(val) => {
-              setStatusFilter(val as any);
-              setCurrentPage(1);
-            }}
-            placeholder={t('common.status', 'Status')}
-          />
-        </div>
-
-        {/* Live Search Input */}
-        <div className="filter-search-fluid" style={{ maxWidth: '400px' }}>
-          <Search
-            size={16}
-            style={{
-              position: 'absolute',
-              left: '12px',
-              top: '50%',
-              transform: 'translateY(-50%)',
-              color: 'var(--text-muted)',
-              pointerEvents: 'none',
-            }}
-          />
-          <input
-            type="text"
-            className="form-input"
-            style={{ paddingLeft: '36px', paddingRight: search ? '32px' : '12px', height: '38px', fontSize: '13px', width: '100%' }}
-            placeholder={t('clinicServices.searchPlaceholder', 'Search service by name or description...')}
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setCurrentPage(1);
-            }}
-          />
-          {search && (
+        leadingIcon={<IconWell icon="medical_services" variant="blue" size="lg" />}
+        onRefresh={fetchServices}
+        refreshing={loading}
+        elevated
+        actions={
+          !isTenantAdmin ? (
             <button
               type="button"
-              onClick={() => {
-                setSearch('');
-                setCurrentPage(1);
-              }}
-              style={{
-                position: 'absolute',
-                right: '10px',
-                top: '50%',
-                transform: 'translateY(-50%)',
-                background: 'none',
-                border: 'none',
-                cursor: 'pointer',
-                color: 'var(--text-muted)',
-                padding: 0,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
+              className="ui-btn-primary w-full sm:w-auto"
+              onClick={handleOpenCreateModal}
             >
-              <X size={14} />
+              <Plus size={16} />
+              <span>{t('clinicServices.addBtn', 'Add Service')}</span>
             </button>
-          )}
-        </div>
+          ) : undefined
+        }
+      />
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <KpiStatCard
+          label={t('clinicServices.title', 'Services')}
+          value={stats.total}
+          icon="medical_services"
+          variant="blue"
+          onClick={() => {
+            setStatusFilter('ALL');
+            setCurrentPage(1);
+          }}
+        />
+        <KpiStatCard
+          label={t('common.active', 'Active')}
+          value={stats.active}
+          icon="check_circle"
+          variant="emerald"
+          onClick={() => {
+            setStatusFilter('ACTIVE');
+            setCurrentPage(1);
+          }}
+        />
+        <KpiStatCard
+          label={t('clinicServices.fields.doctorCount', 'Doctor Count')}
+          value={stats.linkedDoctors}
+          icon="stethoscope"
+          variant="violet"
+        />
       </div>
 
-      {/* Main Table Card */}
-      <div
-        className="card"
-        style={{
-          padding: 0,
-          borderRadius: '12px',
-          border: '1px solid var(--border-color)',
-          overflow: 'hidden',
-          backgroundColor: 'var(--bg-card)',
+      <TableFilterBar
+        searchValue={search}
+        onSearchChange={(val) => {
+          setSearch(val);
+          setCurrentPage(1);
         }}
-      >
-        <div className="table-responsive" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', width: '100%' }}>
-          <table className="table" style={{ width: '100%', minWidth: '720px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px', margin: 0 }}>
-            <thead>
-              <tr
-                style={{
-                  backgroundColor: 'var(--table-th-bg)',
-                  borderBottom: '1px solid var(--border-color)',
-                }}
-              >
-                <th style={{ padding: '14px 18px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', fontSize: '12px' }}>
-                  {t('clinicServices.fields.name', 'Service Name')}
-                </th>
-                <th style={{ padding: '14px 18px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', fontSize: '12px' }}>
-                  {t('clinicServices.fields.description', 'Description')}
-                </th>
-                <th style={{ padding: '14px 18px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', fontSize: '12px' }}>
-                  {t('clinicServices.fields.price', 'Price')}
-                </th>
-                <th style={{ padding: '14px 18px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', fontSize: '12px', textAlign: 'center' }}>
-                  {t('clinicServices.fields.doctorCount', 'Doctor Count')}
-                </th>
-                {branches.length > 1 && (
-                  <th style={{ padding: '14px 18px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', fontSize: '12px' }}>
-                    {t('clinicServices.fields.branch', 'Branch')}
-                  </th>
-                )}
-                <th style={{ padding: '14px 18px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', fontSize: '12px', textAlign: 'center' }}>
-                  {t('common.status', 'Status')}
-                </th>
-                <th style={{ padding: '14px 18px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', fontSize: '12px', textAlign: 'right' }}>
-                  {t('common.actions', 'Actions')}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={branches.length > 1 ? 7 : 6} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-                    {t('common.loading', 'Loading services...')}
-                  </td>
-                </tr>
-              ) : paginatedServices.length === 0 ? (
-                <tr>
-                  <td colSpan={branches.length > 1 ? 7 : 6} style={{ textAlign: 'center', padding: '48px 24px', color: 'var(--text-muted)' }}>
-                    <div
-                      style={{
-                        width: '48px',
-                        height: '48px',
-                        borderRadius: '12px',
-                        backgroundColor: 'rgba(56, 189, 248, 0.1)',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: '#0284c7',
-                        marginBottom: '12px',
-                      }}
-                    >
-                      <Wrench size={24} />
-                    </div>
-                    <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-heading)', marginBottom: '4px' }}>
-                      {t('clinicServices.noRecords', 'No services found')}
-                    </div>
-                    <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
-                      {search
-                        ? t('clinicServices.empty.searchDesc', 'No services matched your search criteria.')
-                        : t('clinicServices.noRecordsDesc', 'Create your first clinic service using the button above.')}
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                paginatedServices.map((item) => (
-                  <tr
-                    key={item.id}
-                    style={{
-                      borderBottom: '1px solid var(--border-color)',
-                      transition: 'background-color 0.15s ease',
-                    }}
-                  >
-                    <td style={{ padding: '14px 18px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        <div
-                          style={{
-                            width: '32px',
-                            height: '32px',
-                            borderRadius: '8px',
-                            backgroundColor: item.status === 'ACTIVE' ? 'rgba(56, 189, 248, 0.1)' : 'var(--badge-neutral-bg, #f1f5f9)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            color: item.status === 'ACTIVE' ? '#0284c7' : 'var(--text-muted)',
-                            flexShrink: 0,
-                          }}
-                        >
-                          <Wrench size={16} />
-                        </div>
-                        <span style={{ fontWeight: 700, fontSize: '13.5px', color: 'var(--text-heading)' }}>
-                          {item.name}
-                        </span>
-                      </div>
-                    </td>
-                    <td style={{ padding: '14px 18px', color: 'var(--text-muted)', maxWidth: '320px' }}>
-                      {item.description || '—'}
-                    </td>
-                    <td style={{ padding: '14px 18px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                      <span style={{ fontFamily: 'monospace', fontSize: '14px' }}>{formatPrice(item.price)}</span>
-                    </td>
-                    <td style={{ padding: '14px 18px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                      <span
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          padding: '4px 10px',
-                          borderRadius: '16px',
-                          fontSize: '12px',
-                          fontWeight: 700,
-                          backgroundColor:
-                            (item.doctorCount || 0) > 0
-                              ? 'rgba(56, 189, 248, 0.12)'
-                              : 'var(--badge-neutral-bg, rgba(148, 163, 184, 0.12))',
-                          color: (item.doctorCount || 0) > 0 ? '#0284c7' : 'var(--text-muted)',
-                          border:
-                            (item.doctorCount || 0) > 0
-                              ? '1px solid rgba(56, 189, 248, 0.25)'
-                              : '1px solid var(--border-color)',
-                        }}
-                      >
-                        <UserCheck size={13} />
-                        <span>
-                          {t('clinicServices.doctorCountBadge', {
-                            count: item.doctorCount ?? 0,
-                            defaultValue: `${item.doctorCount ?? 0} ${(item.doctorCount ?? 0) === 1 ? 'Doctor' : 'Doctors'}`,
-                          })}
-                        </span>
-                      </span>
-                    </td>
-                    {branches.length > 1 && (
-                      <td style={{ padding: '14px 18px', color: 'var(--text-main)' }}>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                          <Building2 size={14} style={{ color: '#0284c7' }} />
-                          {item.branch?.name || t('common.allBranches', 'All Branches')}
-                        </span>
-                      </td>
-                    )}
-                    <td style={{ padding: '14px 18px', textAlign: 'center' }}>
-                      <span
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '5px',
-                          padding: '4px 10px',
-                          borderRadius: '20px',
-                          fontSize: '11.5px',
-                          fontWeight: 700,
-                          backgroundColor:
-                            item.status === 'ACTIVE'
-                              ? 'rgba(16, 185, 129, 0.12)'
-                              : 'rgba(239, 68, 68, 0.12)',
-                          color: item.status === 'ACTIVE' ? '#10b981' : '#ef4444',
-                          border:
-                            item.status === 'ACTIVE'
-                              ? '1px solid rgba(16, 185, 129, 0.25)'
-                              : '1px solid rgba(239, 68, 68, 0.25)',
-                        }}
-                      >
-                        {item.status === 'ACTIVE' ? (
-                          <>
-                            <CheckCircle2 size={12} />
-                            <span>{t('common.active', 'Active')}</span>
-                          </>
-                        ) : (
-                          <>
-                            <XCircle size={12} />
-                            <span>{t('common.inactive', 'Inactive')}</span>
-                          </>
-                        )}
-                      </span>
-                    </td>
-                    <td style={{ padding: '14px 18px', textAlign: 'right' }}>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                        {/* View Option */}
-                        <Tooltip content={t('common.view', 'View Details')}>
-                          <button
-                            type="button"
-                            className="btn-icon"
-                            onClick={() => setViewingItem(item)}
-                            style={{
-                              width: '30px',
-                              height: '30px',
-                              borderRadius: '8px',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              border: '1px solid var(--border-color)',
-                              backgroundColor: 'var(--bg-surface)',
-                              color: 'var(--text-main)',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            <Eye size={14} />
-                          </button>
-                        </Tooltip>
-
-                        {/* Edit Option */}
-                        {!isTenantAdmin && (
-                          <Tooltip content={t('common.edit', 'Edit')}>
-                            <button
-                              type="button"
-                              className="btn-icon"
-                              onClick={() => handleOpenEditModal(item)}
-                              style={{
-                                width: '30px',
-                                height: '30px',
-                                borderRadius: '8px',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                border: '1px solid var(--border-color)',
-                                backgroundColor: 'var(--bg-surface)',
-                                color: 'var(--text-main)',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <Edit2 size={14} />
-                            </button>
-                          </Tooltip>
-                        )}
-
-                        {/* Delete Option (Tenant Admin only) */}
-                        {isTenantAdmin && (
-                          <Tooltip content={t('common.delete', 'Delete')}>
-                            <button
-                              type="button"
-                              className="btn-icon"
-                              onClick={() => setDeletingItem(item)}
-                              style={{
-                                width: '30px',
-                                height: '30px',
-                                borderRadius: '8px',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                border: '1px solid var(--border-color)',
-                                backgroundColor: 'var(--bg-surface)',
-                                color: 'var(--rose-500)',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </Tooltip>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Rule 11: Mandatory Table Pagination */}
-        {filteredServices.length > 0 && (
-          <Pagination
-            currentPage={currentPage}
-            totalPages={totalPages}
-            onPageChange={setCurrentPage}
-            pageSize={pageSize}
-            pageSizeOptions={[10, 25, 50, 100]}
-            onPageSizeChange={(size) => {
-              setPageSize(size);
-              setCurrentPage(1);
-            }}
-            totalItems={filteredServices.length}
-          />
+        searchPlaceholder={t(
+          'clinicServices.searchPlaceholder',
+          'Search service by name or description...',
         )}
-      </div>
-
-      {/* ─── VIEW DETAILS MODAL ─── */}
-      {viewingItem && (
-        <div className="modal-overlay" style={{ zIndex: 1070 }} onClick={() => setViewingItem(null)}>
-          <div
-            className="modal-content"
-            style={{
-              maxWidth: '500px',
-              width: '100%',
-              padding: '24px',
-              backgroundColor: 'var(--bg-card)',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Modal Header */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px', paddingBottom: '14px', borderBottom: '1px solid var(--border-color)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <div
-                  style={{
-                    width: '36px',
-                    height: '36px',
-                    borderRadius: '10px',
-                    backgroundColor: 'rgba(56, 189, 248, 0.12)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: '#0284c7',
+        dropdownFilters={
+          <>
+            {branches.length > 1 && (
+              <div className="w-full sm:w-[220px]">
+                <SearchableSelect
+                  options={branchFilterOptions}
+                  value={selectedBranchFilter}
+                  onChange={(val) => {
+                    setSelectedBranchFilter(val);
+                    setCurrentPage(1);
                   }}
-                >
-                  <Wrench size={20} />
-                </div>
-                <div>
-                  <h3 style={{ fontSize: '17px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
-                    {viewingItem.name}
-                  </h3>
-                  <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '2px 0 0' }}>
-                    {t('clinicServices.viewModal.subtitle', 'Service Procedure Details')}
-                  </p>
-                </div>
+                  icon={<Building2 size={15} />}
+                  placeholder={t('common.selectBranch', 'Filter Branch')}
+                />
               </div>
+            )}
+            <div className="w-full sm:w-[190px]">
+              <SearchableSelect
+                options={statusFilterOptions}
+                value={statusFilter}
+                onChange={(val) => {
+                  setStatusFilter(val as any);
+                  setCurrentPage(1);
+                }}
+                placeholder={t('common.status', 'Status')}
+              />
+            </div>
+          </>
+        }
+      />
+
+      <DataTableShell
+        loading={loading}
+        isEmpty={!loading && paginatedServices.length === 0}
+        emptyState={{
+          icon: 'medical_services',
+          title: t('clinicServices.noRecords', 'No services found'),
+          description: search
+            ? t('clinicServices.empty.searchDesc', 'No services matched your search criteria.')
+            : t('clinicServices.noRecordsDesc', 'Create your first clinic service using the button above.'),
+          action:
+            !isTenantAdmin && !search ? (
               <button
                 type="button"
-                className="btn-icon"
-                onClick={() => setViewingItem(null)}
-                style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--text-muted)' }}
+                className="ui-btn-primary"
+                onClick={handleOpenCreateModal}
               >
-                <X size={18} />
+                <Plus size={16} />
+                <span>{t('clinicServices.addBtn', 'Add Service')}</span>
               </button>
-            </div>
-
-            {/* Modal Body */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div className="rg-3" style={{ gap: '12px' }}>
-                <div>
-                  <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
-                    {t('clinicServices.fields.price', 'Price')}
-                  </span>
-                  <span style={{ fontSize: '18px', fontWeight: 800, color: '#0284c7', fontFamily: 'monospace' }}>
-                    {formatPrice(viewingItem.price)}
-                  </span>
-                </div>
-                <div>
-                  <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
-                    {t('clinicServices.fields.doctorCount', 'Doctor Count')}
-                  </span>
-                  <span
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '5px',
-                      padding: '3px 10px',
-                      borderRadius: '20px',
-                      fontSize: '12px',
-                      fontWeight: 700,
-                      backgroundColor:
-                        (viewingItem.doctorCount || 0) > 0
-                          ? 'rgba(56, 189, 248, 0.12)'
-                          : 'var(--badge-neutral-bg, rgba(148, 163, 184, 0.12))',
-                      color: (viewingItem.doctorCount || 0) > 0 ? '#0284c7' : 'var(--text-muted)',
-                      border:
-                        (viewingItem.doctorCount || 0) > 0
-                          ? '1px solid rgba(56, 189, 248, 0.25)'
-                          : '1px solid var(--border-color)',
-                    }}
-                  >
-                    <UserCheck size={13} />
-                    <span>
-                      {t('clinicServices.doctorCountBadge', {
-                        count: viewingItem.doctorCount ?? 0,
-                        defaultValue: `${viewingItem.doctorCount ?? 0} ${(viewingItem.doctorCount ?? 0) === 1 ? 'Doctor' : 'Doctors'}`,
-                      })}
-                    </span>
-                  </span>
-                </div>
-                <div>
-                  <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
-                    {t('common.status', 'Status')}
-                  </span>
-                  <span
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '5px',
-                      padding: '3px 10px',
-                      borderRadius: '20px',
-                      fontSize: '12px',
-                      fontWeight: 700,
-                      backgroundColor:
-                        viewingItem.status === 'ACTIVE'
-                          ? 'rgba(16, 185, 129, 0.12)'
-                          : 'rgba(239, 68, 68, 0.12)',
-                      color: viewingItem.status === 'ACTIVE' ? '#10b981' : '#ef4444',
-                      border:
-                        viewingItem.status === 'ACTIVE'
-                          ? '1px solid rgba(16, 185, 129, 0.25)'
-                          : '1px solid rgba(239, 68, 68, 0.25)',
-                    }}
-                  >
-                    {viewingItem.status === 'ACTIVE' ? (
-                      <>
-                        <CheckCircle2 size={13} />
-                        <span>{t('common.active', 'Active')}</span>
-                      </>
-                    ) : (
-                      <>
-                        <XCircle size={13} />
-                        <span>{t('common.inactive', 'Inactive')}</span>
-                      </>
-                    )}
-                  </span>
-                </div>
-              </div>
-
-              {viewingItem.branch && (
-                <div>
-                  <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', display: 'block', marginBottom: '2px' }}>
-                    {t('clinicServices.fields.branch', 'Clinic Branch')}
-                  </span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: 'var(--text-main)' }}>
-                    <Building2 size={14} style={{ color: '#0284c7' }} />
-                    <span>{viewingItem.branch.name}</span>
+            ) : undefined,
+        }}
+        pagination={
+          filteredServices.length > 0
+            ? {
+                currentPage,
+                totalPages,
+                totalItems: filteredServices.length,
+                pageSize,
+                pageSizeOptions: [10, 25, 50, 100],
+                onPageChange: setCurrentPage,
+                onPageSizeChange: (size) => {
+                  setPageSize(size);
+                  setCurrentPage(1);
+                },
+              }
+            : undefined
+        }
+        mobileCards={paginatedServices.map((item) => (
+          <div key={item.id} className="p-4 space-y-3 bg-light-surface">
+            <div className="flex items-start justify-between gap-2.5">
+              <div className="flex items-center gap-3 min-w-0">
+                <IconWell
+                  icon={<Wrench size={16} />}
+                  variant={item.status === 'ACTIVE' ? 'blue' : 'slate'}
+                  size="sm"
+                />
+                <div className="min-w-0">
+                  <div className="font-body text-body-md font-semibold text-light-on-surface truncate">
+                    {item.name}
+                  </div>
+                  <div className="font-mono text-body-sm font-bold text-light-primary tabular-nums">
+                    {formatPrice(item.price)}
                   </div>
                 </div>
-              )}
-
-              <div>
-                <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
-                  {t('clinicServices.fields.description', 'Description')}
-                </span>
-                <div
-                  style={{
-                    padding: '12px',
-                    borderRadius: '8px',
-                    backgroundColor: 'var(--bg-surface)',
-                    border: '1px solid var(--border-color)',
-                    fontSize: '13px',
-                    color: viewingItem.description ? 'var(--text-main)' : 'var(--text-muted)',
-                    lineHeight: '1.5',
-                  }}
-                >
-                  {viewingItem.description || t('common.noDescription', 'No description provided.')}
-                </div>
               </div>
-
-              <div className="rg-2" style={{ gap: '12px', paddingTop: '4px' }}>
-                <div>
-                  <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', display: 'block', marginBottom: '2px' }}>
-                    {t('common.created', 'Created')}
-                  </span>
-                  <span style={{ fontSize: '12px', color: 'var(--text-main)' }}>
-                    {formatDate(viewingItem.createdAt, { format: 'medium' })}
-                  </span>
-                </div>
-                <div>
-                  <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', display: 'block', marginBottom: '2px' }}>
-                    {t('common.updated', 'Last Updated')}
-                  </span>
-                  <span style={{ fontSize: '12px', color: 'var(--text-main)' }}>
-                    {formatDate(viewingItem.updatedAt, { format: 'medium' })}
-                  </span>
-                </div>
-              </div>
+              {renderStatusBadge(item.status)}
             </div>
 
-            {/* Modal Footer */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '20px', paddingTop: '14px', borderTop: '1px solid var(--border-color)' }}>
+            {item.description && (
+              <p className="font-body text-body-sm text-light-on-surface-variant leading-relaxed">
+                {item.description}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <StageBadge variant={(item.doctorCount || 0) > 0 ? 'blue' : 'slate'} size="sm">
+                <UserCheck size={12} className="shrink-0" />
+                <span>
+                  {t('clinicServices.doctorCountBadge', {
+                    count: item.doctorCount ?? 0,
+                    defaultValue: `${item.doctorCount ?? 0} ${
+                      (item.doctorCount ?? 0) === 1 ? 'Doctor' : 'Doctors'
+                    }`,
+                  })}
+                </span>
+              </StageBadge>
+              {branches.length > 1 && (
+                <StageBadge variant="slate" size="sm">
+                  <Building2 size={12} className="shrink-0" />
+                  <span>{item.branch?.name || t('common.allBranches', 'All Branches')}</span>
+                </StageBadge>
+              )}
+            </div>
+
+            <div className="pt-2.5 border-t border-hairline-border flex items-center justify-end">
+              {renderRowActions(item, true)}
+            </div>
+          </div>
+        ))}
+      >
+        <table className="w-full min-w-[780px] border-collapse text-left">
+          <thead>
+            <tr className="bg-slate-well border-b border-hairline-border">
+              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                {t('clinicServices.fields.name', 'Service Name')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                {t('clinicServices.fields.description', 'Description')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                {t('clinicServices.fields.price', 'Price')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center">
+                {t('clinicServices.fields.doctorCount', 'Doctor Count')}
+              </th>
+              {branches.length > 1 && (
+                <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                  {t('clinicServices.fields.branch', 'Branch')}
+                </th>
+              )}
+              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center">
+                {t('common.status', 'Status')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right">
+                {t('common.actions', 'Actions')}
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-hairline-border">
+            {paginatedServices.map((item) => (
+              <tr
+                key={item.id}
+                className="hover:bg-slate-well/60 transition-colors duration-state-change"
+              >
+                <td className="px-4 py-3">
+                  <div className="flex items-center gap-2.5">
+                    <IconWell
+                      icon={<Wrench size={15} />}
+                      variant={item.status === 'ACTIVE' ? 'blue' : 'slate'}
+                      size="sm"
+                    />
+                    <span className="font-body text-body-md font-semibold text-light-on-surface">
+                      {item.name}
+                    </span>
+                  </div>
+                </td>
+                <td className="px-4 py-3 font-body text-body-sm text-light-on-surface-variant max-w-[320px]">
+                  {item.description || '—'}
+                </td>
+                <td className="px-4 py-3">
+                  <span className="font-mono text-body-md font-bold text-light-on-surface tabular-nums whitespace-nowrap">
+                    {formatPrice(item.price)}
+                  </span>
+                </td>
+                <td className="px-4 py-3 text-center whitespace-nowrap">
+                  <StageBadge
+                    variant={(item.doctorCount || 0) > 0 ? 'blue' : 'slate'}
+                    size="sm"
+                  >
+                    <UserCheck size={12} className="shrink-0" />
+                    <span>
+                      {t('clinicServices.doctorCountBadge', {
+                        count: item.doctorCount ?? 0,
+                        defaultValue: `${item.doctorCount ?? 0} ${
+                          (item.doctorCount ?? 0) === 1 ? 'Doctor' : 'Doctors'
+                        }`,
+                      })}
+                    </span>
+                  </StageBadge>
+                </td>
+                {branches.length > 1 && (
+                  <td className="px-4 py-3">
+                    <span className="inline-flex items-center gap-1.5 font-body text-body-sm text-light-on-surface">
+                      <Building2 size={14} className="text-light-primary shrink-0" />
+                      <span>{item.branch?.name || t('common.allBranches', 'All Branches')}</span>
+                    </span>
+                  </td>
+                )}
+                <td className="px-4 py-3 text-center">{renderStatusBadge(item.status)}</td>
+                <td className="px-4 py-3 text-right">{renderRowActions(item)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </DataTableShell>
+
+      {/* VIEW DETAILS MODAL */}
+      <ModalShell
+        isOpen={Boolean(viewingItem)}
+        onClose={() => setViewingItem(null)}
+        size="md"
+        zIndex={1070}
+        icon={<Wrench size={18} />}
+        iconVariant="blue"
+        title={viewingItem?.name || ''}
+        subtitle={t('clinicServices.viewModal.subtitle', 'Service Procedure Details')}
+        footer={
+          viewingItem ? (
+            <>
               <button
                 type="button"
-                className="btn btn-secondary"
+                className="ui-btn-secondary w-full sm:w-auto"
                 onClick={() => setViewingItem(null)}
               >
                 {t('common.close', 'Close')}
@@ -927,207 +628,263 @@ export const ClinicServicesPage: React.FC = () => {
               {!isTenantAdmin && (
                 <button
                   type="button"
-                  className="btn btn-primary"
+                  className="ui-btn-primary w-full sm:w-auto"
                   onClick={() => {
                     const item = viewingItem;
                     setViewingItem(null);
                     handleOpenEditModal(item);
                   }}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
                 >
                   <Edit2 size={14} />
                   <span>{t('common.edit', 'Edit')}</span>
                 </button>
               )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ─── CREATE / EDIT MODAL ─── */}
-      {showModal && (
-        <div className="modal-overlay" style={{ zIndex: 1070 }} onClick={() => !submitting && setShowModal(false)}>
-          <div
-            className="modal-content"
-            style={{
-              maxWidth: '520px',
-              width: '100%',
-              padding: '24px',
-              backgroundColor: 'var(--bg-card)',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Modal Header */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
+            </>
+          ) : undefined
+        }
+      >
+        {viewingItem && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-lg bg-light-surface-container-low border border-hairline-border">
               <div>
-                <h3 style={{ fontSize: '17px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
-                  {editingItem
-                    ? t('clinicServices.modal.editTitle', 'Edit Service')
-                    : t('clinicServices.modal.createTitle', 'Add New Service')}
-                </h3>
-                <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '2px 0 0' }}>
-                  {editingItem
-                    ? t('clinicServices.modal.editSubtitle', 'Update service details, price, and status')
-                    : t('clinicServices.modal.createSubtitle', 'Enter details for the new clinical dental service')}
-                </p>
+                <span className="block font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant mb-1">
+                  {t('clinicServices.fields.price', 'Price')}
+                </span>
+                <span className="font-mono text-headline-md font-bold text-light-primary tabular-nums">
+                  {formatPrice(viewingItem.price)}
+                </span>
               </div>
-              <button
-                type="button"
-                className="btn-icon"
-                onClick={() => setShowModal(false)}
-                disabled={submitting}
-                style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--text-muted)' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {/* Modal Form */}
-            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              {/* Field 1: Name */}
               <div>
-                <label className="form-label" style={{ fontWeight: 700, marginBottom: '6px', display: 'block' }}>
-                  {t('clinicServices.fields.name', 'Service Name')} *
-                </label>
-                <input
-                  type="text"
-                  className={`form-input ${formErrors.name ? 'is-invalid' : ''}`}
-                  value={formData.name}
-                  onChange={(e) => {
-                    setFormData({ ...formData, name: e.target.value });
-                    if (formErrors.name) setFormErrors({ ...formErrors, name: '' });
-                  }}
-                  placeholder={t('clinicServices.fields.namePlaceholder', 'e.g., Dental Cleaning, Root Canal, Composite Filling')}
-                  autoFocus
-                  required
-                />
-                {formErrors.name && (
-                  <span style={{ fontSize: '11px', color: 'var(--rose-500)', marginTop: '4px', display: 'block' }}>
-                    {formErrors.name}
-                  </span>
-                )}
-              </div>
-
-              {/* Field 2: Description */}
-              <div>
-                <label className="form-label" style={{ fontWeight: 700, marginBottom: '6px', display: 'block' }}>
-                  {t('clinicServices.fields.description', 'Description')}
-                </label>
-                <textarea
-                  rows={2}
-                  className="form-input"
-                  value={formData.description}
-                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  placeholder={t('clinicServices.fields.descPlaceholder', 'Optional summary or details of the procedure...')}
-                  style={{ resize: 'vertical' }}
-                />
-              </div>
-
-              {/* Field 3: Price */}
-              <div>
-                <label className="form-label" style={{ fontWeight: 700, marginBottom: '6px', display: 'block' }}>
-                  {t('clinicServices.fields.price', 'Price')} ($) *
-                </label>
-                <div style={{ position: 'relative' }}>
-                  <DollarSign
-                    size={16}
-                    style={{
-                      position: 'absolute',
-                      left: '12px',
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      color: 'var(--text-muted)',
-                    }}
-                  />
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    className={`form-input ${formErrors.price ? 'is-invalid' : ''}`}
-                    style={{ paddingLeft: '34px' }}
-                    value={formData.price}
-                    onChange={(e) => {
-                      setFormData({ ...formData, price: e.target.value });
-                      if (formErrors.price) setFormErrors({ ...formErrors, price: '' });
-                    }}
-                    placeholder="0.00"
-                    required
-                  />
-                </div>
-                {formErrors.price && (
-                  <span style={{ fontSize: '11px', color: 'var(--rose-500)', marginTop: '4px', display: 'block' }}>
-                    {formErrors.price}
-                  </span>
-                )}
-              </div>
-
-              {/* Optional Branch Field */}
-              {branches.length > 1 && (
-                <div>
-                  <label className="form-label" style={{ fontWeight: 700, marginBottom: '6px', display: 'block' }}>
-                    {t('clinicServices.fields.branch', 'Clinic Branch')}
-                  </label>
-                  <SearchableSelect
-                    options={branchFormOptions}
-                    value={formData.branchId}
-                    onChange={(val) => setFormData({ ...formData, branchId: val })}
-                    placeholder={t('common.selectBranch', 'Select Branch')}
-                    icon={<Building2 size={15} style={{ color: '#0284c7' }} />}
-                  />
-                </div>
-              )}
-
-              {/* Field 4: Status (Displayed ONLY when editing an existing record) */}
-              {editingItem && (
-                <div>
-                  <label className="form-label" style={{ fontWeight: 700, marginBottom: '6px', display: 'block' }}>
-                    {t('common.status', 'Status')}
-                  </label>
-                  <SearchableSelect
-                    options={statusFormOptions}
-                    value={formData.status}
-                    onChange={(val) => setFormData({ ...formData, status: val as ServiceStatus })}
-                    placeholder={t('common.selectStatus', 'Select Status')}
-                  />
-                  <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                    {t('clinicServices.modal.statusNotice', 'Status can only be modified for existing records.')}
-                  </p>
-                </div>
-              )}
-
-              {/* Actions */}
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '10px' }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setShowModal(false)}
-                  disabled={submitting}
+                <span className="block font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant mb-1">
+                  {t('clinicServices.fields.doctorCount', 'Doctor Count')}
+                </span>
+                <StageBadge
+                  variant={(viewingItem.doctorCount || 0) > 0 ? 'blue' : 'slate'}
+                  size="sm"
                 >
-                  {t('common.cancel', 'Cancel')}
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={submitting}
-                >
-                  {submitting && (
-                    <div className="spinner-border spinner-border-sm" role="status" style={{ width: '14px', height: '14px' }} />
-                  )}
+                  <UserCheck size={12} className="shrink-0" />
                   <span>
-                    {editingItem
-                      ? t('common.saveChanges', 'Save Changes')
-                      : t('clinicServices.modal.createBtn', 'Create Service')}
+                    {t('clinicServices.doctorCountBadge', {
+                      count: viewingItem.doctorCount ?? 0,
+                      defaultValue: `${viewingItem.doctorCount ?? 0} ${
+                        (viewingItem.doctorCount ?? 0) === 1 ? 'Doctor' : 'Doctors'
+                      }`,
+                    })}
                   </span>
-                </button>
+                </StageBadge>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
+              <div>
+                <span className="block font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant mb-1">
+                  {t('common.status', 'Status')}
+                </span>
+                {renderStatusBadge(viewingItem.status)}
+              </div>
+            </div>
 
-      {/* ─── DELETE CONFIRMATION MODAL ─── */}
+            {viewingItem.branch && (
+              <div>
+                <span className="block font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant mb-1">
+                  {t('clinicServices.fields.branch', 'Clinic Branch')}
+                </span>
+                <div className="inline-flex items-center gap-1.5 font-body text-body-sm font-semibold text-light-on-surface">
+                  <Building2 size={14} className="text-light-primary shrink-0" />
+                  <span>{viewingItem.branch.name}</span>
+                </div>
+              </div>
+            )}
+
+            <div>
+              <span className="block font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant mb-1">
+                {t('clinicServices.fields.description', 'Description')}
+              </span>
+              <div className="p-3 rounded-lg bg-light-surface-container-low border border-hairline-border font-body text-body-sm text-light-on-surface leading-relaxed">
+                {viewingItem.description || t('common.noDescription', 'No description provided.')}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 pt-2 border-t border-hairline-border">
+              <div>
+                <span className="block font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant mb-0.5">
+                  {t('common.created', 'Created')}
+                </span>
+                <span className="font-mono text-body-sm text-light-on-surface tabular-nums">
+                  {formatDate(viewingItem.createdAt, { format: 'medium' })}
+                </span>
+              </div>
+              <div>
+                <span className="block font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant mb-0.5">
+                  {t('common.updated', 'Last Updated')}
+                </span>
+                <span className="font-mono text-body-sm text-light-on-surface tabular-nums">
+                  {formatDate(viewingItem.updatedAt, { format: 'medium' })}
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+      </ModalShell>
+
+      {/* CREATE / EDIT MODAL */}
+      <ModalShell
+        isOpen={showModal}
+        onClose={() => !submitting && setShowModal(false)}
+        disableClose={submitting}
+        size="md"
+        zIndex={1070}
+        icon={<Wrench size={18} />}
+        iconVariant="blue"
+        title={
+          editingItem
+            ? t('clinicServices.modal.editTitle', 'Edit Service')
+            : t('clinicServices.modal.createTitle', 'Add New Service')
+        }
+        subtitle={
+          editingItem
+            ? t('clinicServices.modal.editSubtitle', 'Update service details, price, and status')
+            : t(
+                'clinicServices.modal.createSubtitle',
+                'Enter details for the new clinical dental service',
+              )
+        }
+        footer={
+          <>
+            <button
+              type="button"
+              className="ui-btn-secondary w-full sm:w-auto"
+              onClick={() => setShowModal(false)}
+              disabled={submitting}
+            >
+              {t('common.cancel', 'Cancel')}
+            </button>
+            <button
+              type="submit"
+              form="clinic-service-form"
+              className="ui-btn-primary w-full sm:w-auto"
+              disabled={submitting}
+            >
+              {submitting && (
+                <AppIcon name="progress_activity" size="sm" className="animate-spin" />
+              )}
+              <span>
+                {editingItem
+                  ? t('common.saveChanges', 'Save Changes')
+                  : t('clinicServices.modal.createBtn', 'Create Service')}
+              </span>
+            </button>
+          </>
+        }
+      >
+        <form id="clinic-service-form" onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-1.5">
+            <label className="block font-label text-label-md font-semibold text-light-on-surface">
+              {t('clinicServices.fields.name', 'Service Name')}{' '}
+              <span className="text-light-error">*</span>
+            </label>
+            <input
+              type="text"
+              className={`ui-input ${formErrors.name ? 'border-light-error' : ''}`}
+              value={formData.name}
+              onChange={(e) => {
+                setFormData({ ...formData, name: e.target.value });
+                if (formErrors.name) setFormErrors({ ...formErrors, name: '' });
+              }}
+              placeholder={t(
+                'clinicServices.fields.namePlaceholder',
+                'e.g., Dental Cleaning, Root Canal, Composite Filling',
+              )}
+              autoFocus
+              required
+            />
+            {formErrors.name && (
+              <p className="font-body text-label-md text-light-error">{formErrors.name}</p>
+            )}
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block font-label text-label-md font-semibold text-light-on-surface">
+              {t('clinicServices.fields.description', 'Description')}
+            </label>
+            <textarea
+              rows={2}
+              className="ui-textarea resize-y"
+              value={formData.description}
+              onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+              placeholder={t(
+                'clinicServices.fields.descPlaceholder',
+                'Optional summary or details of the procedure...',
+              )}
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block font-label text-label-md font-semibold text-light-on-surface">
+              {t('clinicServices.fields.price', 'Price')} ($){' '}
+              <span className="text-light-error">*</span>
+            </label>
+            <div className="relative">
+              <DollarSign
+                size={16}
+                className="text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              />
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                className={`ui-input pl-9 font-mono tabular-nums ${
+                  formErrors.price ? 'border-light-error' : ''
+                }`}
+                value={formData.price}
+                onChange={(e) => {
+                  setFormData({ ...formData, price: e.target.value });
+                  if (formErrors.price) setFormErrors({ ...formErrors, price: '' });
+                }}
+                placeholder="0.00"
+                required
+              />
+            </div>
+            {formErrors.price && (
+              <p className="font-body text-label-md text-light-error">{formErrors.price}</p>
+            )}
+          </div>
+
+          {branches.length > 1 && (
+            <div className="space-y-1.5">
+              <label className="block font-label text-label-md font-semibold text-light-on-surface">
+                {t('clinicServices.fields.branch', 'Clinic Branch')}
+              </label>
+              <SearchableSelect
+                options={branchFormOptions}
+                value={formData.branchId}
+                onChange={(val) => setFormData({ ...formData, branchId: val })}
+                placeholder={t('common.selectBranch', 'Select Branch')}
+                icon={<Building2 size={15} />}
+              />
+            </div>
+          )}
+
+          {editingItem && (
+            <div className="space-y-1.5">
+              <label className="block font-label text-label-md font-semibold text-light-on-surface">
+                {t('common.status', 'Status')}
+              </label>
+              <SearchableSelect
+                options={statusFormOptions}
+                value={formData.status}
+                onChange={(val) => setFormData({ ...formData, status: val as ServiceStatus })}
+                placeholder={t('common.selectStatus', 'Select Status')}
+              />
+              <p className="font-body text-label-md text-light-on-surface-variant">
+                {t(
+                  'clinicServices.modal.statusNotice',
+                  'Status can only be modified for existing records.',
+                )}
+              </p>
+            </div>
+          )}
+        </form>
+      </ModalShell>
+
+      {/* DELETE CONFIRMATION MODAL */}
       <DeleteConfirmationModal
         isOpen={Boolean(deletingItem)}
         onClose={() => !submitting && setDeletingItem(null)}

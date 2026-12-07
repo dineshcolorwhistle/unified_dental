@@ -1,17 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  Calendar,
-  CheckSquare,
-  Square,
-  Sparkles,
-  Wallet,
-  X,
-  CheckCircle2,
-  UserCheck,
-  Package,
-} from 'lucide-react';
 import { PatientAdvancePaymentItem } from '../../services/clinicAdvancePaymentService';
+import { AppIcon, StageBadge, AlertBanner } from '../ui';
 
 export interface AdvancePaymentSelectorProps {
   advances: PatientAdvancePaymentItem[];
@@ -167,126 +157,40 @@ export const AdvancePaymentSelector: React.FC<AdvancePaymentSelectorProps> = ({
       : t('income.advanceSelector.doctorScopeBadge');
 
   return (
-    <div
-      style={{
-        border: '1px solid var(--border-color)',
-        borderRadius: '12px',
-        background: 'var(--bg-secondary)',
-        padding: '12px',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '12px',
-        minWidth: 0,
-        boxSizing: 'border-box',
-      }}
-    >
-      <style>{`
-        .adv-selector-summary-grid {
-          display: grid;
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 8px;
-        }
-        @media (min-width: 640px) {
-          .adv-selector-summary-grid {
-            grid-template-columns: repeat(4, minmax(0, 1fr));
-          }
-        }
-        .adv-row-apply-bar {
-          display: flex;
-          flex-direction: column;
-          gap: 8px;
-        }
-        @media (min-width: 640px) {
-          .adv-row-apply-bar {
-            flex-direction: row;
-            align-items: center;
-            justify-content: space-between;
-          }
-        }
-      `}</style>
-
+    <div className="border border-hairline-border rounded-xl bg-light-surface-container-low p-3 sm:p-4 flex flex-col gap-3 min-w-0">
       {/* Header Row */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '8px',
-        }}
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <span
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                fontSize: '0.88rem',
-                fontWeight: 700,
-                color: 'var(--text-heading)',
-              }}
-            >
-              <Wallet size={15} style={{ color: 'var(--accent-primary)', flexShrink: 0 }} />
-              {titleText}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-col gap-1 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="inline-flex items-center gap-1.5 text-body-md font-bold text-light-on-surface">
+              <AppIcon name="account_balance_wallet" size="sm" className="text-emerald-600 shrink-0" />
+              <span>{titleText}</span>
             </span>
-            <span
-              style={{
-                fontSize: '0.72rem',
-                fontWeight: 700,
-                padding: '2px 8px',
-                borderRadius: '999px',
-                background:
-                  advances.length > 0 ? 'rgba(16, 185, 129, 0.14)' : 'var(--bg-card)',
-                color: advances.length > 0 ? '#10b981' : 'var(--text-muted)',
-                border: `1px solid ${
-                  advances.length > 0 ? 'rgba(16, 185, 129, 0.25)' : 'var(--border-color)'
-                }`,
-              }}
-            >
+            <StageBadge variant={advances.length > 0 ? 'emerald' : 'slate'} size="sm">
               {t('income.advanceSelector.availableCountLabel', { count: advances.length })}
-            </span>
+            </StageBadge>
           </div>
 
           <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '5px',
-              fontSize: '0.73rem',
-              color: isInventory ? '#0ea5e9' : 'var(--accent-primary)',
-              fontWeight: 600,
-            }}
+            className={`inline-flex items-center gap-1.5 text-label-sm font-semibold ${
+              isInventory ? 'text-sky-600 dark:text-sky-400' : 'text-emerald-600 dark:text-emerald-400'
+            }`}
           >
-            {isInventory ? <Package size={12} /> : <UserCheck size={12} />}
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{scopeBadgeText}</span>
+            <AppIcon name={isInventory ? 'inventory_2' : 'person_check'} size="xs" />
+            <span className="truncate">{scopeBadgeText}</span>
           </div>
         </div>
 
         {advances.length > 0 && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={handleAutoAllocate}
               disabled={disabled || billCapacity <= 0}
-              style={{
-                minHeight: '36px',
-                padding: '6px 10px',
-                borderRadius: '8px',
-                border: '1px solid rgba(20, 184, 166, 0.35)',
-                background: 'rgba(20, 184, 166, 0.1)',
-                color: 'var(--accent-primary)',
-                fontSize: '0.76rem',
-                fontWeight: 600,
-                cursor: disabled || billCapacity <= 0 ? 'not-allowed' : 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-                opacity: disabled || billCapacity <= 0 ? 0.55 : 1,
-              }}
+              className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-label-sm font-semibold hover:bg-emerald-500/15 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
-              <Sparkles size={13} />
-              {t('income.advanceSelector.autoAllocateBtn')}
+              <AppIcon name="auto_awesome" size="xs" />
+              <span>{t('income.advanceSelector.autoAllocateBtn')}</span>
             </button>
 
             {totalSelected > 0 && (
@@ -294,23 +198,10 @@ export const AdvancePaymentSelector: React.FC<AdvancePaymentSelectorProps> = ({
                 type="button"
                 onClick={handleClear}
                 disabled={disabled}
-                style={{
-                  minHeight: '36px',
-                  padding: '6px 10px',
-                  borderRadius: '8px',
-                  border: '1px solid var(--border-color)',
-                  background: 'var(--bg-card)',
-                  color: 'var(--text-secondary)',
-                  fontSize: '0.76rem',
-                  fontWeight: 600,
-                  cursor: disabled ? 'not-allowed' : 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                }}
+                className="ui-btn-secondary !min-h-[38px] !px-2.5 !py-1.5 text-label-sm"
               >
-                <X size={13} />
-                {t('income.advanceSelector.clearSelectionBtn')}
+                <AppIcon name="close" size="xs" />
+                <span>{t('income.advanceSelector.clearSelectionBtn')}</span>
               </button>
             )}
           </div>
@@ -319,37 +210,18 @@ export const AdvancePaymentSelector: React.FC<AdvancePaymentSelectorProps> = ({
 
       {/* Advance List / Loading / Empty State */}
       {loading ? (
-        <div
-          style={{
-            padding: '14px',
-            borderRadius: '8px',
-            background: 'var(--bg-card)',
-            border: '1px solid var(--border-color)',
-            color: 'var(--text-muted)',
-            fontSize: '0.82rem',
-            textAlign: 'center',
-          }}
-        >
-          {t('common.loading')}
+        <div className="p-3.5 rounded-lg bg-light-surface border border-hairline-border text-light-on-surface-variant text-body-sm text-center flex items-center justify-center gap-2">
+          <AppIcon name="progress_activity" size="sm" className="animate-spin text-medical-blue" />
+          <span>{t('common.loading')}</span>
         </div>
       ) : advances.length === 0 ? (
-        <div
-          style={{
-            padding: '12px 14px',
-            borderRadius: '8px',
-            background: 'var(--bg-card)',
-            border: '1px dashed var(--border-color)',
-            color: 'var(--text-muted)',
-            fontSize: '0.8rem',
-            lineHeight: 1.45,
-          }}
-        >
+        <div className="px-3.5 py-3 rounded-lg bg-light-surface border border-dashed border-hairline-border text-light-on-surface-variant text-body-sm leading-relaxed">
           {isInventory
             ? t('income.advanceSelector.noGeneralAdvances')
             : t('income.advanceSelector.noDoctorAdvances')}
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <div className="flex flex-col gap-2">
           {advances.map((adv) => {
             const avail = round2(Number(adv.balanceRemaining || 0));
             const deposited = round2(Number(adv.amount || 0));
@@ -372,18 +244,11 @@ export const AdvancePaymentSelector: React.FC<AdvancePaymentSelectorProps> = ({
             return (
               <div
                 key={adv.id}
-                style={{
-                  borderRadius: '10px',
-                  border: `1.5px solid ${
-                    isChecked ? 'var(--accent-primary)' : 'var(--border-color)'
-                  }`,
-                  background: isChecked ? 'rgba(20, 184, 166, 0.05)' : 'var(--bg-card)',
-                  padding: '8px 10px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '8px',
-                  transition: 'border-color 0.15s ease, background 0.15s ease',
-                }}
+                className={`rounded-xl border transition-colors p-2.5 sm:p-3 flex flex-col gap-2 ${
+                  isChecked
+                    ? 'border-emerald-500 bg-emerald-500/[0.04]'
+                    : 'border-hairline-border bg-light-surface'
+                }`}
               >
                 {/* Selectable Header */}
                 <div
@@ -396,87 +261,48 @@ export const AdvancePaymentSelector: React.FC<AdvancePaymentSelectorProps> = ({
                       handleToggleAdvance(adv);
                     }
                   }}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '8px',
-                    flexWrap: 'wrap',
-                    cursor: disabled ? 'not-allowed' : 'pointer',
-                  }}
+                  className={`flex items-center justify-between gap-2 flex-wrap ${
+                    disabled ? 'cursor-not-allowed' : 'cursor-pointer'
+                  }`}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+                  <div className="flex items-center gap-1.5 min-w-0">
                     <span
-                      style={{
-                        minWidth: '40px',
-                        minHeight: '40px',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: isChecked ? 'var(--accent-primary)' : 'var(--text-muted)',
-                        flexShrink: 0,
-                      }}
+                      className={`min-w-[40px] min-h-[40px] inline-flex items-center justify-center shrink-0 ${
+                        isChecked
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-light-on-surface-variant'
+                      }`}
                     >
-                      {isChecked ? <CheckSquare size={20} /> : <Square size={20} />}
+                      <AppIcon
+                        name={isChecked ? 'check_box' : 'check_box_outline_blank'}
+                        size="md"
+                        filled={isChecked}
+                      />
                     </span>
 
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          flexWrap: 'wrap',
-                        }}
-                      >
-                        <span
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '5px',
-                            fontWeight: 700,
-                            fontSize: '0.88rem',
-                            color: 'var(--text-heading)',
-                          }}
-                        >
-                          <Calendar size={14} style={{ color: 'var(--accent-primary)' }} />
-                          {fmtDate(adv.paymentDate)}
+                    <div className="flex flex-col gap-0.5 min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="inline-flex items-center gap-1.5 font-bold text-body-md text-light-on-surface">
+                          <AppIcon name="calendar_today" size="xs" className="text-emerald-600" />
+                          <span>{fmtDate(adv.paymentDate)}</span>
                         </span>
-                        <span
-                          style={{
-                            fontSize: '0.68rem',
-                            fontWeight: 700,
-                            padding: '1px 7px',
-                            borderRadius: '999px',
-                            background: isPartial
-                              ? 'rgba(245, 158, 11, 0.14)'
-                              : 'rgba(16, 185, 129, 0.14)',
-                            color: isPartial ? '#d97706' : '#10b981',
-                          }}
-                        >
+                        <StageBadge variant={isPartial ? 'amber' : 'emerald'} size="sm">
                           {isPartial
                             ? t('income.advanceSelector.partiallyUsedBadge')
                             : t('income.advanceSelector.availableBadge')}
-                        </span>
+                        </StageBadge>
                       </div>
-                      <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+                      <div className="text-label-sm text-light-on-surface-variant">
                         {t('income.advanceSelector.depositedLabel')}: {fmtCurrency(deposited)}
                       </div>
                     </div>
                   </div>
 
-                  <div style={{ textAlign: 'right', paddingLeft: '46px' }}>
-                    <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                  <div className="text-right pl-[46px] sm:pl-0">
+                    <div className="text-[11px] font-semibold text-light-on-surface-variant uppercase tracking-wide">
                       {t('income.advanceSelector.availableLabel')}
                     </div>
-                    <div
-                      style={{
-                        fontSize: '0.96rem',
-                        fontWeight: 800,
-                        color: '#10b981',
-                        fontVariantNumeric: 'tabular-nums',
-                      }}
-                    >
+                    <div className="text-body-lg font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">
                       {fmtCurrency(avail)}
                     </div>
                   </div>
@@ -484,48 +310,16 @@ export const AdvancePaymentSelector: React.FC<AdvancePaymentSelectorProps> = ({
 
                 {/* Selected Amount Adjustment Controls */}
                 {isChecked && (
-                  <div
-                    className="adv-row-apply-bar"
-                    style={{
-                      background: 'var(--bg-secondary)',
-                      borderRadius: '8px',
-                      padding: '8px 10px',
-                      border: '1px solid var(--border-color)',
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        flexWrap: 'wrap',
-                        flex: 1,
-                        minWidth: 0,
-                      }}
-                    >
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 bg-light-surface-container-low rounded-lg p-2.5 border border-hairline-border">
+                    <div className="flex items-center gap-2 flex-wrap flex-1 min-w-0">
                       <label
                         htmlFor={`adv-apply-${adv.id}`}
-                        style={{
-                          fontSize: '0.78rem',
-                          fontWeight: 600,
-                          color: 'var(--text-secondary)',
-                          whiteSpace: 'nowrap',
-                        }}
+                        className="text-label-md font-semibold text-light-on-surface whitespace-nowrap"
                       >
                         {t('income.advanceSelector.applyAmountLabel')}:
                       </label>
-                      <div style={{ position: 'relative', width: '130px', maxWidth: '100%' }}>
-                        <span
-                          style={{
-                            position: 'absolute',
-                            left: '10px',
-                            top: '50%',
-                            transform: 'translateY(-50%)',
-                            color: 'var(--text-muted)',
-                            fontWeight: 700,
-                            fontSize: '0.84rem',
-                          }}
-                        >
+                      <div className="relative w-[135px] max-w-full">
+                        <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-light-on-surface-variant font-bold text-body-sm">
                           $
                         </span>
                         <input
@@ -538,41 +332,21 @@ export const AdvancePaymentSelector: React.FC<AdvancePaymentSelectorProps> = ({
                           value={appliedAmt === 0 ? '' : appliedAmt}
                           onChange={(e) => handleAmountChange(adv, e.target.value)}
                           placeholder="0.00"
-                          style={{
-                            width: '100%',
-                            minHeight: '40px',
-                            padding: '6px 10px 6px 22px',
-                            borderRadius: '8px',
-                            border: '1px solid var(--accent-primary)',
-                            background: 'var(--bg-card)',
-                            color: 'var(--text-heading)',
-                            fontWeight: 700,
-                            fontSize: '0.88rem',
-                            boxSizing: 'border-box',
-                            fontVariantNumeric: 'tabular-nums',
-                          }}
+                          className="ui-input !pl-6 !min-h-[40px] !font-bold !border-emerald-500 tabular-nums"
                         />
                       </div>
                     </div>
 
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '6px',
-                        fontSize: '0.76rem',
-                      }}
-                    >
-                      <span style={{ color: 'var(--text-muted)' }}>
+                    <div className="flex items-center justify-between gap-2 text-label-md">
+                      <span className="text-light-on-surface-variant">
                         {t('income.advanceSelector.afterAdjustmentLabel')}:
                       </span>
                       <span
-                        style={{
-                          fontWeight: 700,
-                          color: remainingAfter > 0 ? '#0ea5e9' : 'var(--text-muted)',
-                          fontVariantNumeric: 'tabular-nums',
-                        }}
+                        className={`font-bold tabular-nums ${
+                          remainingAfter > 0
+                            ? 'text-sky-600 dark:text-sky-400'
+                            : 'text-light-on-surface-variant'
+                        }`}
                       >
                         {fmtCurrency(remainingAfter)}
                       </span>
@@ -587,131 +361,62 @@ export const AdvancePaymentSelector: React.FC<AdvancePaymentSelectorProps> = ({
 
       {/* Live Multi-Metric Summary Bar */}
       {advances.length > 0 && (
-        <div
-          style={{
-            borderTop: '1px solid var(--border-color)',
-            paddingTop: '10px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '8px',
-          }}
-        >
-          <div className="adv-selector-summary-grid">
-            <div
-              style={{
-                background: 'var(--bg-card)',
-                border: '1px solid var(--border-color)',
-                borderRadius: '8px',
-                padding: '7px 9px',
-              }}
-            >
-              <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+        <div className="border-t border-hairline-border pt-2.5 flex flex-col gap-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="bg-light-surface border border-hairline-border rounded-lg px-2.5 py-2">
+              <div className="text-[11px] font-semibold text-light-on-surface-variant truncate">
                 {t('income.advanceSelector.totalAvailableSummary')}
               </div>
-              <div
-                style={{
-                  fontSize: '0.88rem',
-                  fontWeight: 700,
-                  color: 'var(--text-heading)',
-                  marginTop: '2px',
-                  fontVariantNumeric: 'tabular-nums',
-                }}
-              >
+              <div className="text-body-md font-bold text-light-on-surface mt-0.5 tabular-nums">
                 {fmtCurrency(totalAvailable)}
               </div>
             </div>
 
-            <div
-              style={{
-                background: 'var(--bg-card)',
-                border: '1px solid var(--border-color)',
-                borderRadius: '8px',
-                padding: '7px 9px',
-              }}
-            >
-              <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+            <div className="bg-light-surface border border-hairline-border rounded-lg px-2.5 py-2">
+              <div className="text-[11px] font-semibold text-light-on-surface-variant truncate">
                 {t('income.advanceSelector.totalAdvanceUsedSummary')}
               </div>
               <div
-                style={{
-                  fontSize: '0.88rem',
-                  fontWeight: 800,
-                  color: totalSelected > 0 ? '#10b981' : 'var(--text-muted)',
-                  marginTop: '2px',
-                  fontVariantNumeric: 'tabular-nums',
-                }}
+                className={`text-body-md font-extrabold mt-0.5 tabular-nums ${
+                  totalSelected > 0
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-light-on-surface-variant'
+                }`}
               >
                 {fmtCurrency(totalSelected)}
               </div>
             </div>
 
-            <div
-              style={{
-                background: 'var(--bg-card)',
-                border: '1px solid var(--border-color)',
-                borderRadius: '8px',
-                padding: '7px 9px',
-              }}
-            >
-              <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+            <div className="bg-light-surface border border-hairline-border rounded-lg px-2.5 py-2">
+              <div className="text-[11px] font-semibold text-light-on-surface-variant truncate">
                 {t('income.advanceSelector.remainingBillSummary')}
               </div>
               <div
-                style={{
-                  fontSize: '0.88rem',
-                  fontWeight: 800,
-                  color: remainingBillPayable > 0 ? '#f59e0b' : '#10b981',
-                  marginTop: '2px',
-                  fontVariantNumeric: 'tabular-nums',
-                }}
+                className={`text-body-md font-extrabold mt-0.5 tabular-nums ${
+                  remainingBillPayable > 0
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : 'text-emerald-600 dark:text-emerald-400'
+                }`}
               >
                 {fmtCurrency(remainingBillPayable)}
               </div>
             </div>
 
-            <div
-              style={{
-                background: 'var(--bg-card)',
-                border: '1px solid var(--border-color)',
-                borderRadius: '8px',
-                padding: '7px 9px',
-              }}
-            >
-              <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+            <div className="bg-light-surface border border-hairline-border rounded-lg px-2.5 py-2">
+              <div className="text-[11px] font-semibold text-light-on-surface-variant truncate">
                 {t('income.advanceSelector.unusedAdvanceSummary')}
               </div>
-              <div
-                style={{
-                  fontSize: '0.88rem',
-                  fontWeight: 700,
-                  color: '#0ea5e9',
-                  marginTop: '2px',
-                  fontVariantNumeric: 'tabular-nums',
-                }}
-              >
+              <div className="text-body-md font-bold text-sky-600 dark:text-sky-400 mt-0.5 tabular-nums">
                 {fmtCurrency(remainingAdvanceTotal)}
               </div>
             </div>
           </div>
 
           {totalSelected > 0 && remainingBillPayable <= 0 && (
-            <div
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                fontSize: '0.78rem',
-                fontWeight: 600,
-                color: '#10b981',
-                background: 'rgba(16, 185, 129, 0.1)',
-                padding: '6px 10px',
-                borderRadius: '8px',
-                border: '1px solid rgba(16, 185, 129, 0.25)',
-              }}
-            >
-              <CheckCircle2 size={14} />
-              {t('income.advanceSelector.settledByAdvanceBadge')}
-            </div>
+            <AlertBanner
+              variant="success"
+              message={t('income.advanceSelector.settledByAdvanceBadge')}
+            />
           )}
         </div>
       )}

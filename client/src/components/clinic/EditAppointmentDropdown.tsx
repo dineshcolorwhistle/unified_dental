@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { Calendar, ChevronDown, Edit2, Plus, X } from 'lucide-react';
 import { LinkedPlanAppointment } from '../../services/clinicOdontogramService';
+import { AppIcon, StageBadge } from '../ui';
 
 export interface EditAppointmentDropdownProps {
   appointments: LinkedPlanAppointment[];
@@ -15,11 +15,11 @@ export interface EditAppointmentDropdownProps {
   onScheduleRemaining?: () => void;
 }
 
-const STATUS_DOT_COLOR: Record<string, string> = {
-  SCHEDULED: '#0284c7',
-  IN_PROGRESS: '#d97706',
-  COMPLETED: '#4f46e5',
-  CANCELLED: '#dc2626',
+const STATUS_BADGE_VARIANT: Record<string, 'blue' | 'amber' | 'violet' | 'rose' | 'slate'> = {
+  SCHEDULED: 'blue',
+  IN_PROGRESS: 'amber',
+  COMPLETED: 'violet',
+  CANCELLED: 'rose',
 };
 
 export const EditAppointmentDropdown: React.FC<EditAppointmentDropdownProps> = ({
@@ -37,7 +37,7 @@ export const EditAppointmentDropdown: React.FC<EditAppointmentDropdownProps> = (
   const wrapperRef = useRef<HTMLDivElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 640 : false
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false,
   );
   const [isPositioned, setIsPositioned] = useState(false);
   const [coords, setCoords] = useState<{
@@ -151,30 +151,15 @@ export const EditAppointmentDropdown: React.FC<EditAppointmentDropdownProps> = (
   };
 
   return (
-    <div ref={wrapperRef} style={{ position: 'relative', display: 'inline-block' }}>
+    <div ref={wrapperRef} className="relative inline-block">
       <button
         type="button"
         onClick={handlePrimaryClick}
-        className="btn btn-secondary"
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: '6px',
-          padding: '7px 12px',
-          borderRadius: '8px',
-          fontSize: '12px',
-          fontWeight: 700,
-          color: '#4338ca',
-          backgroundColor: 'rgba(99, 102, 241, 0.08)',
-          border: '1px solid rgba(99, 102, 241, 0.45)',
-          boxShadow: '0 1px 2px rgba(0, 0, 0, 0.04)',
-          cursor: 'pointer',
-          minHeight: '40px',
-        }}
+        className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[40px] rounded-lg text-label-md font-bold text-violet-700 dark:text-violet-300 bg-violet-500/10 border border-violet-500/35 hover:bg-violet-500/15 shadow-xs cursor-pointer transition-colors"
         aria-expanded={isOpen}
         aria-label={t('patientTreatmentPlan.editAppointment', 'Edit Appointment')}
       >
-        <Edit2 size={14} />
+        <AppIcon name="edit" size="xs" />
         <span>
           {appointments.length > 1
             ? t('patientTreatmentPlan.editAppointmentsCount', 'Edit Appointment ({{count}})', {
@@ -183,12 +168,10 @@ export const EditAppointmentDropdown: React.FC<EditAppointmentDropdownProps> = (
             : t('patientTreatmentPlan.editAppointment', 'Edit Appointment')}
         </span>
         {(appointments.length > 1 || unscheduledCount > 0) && (
-          <ChevronDown
-            size={14}
-            style={{
-              transition: 'transform 0.15s ease',
-              transform: isOpen ? 'rotate(180deg)' : 'none',
-            }}
+          <AppIcon
+            name="expand_more"
+            size="xs"
+            className={`transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`}
           />
         )}
       </button>
@@ -200,12 +183,7 @@ export const EditAppointmentDropdown: React.FC<EditAppointmentDropdownProps> = (
               {isMobileViewport && (
                 <div
                   onClick={onClose}
-                  style={{
-                    position: 'fixed',
-                    inset: 0,
-                    backgroundColor: 'rgba(15, 23, 42, 0.45)',
-                    zIndex: 99999,
-                  }}
+                  className="fixed inset-0 bg-slate-900/45 z-[99999]"
                 />
               )}
               <div
@@ -218,11 +196,6 @@ export const EditAppointmentDropdown: React.FC<EditAppointmentDropdownProps> = (
                         right: '12px',
                         bottom: '16px',
                         zIndex: 100000,
-                        backgroundColor: 'var(--bg-card, #ffffff)',
-                        border: '1px solid var(--border-color, #e2e8f0)',
-                        borderRadius: '14px',
-                        boxShadow: '0 20px 40px rgba(15, 23, 42, 0.25)',
-                        overflow: 'hidden',
                       }
                     : {
                         position: 'fixed',
@@ -232,117 +205,73 @@ export const EditAppointmentDropdown: React.FC<EditAppointmentDropdownProps> = (
                         width: `${coords.width}px`,
                         zIndex: 100000,
                         visibility: isPositioned ? 'visible' : 'hidden',
-                        backgroundColor: 'var(--bg-card, #ffffff)',
-                        border: '1px solid var(--border-color, #e2e8f0)',
-                        borderRadius: '12px',
-                        boxShadow: '0 16px 32px rgba(15, 23, 42, 0.16)',
-                        overflow: 'hidden',
                       }
                 }
+                className="bg-light-surface border border-hairline-border rounded-xl shadow-2xl overflow-hidden"
               >
-                <div
-                  style={{
-                    padding: '10px 14px',
-                    borderBottom: '1px solid var(--border-color)',
-                    backgroundColor: 'var(--bg-surface-muted, #f8fafc)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '8px',
-                  }}
-                >
-                  <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                    {t('patientTreatmentPlan.selectDoctorAppointmentPrompt', "Select a doctor's appointment to edit")}
+                <div className="px-3.5 py-2.5 border-b border-hairline-border bg-light-surface-container-low flex items-center justify-between gap-2">
+                  <span className="text-label-md font-bold text-light-on-surface">
+                    {t(
+                      'patientTreatmentPlan.selectDoctorAppointmentPrompt',
+                      "Select a doctor's appointment to edit",
+                    )}
                   </span>
                   <button
                     type="button"
                     onClick={onClose}
-                    style={{
-                      border: 'none',
-                      background: 'transparent',
-                      color: 'var(--text-muted)',
-                      cursor: 'pointer',
-                      padding: '4px',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                    }}
+                    className="p-1 text-light-on-surface-variant hover:text-light-on-surface bg-transparent border-0 cursor-pointer inline-flex items-center"
                     aria-label={t('common.close', 'Close')}
                   >
-                    <X size={14} />
+                    <AppIcon name="close" size="xs" />
                   </button>
                 </div>
 
                 <div
                   style={{
                     maxHeight: isMobileViewport ? '60vh' : `${coords.maxListHeight}px`,
-                    overflowY: 'auto',
-                    padding: '8px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '6px',
                   }}
+                  className="overflow-y-auto bento-thin-scroll p-2 flex flex-col gap-1.5"
                 >
                   {appointments.map((apt) => {
                     const docColor = apt.doctor?.colorCode || '#0d9488';
-                    const statusColor = STATUS_DOT_COLOR[apt.status] || '#64748b';
+                    const badgeVariant = STATUS_BADGE_VARIANT[apt.status] || 'slate';
                     const statusLabel =
                       apt.status === 'IN_PROGRESS'
                         ? isSpanish
                           ? 'En Progreso'
                           : 'In Progress'
                         : apt.status === 'COMPLETED'
-                        ? isSpanish
-                          ? 'Completada'
-                          : 'Completed'
-                        : isSpanish
-                        ? 'Programada'
-                        : 'Scheduled';
+                          ? isSpanish
+                            ? 'Completada'
+                            : 'Completed'
+                          : isSpanish
+                            ? 'Programada'
+                            : 'Scheduled';
 
                     return (
                       <div
                         key={apt.id}
-                        style={{
-                          padding: '10px 12px',
-                          borderRadius: '10px',
-                          border: '1px solid var(--border-color)',
-                          backgroundColor: 'var(--bg-surface-muted, #f8fafc)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: '10px',
-                        }}
+                        className="p-2.5 rounded-lg border border-hairline-border bg-light-surface-container-low flex items-center justify-between gap-2.5"
                       >
-                        <div style={{ minWidth: 0, flex: 1 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
                             <span
-                              style={{
-                                width: '8px',
-                                height: '8px',
-                                borderRadius: '50%',
-                                backgroundColor: docColor,
-                                flexShrink: 0,
-                              }}
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: docColor }}
                             />
-                            <span
-                              style={{
-                                fontSize: '13px',
-                                fontWeight: 700,
-                                color: 'var(--text-heading)',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                whiteSpace: 'nowrap',
-                              }}
-                            >
+                            <span className="text-body-sm font-bold text-light-on-surface truncate">
                               Dr. {apt.doctor?.name || 'Doctor'}
                             </span>
                           </div>
-                          <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '3px', display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
-                            <span style={{ fontFamily: 'monospace', fontWeight: 700 }}>#{apt.appointmentNumber}</span>
+                          <div className="text-[11px] text-light-on-surface-variant mt-1 flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono font-bold">#{apt.appointmentNumber}</span>
                             <span>·</span>
                             <span>
                               {apt.date?.substring(0, 10)} {apt.startTime}
                             </span>
-                            <span style={{ color: statusColor, fontWeight: 700 }}>· {statusLabel}</span>
+                            <StageBadge variant={badgeVariant} size="sm">
+                              {statusLabel}
+                            </StageBadge>
                           </div>
                         </div>
 
@@ -352,23 +281,9 @@ export const EditAppointmentDropdown: React.FC<EditAppointmentDropdownProps> = (
                             onClose();
                             onSelectAppointment(apt.id);
                           }}
-                          style={{
-                            minHeight: '38px',
-                            padding: '6px 10px',
-                            borderRadius: '8px',
-                            border: '1px solid rgba(99, 102, 241, 0.35)',
-                            backgroundColor: 'var(--bg-card, #ffffff)',
-                            color: '#4338ca',
-                            fontSize: '12px',
-                            fontWeight: 700,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '5px',
-                            cursor: 'pointer',
-                            flexShrink: 0,
-                          }}
+                          className="min-h-[38px] px-2.5 py-1.5 rounded-lg border border-violet-500/35 bg-light-surface text-violet-700 dark:text-violet-300 text-label-sm font-bold inline-flex items-center gap-1 hover:bg-violet-500/10 cursor-pointer shrink-0 transition-colors"
                         >
-                          <Edit2 size={12} />
+                          <AppIcon name="edit" size="xs" />
                           <span>{t('patientTreatmentPlan.editAppointment', 'Edit Appointment')}</span>
                         </button>
                       </div>
@@ -377,7 +292,7 @@ export const EditAppointmentDropdown: React.FC<EditAppointmentDropdownProps> = (
                 </div>
 
                 {unscheduledCount > 0 && onScheduleRemaining && (
-                  <div style={{ padding: '8px 10px', borderTop: '1px solid var(--border-color)', backgroundColor: 'var(--bg-card)' }}>
+                  <div className="p-2.5 border-t border-hairline-border bg-light-surface">
                     <button
                       type="button"
                       disabled={!canScheduleRemaining}
@@ -385,29 +300,20 @@ export const EditAppointmentDropdown: React.FC<EditAppointmentDropdownProps> = (
                         onClose();
                         onScheduleRemaining();
                       }}
-                      style={{
-                        width: '100%',
-                        minHeight: '40px',
-                        borderRadius: '8px',
-                        border: '1px solid var(--primary-500, #0d9488)',
-                        backgroundColor: canScheduleRemaining ? 'rgba(13, 148, 136, 0.08)' : 'var(--bg-surface-muted)',
-                        color: canScheduleRemaining ? 'var(--primary-700, #0f766e)' : 'var(--text-muted)',
-                        fontSize: '12px',
-                        fontWeight: 700,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                        cursor: canScheduleRemaining ? 'pointer' : 'not-allowed',
-                        opacity: canScheduleRemaining ? 1 : 0.6,
-                      }}
+                      className={`w-full min-h-[40px] rounded-lg border text-label-md font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                        canScheduleRemaining
+                          ? 'border-teal-500 bg-teal-500/10 text-teal-700 dark:text-teal-300 hover:bg-teal-500/15 cursor-pointer'
+                          : 'border-hairline-border bg-light-surface-container-low text-light-on-surface-variant opacity-60 cursor-not-allowed'
+                      }`}
                     >
-                      <Calendar size={14} />
-                      <Plus size={12} />
+                      <AppIcon name="calendar_today" size="xs" />
+                      <AppIcon name="add" size="xs" />
                       <span>
-                        {t('patientTreatmentPlan.scheduleRemainingServices', 'Schedule Remaining Services ({{count}})', {
-                          count: unscheduledCount,
-                        })}
+                        {t(
+                          'patientTreatmentPlan.scheduleRemainingServices',
+                          'Schedule Remaining Services ({{count}})',
+                          { count: unscheduledCount },
+                        )}
                       </span>
                     </button>
                   </div>

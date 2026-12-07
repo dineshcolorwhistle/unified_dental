@@ -5,21 +5,25 @@ import { useAuth } from '../../core/context/AuthContext';
 import { useToast } from '../../core/context/ToastContext';
 import { SearchableSelect } from '../../components/common/SearchableSelect';
 import { Tooltip } from '../../components/common/Tooltip';
-import { Pagination } from '../../components/common/Pagination';
 import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
+import {
+  ActionWellButton,
+  AppIcon,
+  DataTableShell,
+  IconWell,
+  KpiStatCard,
+  ModalShell,
+  PageHeader,
+  StageBadge,
+  TableFilterBar,
+} from '../../components/ui';
 import {
   CreditCard,
   Plus,
-  Search,
   Building2,
   Trash2,
   Edit2,
   Eye,
-  X,
-  AlertTriangle,
-  CheckCircle2,
-  XCircle,
-  RotateCcw,
 } from 'lucide-react';
 import {
   paymentMethodService,
@@ -70,7 +74,6 @@ export const ClinicPaymentMethodsPage: React.FC = () => {
 
   const [formErrors, setFormErrors] = useState<{ [key: string]: string }>({});
 
-  // Fetch clinic branches
   useEffect(() => {
     const fetchBranches = async () => {
       try {
@@ -90,7 +93,6 @@ export const ClinicPaymentMethodsPage: React.FC = () => {
     fetchBranches();
   }, [user?.activeBranchId, selectedBranchFilter]);
 
-  // Fetch Clinic Payment Methods
   const fetchMethods = async () => {
     setLoading(true);
     try {
@@ -122,17 +124,6 @@ export const ClinicPaymentMethodsPage: React.FC = () => {
     fetchMethods();
   }, [selectedBranchFilter]);
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    fetchMethods();
-  };
-
-  const handleResetSearch = () => {
-    setSearch('');
-    setTimeout(() => fetchMethods(), 0);
-  };
-
-  // Open Create Modal
   const handleOpenCreateModal = () => {
     setFormData({
       name: '',
@@ -146,7 +137,6 @@ export const ClinicPaymentMethodsPage: React.FC = () => {
     setShowCreateModal(true);
   };
 
-  // Open Edit Modal
   const handleOpenEditModal = (item: PaymentMethodItem) => {
     setEditingMethod(item);
     const itemType = item.type || 'BOTH';
@@ -161,30 +151,33 @@ export const ClinicPaymentMethodsPage: React.FC = () => {
     setFormErrors({});
   };
 
-  // Helper to determine PaymentMethodType from checkboxes
   const resolvePaymentMethodType = (): PaymentMethodType => {
     if (formData.isIncome && formData.isExpense) return 'BOTH';
     if (formData.isIncome) return 'INCOME';
     return 'EXPENSE';
   };
 
-  // Validate form
   const validateForm = () => {
     const errors: { [key: string]: string } = {};
     if (!formData.name.trim()) {
       errors.name = t('clinicPaymentMethods.errors.nameRequired', 'Payment method name is required');
     }
     if (!formData.isIncome && !formData.isExpense) {
-      errors.type = t('clinicPaymentMethods.errors.typeRequired', 'Please select at least one type (Income or Expense)');
+      errors.type = t(
+        'clinicPaymentMethods.errors.typeRequired',
+        'Please select at least one type (Income or Expense)',
+      );
     }
     if (isTenantAdmin && !formData.branchId) {
-      errors.branchId = t('clinicPaymentMethods.errors.branchRequired', 'Clinic branch is required');
+      errors.branchId = t(
+        'clinicPaymentMethods.errors.branchRequired',
+        'Clinic branch is required',
+      );
     }
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
   };
 
-  // Create Submit
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validateForm()) return;
@@ -211,14 +204,16 @@ export const ClinicPaymentMethodsPage: React.FC = () => {
     } catch (err: any) {
       toast.error(
         err?.response?.data?.message ||
-          t('clinicPaymentMethods.alerts.createFailed', 'Failed to create clinic payment method'),
+          t(
+            'clinicPaymentMethods.alerts.createFailed',
+            'Failed to create clinic payment method',
+          ),
       );
     } finally {
       setSubmitting(false);
     }
   };
 
-  // Edit Submit
   const handleEditSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingMethod || !validateForm()) return;
@@ -245,14 +240,16 @@ export const ClinicPaymentMethodsPage: React.FC = () => {
     } catch (err: any) {
       toast.error(
         err?.response?.data?.message ||
-          t('clinicPaymentMethods.alerts.updateFailed', 'Failed to update clinic payment method'),
+          t(
+            'clinicPaymentMethods.alerts.updateFailed',
+            'Failed to update clinic payment method',
+          ),
       );
     } finally {
       setSubmitting(false);
     }
   };
 
-  // Delete Confirm (Tenant Admin ONLY)
   const handleDeleteConfirm = async () => {
     if (!deletingMethod) return;
 
@@ -270,7 +267,6 @@ export const ClinicPaymentMethodsPage: React.FC = () => {
     }
   };
 
-  // Filter & Pagination
   const filteredMethods = useMemo(() => {
     return methods.filter((m) => {
       const matchSearch =
@@ -289,638 +285,342 @@ export const ClinicPaymentMethodsPage: React.FC = () => {
     return filteredMethods.slice(start, start + pageSize);
   }, [filteredMethods, currentPage, pageSize]);
 
-  return (
-    <div style={{ paddingBottom: '60px' }}>
-      {/* Page Header */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          marginBottom: '20px',
-          flexWrap: 'wrap',
-          gap: '16px',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <div
-            style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '12px',
-              backgroundColor: 'rgba(56, 189, 248, 0.12)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#0284c7',
-            }}
-          >
-            <CreditCard size={22} />
-          </div>
-          <div>
-            <h1
-              style={{
-                fontSize: '22px',
-                fontWeight: 800,
-                color: 'var(--text-heading)',
-                margin: 0,
-                letterSpacing: '-0.02em',
-              }}
-            >
-              {t('clinicPaymentMethods.title', 'Clinic Payment Methods')}
-            </h1>
-            <p style={{ fontSize: '13.5px', color: 'var(--text-muted)', margin: '2px 0 0' }}>
-              {t(
-                'clinicPaymentMethods.subtitle',
-                'Configure accepted clinic payment methods (Cash, Cards, Transfers) used across expenses and patient billing.',
-              )}
-            </p>
-          </div>
-        </div>
+  const stats = useMemo(() => {
+    const total = methods.length;
+    const active = methods.filter((m) => m.isActive).length;
+    const incomeCapable = methods.filter(
+      (m) => (m.type || 'BOTH') === 'INCOME' || (m.type || 'BOTH') === 'BOTH',
+    ).length;
+    return { total, active, incomeCapable };
+  }, [methods]);
+
+  const renderTypeBadge = (type?: PaymentMethodType) => {
+    const resolved = type || 'BOTH';
+    if (resolved === 'INCOME') {
+      return (
+        <StageBadge variant="emerald" size="sm">
+          {t('clinicPaymentMethods.types.income', 'Income')}
+        </StageBadge>
+      );
+    }
+    if (resolved === 'EXPENSE') {
+      return (
+        <StageBadge variant="amber" size="sm">
+          {t('clinicPaymentMethods.types.expense', 'Expense')}
+        </StageBadge>
+      );
+    }
+    return (
+      <StageBadge variant="blue" size="sm">
+        {t('clinicPaymentMethods.types.both', 'Both')}
+      </StageBadge>
+    );
+  };
+
+  const renderStatusBadge = (isActive: boolean) => (
+    <StageBadge variant={isActive ? 'emerald' : 'rose'} size="sm" showDot>
+      {isActive ? t('common.active', 'Active') : t('common.inactive', 'Inactive')}
+    </StageBadge>
+  );
+
+  const renderRowActions = (pm: PaymentMethodItem, isMobile = false) => {
+    const dim = isMobile ? '!min-h-[40px] !min-w-[40px]' : '';
+    return (
+      <div className="inline-flex items-center justify-end gap-1.5">
+        <Tooltip content={t('common.view', 'View Details')}>
+          <ActionWellButton
+            icon={<Eye size={14} />}
+            variant="blue"
+            label={t('common.view', 'View Details')}
+            onClick={() => setViewingMethod(pm)}
+            className={dim}
+          />
+        </Tooltip>
 
         {!isTenantAdmin && (
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={handleOpenCreateModal}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}
-          >
-            <Plus size={16} />
-            <span>{t('clinicPaymentMethods.actions.addMethod', 'Add Payment Method')}</span>
-          </button>
+          <Tooltip content={t('common.edit', 'Edit')}>
+            <ActionWellButton
+              icon={<Edit2 size={14} />}
+              variant="slate"
+              label={t('common.edit', 'Edit')}
+              onClick={() => handleOpenEditModal(pm)}
+              className={dim}
+            />
+          </Tooltip>
+        )}
+
+        {isTenantAdmin && (
+          <Tooltip content={t('common.delete', 'Delete')}>
+            <ActionWellButton
+              icon={<Trash2 size={14} />}
+              variant="rose"
+              label={t('common.delete', 'Delete')}
+              onClick={() => setDeletingMethod(pm)}
+              className={dim}
+            />
+          </Tooltip>
         )}
       </div>
+    );
+  };
 
-      {/* Filter and Search Bar */}
-      <div
-        className="card"
-        style={{
-          padding: '16px',
-          marginBottom: '20px',
-          borderRadius: '12px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '12px',
+  return (
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        title={t('clinicPaymentMethods.title', 'Clinic Payment Methods')}
+        subtitle={t(
+          'clinicPaymentMethods.subtitle',
+          'Configure accepted clinic payment methods (Cash, Cards, Transfers) used across expenses and patient billing.',
+        )}
+        leadingIcon={<IconWell icon="credit_card" variant="blue" size="lg" />}
+        onRefresh={fetchMethods}
+        refreshing={loading}
+        elevated
+        actions={
+          !isTenantAdmin ? (
+            <button
+              type="button"
+              className="ui-btn-primary w-full sm:w-auto"
+              onClick={handleOpenCreateModal}
+            >
+              <Plus size={16} />
+              <span>{t('clinicPaymentMethods.actions.addMethod', 'Add Payment Method')}</span>
+            </button>
+          ) : undefined
+        }
+      />
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <KpiStatCard
+          label={t('clinicPaymentMethods.title', 'Clinic Payment Methods')}
+          value={stats.total}
+          icon="credit_card"
+          variant="blue"
+        />
+        <KpiStatCard
+          label={t('common.active', 'Active')}
+          value={stats.active}
+          icon="check_circle"
+          variant="emerald"
+        />
+        <KpiStatCard
+          label={t('clinicPaymentMethods.types.income', 'Income')}
+          value={stats.incomeCapable}
+          icon="payments"
+          variant="violet"
+        />
+      </div>
+
+      <TableFilterBar
+        searchValue={search}
+        onSearchChange={(val) => {
+          setSearch(val);
+          setCurrentPage(1);
         }}
-      >
-        <div className="filter-bar-fluid" style={{ flex: 1 }}>
-          {/* Branch Selector for Tenant Admin */}
-          {isTenantAdmin && branches.length > 0 && (
-            <div className="filter-select-fluid">
+        searchPlaceholder={t(
+          'clinicPaymentMethods.filters.searchPlaceholder',
+          'Search by name or description...',
+        )}
+        dropdownFilters={
+          <>
+            {isTenantAdmin && branches.length > 0 && (
+              <div className="w-full sm:w-[220px]">
+                <SearchableSelect
+                  options={branches.map((b) => ({ value: b.id, label: b.name }))}
+                  value={selectedBranchFilter}
+                  onChange={(val) => {
+                    setSelectedBranchFilter(val);
+                    setCurrentPage(1);
+                  }}
+                  icon={<Building2 size={15} />}
+                  placeholder={t('clinicPaymentMethods.filters.selectBranch', 'Filter by branch')}
+                />
+              </div>
+            )}
+            <div className="w-full sm:w-[220px]">
               <SearchableSelect
-                options={branches.map((b) => ({ value: b.id, label: b.name }))}
-                value={selectedBranchFilter}
+                options={[
+                  { value: 'ALL', label: t('clinicPaymentMethods.filters.allTypes', 'All Types') },
+                  {
+                    value: 'BOTH',
+                    label: t('clinicPaymentMethods.types.both', 'Both (Income & Expense)'),
+                  },
+                  { value: 'INCOME', label: t('clinicPaymentMethods.types.income', 'Income') },
+                  { value: 'EXPENSE', label: t('clinicPaymentMethods.types.expense', 'Expense') },
+                ]}
+                value={selectedTypeFilter}
                 onChange={(val) => {
-                  setSelectedBranchFilter(val);
+                  setSelectedTypeFilter(val as any);
                   setCurrentPage(1);
                 }}
-                icon={<Building2 size={16} style={{ color: '#0284c7' }} />}
-                placeholder={t('clinicPaymentMethods.filters.selectBranch', 'Filter by branch')}
+                placeholder={t('clinicPaymentMethods.filters.filterByType', 'Filter by type')}
               />
             </div>
-          )}
+          </>
+        }
+      />
 
-          {/* Search Input */}
-          <form
-            onSubmit={handleSearchSubmit}
-            className="filter-search-fluid"
-            style={{ display: 'flex', alignItems: 'center', gap: '8px', maxWidth: '400px' }}
-          >
-            <div style={{ position: 'relative', width: '100%' }}>
-              <Search
-                size={16}
-                style={{
-                  position: 'absolute',
-                  left: '12px',
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                  color: 'var(--text-muted)',
-                }}
-              />
-              <input
-                type="text"
-                className="form-input"
-                style={{ paddingLeft: '36px', height: '38px', fontSize: '13px', width: '100%' }}
-                placeholder={t('clinicPaymentMethods.filters.searchPlaceholder', 'Search by name or description...')}
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              {search && (
-                <button
-                  type="button"
-                  onClick={handleResetSearch}
-                  style={{
-                    position: 'absolute',
-                    right: '10px',
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    background: 'none',
-                    border: 'none',
-                    cursor: 'pointer',
-                    color: 'var(--text-muted)',
-                  }}
-                >
-                  <X size={14} />
-                </button>
-              )}
-            </div>
-          </form>
-
-          {/* Type Filter */}
-          <div className="filter-select-fluid">
-            <SearchableSelect
-              options={[
-                { value: 'ALL', label: t('clinicPaymentMethods.filters.allTypes', 'All Types') },
-                { value: 'BOTH', label: t('clinicPaymentMethods.types.both', 'Both (Income & Expense)') },
-                { value: 'INCOME', label: t('clinicPaymentMethods.types.income', 'Income') },
-                { value: 'EXPENSE', label: t('clinicPaymentMethods.types.expense', 'Expense') },
-              ]}
-              value={selectedTypeFilter}
-              onChange={(val) => {
-                setSelectedTypeFilter(val as any);
-                setCurrentPage(1);
-              }}
-              placeholder={t('clinicPaymentMethods.filters.filterByType', 'Filter by type')}
-            />
-          </div>
-        </div>
-
-        <button
-          type="button"
-          className="btn btn-secondary"
-          onClick={fetchMethods}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', height: '38px' }}
-        >
-          <RotateCcw size={14} />
-          <span>{t('common.refresh', 'Refresh')}</span>
-        </button>
-      </div>
-
-      {/* Main Content: Table View */}
-      <div
-        className="card"
-        style={{
-          padding: 0,
-          backgroundColor: 'var(--bg-card)',
-          borderRadius: '12px',
-          border: '1px solid var(--border-color)',
-          overflow: 'hidden',
-        }}
-      >
-        <div className="table-responsive" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', width: '100%' }}>
-          <table className="table" style={{ width: '100%', minWidth: '720px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
-            <thead>
-              <tr
-                style={{
-                  backgroundColor: 'var(--bg-surface)',
-                  borderBottom: '1px solid var(--border-color)',
-                }}
-              >
-                <th style={{ padding: '14px 18px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', fontSize: '12px' }}>
-                  {t('clinicPaymentMethods.table.methodName', 'Method Name')}
-                </th>
-                <th style={{ padding: '14px 18px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', fontSize: '12px' }}>
-                  {t('clinicPaymentMethods.table.type', 'Type')}
-                </th>
-                <th style={{ padding: '14px 18px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', fontSize: '12px' }}>
-                  {t('clinicPaymentMethods.table.description', 'Description')}
-                </th>
-                <th style={{ padding: '14px 18px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', fontSize: '12px' }}>
-                  {t('clinicPaymentMethods.table.branch', 'Clinic Branch')}
-                </th>
-                <th style={{ padding: '14px 18px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', fontSize: '12px', textAlign: 'center' }}>
-                  {t('clinicPaymentMethods.table.status', 'Status')}
-                </th>
-                <th style={{ padding: '14px 18px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', fontSize: '12px', textAlign: 'right' }}>
-                  {t('clinicPaymentMethods.table.actions', 'Actions')}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={6} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-                    {t('common.loading', 'Loading payment methods...')}
-                  </td>
-                </tr>
-              ) : paginatedMethods.length === 0 ? (
-                <tr>
-                  <td colSpan={6} style={{ textAlign: 'center', padding: '48px 24px', color: 'var(--text-muted)' }}>
-                    <div
-                      style={{
-                        width: '48px',
-                        height: '48px',
-                        borderRadius: '12px',
-                        backgroundColor: 'rgba(56, 189, 248, 0.1)',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: '#0284c7',
-                        marginBottom: '12px',
-                      }}
-                    >
-                      <CreditCard size={24} />
-                    </div>
-                    <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-heading)', marginBottom: '4px' }}>
-                      {t('clinicPaymentMethods.empty.title', 'No payment methods found')}
-                    </div>
-                    <div style={{ fontSize: '13px' }}>
-                      {search
-                        ? t('clinicPaymentMethods.empty.searchDesc', 'No payment methods matched your search criteria.')
-                        : t('clinicPaymentMethods.empty.desc', 'Click "Add Payment Method" to configure acceptable payment options for this clinic branch.')}
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                paginatedMethods.map((pm) => (
-                  <tr
-                    key={pm.id}
-                    style={{
-                      borderBottom: '1px solid var(--border-color)',
-                      transition: 'background-color 0.15s ease',
-                    }}
-                  >
-                    <td style={{ padding: '14px 18px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        <div
-                          style={{
-                            width: '32px',
-                            height: '32px',
-                            borderRadius: '8px',
-                            backgroundColor: pm.isActive ? 'rgba(56, 189, 248, 0.1)' : 'var(--badge-neutral-bg, #f1f5f9)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            color: pm.isActive ? '#0284c7' : 'var(--text-muted)',
-                            flexShrink: 0,
-                          }}
-                        >
-                          <CreditCard size={16} />
-                        </div>
-                        <span style={{ fontWeight: 700, fontSize: '13.5px', color: 'var(--text-heading)' }}>
-                          {pm.name}
-                        </span>
-                      </div>
-                    </td>
-                    <td style={{ padding: '14px 18px', whiteSpace: 'nowrap' }}>
-                      <span
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '5px',
-                          padding: '4px 10px',
-                          borderRadius: '20px',
-                          fontSize: '11.5px',
-                          fontWeight: 700,
-                          backgroundColor:
-                            pm.type === 'INCOME'
-                              ? 'rgba(16, 185, 129, 0.12)'
-                              : pm.type === 'EXPENSE'
-                              ? 'rgba(245, 158, 11, 0.12)'
-                              : 'rgba(56, 189, 248, 0.12)',
-                          color:
-                            pm.type === 'INCOME'
-                              ? '#10b981'
-                              : pm.type === 'EXPENSE'
-                              ? '#d97706'
-                              : '#0284c7',
-                          border:
-                            pm.type === 'INCOME'
-                              ? '1px solid rgba(16, 185, 129, 0.25)'
-                              : pm.type === 'EXPENSE'
-                              ? '1px solid rgba(245, 158, 11, 0.25)'
-                              : '1px solid rgba(56, 189, 248, 0.25)',
-                        }}
-                      >
-                        {pm.type === 'INCOME'
-                          ? t('clinicPaymentMethods.types.income', 'Income')
-                          : pm.type === 'EXPENSE'
-                          ? t('clinicPaymentMethods.types.expense', 'Expense')
-                          : t('clinicPaymentMethods.types.both', 'Both')}
-                      </span>
-                    </td>
-                    <td style={{ padding: '14px 18px', color: 'var(--text-muted)', maxWidth: '320px' }}>
-                      {pm.description || '—'}
-                    </td>
-                    <td style={{ padding: '14px 18px', color: 'var(--text-main)' }}>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                        <Building2 size={14} style={{ color: '#0284c7' }} />
-                        {pm.branch?.name || t('clinicPaymentMethods.table.allBranches', 'Clinic Branch')}
-                      </span>
-                    </td>
-                    <td style={{ padding: '14px 18px', textAlign: 'center' }}>
-                      <span
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '5px',
-                          padding: '4px 10px',
-                          borderRadius: '20px',
-                          fontSize: '11.5px',
-                          fontWeight: 700,
-                          backgroundColor: pm.isActive ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.12)',
-                          color: pm.isActive ? '#10b981' : '#ef4444',
-                          border: pm.isActive ? '1px solid rgba(16, 185, 129, 0.25)' : '1px solid rgba(239, 68, 68, 0.25)',
-                        }}
-                      >
-                        {pm.isActive ? (
-                          <>
-                            <CheckCircle2 size={12} />
-                            <span>{t('common.active', 'Active')}</span>
-                          </>
-                        ) : (
-                          <>
-                            <XCircle size={12} />
-                            <span>{t('common.inactive', 'Inactive')}</span>
-                          </>
-                        )}
-                      </span>
-                    </td>
-                    <td style={{ padding: '14px 18px', textAlign: 'right' }}>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                        {/* View Option */}
-                        <Tooltip content={t('common.view', 'View Details')}>
-                          <button
-                            type="button"
-                            className="btn-icon"
-                            onClick={() => setViewingMethod(pm)}
-                            style={{
-                              width: '30px',
-                              height: '30px',
-                              borderRadius: '8px',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              border: '1px solid var(--border-color)',
-                              backgroundColor: 'var(--bg-surface)',
-                              color: 'var(--text-main)',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            <Eye size={14} />
-                          </button>
-                        </Tooltip>
-
-                        {/* Edit Option (Restricted: Tenant Admin cannot edit) */}
-                        {!isTenantAdmin && (
-                          <Tooltip content={t('common.edit', 'Edit')}>
-                            <button
-                              type="button"
-                              className="btn-icon"
-                              onClick={() => handleOpenEditModal(pm)}
-                              style={{
-                                width: '30px',
-                                height: '30px',
-                                borderRadius: '8px',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                border: '1px solid var(--border-color)',
-                                backgroundColor: 'var(--bg-surface)',
-                                color: 'var(--text-main)',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <Edit2 size={14} />
-                            </button>
-                          </Tooltip>
-                        )}
-
-                        {/* Delete: Tenant Admin ONLY */}
-                        {isTenantAdmin && (
-                          <Tooltip content={t('common.delete', 'Delete')}>
-                            <button
-                              type="button"
-                              className="btn-icon"
-                              onClick={() => setDeletingMethod(pm)}
-                              style={{
-                                width: '30px',
-                                height: '30px',
-                                borderRadius: '8px',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                border: '1px solid var(--border-color)',
-                                backgroundColor: 'var(--bg-surface)',
-                                color: 'var(--rose-500)',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </Tooltip>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Pagination Footer */}
-        {filteredMethods.length > 0 && (
-          <Pagination
-            currentPage={currentPage}
-            totalPages={totalPages}
-            onPageChange={setCurrentPage}
-            pageSize={pageSize}
-            pageSizeOptions={[10, 25, 50, 100]}
-            onPageSizeChange={(size) => {
-              setPageSize(size);
-              setCurrentPage(1);
-            }}
-            totalItems={filteredMethods.length}
-          />
-        )}
-      </div>
-
-      {/* ─── VIEW DETAILS MODAL ─── */}
-      {viewingMethod && (
-        <div className="modal-overlay" style={{ zIndex: 1070 }} onClick={() => setViewingMethod(null)}>
-          <div
-            className="modal-content"
-            style={{
-              maxWidth: '480px',
-              width: '100%',
-              padding: '24px',
-              backgroundColor: 'var(--bg-card)',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Modal Header */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px', paddingBottom: '14px', borderBottom: '1px solid var(--border-color)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <div
-                  style={{
-                    width: '36px',
-                    height: '36px',
-                    borderRadius: '10px',
-                    backgroundColor: 'rgba(56, 189, 248, 0.12)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: '#0284c7',
-                  }}
-                >
-                  <CreditCard size={20} />
-                </div>
-                <div>
-                  <h3 style={{ fontSize: '17px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
-                    {viewingMethod.name}
-                  </h3>
-                  <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '2px 0 0' }}>
-                    {t('clinicPaymentMethods.viewModal.subtitle', 'Payment Method Details')}
-                  </p>
-                </div>
-              </div>
+      <DataTableShell
+        loading={loading}
+        isEmpty={!loading && paginatedMethods.length === 0}
+        emptyState={{
+          icon: 'credit_card',
+          title: t('clinicPaymentMethods.empty.title', 'No payment methods found'),
+          description: search
+            ? t(
+                'clinicPaymentMethods.empty.searchDesc',
+                'No payment methods matched your search criteria.',
+              )
+            : t(
+                'clinicPaymentMethods.empty.desc',
+                'Click "Add Payment Method" to configure acceptable payment options for this clinic branch.',
+              ),
+          action:
+            !isTenantAdmin && !search ? (
               <button
                 type="button"
-                className="btn-icon"
-                onClick={() => setViewingMethod(null)}
-                style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--text-muted)' }}
+                className="ui-btn-primary"
+                onClick={handleOpenCreateModal}
               >
-                <X size={18} />
+                <Plus size={16} />
+                <span>{t('clinicPaymentMethods.actions.addMethod', 'Add Payment Method')}</span>
               </button>
+            ) : undefined,
+        }}
+        pagination={
+          filteredMethods.length > 0
+            ? {
+                currentPage,
+                totalPages,
+                totalItems: filteredMethods.length,
+                pageSize,
+                pageSizeOptions: [10, 25, 50, 100],
+                onPageChange: setCurrentPage,
+                onPageSizeChange: (size) => {
+                  setPageSize(size);
+                  setCurrentPage(1);
+                },
+              }
+            : undefined
+        }
+        mobileCards={paginatedMethods.map((pm) => (
+          <div key={pm.id} className="p-4 space-y-3 bg-light-surface">
+            <div className="flex items-start justify-between gap-2.5">
+              <div className="flex items-center gap-3 min-w-0">
+                <IconWell
+                  icon={<CreditCard size={16} />}
+                  variant={pm.isActive ? 'blue' : 'slate'}
+                  size="sm"
+                />
+                <div className="min-w-0">
+                  <div className="font-body text-body-md font-semibold text-light-on-surface truncate">
+                    {pm.name}
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                    {renderTypeBadge(pm.type)}
+                    <StageBadge variant="slate" size="sm">
+                      <Building2 size={11} className="shrink-0" />
+                      <span>
+                        {pm.branch?.name ||
+                          t('clinicPaymentMethods.table.allBranches', 'Clinic Branch')}
+                      </span>
+                    </StageBadge>
+                  </div>
+                </div>
+              </div>
+              {renderStatusBadge(pm.isActive)}
             </div>
 
-            {/* Modal Body */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div className="rg-2" style={{ gap: '12px' }}>
-                <div>
-                  <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
-                    {t('clinicPaymentMethods.fields.type', 'Usage Type')}
-                  </span>
-                  <span
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '5px',
-                      padding: '4px 10px',
-                      borderRadius: '20px',
-                      fontSize: '11.5px',
-                      fontWeight: 700,
-                      backgroundColor:
-                        viewingMethod.type === 'INCOME'
-                          ? 'rgba(16, 185, 129, 0.12)'
-                          : viewingMethod.type === 'EXPENSE'
-                          ? 'rgba(245, 158, 11, 0.12)'
-                          : 'rgba(56, 189, 248, 0.12)',
-                      color:
-                        viewingMethod.type === 'INCOME'
-                          ? '#10b981'
-                          : viewingMethod.type === 'EXPENSE'
-                          ? '#d97706'
-                          : '#0284c7',
-                      border:
-                        viewingMethod.type === 'INCOME'
-                          ? '1px solid rgba(16, 185, 129, 0.25)'
-                          : viewingMethod.type === 'EXPENSE'
-                          ? '1px solid rgba(245, 158, 11, 0.25)'
-                          : '1px solid rgba(56, 189, 248, 0.25)',
-                    }}
-                  >
-                    {viewingMethod.type === 'INCOME'
-                      ? t('clinicPaymentMethods.types.income', 'Income')
-                      : viewingMethod.type === 'EXPENSE'
-                      ? t('clinicPaymentMethods.types.expense', 'Expense')
-                      : t('clinicPaymentMethods.types.both', 'Both')}
-                  </span>
-                </div>
+            {pm.description && (
+              <p className="font-body text-body-sm text-light-on-surface-variant leading-relaxed">
+                {pm.description}
+              </p>
+            )}
 
-                <div>
-                  <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
-                    {t('common.status', 'Status')}
-                  </span>
-                  <span
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '5px',
-                      padding: '4px 10px',
-                      borderRadius: '20px',
-                      fontSize: '11.5px',
-                      fontWeight: 700,
-                      backgroundColor:
-                        viewingMethod.isActive
-                          ? 'rgba(16, 185, 129, 0.12)'
-                          : 'rgba(239, 68, 68, 0.12)',
-                      color: viewingMethod.isActive ? '#10b981' : '#ef4444',
-                      border:
-                        viewingMethod.isActive
-                          ? '1px solid rgba(16, 185, 129, 0.25)'
-                          : '1px solid rgba(239, 68, 68, 0.25)',
-                    }}
-                  >
-                    {viewingMethod.isActive ? (
-                      <>
-                        <CheckCircle2 size={12} />
-                        <span>{t('common.active', 'Active')}</span>
-                      </>
-                    ) : (
-                      <>
-                        <XCircle size={12} />
-                        <span>{t('common.inactive', 'Inactive')}</span>
-                      </>
-                    )}
-                  </span>
-                </div>
-              </div>
-
-              {/* Branch */}
-              <div>
-                <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
-                  {t('clinicPaymentMethods.fields.branch', 'Clinic Branch')}
-                </span>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', color: 'var(--text-main)', fontWeight: 600 }}>
-                  <Building2 size={15} style={{ color: '#0284c7' }} />
-                  <span>{viewingMethod.branch?.name || t('clinicPaymentMethods.table.allBranches', 'All Branches')}</span>
-                </div>
-              </div>
-
-              {/* Description */}
-              <div>
-                <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
-                  {t('clinicPaymentMethods.fields.description', 'Description')}
-                </span>
-                <div
-                  style={{
-                    padding: '12px',
-                    borderRadius: '8px',
-                    backgroundColor: 'var(--bg-surface)',
-                    border: '1px solid var(--border-color)',
-                    fontSize: '13px',
-                    color: viewingMethod.description ? 'var(--text-main)' : 'var(--text-muted)',
-                    fontStyle: viewingMethod.description ? 'normal' : 'italic',
-                  }}
-                >
-                  {viewingMethod.description || t('common.noDescription', 'No description provided.')}
-                </div>
-              </div>
-
-              {/* Audit Timestamps */}
-              <div className="rg-2" style={{ gap: '12px', paddingTop: '8px', borderTop: '1px solid var(--border-color)', fontSize: '11.5px', color: 'var(--text-muted)' }}>
-                <div>
-                  <span style={{ display: 'block', fontWeight: 600 }}>{t('common.created', 'Created')}</span>
-                  <span>{formatDate(viewingMethod.createdAt, { format: 'medium' })}</span>
-                </div>
-                <div>
-                  <span style={{ display: 'block', fontWeight: 600 }}>{t('common.updated', 'Updated')}</span>
-                  <span>{formatDate(viewingMethod.updatedAt, { format: 'medium' })}</span>
-                </div>
-              </div>
+            <div className="pt-2.5 border-t border-hairline-border flex items-center justify-end">
+              {renderRowActions(pm, true)}
             </div>
+          </div>
+        ))}
+      >
+        <table className="w-full min-w-[780px] border-collapse text-left">
+          <thead>
+            <tr className="bg-slate-well border-b border-hairline-border">
+              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                {t('clinicPaymentMethods.table.methodName', 'Method Name')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                {t('clinicPaymentMethods.table.type', 'Type')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                {t('clinicPaymentMethods.table.description', 'Description')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                {t('clinicPaymentMethods.table.branch', 'Clinic Branch')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center">
+                {t('clinicPaymentMethods.table.status', 'Status')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right">
+                {t('clinicPaymentMethods.table.actions', 'Actions')}
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-hairline-border">
+            {paginatedMethods.map((pm) => (
+              <tr
+                key={pm.id}
+                className="hover:bg-slate-well/60 transition-colors duration-state-change"
+              >
+                <td className="px-4 py-3">
+                  <div className="flex items-center gap-2.5">
+                    <IconWell
+                      icon={<CreditCard size={15} />}
+                      variant={pm.isActive ? 'blue' : 'slate'}
+                      size="sm"
+                    />
+                    <span className="font-body text-body-md font-semibold text-light-on-surface">
+                      {pm.name}
+                    </span>
+                  </div>
+                </td>
+                <td className="px-4 py-3 whitespace-nowrap">{renderTypeBadge(pm.type)}</td>
+                <td className="px-4 py-3 font-body text-body-sm text-light-on-surface-variant max-w-[320px]">
+                  {pm.description || '—'}
+                </td>
+                <td className="px-4 py-3">
+                  <span className="inline-flex items-center gap-1.5 font-body text-body-sm text-light-on-surface">
+                    <Building2 size={14} className="text-light-primary shrink-0" />
+                    <span>
+                      {pm.branch?.name ||
+                        t('clinicPaymentMethods.table.allBranches', 'Clinic Branch')}
+                    </span>
+                  </span>
+                </td>
+                <td className="px-4 py-3 text-center">{renderStatusBadge(pm.isActive)}</td>
+                <td className="px-4 py-3 text-right">{renderRowActions(pm)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </DataTableShell>
 
-            {/* Modal Footer */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '20px', paddingTop: '14px', borderTop: '1px solid var(--border-color)' }}>
+      {/* VIEW DETAILS MODAL */}
+      <ModalShell
+        isOpen={Boolean(viewingMethod)}
+        onClose={() => setViewingMethod(null)}
+        size="md"
+        zIndex={1070}
+        icon={<CreditCard size={18} />}
+        iconVariant="blue"
+        title={viewingMethod?.name || ''}
+        subtitle={t('clinicPaymentMethods.viewModal.subtitle', 'Payment Method Details')}
+        footer={
+          viewingMethod ? (
+            <>
               <button
                 type="button"
-                className="btn btn-secondary"
+                className="ui-btn-secondary w-full sm:w-auto"
                 onClick={() => setViewingMethod(null)}
               >
                 {t('common.close', 'Close')}
@@ -928,384 +628,269 @@ export const ClinicPaymentMethodsPage: React.FC = () => {
               {!isTenantAdmin && (
                 <button
                   type="button"
-                  className="btn btn-primary"
+                  className="ui-btn-primary w-full sm:w-auto"
                   onClick={() => {
                     const pm = viewingMethod;
                     setViewingMethod(null);
                     handleOpenEditModal(pm);
                   }}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
                 >
                   <Edit2 size={14} />
                   <span>{t('common.edit', 'Edit')}</span>
                 </button>
               )}
+            </>
+          ) : undefined
+        }
+      >
+        {viewingMethod && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <span className="block font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant mb-1">
+                  {t('clinicPaymentMethods.fields.type', 'Usage Type')}
+                </span>
+                {renderTypeBadge(viewingMethod.type)}
+              </div>
+              <div>
+                <span className="block font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant mb-1">
+                  {t('common.status', 'Status')}
+                </span>
+                {renderStatusBadge(viewingMethod.isActive)}
+              </div>
+            </div>
+
+            <div>
+              <span className="block font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant mb-1">
+                {t('clinicPaymentMethods.fields.branch', 'Clinic Branch')}
+              </span>
+              <div className="inline-flex items-center gap-1.5 font-body text-body-sm font-semibold text-light-on-surface">
+                <Building2 size={14} className="text-light-primary shrink-0" />
+                <span>
+                  {viewingMethod.branch?.name ||
+                    t('clinicPaymentMethods.table.allBranches', 'All Branches')}
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <span className="block font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant mb-1">
+                {t('clinicPaymentMethods.fields.description', 'Description')}
+              </span>
+              <div
+                className={`p-3 rounded-lg bg-light-surface-container-low border border-hairline-border font-body text-body-sm ${
+                  viewingMethod.description
+                    ? 'text-light-on-surface'
+                    : 'text-light-on-surface-variant italic'
+                }`}
+              >
+                {viewingMethod.description || t('common.noDescription', 'No description provided.')}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 pt-2 border-t border-hairline-border">
+              <div>
+                <span className="block font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant mb-0.5">
+                  {t('common.created', 'Created')}
+                </span>
+                <span className="font-mono text-body-sm text-light-on-surface tabular-nums">
+                  {formatDate(viewingMethod.createdAt, { format: 'medium' })}
+                </span>
+              </div>
+              <div>
+                <span className="block font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant mb-0.5">
+                  {t('common.updated', 'Updated')}
+                </span>
+                <span className="font-mono text-body-sm text-light-on-surface tabular-nums">
+                  {formatDate(viewingMethod.updatedAt, { format: 'medium' })}
+                </span>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </ModalShell>
 
-      {/* ─── CREATE MODAL ─── */}
-      {showCreateModal && (
-        <div className="modal-overlay" style={{ zIndex: 1070 }} onClick={() => !submitting && setShowCreateModal(false)}>
-          <div
-            className="modal-content"
-            style={{
-              maxWidth: '480px',
-              width: '100%',
-              padding: '24px',
-              backgroundColor: 'var(--bg-card)',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
-              <div>
-                <h3 style={{ fontSize: '17px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
-                  {t('clinicPaymentMethods.modals.addTitle', 'New Clinic Payment Method')}
-                </h3>
-                <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '2px 0 0' }}>
-                  {t('clinicPaymentMethods.modals.addSubtitle', 'Define accepted payment option for clinic operations')}
-                </p>
-              </div>
-              <button
-                type="button"
-                className="btn-icon"
-                onClick={() => setShowCreateModal(false)}
-                disabled={submitting}
-                style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--text-muted)' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              {/* Method Name */}
-              <div>
-                <label className="form-label" style={{ fontWeight: 700, marginBottom: '6px', display: 'block' }}>
-                  {t('clinicPaymentMethods.form.nameLabel', 'Payment Method Name')} *
-                </label>
-                <input
-                  type="text"
-                  className={`form-input ${formErrors.name ? 'is-invalid' : ''}`}
-                  placeholder={t('clinicPaymentMethods.form.namePlaceholder', 'e.g. Cash, Credit Card, SPEI')}
-                  value={formData.name}
-                  onChange={(e) => setFormData((p) => ({ ...p, name: e.target.value }))}
-                  autoFocus
-                  required
-                />
-                {formErrors.name && (
-                  <span style={{ fontSize: '11px', color: 'var(--rose-500)', marginTop: '4px', display: 'block' }}>
-                    {formErrors.name}
-                  </span>
-                )}
-              </div>
-
-              {/* Branch Selector (if Tenant Admin) */}
-              {isTenantAdmin && (
-                <div>
-                  <label className="form-label" style={{ fontWeight: 700, marginBottom: '6px', display: 'block' }}>
-                    {t('clinicPaymentMethods.form.branchLabel', 'Clinic Branch')} *
-                  </label>
-                  <SearchableSelect
-                    options={branches.map((b) => ({ value: b.id, label: b.name }))}
-                    value={formData.branchId}
-                    onChange={(val) => setFormData((p) => ({ ...p, branchId: val }))}
-                    placeholder={t('clinicPaymentMethods.form.selectBranch', 'Select Clinic Branch')}
-                    icon={<Building2 size={15} style={{ color: '#0284c7' }} />}
-                  />
-                  {formErrors.branchId && (
-                    <span style={{ fontSize: '11px', color: 'var(--rose-500)', marginTop: '4px', display: 'block' }}>
-                      {formErrors.branchId}
-                    </span>
-                  )}
-                </div>
+      {/* CREATE / EDIT MODAL */}
+      <ModalShell
+        isOpen={showCreateModal || Boolean(editingMethod)}
+        onClose={() => {
+          if (!submitting) {
+            setShowCreateModal(false);
+            setEditingMethod(null);
+          }
+        }}
+        disableClose={submitting}
+        size="md"
+        zIndex={1070}
+        icon={<CreditCard size={18} />}
+        iconVariant="blue"
+        title={
+          editingMethod
+            ? t('clinicPaymentMethods.modals.editTitle', 'Edit Clinic Payment Method')
+            : t('clinicPaymentMethods.modals.addTitle', 'New Clinic Payment Method')
+        }
+        subtitle={
+          editingMethod
+            ? t('clinicPaymentMethods.modals.editSubtitle', 'Modify payment method details or status')
+            : t(
+                'clinicPaymentMethods.modals.addSubtitle',
+                'Define accepted payment option for clinic operations',
+              )
+        }
+        footer={
+          <>
+            <button
+              type="button"
+              className="ui-btn-secondary w-full sm:w-auto"
+              onClick={() => {
+                setShowCreateModal(false);
+                setEditingMethod(null);
+              }}
+              disabled={submitting}
+            >
+              {t('common.cancel', 'Cancel')}
+            </button>
+            <button
+              type="submit"
+              form="clinic-pm-form"
+              className="ui-btn-primary w-full sm:w-auto"
+              disabled={submitting}
+            >
+              {submitting && (
+                <AppIcon name="progress_activity" size="sm" className="animate-spin" />
               )}
+              <span>{submitting ? t('common.saving', 'Saving...') : t('common.save', 'Save')}</span>
+            </button>
+          </>
+        }
+      >
+        <form
+          id="clinic-pm-form"
+          onSubmit={editingMethod ? handleEditSubmit : handleCreateSubmit}
+          className="space-y-4"
+        >
+          <div className="space-y-1.5">
+            <label className="block font-label text-label-md font-semibold text-light-on-surface">
+              {t('clinicPaymentMethods.form.nameLabel', 'Payment Method Name')}{' '}
+              <span className="text-light-error">*</span>
+            </label>
+            <input
+              type="text"
+              className={`ui-input ${formErrors.name ? 'border-light-error' : ''}`}
+              placeholder={t(
+                'clinicPaymentMethods.form.namePlaceholder',
+                'e.g. Cash, Credit Card, SPEI',
+              )}
+              value={formData.name}
+              onChange={(e) => setFormData((p) => ({ ...p, name: e.target.value }))}
+              autoFocus={!editingMethod}
+              required
+            />
+            {formErrors.name && (
+              <p className="font-body text-label-md text-light-error">{formErrors.name}</p>
+            )}
+          </div>
 
-              {/* Type Selection */}
-              <div>
-                <label className="form-label" style={{ fontWeight: 700, marginBottom: '6px', display: 'block' }}>
-                  {t('clinicPaymentMethods.form.typeLabel', 'Type')} *
-                </label>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '20px', marginTop: '6px' }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px', fontWeight: 600, color: 'var(--text-main)' }}>
-                    <input
-                      type="checkbox"
-                      id="clinic-pm-income"
-                      checked={formData.isIncome}
-                      onChange={(e) => {
-                        const checked = e.target.checked;
-                        setFormData((p) => ({ ...p, isIncome: checked }));
-                        if (checked && formErrors.type) {
-                          setFormErrors((p) => {
-                            const updated = { ...p };
-                            delete updated.type;
-                            return updated;
-                          });
-                        }
-                      }}
-                      style={{ width: '16px', height: '16px', accentColor: '#0284c7', cursor: 'pointer' }}
-                    />
-                    <span>{t('clinicPaymentMethods.types.income', 'Income')}</span>
-                  </label>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px', fontWeight: 600, color: 'var(--text-main)' }}>
-                    <input
-                      type="checkbox"
-                      id="clinic-pm-expense"
-                      checked={formData.isExpense}
-                      onChange={(e) => {
-                        const checked = e.target.checked;
-                        setFormData((p) => ({ ...p, isExpense: checked }));
-                        if (checked && formErrors.type) {
-                          setFormErrors((p) => {
-                            const updated = { ...p };
-                            delete updated.type;
-                            return updated;
-                          });
-                        }
-                      }}
-                      style={{ width: '16px', height: '16px', accentColor: '#0284c7', cursor: 'pointer' }}
-                    />
-                    <span>{t('clinicPaymentMethods.types.expense', 'Expense')}</span>
-                  </label>
-                </div>
-                {formErrors.type && (
-                  <span style={{ fontSize: '11px', color: 'var(--rose-500)', marginTop: '4px', display: 'block' }}>
-                    {formErrors.type}
-                  </span>
-                )}
-              </div>
+          {isTenantAdmin && (
+            <div className="space-y-1.5">
+              <label className="block font-label text-label-md font-semibold text-light-on-surface">
+                {t('clinicPaymentMethods.form.branchLabel', 'Clinic Branch')}{' '}
+                {!editingMethod && <span className="text-light-error">*</span>}
+              </label>
+              <SearchableSelect
+                options={branches.map((b) => ({ value: b.id, label: b.name }))}
+                value={formData.branchId}
+                onChange={(val) => setFormData((p) => ({ ...p, branchId: val }))}
+                placeholder={t('clinicPaymentMethods.form.selectBranch', 'Select Clinic Branch')}
+                icon={<Building2 size={15} />}
+              />
+              {formErrors.branchId && (
+                <p className="font-body text-label-md text-light-error">{formErrors.branchId}</p>
+              )}
+            </div>
+          )}
 
-              {/* Description */}
-              <div>
-                <label className="form-label" style={{ fontWeight: 700, marginBottom: '6px', display: 'block' }}>
-                  {t('clinicPaymentMethods.form.descriptionLabel', 'Description / Instructions')}
-                </label>
-                <textarea
-                  rows={2}
-                  className="form-input"
-                  placeholder={t('clinicPaymentMethods.form.descriptionPlaceholder', 'Terminal details, bank account, or cashier instructions...')}
-                  value={formData.description}
-                  onChange={(e) => setFormData((p) => ({ ...p, description: e.target.value }))}
-                  style={{ resize: 'vertical' }}
-                />
-              </div>
-
-              {/* Active Checkbox */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
+          <div className="space-y-1.5">
+            <label className="block font-label text-label-md font-semibold text-light-on-surface">
+              {t('clinicPaymentMethods.form.typeLabel', 'Type')}{' '}
+              <span className="text-light-error">*</span>
+            </label>
+            <div className="flex flex-wrap items-center gap-5 pt-1">
+              <label className="inline-flex items-center gap-2 cursor-pointer font-body text-body-sm font-semibold text-light-on-surface">
                 <input
                   type="checkbox"
-                  id="clinic-pm-active"
-                  checked={formData.isActive}
-                  onChange={(e) => setFormData((p) => ({ ...p, isActive: e.target.checked }))}
-                  style={{ width: '16px', height: '16px', accentColor: '#0284c7', cursor: 'pointer' }}
+                  checked={formData.isIncome}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setFormData((p) => ({ ...p, isIncome: checked }));
+                    if (checked && formErrors.type) {
+                      setFormErrors((p) => {
+                        const updated = { ...p };
+                        delete updated.type;
+                        return updated;
+                      });
+                    }
+                  }}
+                  className="ui-checkbox cursor-pointer"
                 />
-                <label htmlFor="clinic-pm-active" style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', cursor: 'pointer' }}>
-                  {t('clinicPaymentMethods.form.activeLabel', 'Active (Available for payment selection)')}
-                </label>
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '14px' }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setShowCreateModal(false)}
-                  disabled={submitting}
-                >
-                  {t('common.cancel', 'Cancel')}
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={submitting}
-                  style={{ fontWeight: 700 }}
-                >
-                  {submitting ? t('common.saving', 'Saving...') : t('common.save', 'Save')}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ─── EDIT MODAL ─── */}
-      {editingMethod && (
-        <div className="modal-overlay" style={{ zIndex: 1070 }} onClick={() => !submitting && setEditingMethod(null)}>
-          <div
-            className="modal-content"
-            style={{
-              maxWidth: '480px',
-              width: '100%',
-              padding: '24px',
-              backgroundColor: 'var(--bg-card)',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
-              <div>
-                <h3 style={{ fontSize: '17px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
-                  {t('clinicPaymentMethods.modals.editTitle', 'Edit Clinic Payment Method')}
-                </h3>
-                <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '2px 0 0' }}>
-                  {t('clinicPaymentMethods.modals.editSubtitle', 'Modify payment method details or status')}
-                </p>
-              </div>
-              <button
-                type="button"
-                className="btn-icon"
-                onClick={() => setEditingMethod(null)}
-                disabled={submitting}
-                style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--text-muted)' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleEditSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              {/* Method Name */}
-              <div>
-                <label className="form-label" style={{ fontWeight: 700, marginBottom: '6px', display: 'block' }}>
-                  {t('clinicPaymentMethods.form.nameLabel', 'Payment Method Name')} *
-                </label>
-                <input
-                  type="text"
-                  className={`form-input ${formErrors.name ? 'is-invalid' : ''}`}
-                  value={formData.name}
-                  onChange={(e) => setFormData((p) => ({ ...p, name: e.target.value }))}
-                  required
-                />
-                {formErrors.name && (
-                  <span style={{ fontSize: '11px', color: 'var(--rose-500)', marginTop: '4px', display: 'block' }}>
-                    {formErrors.name}
-                  </span>
-                )}
-              </div>
-
-              {/* Branch Selector (Tenant Admin) */}
-              {isTenantAdmin && (
-                <div>
-                  <label className="form-label" style={{ fontWeight: 700, marginBottom: '6px', display: 'block' }}>
-                    {t('clinicPaymentMethods.form.branchLabel', 'Clinic Branch')}
-                  </label>
-                  <SearchableSelect
-                    options={branches.map((b) => ({ value: b.id, label: b.name }))}
-                    value={formData.branchId}
-                    onChange={(val) => setFormData((p) => ({ ...p, branchId: val }))}
-                    placeholder={t('clinicPaymentMethods.form.selectBranch', 'Select Clinic Branch')}
-                    icon={<Building2 size={15} style={{ color: '#0284c7' }} />}
-                  />
-                </div>
-              )}
-
-              {/* Type Selection */}
-              <div>
-                <label className="form-label" style={{ fontWeight: 700, marginBottom: '6px', display: 'block' }}>
-                  {t('clinicPaymentMethods.form.typeLabel', 'Type')} *
-                </label>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '20px', marginTop: '6px' }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px', fontWeight: 600, color: 'var(--text-main)' }}>
-                    <input
-                      type="checkbox"
-                      id="clinic-pm-edit-income"
-                      checked={formData.isIncome}
-                      onChange={(e) => {
-                        const checked = e.target.checked;
-                        setFormData((p) => ({ ...p, isIncome: checked }));
-                        if (checked && formErrors.type) {
-                          setFormErrors((p) => {
-                            const updated = { ...p };
-                            delete updated.type;
-                            return updated;
-                          });
-                        }
-                      }}
-                      style={{ width: '16px', height: '16px', accentColor: '#0284c7', cursor: 'pointer' }}
-                    />
-                    <span>{t('clinicPaymentMethods.types.income', 'Income')}</span>
-                  </label>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px', fontWeight: 600, color: 'var(--text-main)' }}>
-                    <input
-                      type="checkbox"
-                      id="clinic-pm-edit-expense"
-                      checked={formData.isExpense}
-                      onChange={(e) => {
-                        const checked = e.target.checked;
-                        setFormData((p) => ({ ...p, isExpense: checked }));
-                        if (checked && formErrors.type) {
-                          setFormErrors((p) => {
-                            const updated = { ...p };
-                            delete updated.type;
-                            return updated;
-                          });
-                        }
-                      }}
-                      style={{ width: '16px', height: '16px', accentColor: '#0284c7', cursor: 'pointer' }}
-                    />
-                    <span>{t('clinicPaymentMethods.types.expense', 'Expense')}</span>
-                  </label>
-                </div>
-                {formErrors.type && (
-                  <span style={{ fontSize: '11px', color: 'var(--rose-500)', marginTop: '4px', display: 'block' }}>
-                    {formErrors.type}
-                  </span>
-                )}
-              </div>
-
-              {/* Description */}
-              <div>
-                <label className="form-label" style={{ fontWeight: 700, marginBottom: '6px', display: 'block' }}>
-                  {t('clinicPaymentMethods.form.descriptionLabel', 'Description / Instructions')}
-                </label>
-                <textarea
-                  rows={2}
-                  className="form-input"
-                  value={formData.description}
-                  onChange={(e) => setFormData((p) => ({ ...p, description: e.target.value }))}
-                  style={{ resize: 'vertical' }}
-                />
-              </div>
-
-              {/* Active Checkbox */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
+                <span>{t('clinicPaymentMethods.types.income', 'Income')}</span>
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer font-body text-body-sm font-semibold text-light-on-surface">
                 <input
                   type="checkbox"
-                  id="clinic-pm-active-edit"
-                  checked={formData.isActive}
-                  onChange={(e) => setFormData((p) => ({ ...p, isActive: e.target.checked }))}
-                  style={{ width: '16px', height: '16px', accentColor: '#0284c7', cursor: 'pointer' }}
+                  checked={formData.isExpense}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setFormData((p) => ({ ...p, isExpense: checked }));
+                    if (checked && formErrors.type) {
+                      setFormErrors((p) => {
+                        const updated = { ...p };
+                        delete updated.type;
+                        return updated;
+                      });
+                    }
+                  }}
+                  className="ui-checkbox cursor-pointer"
                 />
-                <label htmlFor="clinic-pm-active-edit" style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', cursor: 'pointer' }}>
-                  {t('clinicPaymentMethods.form.activeLabel', 'Active (Available for payment selection)')}
-                </label>
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '14px' }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setEditingMethod(null)}
-                  disabled={submitting}
-                >
-                  {t('common.cancel', 'Cancel')}
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={submitting}
-                  style={{ fontWeight: 700 }}
-                >
-                  {submitting ? t('common.saving', 'Saving...') : t('common.save', 'Save')}
-                </button>
-              </div>
-            </form>
+                <span>{t('clinicPaymentMethods.types.expense', 'Expense')}</span>
+              </label>
+            </div>
+            {formErrors.type && (
+              <p className="font-body text-label-md text-light-error">{formErrors.type}</p>
+            )}
           </div>
-        </div>
-      )}
 
-      {/* ─── DELETE CONFIRMATION MODAL (Tenant Admin ONLY) ─── */}
+          <div className="space-y-1.5">
+            <label className="block font-label text-label-md font-semibold text-light-on-surface">
+              {t('clinicPaymentMethods.form.descriptionLabel', 'Description / Instructions')}
+            </label>
+            <textarea
+              rows={2}
+              className="ui-textarea resize-y"
+              placeholder={t(
+                'clinicPaymentMethods.form.descriptionPlaceholder',
+                'Terminal details, bank account, or cashier instructions...',
+              )}
+              value={formData.description}
+              onChange={(e) => setFormData((p) => ({ ...p, description: e.target.value }))}
+            />
+          </div>
+
+          <label className="flex items-center gap-2.5 p-3 rounded-lg bg-light-surface-container-low border border-hairline-border cursor-pointer font-body text-body-sm font-semibold text-light-on-surface">
+            <input
+              type="checkbox"
+              checked={formData.isActive}
+              onChange={(e) => setFormData((p) => ({ ...p, isActive: e.target.checked }))}
+              className="ui-checkbox cursor-pointer"
+            />
+            <span>
+              {t('clinicPaymentMethods.form.activeLabel', 'Active (Available for payment selection)')}
+            </span>
+          </label>
+        </form>
+      </ModalShell>
+
+      {/* DELETE CONFIRMATION MODAL */}
       <DeleteConfirmationModal
         isOpen={Boolean(deletingMethod)}
         onClose={() => !submitting && setDeletingMethod(null)}

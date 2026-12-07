@@ -1,19 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  X,
-  Plus,
-  Trash2,
-  User,
-  UserPlus,
-  Calendar,
-  Package,
-  CreditCard,
-  AlertTriangle,
-  Stethoscope,
-  Building2,
-  DollarSign,
-} from 'lucide-react';
+import { ModalShell, AlertBanner, AppIcon } from '../ui';
 import api from '../../services/api';
 import { useAuth } from '../../core/context/AuthContext';
 import { useToast } from '../../core/context/ToastContext';
@@ -111,16 +98,6 @@ export const AddInventoryIncomeModal: React.FC<AddInventoryIncomeModalProps> = (
     const all = user?.availableBranches || [];
     return all.filter((b) => (b.moduleKey || 'CLINIC').toUpperCase() === 'CLINIC');
   }, [user?.availableBranches]);
-
-  const [isMobile, setIsMobile] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 640 : false,
-  );
-
-  useEffect(() => {
-    const handleResize = () => setIsMobile(window.innerWidth < 640);
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
 
   // Catalogs & Lookups
   const [patients, setPatients] = useState<PatientOption[]>([]);
@@ -645,1231 +622,686 @@ export const AddInventoryIncomeModal: React.FC<AddInventoryIncomeModalProps> = (
 
   return (
     <>
-      <div className="modal-backdrop" style={{ zIndex: 1000 }}>
-        <div
-          className="modal-content modal-lg-fluid"
-          style={{ display: 'flex', flexDirection: 'column', maxHeight: '92vh' }}
-        >
-          {/* Modal Header */}
-          <div className="modal-header" style={{ padding: isMobile ? '14px 16px' : '18px 24px', flexShrink: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-              <div
-                style={{
-                  width: '36px',
-                  height: '36px',
-                  borderRadius: '10px',
-                  backgroundColor: 'rgba(16, 185, 129, 0.12)',
-                  color: '#059669',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <Package size={19} />
-              </div>
-              <div style={{ minWidth: 0 }}>
-                <h2
-                  style={{
-                    margin: 0,
-                    fontSize: isMobile ? '16px' : '18px',
-                    fontWeight: 700,
-                    color: 'var(--text-heading)',
-                  }}
-                >
-                  {t('income.addInventoryIncomeTitle', 'Add Inventory Income')}
-                </h2>
-                <p style={{ margin: '2px 0 0', fontSize: '12px', color: 'var(--text-muted)' }}>
-                  {t(
-                    'income.addInventoryIncomeSubtitle',
-                    'Record direct product purchases without linking an appointment',
-                  )}
-                </p>
-              </div>
-            </div>
+      <ModalShell
+        isOpen={isOpen}
+        onClose={onClose}
+        title={t('income.addInventoryIncomeTitle', 'Add Inventory Income')}
+        subtitle={t(
+          'income.addInventoryIncomeSubtitle',
+          'Record direct product purchases without linking an appointment',
+        )}
+        icon={<AppIcon name="inventory_2" size="md" />}
+        iconVariant="emerald"
+        size="2xl"
+        zIndex={1000}
+        disableClose={submitting || isQuickPatientOpen}
+        footer={
+          <div className="flex items-center justify-end gap-3 w-full sm:w-auto">
             <button
               type="button"
               onClick={onClose}
               disabled={submitting}
-              className="btn-icon"
-              style={{
-                border: 'none',
-                background: 'none',
-                cursor: 'pointer',
-                minWidth: '40px',
-                minHeight: '40px',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-              aria-label={t('income.closeAlert', 'Close')}
+              className="ui-btn-secondary flex-1 sm:flex-initial"
             >
-              <X size={18} />
+              {t('income.cancel', 'Cancel')}
+            </button>
+            <button
+              type="submit"
+              form="add-inventory-income-form"
+              disabled={submitting || loadingCatalogs}
+              className="ui-btn-primary flex-1 sm:flex-initial"
+            >
+              {submitting ? (
+                <AppIcon name="progress_activity" size="sm" className="animate-spin" />
+              ) : (
+                <AppIcon name="attach_money" size="sm" />
+              )}
+              <span>
+                {submitting
+                  ? t('income.savingInventoryIncome', 'Saving...')
+                  : t('income.submitInventoryIncome', 'Save Income Record')}
+              </span>
             </button>
           </div>
+        }
+      >
+        <form
+          id="add-inventory-income-form"
+          onSubmit={handleSubmit}
+          className="flex flex-col gap-5"
+        >
+          {/* Section 1: Transaction Details */}
+          <div className="p-3.5 sm:p-4 rounded-lg border border-hairline-border bg-light-surface-container-low flex flex-col gap-3.5">
+            <div className="flex items-center gap-2 font-label text-label-sm font-bold text-light-on-surface uppercase tracking-wider">
+              <AppIcon name="person" size="xs" className="text-light-primary" />
+              <span>{t('income.generalDetailsSection', 'Transaction Details')}</span>
+            </div>
 
-          {/* Modal Form Body */}
-          <form
-            onSubmit={handleSubmit}
-            style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}
-          >
-            <div
-              className="modal-body"
-              style={{
-                padding: isMobile ? '16px' : '20px 24px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '20px',
-                overflowY: 'auto',
-                flex: 1,
-              }}
-            >
-              {/* Section 1: Transaction Details */}
-              <div
-                style={{
-                  padding: isMobile ? '14px' : '16px',
-                  borderRadius: '10px',
-                  border: '1px solid var(--border-color)',
-                  backgroundColor: 'var(--bg-secondary)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '14px',
-                }}
-              >
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    fontSize: '13px',
-                    fontWeight: 700,
-                    color: 'var(--text-heading)',
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.4px',
-                  }}
-                >
-                  <User size={15} style={{ color: 'var(--primary-600)' }} />
-                  <span>{t('income.generalDetailsSection', 'Transaction Details')}</span>
-                </div>
-
-                {/* Branch Selector for Tenant Admin with multiple branches */}
-                {isTenantAdmin && clinicBranches.length > 1 && (
-                  <div>
-                    <label
-                      style={{
-                        display: 'block',
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        color: 'var(--text-muted)',
-                        marginBottom: '6px',
-                      }}
-                    >
-                      {t('income.selectBranch', 'Clinic Branch')}
-                    </label>
-                    <SearchableSelect
-                      options={branchOptions}
-                      value={selectedBranchId}
-                      onChange={(bid) => setSelectedBranchId(bid)}
-                      icon={<Building2 size={14} />}
-                      placeholder={t('income.selectBranch', 'Clinic Branch')}
-                    />
-                  </div>
-                )}
-
-                <div className="rg-2" style={{ gap: '14px' }}>
-                  {/* Patient Name + Quick Create Patient */}
-                  <div>
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '8px',
-                        marginBottom: '6px',
-                      }}
-                    >
-                      <label style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-heading)' }}>
-                        {t('income.colPatient', 'Patient Name')} *
-                      </label>
-                      {canCreatePatient && (
-                        <button
-                          type="button"
-                          onClick={() => setIsQuickPatientOpen(true)}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            border: 'none',
-                            background: 'none',
-                            color: 'var(--primary-600)',
-                            fontSize: '12px',
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                            padding: '2px 6px',
-                            borderRadius: '4px',
-                            minHeight: '28px',
-                          }}
-                        >
-                          <UserPlus size={13} />
-                          <span>{t('income.newPatient', 'New Patient')}</span>
-                        </button>
-                      )}
-                    </div>
-                    <SearchableSelect
-                      options={patientOptions}
-                      value={patientId}
-                      onChange={(val) => setPatientId(val)}
-                      placeholder={t('income.selectPatient', 'Select Patient')}
-                      searchPlaceholder={t(
-                        'income.searchPatientPlaceholder',
-                        'Search by patient name or record #...',
-                      )}
-                      icon={<User size={14} />}
-                    />
-                  </div>
-
-                  {/* Doctor */}
-                  <div>
-                    <label
-                      style={{
-                        display: 'block',
-                        fontSize: '12.5px',
-                        fontWeight: 600,
-                        color: 'var(--text-heading)',
-                        marginBottom: '6px',
-                      }}
-                    >
-                      {t('income.colDoctor', 'Doctor')} *
-                    </label>
-                    <SearchableSelect
-                      options={doctorOptions}
-                      value={doctorId}
-                      onChange={(val) => setDoctorId(val)}
-                      placeholder={t('income.selectDoctor', 'Select Doctor')}
-                      searchPlaceholder={t('income.searchDoctorPlaceholder', 'Search doctor...')}
-                      icon={<Stethoscope size={14} />}
-                    />
-                  </div>
-                </div>
-
-                <div className="rg-2" style={{ gap: '14px' }}>
-                  {/* Date */}
-                  <div>
-                    <label
-                      style={{
-                        display: 'block',
-                        fontSize: '12.5px',
-                        fontWeight: 600,
-                        color: 'var(--text-heading)',
-                        marginBottom: '6px',
-                      }}
-                    >
-                      {t('income.transactionDate', 'Transaction Date')} *
-                    </label>
-                    <div style={{ position: 'relative' }}>
-                      <Calendar
-                        size={14}
-                        style={{
-                          position: 'absolute',
-                          left: '12px',
-                          top: '50%',
-                          transform: 'translateY(-50%)',
-                          color: 'var(--text-muted)',
-                          pointerEvents: 'none',
-                        }}
-                      />
-                      <input
-                        type="date"
-                        className="input"
-                        value={incomeDate}
-                        onChange={(e) => setIncomeDate(e.target.value)}
-                        required
-                        style={{ width: '100%', paddingLeft: '36px', minHeight: '42px', fontSize: '13px' }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Notes */}
-                  <div>
-                    <label
-                      style={{
-                        display: 'block',
-                        fontSize: '12.5px',
-                        fontWeight: 600,
-                        color: 'var(--text-heading)',
-                        marginBottom: '6px',
-                      }}
-                    >
-                      {t('income.notes', 'Notes / Remarks')}
-                    </label>
-                    <input
-                      type="text"
-                      className="input"
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                      placeholder={t(
-                        'income.transactionNotesPlaceholder',
-                        'Optional transaction notes or remarks...',
-                      )}
-                      style={{ width: '100%', minHeight: '42px', fontSize: '13px' }}
-                    />
-                  </div>
-                </div>
+            {/* Branch Selector for Tenant Admin with multiple branches */}
+            {isTenantAdmin && clinicBranches.length > 1 && (
+              <div>
+                <label className="block font-label text-label-md font-semibold text-light-on-surface-variant mb-1.5">
+                  {t('income.selectBranch', 'Clinic Branch')}
+                </label>
+                <SearchableSelect
+                  options={branchOptions}
+                  value={selectedBranchId}
+                  onChange={(bid) => setSelectedBranchId(bid)}
+                  icon={<AppIcon name="apartment" size="xs" />}
+                  placeholder={t('income.selectBranch', 'Clinic Branch')}
+                />
               </div>
+            )}
 
-              {/* Section 2: Inventory Details (Multi-item builder) */}
-              <div
-                style={{
-                  padding: isMobile ? '14px' : '16px',
-                  borderRadius: '10px',
-                  border: '1px solid var(--border-color)',
-                  backgroundColor: 'var(--bg-card)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '12px',
-                }}
-              >
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '10px',
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      fontSize: '13px',
-                      fontWeight: 700,
-                      color: 'var(--text-heading)',
-                      textTransform: 'uppercase',
-                      letterSpacing: '0.4px',
-                    }}
-                  >
-                    <Package size={15} style={{ color: 'var(--primary-600)' }} />
-                    <span>{t('income.inventoryDetailsSection', 'Inventory Details')} *</span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleAddRow}
-                    disabled={loadingCatalogs || inventoryItems.length === 0}
-                    className="btn btn-secondary btn-sm"
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      minHeight: '38px',
-                      fontSize: '12.5px',
-                      fontWeight: 600,
-                    }}
-                  >
-                    <Plus size={14} />
-                    <span>{t('income.addInventoryItemRow', 'Add Item')}</span>
-                  </button>
-                </div>
-
-                {!loadingCatalogs && inventoryItems.length === 0 && (
-                  <div
-                    style={{
-                      padding: '12px 14px',
-                      borderRadius: '8px',
-                      backgroundColor: 'rgba(245, 158, 11, 0.1)',
-                      border: '1px solid rgba(245, 158, 11, 0.35)',
-                      color: '#b45309',
-                      fontSize: '13px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                    }}
-                  >
-                    <AlertTriangle size={16} style={{ flexShrink: 0 }} />
-                    <span>
-                      {t('income.noInventoryItemsAvailable', 'No in-stock clinic inventory items available')}
-                    </span>
-                  </div>
-                )}
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  {itemLines.map((row, idx) => {
-                    const selectedProd = inventoryItems.find((it) => it.id === row.inventoryItemId);
-                    const lineTotal =
-                      row.inventoryItemId
-                        ? Math.max(0, row.quantity) * Math.max(0, row.unitPrice)
-                        : 0;
-                    const remainingAfterSale = selectedProd
-                      ? selectedProd.quantity - row.quantity
-                      : null;
-                    const showLowStockHint =
-                      selectedProd &&
-                      remainingAfterSale !== null &&
-                      remainingAfterSale <= selectedProd.minQuantity;
-
-                    return (
-                      <div
-                        key={row.rowKey}
-                        style={{
-                          padding: '12px',
-                          borderRadius: '8px',
-                          border: '1px solid var(--border-color)',
-                          backgroundColor: 'var(--bg-secondary)',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: '8px',
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: 'grid',
-                            gridTemplateColumns: isMobile
-                              ? '1fr'
-                              : 'minmax(220px, 2.2fr) minmax(84px, 0.75fr) minmax(105px, 0.9fr) minmax(90px, 0.8fr) 40px',
-                            gap: '10px',
-                            alignItems: isMobile ? 'stretch' : 'end',
-                          }}
-                        >
-                          {/* Product Selector */}
-                          <div>
-                            <label
-                              style={{
-                                display: 'block',
-                                fontSize: '11px',
-                                fontWeight: 600,
-                                color: 'var(--text-muted)',
-                                marginBottom: '4px',
-                                textTransform: 'uppercase',
-                              }}
-                            >
-                              {t('income.colProduct', 'Product')} #{idx + 1}
-                            </label>
-                            <SearchableSelect
-                              options={getProductOptionsForRow(row.inventoryItemId)}
-                              value={row.inventoryItemId}
-                              onChange={(pid) => handleSelectRowProduct(row.rowKey, pid)}
-                              placeholder={t(
-                                'income.selectProductPlaceholder',
-                                'Select inventory product...',
-                              )}
-                              searchPlaceholder={t(
-                                'income.searchProductPlaceholder',
-                                'Search by product name or SKU...',
-                              )}
-                            />
-                          </div>
-
-                          {/* Qty & Price row on mobile, inline columns on desktop */}
-                          {isMobile ? (
-                            <div className="rg-2" style={{ gap: '10px' }}>
-                              <div>
-                                <label
-                                  style={{
-                                    display: 'block',
-                                    fontSize: '11px',
-                                    fontWeight: 600,
-                                    color: 'var(--text-muted)',
-                                    marginBottom: '4px',
-                                    textTransform: 'uppercase',
-                                  }}
-                                >
-                                  {t('income.colQuantity', 'Qty')}
-                                </label>
-                                <input
-                                  type="number"
-                                  min={1}
-                                  max={selectedProd ? selectedProd.quantity : undefined}
-                                  className="input"
-                                  value={row.quantity}
-                                  onChange={(e) => handleChangeRowQuantity(row.rowKey, e.target.value)}
-                                  disabled={!row.inventoryItemId}
-                                  style={{ width: '100%', minHeight: '42px', fontFamily: 'monospace' }}
-                                />
-                              </div>
-                              <div>
-                                <label
-                                  style={{
-                                    display: 'block',
-                                    fontSize: '11px',
-                                    fontWeight: 600,
-                                    color: 'var(--text-muted)',
-                                    marginBottom: '4px',
-                                    textTransform: 'uppercase',
-                                  }}
-                                >
-                                  {t('income.unitPriceLabel', 'Unit Price ($)')}
-                                </label>
-                                <input
-                                  type="number"
-                                  step="0.01"
-                                  min={0}
-                                  className="input"
-                                  value={row.unitPrice}
-                                  onChange={(e) => handleChangeRowPrice(row.rowKey, e.target.value)}
-                                  disabled={!row.inventoryItemId}
-                                  style={{ width: '100%', minHeight: '42px', fontFamily: 'monospace' }}
-                                />
-                              </div>
-                            </div>
-                          ) : (
-                            <>
-                              <div>
-                                <label
-                                  style={{
-                                    display: 'block',
-                                    fontSize: '11px',
-                                    fontWeight: 600,
-                                    color: 'var(--text-muted)',
-                                    marginBottom: '4px',
-                                    textTransform: 'uppercase',
-                                  }}
-                                >
-                                  {t('income.colQuantity', 'Qty')}
-                                </label>
-                                <input
-                                  type="number"
-                                  min={1}
-                                  max={selectedProd ? selectedProd.quantity : undefined}
-                                  className="input"
-                                  value={row.quantity}
-                                  onChange={(e) => handleChangeRowQuantity(row.rowKey, e.target.value)}
-                                  disabled={!row.inventoryItemId}
-                                  style={{ width: '100%', minHeight: '42px', fontFamily: 'monospace', textAlign: 'center' }}
-                                />
-                              </div>
-                              <div>
-                                <label
-                                  style={{
-                                    display: 'block',
-                                    fontSize: '11px',
-                                    fontWeight: 600,
-                                    color: 'var(--text-muted)',
-                                    marginBottom: '4px',
-                                    textTransform: 'uppercase',
-                                  }}
-                                >
-                                  {t('income.unitPriceLabel', 'Unit Price ($)')}
-                                </label>
-                                <input
-                                  type="number"
-                                  step="0.01"
-                                  min={0}
-                                  className="input"
-                                  value={row.unitPrice}
-                                  onChange={(e) => handleChangeRowPrice(row.rowKey, e.target.value)}
-                                  disabled={!row.inventoryItemId}
-                                  style={{ width: '100%', minHeight: '42px', fontFamily: 'monospace', textAlign: 'right' }}
-                                />
-                              </div>
-                            </>
-                          )}
-
-                          {/* Subtotal + Remove button */}
-                          {isMobile ? (
-                            <div
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                paddingTop: '4px',
-                              }}
-                            >
-                              <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                                {t('income.lineSubtotal', 'Subtotal')}:{' '}
-                                <span style={{ fontFamily: 'monospace' }}>${lineTotal.toFixed(2)}</span>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveRow(row.rowKey)}
-                                disabled={itemLines.length <= 1}
-                                className="btn-icon btn-icon-danger"
-                                style={{
-                                  minWidth: '40px',
-                                  minHeight: '40px',
-                                  border: '1px solid var(--border-color)',
-                                  borderRadius: '8px',
-                                  background: 'var(--bg-card)',
-                                  cursor: itemLines.length <= 1 ? 'not-allowed' : 'pointer',
-                                  opacity: itemLines.length <= 1 ? 0.4 : 1,
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                }}
-                                aria-label={t('income.removeItemRow', 'Remove item')}
-                              >
-                                <Trash2 size={15} />
-                              </button>
-                            </div>
-                          ) : (
-                            <>
-                              <div style={{ textAlign: 'right', paddingBottom: '10px' }}>
-                                <span
-                                  style={{
-                                    display: 'block',
-                                    fontSize: '10px',
-                                    fontWeight: 600,
-                                    color: 'var(--text-muted)',
-                                    textTransform: 'uppercase',
-                                    marginBottom: '4px',
-                                  }}
-                                >
-                                  {t('income.lineSubtotal', 'Subtotal')}
-                                </span>
-                                <span
-                                  style={{
-                                    fontFamily: 'monospace',
-                                    fontWeight: 700,
-                                    fontSize: '13.5px',
-                                    color: 'var(--text-heading)',
-                                  }}
-                                >
-                                  ${lineTotal.toFixed(2)}
-                                </span>
-                              </div>
-
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveRow(row.rowKey)}
-                                disabled={itemLines.length <= 1}
-                                className="btn-icon btn-icon-danger"
-                                style={{
-                                  width: '40px',
-                                  height: '42px',
-                                  border: '1px solid var(--border-color)',
-                                  borderRadius: '8px',
-                                  background: 'var(--bg-card)',
-                                  cursor: itemLines.length <= 1 ? 'not-allowed' : 'pointer',
-                                  opacity: itemLines.length <= 1 ? 0.4 : 1,
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                }}
-                                aria-label={t('income.removeItemRow', 'Remove item')}
-                              >
-                                <Trash2 size={15} />
-                              </button>
-                            </>
-                          )}
-                        </div>
-
-                        {/* Stock status notice for selected product */}
-                        {selectedProd && (
-                          <div
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              flexWrap: 'wrap',
-                              gap: '6px',
-                              fontSize: '11.5px',
-                            }}
-                          >
-                            <span style={{ color: 'var(--text-muted)' }}>
-                              {t('income.availableStock', 'Available Stock')}:{' '}
-                              <strong>{selectedProd.quantity}</strong> •{' '}
-                              {t('income.minStockThreshold', 'Min. Stock')}:{' '}
-                              <strong>{selectedProd.minQuantity}</strong>
-                            </span>
-                            {showLowStockHint && remainingAfterSale !== null && (
-                              <span
-                                style={{
-                                  color: remainingAfterSale <= 0 ? '#dc2626' : '#d97706',
-                                  fontWeight: 600,
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '4px',
-                                }}
-                              >
-                                <AlertTriangle size={12} />
-                                {remainingAfterSale <= 0
-                                  ? t(
-                                      'income.outOfStockWarningShort',
-                                      'This quantity will exhaust stock (0 left)',
-                                    )
-                                  : t(
-                                      'income.lowStockWarningShort',
-                                      'Low stock after sale ({{remaining}} left, min {{min}})',
-                                      {
-                                        remaining: remainingAfterSale,
-                                        min: selectedProd.minQuantity,
-                                      },
-                                    )}
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* Grand Total Bar */}
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    padding: '12px 14px',
-                    borderRadius: '8px',
-                    backgroundColor: 'rgba(16, 185, 129, 0.08)',
-                    border: '1px solid rgba(16, 185, 129, 0.25)',
-                  }}
-                >
-                  <span style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                    {t('income.inventoryGrandTotal', 'Inventory Total')} (
-                    {itemLines.filter((l) => l.inventoryItemId).length}{' '}
-                    {itemLines.filter((l) => l.inventoryItemId).length === 1
-                      ? t('income.productItemSingular', 'item')
-                      : t('income.productItemPlural', 'items')}
-                    )
-                  </span>
-                  <span
-                    style={{
-                      fontSize: '18px',
-                      fontWeight: 800,
-                      fontFamily: 'monospace',
-                      color: '#059669',
-                    }}
-                  >
-                    ${grandTotal.toFixed(2)}
-                  </span>
-                </div>
-              </div>
-
-              {/* Section 3: Payment Details */}
-              <div
-                style={{
-                  padding: isMobile ? '14px' : '16px',
-                  borderRadius: '10px',
-                  border: '1px solid var(--border-color)',
-                  backgroundColor: 'var(--bg-card)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '14px',
-                }}
-              >
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '12px',
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      fontSize: '13px',
-                      fontWeight: 700,
-                      color: 'var(--text-heading)',
-                      textTransform: 'uppercase',
-                      letterSpacing: '0.4px',
-                    }}
-                  >
-                    <CreditCard size={15} style={{ color: 'var(--primary-600)' }} />
-                    <span>{t('income.paymentDetailsSection', 'Payment Details')}</span>
-                  </div>
-
-                  <label
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      cursor: 'pointer',
-                      fontSize: '13px',
-                      fontWeight: 600,
-                      color: 'var(--text-heading)',
-                      minHeight: '36px',
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={recordPaymentNow}
-                      onChange={(e) => {
-                        const checked = e.target.checked;
-                        setRecordPaymentNow(checked);
-                        if (checked) {
-                          setPaymentAmountTouched(false);
-                          const advAmt = Math.min(totalAdvanceUsed, grandTotal);
-                          setPaymentAmount(Math.max(0, Number((grandTotal - advAmt).toFixed(2))));
-                        }
-                      }}
-                    />
-                    <span>{t('income.recordPaymentNow', 'Record Payment Now')}</span>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {/* Patient Name + Quick Create Patient */}
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="font-label text-label-md font-semibold text-light-on-surface">
+                    {t('income.colPatient', 'Patient Name')} *
                   </label>
+                  {canCreatePatient && (
+                    <button
+                      type="button"
+                      onClick={() => setIsQuickPatientOpen(true)}
+                      className="inline-flex items-center gap-1 border-0 bg-transparent text-light-primary font-label text-[12px] font-semibold cursor-pointer px-1.5 py-0.5 rounded-sm hover:bg-light-primary/10 min-h-[28px]"
+                    >
+                      <AppIcon name="person_add" size="xs" />
+                      <span>{t('income.newPatient', 'New Patient')}</span>
+                    </button>
+                  )}
                 </div>
+                <SearchableSelect
+                  options={patientOptions}
+                  value={patientId}
+                  onChange={(val) => setPatientId(val)}
+                  placeholder={t('income.selectPatient', 'Select Patient')}
+                  searchPlaceholder={t(
+                    'income.searchPatientPlaceholder',
+                    'Search by patient name or record #...',
+                  )}
+                  icon={<AppIcon name="person" size="xs" />}
+                />
+              </div>
 
-                {!recordPaymentNow ? (
+              {/* Doctor */}
+              <div>
+                <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                  {t('income.colDoctor', 'Doctor')} *
+                </label>
+                <SearchableSelect
+                  options={doctorOptions}
+                  value={doctorId}
+                  onChange={(val) => setDoctorId(val)}
+                  placeholder={t('income.selectDoctor', 'Select Doctor')}
+                  searchPlaceholder={t('income.searchDoctorPlaceholder', 'Search doctor...')}
+                  icon={<AppIcon name="stethoscope" size="xs" />}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {/* Date */}
+              <div>
+                <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                  {t('income.transactionDate', 'Transaction Date')} *
+                </label>
+                <div className="relative">
+                  <AppIcon
+                    name="calendar_today"
+                    size="xs"
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-light-on-surface-variant pointer-events-none"
+                  />
+                  <input
+                    type="date"
+                    className="ui-input !pl-9"
+                    value={incomeDate}
+                    onChange={(e) => setIncomeDate(e.target.value)}
+                    required
+                  />
+                </div>
+              </div>
+
+              {/* Notes */}
+              <div>
+                <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                  {t('income.notes', 'Notes / Remarks')}
+                </label>
+                <input
+                  type="text"
+                  className="ui-input"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder={t(
+                    'income.transactionNotesPlaceholder',
+                    'Optional transaction notes or remarks...',
+                  )}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Section 2: Inventory Details (Multi-item builder) */}
+          <div className="p-3.5 sm:p-4 rounded-lg border border-hairline-border bg-light-surface flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2.5 flex-wrap">
+              <div className="flex items-center gap-2 font-label text-label-sm font-bold text-light-on-surface uppercase tracking-wider">
+                <AppIcon name="inventory_2" size="xs" className="text-light-primary" />
+                <span>{t('income.inventoryDetailsSection', 'Inventory Details')} *</span>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleAddRow}
+                disabled={loadingCatalogs || inventoryItems.length === 0}
+                className="ui-btn-secondary !min-h-[38px] !px-3 !text-label-md"
+              >
+                <AppIcon name="add" size="xs" />
+                <span>{t('income.addInventoryItemRow', 'Add Item')}</span>
+              </button>
+            </div>
+
+            {!loadingCatalogs && inventoryItems.length === 0 && (
+              <AlertBanner
+                variant="warning"
+                message={t(
+                  'income.noInventoryItemsAvailable',
+                  'No in-stock clinic inventory items available',
+                )}
+              />
+            )}
+
+            <div className="flex flex-col gap-2.5">
+              {itemLines.map((row, idx) => {
+                const selectedProd = inventoryItems.find((it) => it.id === row.inventoryItemId);
+                const lineTotal = row.inventoryItemId
+                  ? Math.max(0, row.quantity) * Math.max(0, row.unitPrice)
+                  : 0;
+                const remainingAfterSale = selectedProd
+                  ? selectedProd.quantity - row.quantity
+                  : null;
+                const showLowStockHint =
+                  selectedProd &&
+                  remainingAfterSale !== null &&
+                  remainingAfterSale <= selectedProd.minQuantity;
+
+                return (
                   <div
-                    style={{
-                      padding: '12px 14px',
-                      borderRadius: '8px',
-                      backgroundColor: 'rgba(245, 158, 11, 0.08)',
-                      border: '1px solid rgba(245, 158, 11, 0.3)',
-                      color: '#b45309',
-                      fontSize: '12.5px',
-                    }}
+                    key={row.rowKey}
+                    className="p-3 rounded-lg border border-hairline-border bg-light-surface-container-low flex flex-col gap-2"
                   >
-                    {t(
-                      'income.saveAsPendingNotice',
-                      'Transaction will be saved with Pending status and full balance due. Payment can be recorded later.',
-                    )}
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                    {paymentMethods.length === 0 && !loadingCatalogs && (
-                      <div
-                        style={{
-                          padding: '10px 12px',
-                          borderRadius: '8px',
-                          backgroundColor: 'rgba(239, 68, 68, 0.08)',
-                          border: '1px solid rgba(239, 68, 68, 0.3)',
-                          color: '#dc2626',
-                          fontSize: '12.5px',
-                        }}
-                      >
-                        {t(
-                          'income.noPaymentMethodsAvailable',
-                          'No active income payment methods configured for this branch',
-                        )}
-                      </div>
-                    )}
-
-                    <div className="rg-2" style={{ gap: '14px' }}>
-                      {/* Payment Method */}
-                      <div>
-                        <label
-                          style={{
-                            display: 'block',
-                            fontSize: '12px',
-                            fontWeight: 600,
-                            color: 'var(--text-muted)',
-                            marginBottom: '6px',
-                            textTransform: 'uppercase',
-                          }}
-                        >
-                          {t('income.paymentMethod', 'Payment Method')}{' '}
-                          {Number(paymentAmount || 0) > 0 ? '*' : ''}
+                    <div className="grid grid-cols-2 sm:grid-cols-12 gap-2.5 items-end">
+                      {/* Product Selector */}
+                      <div className="col-span-2 sm:col-span-5">
+                        <label className="block font-label text-[11px] font-semibold text-light-on-surface-variant mb-1 uppercase">
+                          {t('income.colProduct', 'Product')} #{idx + 1}
                         </label>
                         <SearchableSelect
-                          options={paymentMethodOptions}
-                          value={paymentMethodId}
-                          onChange={(mid) => setPaymentMethodId(mid)}
-                          placeholder={t('income.selectPaymentMethod', '-- Select Payment Method --')}
+                          options={getProductOptionsForRow(row.inventoryItemId)}
+                          value={row.inventoryItemId}
+                          onChange={(pid) => handleSelectRowProduct(row.rowKey, pid)}
+                          placeholder={t(
+                            'income.selectProductPlaceholder',
+                            'Select inventory product...',
+                          )}
+                          searchPlaceholder={t(
+                            'income.searchProductPlaceholder',
+                            'Search by product name or SKU...',
+                          )}
                         />
-                        {Number(paymentAmount || 0) === 0 && totalAdvanceUsed > 0 && (
-                          <div style={{ fontSize: '11px', color: '#10b981', marginTop: '4px', fontWeight: 600 }}>
-                            {t('income.paymentMethodOptionalForAdvance')}
-                          </div>
-                        )}
                       </div>
 
-                      {/* Payment Date */}
-                      <div>
-                        <label
-                          style={{
-                            display: 'block',
-                            fontSize: '12px',
-                            fontWeight: 600,
-                            color: 'var(--text-muted)',
-                            marginBottom: '6px',
-                            textTransform: 'uppercase',
-                          }}
-                        >
-                          {t('income.paymentDate', 'Payment Date')} *
+                      {/* Qty */}
+                      <div className="col-span-1 sm:col-span-2">
+                        <label className="block font-label text-[11px] font-semibold text-light-on-surface-variant mb-1 uppercase">
+                          {t('income.colQuantity', 'Qty')}
                         </label>
                         <input
-                          type="date"
-                          className="input"
-                          value={paymentDate}
-                          onChange={(e) => {
-                            setPaymentDateTouched(true);
-                            setPaymentDate(e.target.value);
-                          }}
-                          required={recordPaymentNow}
-                          style={{ width: '100%', minHeight: '42px', fontSize: '13px' }}
+                          type="number"
+                          min={1}
+                          max={selectedProd ? selectedProd.quantity : undefined}
+                          className="ui-input !font-mono sm:!text-center"
+                          value={row.quantity}
+                          onChange={(e) => handleChangeRowQuantity(row.rowKey, e.target.value)}
+                          disabled={!row.inventoryItemId}
                         />
                       </div>
-                    </div>
 
-                    {/* General Advance Selector (INVENTORY allows general advances only) */}
-                    {patientId && (
-                      <AdvancePaymentSelector
-                        advances={advancePayments}
-                        incomeType="INVENTORY"
-                        billRemainingDue={grandTotal}
-                        selections={advanceSelections}
-                        onChange={(nextSelections) => {
-                          setAdvanceSelections(nextSelections);
-                          setPaymentAmountTouched(false);
-                        }}
-                        loading={loadingAdvances}
-                      />
-                    )}
-
-                    <div className="rg-2" style={{ gap: '14px' }}>
-                      {/* Payment Amount */}
-                      <div>
-                        <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            marginBottom: '6px',
-                          }}
-                        >
-                          <label
-                            style={{
-                              fontSize: '12px',
-                              fontWeight: 600,
-                              color: 'var(--text-muted)',
-                              textTransform: 'uppercase',
-                            }}
-                          >
-                            {t('income.paymentAmount', 'Payment Amount')} ($) *
-                          </label>
-                          {paymentAmountTouched && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setPaymentAmountTouched(false);
-                                const advAmt = Math.min(totalAdvanceUsed, grandTotal);
-                                setPaymentAmount(
-                                  Math.max(0, Number((grandTotal - advAmt).toFixed(2))),
-                                );
-                              }}
-                              style={{
-                                border: 'none',
-                                background: 'none',
-                                color: 'var(--primary-600)',
-                                fontSize: '11px',
-                                fontWeight: 600,
-                                cursor: 'pointer',
-                                padding: 0,
-                              }}
-                            >
-                              {isSpanish ? 'Usar total' : 'Fill full'}
-                            </button>
-                          )}
-                        </div>
+                      {/* Unit Price */}
+                      <div className="col-span-1 sm:col-span-2">
+                        <label className="block font-label text-[11px] font-semibold text-light-on-surface-variant mb-1 uppercase">
+                          {t('income.unitPriceLabel', 'Unit Price ($)')}
+                        </label>
                         <input
                           type="number"
                           step="0.01"
                           min={0}
-                          max={Math.max(0, grandTotal - appliedAdvance)}
-                          className="input"
-                          value={paymentAmount}
-                          onChange={(e) => {
-                            setPaymentAmountTouched(true);
-                            setPaymentAmount(Math.max(0, parseFloat(e.target.value) || 0));
-                          }}
-                          style={{
-                            width: '100%',
-                            minHeight: '42px',
-                            fontFamily: 'monospace',
-                            fontWeight: 700,
-                            fontSize: '14px',
-                          }}
+                          className="ui-input !font-mono sm:!text-right"
+                          value={row.unitPrice}
+                          onChange={(e) => handleChangeRowPrice(row.rowKey, e.target.value)}
+                          disabled={!row.inventoryItemId}
                         />
-                        {remainingPreview > 0.01 && grandTotal > 0 && (
-                          <div style={{ fontSize: '11.5px', color: '#d97706', marginTop: '4px', fontWeight: 600 }}>
-                            {t('income.remainingBalanceDue', 'Remaining Balance Due')}: $
-                            {remainingPreview.toFixed(2)}
-                          </div>
+                      </div>
+
+                      {/* Subtotal */}
+                      <div className="col-span-1 sm:col-span-2 sm:text-right sm:pb-2">
+                        <span className="block font-label text-[10px] font-semibold text-light-on-surface-variant uppercase mb-0.5">
+                          {t('income.lineSubtotal', 'Subtotal')}
+                        </span>
+                        <span className="font-mono font-bold text-body-md text-light-on-surface">
+                          ${lineTotal.toFixed(2)}
+                        </span>
+                      </div>
+
+                      {/* Remove Button */}
+                      <div className="col-span-1 sm:col-span-1 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveRow(row.rowKey)}
+                          disabled={itemLines.length <= 1}
+                          className={
+                            itemLines.length <= 1
+                              ? 'ui-action-well-slate !w-10 !h-10 opacity-40 pointer-events-none'
+                              : 'ui-action-well-rose !w-10 !h-10'
+                          }
+                          aria-label={t('income.removeItemRow', 'Remove item')}
+                        >
+                          <AppIcon name="delete" size="sm" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Stock status notice */}
+                    {selectedProd && (
+                      <div className="flex items-center justify-between flex-wrap gap-1.5 text-[11.5px]">
+                        <span className="text-light-on-surface-variant">
+                          {t('income.availableStock', 'Available Stock')}:{' '}
+                          <strong className="text-light-on-surface">{selectedProd.quantity}</strong>{' '}
+                          • {t('income.minStockThreshold', 'Min. Stock')}:{' '}
+                          <strong className="text-light-on-surface">
+                            {selectedProd.minQuantity}
+                          </strong>
+                        </span>
+                        {showLowStockHint && remainingAfterSale !== null && (
+                          <span
+                            className={`font-semibold inline-flex items-center gap-1 ${
+                              remainingAfterSale <= 0
+                                ? 'text-stage-rose-text'
+                                : 'text-stage-amber-text'
+                            }`}
+                          >
+                            <AppIcon name="warning" size="xs" />
+                            {remainingAfterSale <= 0
+                              ? t(
+                                  'income.outOfStockWarningShort',
+                                  'This quantity will exhaust stock (0 left)',
+                                )
+                              : t(
+                                  'income.lowStockWarningShort',
+                                  'Low stock after sale ({{remaining}} left, min {{min}})',
+                                  {
+                                    remaining: remainingAfterSale,
+                                    min: selectedProd.minQuantity,
+                                  },
+                                )}
+                          </span>
                         )}
                       </div>
-
-                      {/* Payment Notes */}
-                      <div>
-                        <label
-                          style={{
-                            display: 'block',
-                            fontSize: '12px',
-                            fontWeight: 600,
-                            color: 'var(--text-muted)',
-                            marginBottom: '6px',
-                            textTransform: 'uppercase',
-                          }}
-                        >
-                          {t('income.notes', 'Notes / Remarks')}
-                        </label>
-                        <input
-                          type="text"
-                          className="input"
-                          value={paymentNotes}
-                          onChange={(e) => setPaymentNotes(e.target.value)}
-                          placeholder={t(
-                            'income.paymentNotesPlaceholder',
-                            'e.g. Card terminal #1234 or transfer ref',
-                          )}
-                          style={{ width: '100%', minHeight: '42px', fontSize: '13px' }}
-                        />
-                      </div>
-                    </div>
+                    )}
                   </div>
-                )}
+                );
+              })}
+            </div>
+
+            {/* Grand Total Bar */}
+            <div className="flex justify-between items-center px-3.5 py-3 rounded-md bg-stage-emerald-bg/60 border border-stage-emerald-border">
+              <span className="font-headline text-body-md font-bold text-light-on-surface">
+                {t('income.inventoryGrandTotal', 'Inventory Total')} (
+                {itemLines.filter((l) => l.inventoryItemId).length}{' '}
+                {itemLines.filter((l) => l.inventoryItemId).length === 1
+                  ? t('income.productItemSingular', 'item')
+                  : t('income.productItemPlural', 'items')}
+                )
+              </span>
+              <span className="font-mono text-headline-md font-extrabold text-stage-emerald-text">
+                ${grandTotal.toFixed(2)}
+              </span>
+            </div>
+          </div>
+
+          {/* Section 3: Payment Details */}
+          <div className="p-3.5 sm:p-4 rounded-lg border border-hairline-border bg-light-surface flex flex-col gap-3.5">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-2 font-label text-label-sm font-bold text-light-on-surface uppercase tracking-wider">
+                <AppIcon name="credit_card" size="xs" className="text-light-primary" />
+                <span>{t('income.paymentDetailsSection', 'Payment Details')}</span>
               </div>
-            </div>
 
-            {/* Modal Footer */}
-            <div
-              className="modal-footer"
-              style={{
-                padding: isMobile ? '12px 16px' : '14px 24px',
-                display: 'flex',
-                justifyContent: 'flex-end',
-                gap: '10px',
-                flexWrap: 'wrap',
-                flexShrink: 0,
-              }}
-            >
-              <button
-                type="button"
-                onClick={onClose}
-                disabled={submitting}
-                className="btn btn-secondary"
-                style={{ minHeight: '42px' }}
-              >
-                {t('income.cancel', 'Cancel')}
-              </button>
-              <button
-                type="submit"
-                disabled={submitting || loadingCatalogs}
-                className="btn btn-primary"
-                style={{
-                  minHeight: '42px',
-                  backgroundColor: '#059669',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                }}
-              >
-                <DollarSign size={16} />
-                <span>
-                  {submitting
-                    ? t('income.savingInventoryIncome', 'Saving...')
-                    : t('income.submitInventoryIncome', 'Save Income Record')}
-                </span>
-              </button>
-            </div>
-          </form>
-        </div>
-      </div>
-
-      {/* NESTED MODAL: QUICK CREATE PATIENT (Rule 6 Compliant) */}
-      {isQuickPatientOpen && (
-        <div className="modal-backdrop" style={{ zIndex: 1050 }}>
-          <div className="modal-content" style={{ maxWidth: '520px', width: '95%' }}>
-            <div className="modal-header" style={{ padding: '16px 20px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <UserPlus size={18} style={{ color: 'var(--primary-600)' }} />
-                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>
-                  {t('income.quickPatientTitle', 'Create New Patient')}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsQuickPatientOpen(false)}
-                className="btn-icon"
-                style={{
-                  border: 'none',
-                  background: 'none',
-                  cursor: 'pointer',
-                  minWidth: '40px',
-                  minHeight: '40px',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleQuickPatientSubmit}>
-              <div
-                className="modal-body"
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '14px',
-                  maxHeight: '70vh',
-                  overflowY: 'auto',
-                  padding: '16px 20px',
-                }}
-              >
-                <div>
-                  <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, marginBottom: '6px' }}>
-                    {t('income.quickPatientFirstName', 'First Name *')}
-                  </label>
-                  <input
-                    type="text"
-                    className="input"
-                    value={quickPatientData.firstName}
-                    onChange={(e) =>
-                      setQuickPatientData((prev) => ({ ...prev, firstName: e.target.value }))
+              <label className="inline-flex items-center gap-2 cursor-pointer font-body text-body-sm font-semibold text-light-on-surface min-h-[36px]">
+                <input
+                  type="checkbox"
+                  checked={recordPaymentNow}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setRecordPaymentNow(checked);
+                    if (checked) {
+                      setPaymentAmountTouched(false);
+                      const advAmt = Math.min(totalAdvanceUsed, grandTotal);
+                      setPaymentAmount(Math.max(0, Number((grandTotal - advAmt).toFixed(2))));
                     }
-                    required
-                    placeholder={isSpanish ? 'Ej. Juan' : 'e.g. John'}
-                    style={{ width: '100%', minHeight: '42px', fontSize: '13px' }}
+                  }}
+                  className="ui-checkbox"
+                />
+                <span>{t('income.recordPaymentNow', 'Record Payment Now')}</span>
+              </label>
+            </div>
+
+            {!recordPaymentNow ? (
+              <AlertBanner
+                variant="warning"
+                message={t(
+                  'income.saveAsPendingNotice',
+                  'Transaction will be saved with Pending status and full balance due. Payment can be recorded later.',
+                )}
+              />
+            ) : (
+              <div className="flex flex-col gap-3.5">
+                {paymentMethods.length === 0 && !loadingCatalogs && (
+                  <AlertBanner
+                    variant="danger"
+                    message={t(
+                      'income.noPaymentMethodsAvailable',
+                      'No active income payment methods configured for this branch',
+                    )}
                   />
-                </div>
+                )}
 
-                <div className="rg-2" style={{ gap: '12px' }}>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {/* Payment Method */}
                   <div>
-                    <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, marginBottom: '6px' }}>
-                      {t('income.quickPatientFatherLastName', 'Father Last Name')}
-                    </label>
-                    <input
-                      type="text"
-                      className="input"
-                      value={quickPatientData.fatherLastName}
-                      onChange={(e) =>
-                        setQuickPatientData((prev) => ({ ...prev, fatherLastName: e.target.value }))
-                      }
-                      placeholder={isSpanish ? 'Ej. Pérez' : 'e.g. Doe'}
-                      style={{ width: '100%', minHeight: '42px', fontSize: '13px' }}
-                    />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, marginBottom: '6px' }}>
-                      {t('income.quickPatientMotherLastName', 'Mother Last Name')}
-                    </label>
-                    <input
-                      type="text"
-                      className="input"
-                      value={quickPatientData.motherLastName}
-                      onChange={(e) =>
-                        setQuickPatientData((prev) => ({ ...prev, motherLastName: e.target.value }))
-                      }
-                      placeholder={isSpanish ? 'Ej. García' : 'e.g. Smith'}
-                      style={{ width: '100%', minHeight: '42px', fontSize: '13px' }}
-                    />
-                  </div>
-                </div>
-
-                {/* Rule 6: Country code dropdown ONLY code, default +52, compact width 90px */}
-                <div>
-                  <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, marginBottom: '6px' }}>
-                    {t('income.quickPatientPhone', 'Mobile Phone')}
-                  </label>
-                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                    <div style={{ width: '90px', flexShrink: 0 }}>
-                      <SearchableSelect
-                        options={COUNTRY_DIALING_CODES}
-                        value={quickPatientData.phoneCountryCode}
-                        onChange={(val) =>
-                          setQuickPatientData((prev) => ({ ...prev, phoneCountryCode: val }))
-                        }
-                      />
-                    </div>
-                    <input
-                      type="tel"
-                      className="input"
-                      value={quickPatientData.phoneNumber}
-                      onChange={(e) =>
-                        setQuickPatientData((prev) => ({ ...prev, phoneNumber: e.target.value }))
-                      }
-                      placeholder={isSpanish ? '10 dígitos...' : 'Phone number...'}
-                      style={{ flex: 1, minHeight: '42px', fontSize: '13px' }}
-                    />
-                  </div>
-                </div>
-
-                <div className="rg-2" style={{ gap: '12px' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, marginBottom: '6px' }}>
-                      {t('income.quickPatientEmail', 'Email Address')}
-                    </label>
-                    <input
-                      type="email"
-                      className="input"
-                      value={quickPatientData.email}
-                      onChange={(e) =>
-                        setQuickPatientData((prev) => ({ ...prev, email: e.target.value }))
-                      }
-                      placeholder="paciente@ejemplo.com"
-                      style={{ width: '100%', minHeight: '42px', fontSize: '13px' }}
-                    />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, marginBottom: '6px' }}>
-                      {t('income.quickPatientGender', 'Gender')}
+                    <label className="block font-label text-label-md font-semibold text-light-on-surface-variant mb-1.5 uppercase">
+                      {t('income.paymentMethod', 'Payment Method')}{' '}
+                      {Number(paymentAmount || 0) > 0 ? '*' : ''}
                     </label>
                     <SearchableSelect
-                      options={[
-                        { value: 'MALE', label: t('income.genderMale', 'Male') },
-                        { value: 'FEMALE', label: t('income.genderFemale', 'Female') },
-                        { value: 'OTHER', label: t('income.genderOther', 'Other') },
-                        {
-                          value: 'PREFER_NOT_TO_SAY',
-                          label: t('income.genderPreferNotToSay', 'Prefer not to say'),
-                        },
-                      ]}
-                      value={quickPatientData.gender}
-                      onChange={(val) => setQuickPatientData((prev) => ({ ...prev, gender: val }))}
-                      placeholder={t('income.quickPatientGenderPlaceholder', 'Select Gender')}
+                      options={paymentMethodOptions}
+                      value={paymentMethodId}
+                      onChange={(mid) => setPaymentMethodId(mid)}
+                      placeholder={t('income.selectPaymentMethod', '-- Select Payment Method --')}
+                    />
+                    {Number(paymentAmount || 0) === 0 && totalAdvanceUsed > 0 && (
+                      <div className="text-[11px] text-stage-emerald-text mt-1 font-semibold">
+                        {t('income.paymentMethodOptionalForAdvance')}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Payment Date */}
+                  <div>
+                    <label className="block font-label text-label-md font-semibold text-light-on-surface-variant mb-1.5 uppercase">
+                      {t('income.paymentDate', 'Payment Date')} *
+                    </label>
+                    <input
+                      type="date"
+                      className="ui-input"
+                      value={paymentDate}
+                      onChange={(e) => {
+                        setPaymentDateTouched(true);
+                        setPaymentDate(e.target.value);
+                      }}
+                      required={recordPaymentNow}
                     />
                   </div>
                 </div>
 
-                <div>
-                  <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, marginBottom: '6px' }}>
-                    {t('income.quickPatientNotes', 'Medical Alerts / Notes')}
-                  </label>
-                  <textarea
-                    rows={2}
-                    className="input"
-                    value={quickPatientData.notes}
-                    onChange={(e) =>
-                      setQuickPatientData((prev) => ({ ...prev, notes: e.target.value }))
-                    }
-                    placeholder={
-                      isSpanish ? 'Alergias o condiciones previas...' : 'Allergies, conditions or notes...'
-                    }
-                    style={{ width: '100%', padding: '8px 10px', fontSize: '13px', resize: 'vertical' }}
+                {/* General Advance Selector */}
+                {patientId && (
+                  <AdvancePaymentSelector
+                    advances={advancePayments}
+                    incomeType="INVENTORY"
+                    billRemainingDue={grandTotal}
+                    selections={advanceSelections}
+                    onChange={(nextSelections) => {
+                      setAdvanceSelections(nextSelections);
+                      setPaymentAmountTouched(false);
+                    }}
+                    loading={loadingAdvances}
                   />
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {/* Payment Amount */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="font-label text-label-md font-semibold text-light-on-surface-variant uppercase">
+                        {t('income.paymentAmount', 'Payment Amount')} ($) *
+                      </label>
+                      {paymentAmountTouched && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPaymentAmountTouched(false);
+                            const advAmt = Math.min(totalAdvanceUsed, grandTotal);
+                            setPaymentAmount(
+                              Math.max(0, Number((grandTotal - advAmt).toFixed(2))),
+                            );
+                          }}
+                          className="border-0 bg-transparent text-light-primary text-[11px] font-semibold cursor-pointer p-0 underline"
+                        >
+                          {t('income.fillFullAmount', 'Fill full')}
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min={0}
+                      max={Math.max(0, grandTotal - appliedAdvance)}
+                      className="ui-input !font-mono !font-bold"
+                      value={paymentAmount}
+                      onChange={(e) => {
+                        setPaymentAmountTouched(true);
+                        setPaymentAmount(Math.max(0, parseFloat(e.target.value) || 0));
+                      }}
+                    />
+                    {remainingPreview > 0.01 && grandTotal > 0 && (
+                      <div className="text-[11.5px] text-stage-amber-text mt-1 font-semibold">
+                        {t('income.remainingBalanceDue', 'Remaining Balance Due')}: $
+                        {remainingPreview.toFixed(2)}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Payment Notes */}
+                  <div>
+                    <label className="block font-label text-label-md font-semibold text-light-on-surface-variant mb-1.5 uppercase">
+                      {t('income.notes', 'Notes / Remarks')}
+                    </label>
+                    <input
+                      type="text"
+                      className="ui-input"
+                      value={paymentNotes}
+                      onChange={(e) => setPaymentNotes(e.target.value)}
+                      placeholder={t(
+                        'income.paymentNotesPlaceholder',
+                        'e.g. Card terminal #1234 or transfer ref',
+                      )}
+                    />
+                  </div>
                 </div>
               </div>
-
-              <div
-                className="modal-footer"
-                style={{
-                  padding: '14px 20px',
-                  display: 'flex',
-                  justifyContent: 'flex-end',
-                  gap: '10px',
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setIsQuickPatientOpen(false)}
-                  className="btn btn-secondary"
-                  disabled={quickPatientSubmitting}
-                  style={{ minHeight: '40px' }}
-                >
-                  {t('income.cancel', 'Cancel')}
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={quickPatientSubmitting}
-                  style={{ minHeight: '40px' }}
-                >
-                  {quickPatientSubmitting
-                    ? t('income.savingInventoryIncome', 'Saving...')
-                    : t('income.quickPatientSave', 'Save & Select')}
-                </button>
-              </div>
-            </form>
+            )}
           </div>
-        </div>
-      )}
+        </form>
+      </ModalShell>
+
+      {/* NESTED MODAL: QUICK CREATE PATIENT (Rule 6 Compliant) */}
+      <ModalShell
+        isOpen={isQuickPatientOpen}
+        onClose={() => setIsQuickPatientOpen(false)}
+        title={t('income.quickPatientTitle', 'Create New Patient')}
+        icon={<AppIcon name="person_add" size="md" />}
+        iconVariant="blue"
+        size="md"
+        zIndex={1050}
+        disableClose={quickPatientSubmitting}
+        footer={
+          <div className="flex items-center justify-end gap-3 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => setIsQuickPatientOpen(false)}
+              className="ui-btn-secondary flex-1 sm:flex-initial"
+              disabled={quickPatientSubmitting}
+            >
+              {t('income.cancel', 'Cancel')}
+            </button>
+            <button
+              type="submit"
+              form="quick-patient-income-form"
+              className="ui-btn-primary flex-1 sm:flex-initial"
+              disabled={quickPatientSubmitting}
+            >
+              {quickPatientSubmitting
+                ? t('income.savingInventoryIncome', 'Saving...')
+                : t('income.quickPatientSave', 'Save & Select')}
+            </button>
+          </div>
+        }
+      >
+        <form
+          id="quick-patient-income-form"
+          onSubmit={handleQuickPatientSubmit}
+          className="flex flex-col gap-3.5"
+        >
+          <div>
+            <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+              {t('income.quickPatientFirstName', 'First Name *')}
+            </label>
+            <input
+              type="text"
+              className="ui-input"
+              value={quickPatientData.firstName}
+              onChange={(e) =>
+                setQuickPatientData((prev) => ({ ...prev, firstName: e.target.value }))
+              }
+              required
+              placeholder={isSpanish ? 'Ej. Juan' : 'e.g. John'}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                {t('income.quickPatientFatherLastName', 'Father Last Name')}
+              </label>
+              <input
+                type="text"
+                className="ui-input"
+                value={quickPatientData.fatherLastName}
+                onChange={(e) =>
+                  setQuickPatientData((prev) => ({ ...prev, fatherLastName: e.target.value }))
+                }
+                placeholder={isSpanish ? 'Ej. Pérez' : 'e.g. Doe'}
+              />
+            </div>
+            <div>
+              <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                {t('income.quickPatientMotherLastName', 'Mother Last Name')}
+              </label>
+              <input
+                type="text"
+                className="ui-input"
+                value={quickPatientData.motherLastName}
+                onChange={(e) =>
+                  setQuickPatientData((prev) => ({ ...prev, motherLastName: e.target.value }))
+                }
+                placeholder={isSpanish ? 'Ej. García' : 'e.g. Smith'}
+              />
+            </div>
+          </div>
+
+          {/* Rule 6: Country code dropdown ONLY code, default +52, compact width 90px */}
+          <div>
+            <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+              {t('income.quickPatientPhone', 'Mobile Phone')}
+            </label>
+            <div className="flex gap-2 items-center">
+              <div className="w-[90px] shrink-0">
+                <SearchableSelect
+                  options={COUNTRY_DIALING_CODES}
+                  value={quickPatientData.phoneCountryCode}
+                  onChange={(val) =>
+                    setQuickPatientData((prev) => ({ ...prev, phoneCountryCode: val }))
+                  }
+                />
+              </div>
+              <input
+                type="tel"
+                className="ui-input flex-1"
+                value={quickPatientData.phoneNumber}
+                onChange={(e) =>
+                  setQuickPatientData((prev) => ({ ...prev, phoneNumber: e.target.value }))
+                }
+                placeholder={isSpanish ? '10 dígitos...' : 'Phone number...'}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                {t('income.quickPatientEmail', 'Email Address')}
+              </label>
+              <input
+                type="email"
+                className="ui-input"
+                value={quickPatientData.email}
+                onChange={(e) =>
+                  setQuickPatientData((prev) => ({ ...prev, email: e.target.value }))
+                }
+                placeholder="paciente@ejemplo.com"
+              />
+            </div>
+            <div>
+              <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                {t('income.quickPatientGender', 'Gender')}
+              </label>
+              <SearchableSelect
+                options={[
+                  { value: 'MALE', label: t('income.genderMale', 'Male') },
+                  { value: 'FEMALE', label: t('income.genderFemale', 'Female') },
+                  { value: 'OTHER', label: t('income.genderOther', 'Other') },
+                  {
+                    value: 'PREFER_NOT_TO_SAY',
+                    label: t('income.genderPreferNotToSay', 'Prefer not to say'),
+                  },
+                ]}
+                value={quickPatientData.gender}
+                onChange={(val) => setQuickPatientData((prev) => ({ ...prev, gender: val }))}
+                placeholder={t('income.quickPatientGenderPlaceholder', 'Select Gender')}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+              {t('income.quickPatientNotes', 'Medical Alerts / Notes')}
+            </label>
+            <textarea
+              rows={2}
+              className="ui-textarea resize-y"
+              value={quickPatientData.notes}
+              onChange={(e) =>
+                setQuickPatientData((prev) => ({ ...prev, notes: e.target.value }))
+              }
+              placeholder={
+                isSpanish
+                  ? 'Alergias o condiciones previas...'
+                  : 'Allergies, conditions or notes...'
+              }
+            />
+          </div>
+        </form>
+      </ModalShell>
     </>
   );
 };

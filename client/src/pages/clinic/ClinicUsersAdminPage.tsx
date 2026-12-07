@@ -5,24 +5,29 @@ import { useAuth } from '../../core/context/AuthContext';
 import { useToast } from '../../core/context/ToastContext';
 import { SearchableSelect, SearchableSelectOption } from '../../components/common/SearchableSelect';
 import { Tooltip } from '../../components/common/Tooltip';
-import { Pagination } from '../../components/common/Pagination';
 import { formatDate } from '../../core/utils/dateUtils';
+import {
+  ActionWellButton,
+  AlertBanner,
+  AppIcon,
+  DataTableShell,
+  IconWell,
+  KpiStatCard,
+  ModalShell,
+  PageHeader,
+  StageBadge,
+  TableFilterBar,
+} from '../../components/ui';
 import {
   ShieldCheck,
   Plus,
-  Search,
   Building2,
   Mail,
   Phone,
-  CheckCircle2,
   Send,
   Trash2,
   Edit2,
-  X,
   Star,
-  Clock,
-  User,
-  Users,
 } from 'lucide-react';
 
 interface ClinicAdminRecord {
@@ -151,12 +156,10 @@ export const ClinicUsersAdminPage: React.FC = () => {
     }
   };
 
-  // Initial load or branch filter switch (with spinner)
   useEffect(() => {
     loadData(false);
   }, [user?.activeTenant?.id, selectedBranchFilter]);
 
-  // Server sync when debounced search changes (background, no spinner)
   useEffect(() => {
     loadData(true);
   }, [debouncedSearch]);
@@ -181,7 +184,7 @@ export const ClinicUsersAdminPage: React.FC = () => {
     ];
   }, [branches, t]);
 
-  // Check if selected branch has NO existing admin (Rule 4: Auto-Default Admin)
+  // Check if selected branch has NO existing admin (Auto-Default Admin)
   const isFirstAdminForSelectedBranch = useMemo(() => {
     if (!createFormData.branchId) return false;
     const existingAdminsForBranch = admins.filter(
@@ -190,14 +193,13 @@ export const ClinicUsersAdminPage: React.FC = () => {
     return existingAdminsForBranch.length === 0;
   }, [admins, createFormData.branchId]);
 
-  // Automatically enforce default admin flag if first user for branch
   useEffect(() => {
     if (isFirstAdminForSelectedBranch) {
       setCreateFormData((prev) => ({ ...prev, isDefaultAdmin: true }));
     }
   }, [isFirstAdminForSelectedBranch]);
 
-  // Filtered & Paginated Admins (Instant client-side filter)
+  // Filtered & Paginated Admins
   const filteredAdmins = useMemo(() => {
     const q = search.toLowerCase().trim();
     return admins.filter((admin) => {
@@ -225,7 +227,14 @@ export const ClinicUsersAdminPage: React.FC = () => {
     setCurrentPage(1);
   }, [search, selectedBranchFilter]);
 
-  // Open Create Modal with Prerequisite Check (Rule 3)
+  const stats = useMemo(() => {
+    const total = admins.length;
+    const active = admins.filter((a) => a.status === 'ACTIVE').length;
+    const defaultCount = admins.filter((a) => a.isDefaultAdmin).length;
+    return { total, active, defaultCount };
+  }, [admins]);
+
+  // Open Create Modal with Prerequisite Check
   const handleOpenCreateModal = () => {
     if (branches.length === 0) {
       toast.warning(
@@ -337,7 +346,7 @@ export const ClinicUsersAdminPage: React.FC = () => {
     }
   };
 
-  // Resend Invite Email (Rule 5)
+  // Resend Invite Email
   const handleResendInvite = async (admin: ClinicAdminRecord) => {
     try {
       setResendingId(admin.id);
@@ -359,813 +368,665 @@ export const ClinicUsersAdminPage: React.FC = () => {
     }
   };
 
-  return (
-    <div style={{ width: '100%', paddingBottom: '40px' }}>
-      {/* Page Header */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          marginBottom: '24px',
-          flexWrap: 'wrap',
-          gap: '16px',
-        }}
-      >
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
-            <div
-              style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: '10px',
-                backgroundColor: 'var(--badge-primary-bg)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--primary-600)',
-              }}
-            >
-              <ShieldCheck size={20} />
-            </div>
-            <h1 style={{ fontSize: '24px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
-              {t('clinicAdmin.pageTitle', 'Clinic Administrators')}
-            </h1>
-          </div>
-          <p style={{ fontSize: '13.5px', color: 'var(--text-muted)', margin: 0 }}>
-            {t(
-              'clinicAdmin.pageSubtitle',
-              'Manage clinic administrators, branch assignments, and administrative access.',
-            )}
-          </p>
-        </div>
+  const renderStatusBadge = (status: ClinicAdminRecord['status']) => (
+    <StageBadge
+      variant={status === 'ACTIVE' ? 'emerald' : status === 'INVITED' ? 'amber' : 'rose'}
+      size="sm"
+      showDot
+    >
+      {status}
+    </StageBadge>
+  );
+
+  const renderRowActions = (admin: ClinicAdminRecord, isMobile = false) => {
+    const dim = isMobile ? '!min-h-[40px] !min-w-[40px]' : '';
+    return (
+      <div className="inline-flex items-center justify-end gap-1.5">
+        <Tooltip content={t('clinicAdmin.actions.resendInvite', 'Resend Welcome Email')}>
+          <ActionWellButton
+            icon={
+              <Send size={14} className={resendingId === admin.id ? 'animate-spin' : ''} />
+            }
+            variant="blue"
+            label={t('clinicAdmin.actions.resendInvite', 'Resend Welcome Email')}
+            onClick={() => handleResendInvite(admin)}
+            disabled={resendingId === admin.id}
+            className={dim}
+          />
+        </Tooltip>
 
         {isTenantAdmin && (
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={handleOpenCreateModal}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              fontWeight: 600,
-              padding: '10px 18px',
-              borderRadius: '8px',
-            }}
-          >
-            <Plus size={18} />
-            <span>{t('clinicAdmin.addAdminBtn', 'Add Clinic Admin')}</span>
-          </button>
+          <Tooltip content={t('clinicAdmin.actions.edit', 'Edit Administrator')}>
+            <ActionWellButton
+              icon={<Edit2 size={14} />}
+              variant="slate"
+              label={t('clinicAdmin.actions.edit', 'Edit Administrator')}
+              onClick={() => handleOpenEdit(admin)}
+              className={dim}
+            />
+          </Tooltip>
+        )}
+
+        {isTenantAdmin && (
+          <Tooltip content={t('clinicAdmin.actions.deleteDisabledTooltip')}>
+            <span className="inline-flex">
+              <ActionWellButton
+                icon={<Trash2 size={14} />}
+                variant="slate"
+                label={t('clinicAdmin.actions.deleteDisabledTooltip')}
+                disabled
+                aria-disabled="true"
+                className={`${dim} opacity-45 pointer-events-none`}
+              />
+            </span>
+          </Tooltip>
         )}
       </div>
+    );
+  };
 
-      {/* Control Bar: Search & Branch Filter */}
-      <div
-        className="card filter-bar-responsive"
-        style={{
-          padding: '14px 18px',
-          marginBottom: '20px',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '16px',
-          flexWrap: 'wrap',
-          backgroundColor: 'var(--bg-card)',
-          borderRadius: '10px',
-          border: '1px solid var(--border-color)',
-        }}
-      >
-        {/* Search Input */}
-        <div style={{ position: 'relative', flex: '1 1 300px' }}>
-          <Search
-            size={16}
-            style={{
-              position: 'absolute',
-              left: '12px',
-              top: '50%',
-              transform: 'translateY(-50%)',
-              color: 'var(--text-muted)',
-              pointerEvents: 'none',
-            }}
-          />
-          <input
-            type="text"
-            className="input"
-            placeholder={t('clinicAdmin.searchPlaceholder', 'Search administrator by name, email, phone...')}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            style={{ paddingLeft: '38px', width: '100%', height: '40px', fontSize: '13.5px', borderRadius: '10px' }}
-          />
-          {search && (
+  return (
+    <div className="flex flex-col gap-5">
+      {/* Page Header */}
+      <PageHeader
+        title={t('clinicAdmin.pageTitle', 'Clinic Administrators')}
+        subtitle={t(
+          'clinicAdmin.pageSubtitle',
+          'Manage clinic administrators, branch assignments, and administrative access.',
+        )}
+        leadingIcon={<IconWell icon="verified_user" variant="blue" size="lg" />}
+        onRefresh={() => loadData(false)}
+        refreshing={loading}
+        elevated
+        actions={
+          isTenantAdmin ? (
             <button
               type="button"
-              onClick={() => setSearch('')}
-              style={{
-                position: 'absolute',
-                right: '10px',
-                top: '50%',
-                transform: 'translateY(-50%)',
-                background: 'none',
-                border: 'none',
-                cursor: 'pointer',
-                color: 'var(--text-muted)',
-              }}
+              className="ui-btn-primary w-full sm:w-auto"
+              onClick={handleOpenCreateModal}
             >
-              <X size={15} />
+              <Plus size={16} />
+              <span>{t('clinicAdmin.addAdminBtn', 'Add Clinic Admin')}</span>
             </button>
-          )}
-        </div>
+          ) : undefined
+        }
+      />
 
-        {/* Branch Filter */}
-        <div className="filter-select-fluid">
-          <SearchableSelect
-            options={branchFilterOptions}
-            value={selectedBranchFilter}
-            onChange={(val) => setSelectedBranchFilter(val)}
-            placeholder={t('clinicAdmin.filterBranch', 'Filter by Branch')}
-            icon={<Building2 size={16} />}
-          />
-        </div>
+      {/* KPI Summary Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <KpiStatCard
+          label={t('clinicAdmin.pageTitle', 'Clinic Administrators')}
+          value={stats.total}
+          icon="groups"
+          variant="blue"
+        />
+        <KpiStatCard
+          label={t('common.active', 'Active')}
+          value={stats.active}
+          icon="check_circle"
+          variant="emerald"
+        />
+        <KpiStatCard
+          label={t('clinicAdmin.defaultAdminBadge', 'Default Admin')}
+          value={stats.defaultCount}
+          icon="star"
+          variant="amber"
+        />
       </div>
 
-      {/* Admins Table */}
-      <div
-        className="card"
-        style={{
-          padding: 0,
-          overflow: 'hidden',
-          borderRadius: '10px',
-          border: '1px solid var(--border-color)',
-          backgroundColor: 'var(--bg-card)',
-        }}
-      >
-        <div className="table-responsive">
-          <table className="table" style={{ width: '100%', borderCollapse: 'collapse', margin: 0 }}>
-            <thead>
-              <tr style={{ borderBottom: '1px solid var(--border-color)', background: 'var(--bg-secondary)' }}>
-                <th style={{ padding: '12px 18px', textAlign: 'left', width: '24%', fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  {t('clinicAdmin.table.administrator', 'Administrator')}
-                </th>
-                <th style={{ padding: '12px 18px', textAlign: 'left', width: '20%', fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  {t('clinicAdmin.table.contact', 'Contact')}
-                </th>
-                <th style={{ padding: '12px 18px', textAlign: 'left', width: '16%', fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  {t('clinicAdmin.table.branch', 'Assigned Branch')}
-                </th>
-                <th style={{ padding: '12px 18px', textAlign: 'left', width: '14%', fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  {t('clinicAdmin.table.roleType', 'Role / Level')}
-                </th>
-                <th style={{ padding: '12px 18px', textAlign: 'center', width: '10%', fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  {t('clinicAdmin.table.status', 'Status')}
-                </th>
-                <th style={{ padding: '12px 18px', textAlign: 'left', width: '10%', fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  {t('clinicAdmin.table.created', 'Joined')}
-                </th>
-                <th style={{ padding: '12px 18px', textAlign: 'right', width: '6%', fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  {t('clinicAdmin.table.actions', 'Actions')}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', padding: '48px', color: 'var(--text-muted)' }}>
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                      <Clock className="animate-spin" size={18} />
-                      <span>{t('common.loading', 'Loading data...')}</span>
-                    </div>
-                  </td>
-                </tr>
-              ) : paginatedAdmins.length === 0 ? (
-                <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', padding: '60px 24px' }}>
-                    <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: 'var(--badge-primary-bg)', color: 'var(--primary-600)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', marginBottom: '12px' }}>
-                      <Users size={24} />
-                    </div>
-                    <div style={{ fontSize: '15px', fontWeight: 600, color: 'var(--text-heading)', marginBottom: '4px' }}>
-                      {t('clinicAdmin.table.emptyTitle', 'No Clinic Administrators Found')}
-                    </div>
-                    <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: 0 }}>
-                      {search || selectedBranchFilter !== 'all'
-                        ? t('clinicAdmin.table.emptyFilter', 'Try adjusting your search or branch filters.')
-                        : t('clinicAdmin.table.emptyHelp', 'Click "Add Clinic Admin" to provision your first branch administrator.')}
-                    </p>
-                  </td>
-                </tr>
-              ) : (
-                paginatedAdmins.map((admin) => (
-                  <tr
-                    key={admin.id}
-                    style={{
-                      borderBottom: '1px solid var(--border-color)',
-                      transition: 'background-color 0.15s ease',
-                    }}
-                  >
-                    {/* User Name & Avatar */}
-                    <td style={{ padding: '14px 18px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                        <div
-                          style={{
-                            width: '38px',
-                            height: '38px',
-                            borderRadius: '50%',
-                            backgroundColor: admin.isDefaultAdmin ? 'var(--badge-warning-bg)' : 'var(--badge-primary-bg)',
-                            color: admin.isDefaultAdmin ? 'var(--amber-600)' : 'var(--primary-600)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            fontWeight: 700,
-                            fontSize: '14px',
-                            flexShrink: 0,
-                          }}
-                        >
-                          {admin.avatarUrl ? (
-                            <img
-                              src={admin.avatarUrl}
-                              alt={admin.name}
-                              style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover' }}
-                            />
-                          ) : (
-                            admin.name.charAt(0).toUpperCase()
-                          )}
-                        </div>
-                        <div>
-                          <div style={{ fontWeight: 600, fontSize: '14px', color: 'var(--text-heading)' }}>
-                            {admin.name}
-                          </div>
-                          <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                            {admin.isDefaultAdmin ? t('clinicAdmin.rolePrimary', 'Primary Administrator') : t('clinicAdmin.roleBranch', 'Branch Administrator')}
-                          </div>
-                        </div>
-                      </div>
-                    </td>
-
-                    {/* Contact */}
-                    <td style={{ padding: '14px 18px', fontSize: '13px' }}>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'var(--text-muted)' }}>
-                          <Mail size={13} />
-                          {admin.email}
-                        </span>
-                        {admin.phone && (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'var(--text-muted)' }}>
-                            <Phone size={13} />
-                            {admin.phone}
-                          </span>
-                        )}
-                      </div>
-                    </td>
-
-                    {/* Branch */}
-                    <td style={{ padding: '14px 18px' }}>
-                      {admin.branch ? (
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '4px 10px', borderRadius: '6px', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', fontSize: '12.5px', fontWeight: 600, color: 'var(--text-heading)' }}>
-                          <Building2 size={13} style={{ color: 'var(--primary-600)' }} />
-                          <span>{admin.branch.name}</span>
-                          {admin.branch.code && (
-                            <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                              ({admin.branch.code})
-                            </span>
-                          )}
-                        </div>
-                      ) : (
-                        <span style={{ color: 'var(--text-muted)', fontSize: '12.5px' }}>—</span>
-                      )}
-                    </td>
-
-                    {/* Role Level / Default Admin Badge (Rule 3 & 4) */}
-                    <td style={{ padding: '14px 18px' }}>
-                      {admin.isDefaultAdmin ? (
-                        <span
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '5px',
-                            padding: '4px 10px',
-                            borderRadius: '20px',
-                            background: '#fef3c7',
-                            color: '#b45309',
-                            border: '1px solid #fde68a',
-                            fontSize: '11.5px',
-                            fontWeight: 700,
-                            letterSpacing: '0.02em',
-                          }}
-                        >
-                          <Star size={12} fill="#b45309" />
-                          {t('clinicAdmin.defaultAdminBadge', 'Default Admin')}
-                        </span>
-                      ) : (
-                        <span
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            padding: '4px 9px',
-                            borderRadius: '20px',
-                            background: 'var(--badge-primary-bg)',
-                            color: 'var(--primary-600)',
-                            fontSize: '11.5px',
-                            fontWeight: 600,
-                          }}
-                        >
-                          {t('clinicAdmin.secondaryAdminBadge', 'Clinic Admin')}
-                        </span>
-                      )}
-                    </td>
-
-                    {/* Status */}
-                    <td style={{ padding: '14px 18px', textAlign: 'center' }}>
-                      <span
-                        className={`badge ${
-                          admin.status === 'ACTIVE'
-                            ? 'badge-success'
-                            : admin.status === 'INVITED'
-                            ? 'badge-warning'
-                            : 'badge-danger'
-                        }`}
-                        style={{ fontSize: '11.5px', fontWeight: 600, padding: '4px 8px', borderRadius: '6px' }}
-                      >
-                        {admin.status}
-                      </span>
-                    </td>
-
-                    {/* Created Date */}
-                    <td style={{ padding: '14px 18px', fontSize: '12.5px', color: 'var(--text-muted)' }}>
-                      {formatDate(admin.createdAt)}
-                    </td>
-
-                    {/* Actions */}
-                    <td style={{ padding: '14px 18px', textAlign: 'right' }}>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                        {/* Resend Invite */}
-                        <Tooltip content={t('clinicAdmin.actions.resendInvite', 'Resend Welcome Email')}>
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-outline-secondary"
-                            onClick={() => handleResendInvite(admin)}
-                            disabled={resendingId === admin.id}
-                            style={{ padding: '6px', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                          >
-                            <Send size={14} className={resendingId === admin.id ? 'animate-spin' : ''} />
-                          </button>
-                        </Tooltip>
-
-                        {/* Edit Admin */}
-                        {isTenantAdmin && (
-                          <Tooltip content={t('clinicAdmin.actions.edit', 'Edit Administrator')}>
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-outline-secondary"
-                              onClick={() => handleOpenEdit(admin)}
-                              style={{ padding: '6px', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                            >
-                              <Edit2 size={14} />
-                            </button>
-                          </Tooltip>
-                        )}
-
-                        {/* Delete Admin (Disabled — Clinic Admin records cannot be deleted) */}
-                        {isTenantAdmin && (
-                          <Tooltip
-                            content={t('clinicAdmin.actions.deleteDisabledTooltip')}
-                            style={{ cursor: 'not-allowed' }}
-                          >
-                            <button
-                              type="button"
-                              disabled
-                              aria-disabled="true"
-                              aria-label={t('clinicAdmin.actions.deleteDisabledTooltip')}
-                              className="btn btn-sm btn-outline-secondary"
-                              style={{
-                                padding: '6px',
-                                borderRadius: '6px',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                opacity: 0.45,
-                                pointerEvents: 'none',
-                                color: 'var(--text-subtle)',
-                              }}
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </Tooltip>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Pagination Footer */}
-        {filteredAdmins.length > 0 && (
-          <Pagination
-            currentPage={currentPage}
-            totalPages={totalPages}
-            onPageChange={setCurrentPage}
-            pageSize={pageSize}
-            pageSizeOptions={[10, 25, 50, 100]}
-            onPageSizeChange={(size) => {
-              setPageSize(size);
-              setCurrentPage(1);
-            }}
-            totalItems={filteredAdmins.length}
-          />
+      {/* Search & Branch Filter */}
+      <TableFilterBar
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder={t(
+          'clinicAdmin.searchPlaceholder',
+          'Search administrator by name, email, phone...',
         )}
-      </div>
+        dropdownFilters={
+          <div className="w-full sm:w-[240px]">
+            <SearchableSelect
+              options={branchFilterOptions}
+              value={selectedBranchFilter}
+              onChange={(val) => setSelectedBranchFilter(val)}
+              placeholder={t('clinicAdmin.filterBranch', 'Filter by Branch')}
+              icon={<Building2 size={15} />}
+            />
+          </div>
+        }
+      />
 
-      {/* ========================================================================= */}
-      {/* CREATE CLINIC ADMIN MODAL (Enforces Rule 3, Rule 4, Rule 5)               */}
-      {/* ========================================================================= */}
-      {showCreateModal && (
-        <div
-          className="modal-backdrop"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(15, 23, 42, 0.65)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1050,
-            padding: '16px',
-          }}
-        >
-          <div
-            className="modal-content"
-            style={{
-              width: '100%',
-              maxWidth: '520px',
-              backgroundColor: 'var(--bg-card)',
-              borderRadius: '12px',
-              border: '1px solid var(--border-color)',
-              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.25)',
-              overflow: 'hidden',
-            }}
-          >
-            <div
-              style={{
-                padding: '18px 24px',
-                borderBottom: '1px solid var(--border-color)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'var(--badge-primary-bg)', color: 'var(--primary-600)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <ShieldCheck size={18} />
-                </div>
-                <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                  {t('clinicAdmin.createModal.title', 'Invite Clinic Administrator')}
-                </h3>
-              </div>
+      {/* Admins Table + Mobile Cards + Pagination */}
+      <DataTableShell
+        loading={loading}
+        isEmpty={!loading && paginatedAdmins.length === 0}
+        emptyState={{
+          icon: 'groups',
+          title: t('clinicAdmin.table.emptyTitle', 'No Clinic Administrators Found'),
+          description:
+            search || selectedBranchFilter !== 'all'
+              ? t('clinicAdmin.table.emptyFilter', 'Try adjusting your search or branch filters.')
+              : t(
+                  'clinicAdmin.table.emptyHelp',
+                  'Click "Add Clinic Admin" to provision your first branch administrator.',
+                ),
+          action:
+            isTenantAdmin && !search && selectedBranchFilter === 'all' ? (
               <button
                 type="button"
-                onClick={() => setShowCreateModal(false)}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
+                className="ui-btn-primary"
+                onClick={handleOpenCreateModal}
               >
-                <X size={18} />
+                <Plus size={16} />
+                <span>{t('clinicAdmin.addAdminBtn', 'Add Clinic Admin')}</span>
               </button>
-            </div>
-
-            <form onSubmit={handleCreateAdmin}>
-              <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                {/* First & Last Name */}
-                <div className="rg-2">
-                  <div>
-                    <label className="form-label" style={{ fontSize: '13px', fontWeight: 600, marginBottom: '6px', display: 'block' }}>
-                      {t('clinicAdmin.modal.firstName', 'First Name')} <span style={{ color: '#ef4444' }}>*</span>
-                    </label>
-                    <input
-                      type="text"
-                      className="input"
-                      placeholder="e.g. Maria"
-                      value={createFormData.firstName}
-                      onChange={(e) => setCreateFormData({ ...createFormData, firstName: e.target.value })}
-                      required
-                      style={{ width: '100%', height: '40px' }}
-                    />
-                  </div>
-                  <div>
-                    <label className="form-label" style={{ fontSize: '13px', fontWeight: 600, marginBottom: '6px', display: 'block' }}>
-                      {t('clinicAdmin.modal.lastName', 'Last Name')}
-                    </label>
-                    <input
-                      type="text"
-                      className="input"
-                      placeholder="e.g. Gonzalez"
-                      value={createFormData.lastName}
-                      onChange={(e) => setCreateFormData({ ...createFormData, lastName: e.target.value })}
-                      style={{ width: '100%', height: '40px' }}
-                    />
-                  </div>
-                </div>
-
-                {/* Email Address */}
-                <div>
-                  <label className="form-label" style={{ fontSize: '13px', fontWeight: 600, marginBottom: '6px', display: 'block' }}>
-                    {t('clinicAdmin.modal.email', 'Email Address')} <span style={{ color: '#ef4444' }}>*</span>
-                  </label>
-                  <input
-                    type="email"
-                    className="input"
-                    placeholder="maria.gonzalez@clinic.com"
-                    value={createFormData.email}
-                    onChange={(e) => setCreateFormData({ ...createFormData, email: e.target.value })}
-                    required
-                    style={{ width: '100%', height: '40px' }}
-                  />
-                  <span style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px', display: 'block' }}>
-                    {t('clinicAdmin.modal.emailHelp', 'A welcome invite with password setup instructions will be dispatched to this address.')}
-                  </span>
-                </div>
-
-                {/* Phone with Standard Country Dialing Code (Mexico +52 default) */}
-                <div>
-                  <label className="form-label" style={{ fontSize: '13px', fontWeight: 600, marginBottom: '6px', display: 'block' }}>
-                    {t('clinicAdmin.modal.phone', 'Phone Number')}
-                  </label>
-                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                    <div style={{ width: '90px', flexShrink: 0 }}>
-                      <SearchableSelect
-                        options={COUNTRY_DIALING_CODES}
-                        value={createFormData.phoneCountryCode}
-                        onChange={(val) => setCreateFormData({ ...createFormData, phoneCountryCode: val })}
-                      />
-                    </div>
-                    <input
-                      type="tel"
-                      className="input"
-                      placeholder="55 1234 5678"
-                      value={createFormData.phoneNumber}
-                      onChange={(e) => setCreateFormData({ ...createFormData, phoneNumber: e.target.value })}
-                      style={{ flex: 1, width: '100%', height: '40px' }}
-                    />
-                  </div>
-                </div>
-
-                {/* Branch Selection (Rule 3) */}
-                <div>
-                  <label className="form-label" style={{ fontSize: '13px', fontWeight: 600, marginBottom: '6px', display: 'block' }}>
-                    {t('clinicAdmin.modal.branch', 'Assigned Branch')} <span style={{ color: '#ef4444' }}>*</span>
-                  </label>
-                  <SearchableSelect
-                    options={branchOptions}
-                    value={createFormData.branchId}
-                    onChange={(val) => setCreateFormData({ ...createFormData, branchId: val })}
-                    placeholder={t('clinicAdmin.modal.selectBranch', 'Select branch...')}
-                  />
-                </div>
-
-                {/* Default Admin Option (Rule 4: Auto-Designated for first user) */}
+            ) : undefined,
+        }}
+        pagination={
+          filteredAdmins.length > 0
+            ? {
+                currentPage,
+                totalPages,
+                totalItems: filteredAdmins.length,
+                pageSize,
+                pageSizeOptions: [10, 25, 50, 100],
+                onPageChange: setCurrentPage,
+                onPageSizeChange: (size) => {
+                  setPageSize(size);
+                  setCurrentPage(1);
+                },
+              }
+            : undefined
+        }
+        mobileCards={paginatedAdmins.map((admin) => (
+          <div key={admin.id} className="p-4 space-y-3 bg-light-surface">
+            <div className="flex items-start justify-between gap-2.5">
+              <div className="flex items-center gap-3 min-w-0">
                 <div
-                  style={{
-                    padding: '12px 14px',
-                    borderRadius: '8px',
-                    background: isFirstAdminForSelectedBranch ? '#fef3c7' : 'var(--bg-secondary)',
-                    border: `1px solid ${isFirstAdminForSelectedBranch ? '#fde68a' : 'var(--border-color)'}`,
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: '10px',
-                  }}
+                  className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-body-sm shrink-0 overflow-hidden ${
+                    admin.isDefaultAdmin
+                      ? 'bg-stage-amber-bg text-stage-amber-text border border-stage-amber-border'
+                      : 'bg-stage-blue-bg text-stage-blue-text border border-stage-blue-border'
+                  }`}
                 >
-                  <input
-                    type="checkbox"
-                    id="isDefaultAdminCreate"
-                    checked={createFormData.isDefaultAdmin}
-                    disabled={isFirstAdminForSelectedBranch}
-                    onChange={(e) => setCreateFormData({ ...createFormData, isDefaultAdmin: e.target.checked })}
-                    style={{ marginTop: '3px', cursor: isFirstAdminForSelectedBranch ? 'not-allowed' : 'pointer' }}
-                  />
-                  <div>
-                    <label
-                      htmlFor="isDefaultAdminCreate"
-                      style={{
-                        fontSize: '13px',
-                        fontWeight: 700,
-                        color: isFirstAdminForSelectedBranch ? '#92400e' : 'var(--text-heading)',
-                        cursor: isFirstAdminForSelectedBranch ? 'not-allowed' : 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                      }}
-                    >
-                      <Star size={13} fill={isFirstAdminForSelectedBranch ? '#92400e' : 'currentColor'} />
-                      <span>{t('clinicAdmin.modal.defaultAdminLabel', 'Set as Default Clinic Admin')}</span>
-                    </label>
-                    <p style={{ margin: '3px 0 0', fontSize: '12px', color: isFirstAdminForSelectedBranch ? '#b45309' : 'var(--text-muted)' }}>
-                      {isFirstAdminForSelectedBranch
-                        ? t(
-                            'clinicAdmin.modal.firstAdminAutoDefaultNote',
-                            'First administrator for this branch is automatically designated as the Default Admin.',
-                          )
-                        : t(
-                            'clinicAdmin.modal.defaultAdminNote',
-                            'Every branch must have one default administrator. Selecting this will assign this administrator as the primary branch head.',
-                          )}
-                    </p>
+                  {admin.avatarUrl ? (
+                    <img
+                      src={admin.avatarUrl}
+                      alt={admin.name}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    admin.name.charAt(0).toUpperCase()
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <div className="font-body text-body-md font-semibold text-light-on-surface truncate">
+                    {admin.name}
+                  </div>
+                  <div className="font-body text-label-md text-light-on-surface-variant truncate">
+                    {admin.isDefaultAdmin
+                      ? t('clinicAdmin.rolePrimary', 'Primary Administrator')
+                      : t('clinicAdmin.roleBranch', 'Branch Administrator')}
                   </div>
                 </div>
               </div>
-
-              {/* Modal Footer */}
-              <div
-                style={{
-                  padding: '14px 24px',
-                  borderTop: '1px solid var(--border-color)',
-                  display: 'flex',
-                  justifyContent: 'flex-end',
-                  gap: '10px',
-                  backgroundColor: 'var(--bg-secondary)',
-                }}
-              >
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setShowCreateModal(false)}
-                  disabled={submitting}
-                >
-                  {t('common.cancel', 'Cancel')}
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={submitting}
-                  style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
-                >
-                  {submitting ? (
-                    <>
-                      <Clock className="animate-spin" size={16} />
-                      <span>{t('common.sending', 'Sending Invite...')}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Send size={16} />
-                      <span>{t('clinicAdmin.modal.sendInviteBtn', 'Send Welcome Invite')}</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* EDIT CLINIC ADMIN MODAL                                                   */}
-      {/* ========================================================================= */}
-      {editingAdmin && (
-        <div
-          className="modal-backdrop"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(15, 23, 42, 0.65)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1050,
-            padding: '16px',
-          }}
-        >
-          <div
-            className="modal-content"
-            style={{
-              width: '100%',
-              maxWidth: '520px',
-              backgroundColor: 'var(--bg-card)',
-              borderRadius: '12px',
-              border: '1px solid var(--border-color)',
-              overflow: 'hidden',
-            }}
-          >
-            <div
-              style={{
-                padding: '18px 24px',
-                borderBottom: '1px solid var(--border-color)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-              }}
-            >
-              <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                {t('clinicAdmin.editModal.title', 'Edit Clinic Administrator')}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setEditingAdmin(null)}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
-              >
-                <X size={18} />
-              </button>
+              {renderStatusBadge(admin.status)}
             </div>
 
-            <form onSubmit={handleUpdateAdmin}>
-              <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                <div className="rg-2">
-                  <div>
-                    <label className="form-label" style={{ fontSize: '13px', fontWeight: 600, marginBottom: '6px', display: 'block' }}>
-                      {t('clinicAdmin.modal.firstName', 'First Name')}
-                    </label>
-                    <input
-                      type="text"
-                      className="input"
-                      value={editFormData.firstName}
-                      onChange={(e) => setEditFormData({ ...editFormData, firstName: e.target.value })}
-                      required
-                      style={{ width: '100%', height: '40px' }}
-                    />
-                  </div>
-                  <div>
-                    <label className="form-label" style={{ fontSize: '13px', fontWeight: 600, marginBottom: '6px', display: 'block' }}>
-                      {t('clinicAdmin.modal.lastName', 'Last Name')}
-                    </label>
-                    <input
-                      type="text"
-                      className="input"
-                      value={editFormData.lastName}
-                      onChange={(e) => setEditFormData({ ...editFormData, lastName: e.target.value })}
-                      style={{ width: '100%', height: '40px' }}
-                    />
-                  </div>
-                </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {admin.isDefaultAdmin ? (
+                <StageBadge variant="amber" size="sm">
+                  <Star size={11} className="inline shrink-0" />
+                  <span>{t('clinicAdmin.defaultAdminBadge', 'Default Admin')}</span>
+                </StageBadge>
+              ) : (
+                <StageBadge variant="blue" size="sm">
+                  {t('clinicAdmin.secondaryAdminBadge', 'Clinic Admin')}
+                </StageBadge>
+              )}
+              {admin.branch && (
+                <StageBadge variant="slate" size="sm">
+                  {admin.branch.name}
+                  {admin.branch.code ? ` (${admin.branch.code})` : ''}
+                </StageBadge>
+              )}
+            </div>
 
-                <div>
-                  <label className="form-label" style={{ fontSize: '13px', fontWeight: 600, marginBottom: '6px', display: 'block' }}>
-                    {t('clinicAdmin.modal.phone', 'Phone Number')}
-                  </label>
-                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                    <div style={{ width: '90px', flexShrink: 0 }}>
-                      <SearchableSelect
-                        options={COUNTRY_DIALING_CODES}
-                        value={editFormData.phoneCountryCode}
-                        onChange={(val) => setEditFormData({ ...editFormData, phoneCountryCode: val })}
-                      />
-                    </div>
-                    <input
-                      type="tel"
-                      className="input"
-                      value={editFormData.phoneNumber}
-                      onChange={(e) => setEditFormData({ ...editFormData, phoneNumber: e.target.value })}
-                      style={{ flex: 1, width: '100%', height: '40px' }}
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="form-label" style={{ fontSize: '13px', fontWeight: 600, marginBottom: '6px', display: 'block' }}>
-                    {t('clinicAdmin.modal.branch', 'Assigned Branch')}
-                  </label>
-                  <SearchableSelect
-                    options={branchOptions}
-                    value={editFormData.branchId}
-                    onChange={(val) => setEditFormData({ ...editFormData, branchId: val })}
-                  />
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <input
-                    type="checkbox"
-                    id="isDefaultAdminEdit"
-                    checked={editFormData.isDefaultAdmin}
-                    onChange={(e) => setEditFormData({ ...editFormData, isDefaultAdmin: e.target.checked })}
-                  />
-                  <label htmlFor="isDefaultAdminEdit" style={{ fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}>
-                    {t('clinicAdmin.modal.defaultAdminLabel', 'Set as Default Clinic Admin for this Branch')}
-                  </label>
-                </div>
+            <div className="space-y-1 font-body text-body-sm text-light-on-surface-variant">
+              <div className="flex items-center gap-1.5 truncate">
+                <Mail size={13} className="shrink-0" />
+                <span className="truncate">{admin.email}</span>
               </div>
+              {admin.phone && (
+                <div className="flex items-center gap-1.5 font-mono">
+                  <Phone size={13} className="shrink-0" />
+                  <span>{admin.phone}</span>
+                </div>
+              )}
+            </div>
 
-              <div
-                style={{
-                  padding: '14px 24px',
-                  borderTop: '1px solid var(--border-color)',
-                  display: 'flex',
-                  justifyContent: 'flex-end',
-                  gap: '10px',
-                  backgroundColor: 'var(--bg-secondary)',
-                }}
-              >
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setEditingAdmin(null)}
-                  disabled={submitting}
-                >
-                  {t('common.cancel', 'Cancel')}
-                </button>
-                <button type="submit" className="btn btn-primary" disabled={submitting}>
-                  {submitting ? t('common.saving', 'Saving...') : t('common.saveChanges', 'Save Changes')}
-                </button>
-              </div>
-            </form>
+            <div className="pt-2.5 border-t border-hairline-border flex items-center justify-between gap-2">
+              <span className="font-mono text-label-md text-light-on-surface-variant tabular-nums">
+                {formatDate(admin.createdAt)}
+              </span>
+              {renderRowActions(admin, true)}
+            </div>
           </div>
-        </div>
-      )}
+        ))}
+      >
+        <table className="w-full min-w-[920px] border-collapse text-left">
+          <thead>
+            <tr className="bg-slate-well border-b border-hairline-border">
+              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                {t('clinicAdmin.table.administrator', 'Administrator')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                {t('clinicAdmin.table.contact', 'Contact')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                {t('clinicAdmin.table.branch', 'Assigned Branch')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                {t('clinicAdmin.table.roleType', 'Role / Level')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center">
+                {t('clinicAdmin.table.status', 'Status')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                {t('clinicAdmin.table.created', 'Joined')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right">
+                {t('clinicAdmin.table.actions', 'Actions')}
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-hairline-border">
+            {paginatedAdmins.map((admin) => (
+              <tr
+                key={admin.id}
+                className="hover:bg-slate-well/60 transition-colors duration-state-change"
+              >
+                <td className="px-4 py-3">
+                  <div className="flex items-center gap-3">
+                    <div
+                      className={`w-9 h-9 rounded-full flex items-center justify-center font-bold text-body-sm shrink-0 overflow-hidden ${
+                        admin.isDefaultAdmin
+                          ? 'bg-stage-amber-bg text-stage-amber-text border border-stage-amber-border'
+                          : 'bg-stage-blue-bg text-stage-blue-text border border-stage-blue-border'
+                      }`}
+                    >
+                      {admin.avatarUrl ? (
+                        <img
+                          src={admin.avatarUrl}
+                          alt={admin.name}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        admin.name.charAt(0).toUpperCase()
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-body text-body-md font-semibold text-light-on-surface">
+                        {admin.name}
+                      </div>
+                      <div className="font-body text-label-md text-light-on-surface-variant">
+                        {admin.isDefaultAdmin
+                          ? t('clinicAdmin.rolePrimary', 'Primary Administrator')
+                          : t('clinicAdmin.roleBranch', 'Branch Administrator')}
+                      </div>
+                    </div>
+                  </div>
+                </td>
 
+                <td className="px-4 py-3">
+                  <div className="flex flex-col gap-1 font-body text-body-sm text-light-on-surface-variant">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Mail size={13} className="shrink-0" />
+                      <span>{admin.email}</span>
+                    </span>
+                    {admin.phone && (
+                      <span className="inline-flex items-center gap-1.5 font-mono">
+                        <Phone size={13} className="shrink-0" />
+                        <span>{admin.phone}</span>
+                      </span>
+                    )}
+                  </div>
+                </td>
+
+                <td className="px-4 py-3">
+                  {admin.branch ? (
+                    <div className="inline-flex items-center gap-1.5 flex-wrap">
+                      <Building2 size={14} className="text-light-primary shrink-0" />
+                      <span className="font-body text-body-sm font-semibold text-light-on-surface">
+                        {admin.branch.name}
+                      </span>
+                      {admin.branch.code && (
+                        <StageBadge variant="slate" size="sm" mono>
+                          {admin.branch.code}
+                        </StageBadge>
+                      )}
+                    </div>
+                  ) : (
+                    <span className="text-light-on-surface-variant">—</span>
+                  )}
+                </td>
+
+                <td className="px-4 py-3">
+                  {admin.isDefaultAdmin ? (
+                    <StageBadge variant="amber" size="sm">
+                      <Star size={11} className="inline shrink-0" />
+                      <span>{t('clinicAdmin.defaultAdminBadge', 'Default Admin')}</span>
+                    </StageBadge>
+                  ) : (
+                    <StageBadge variant="blue" size="sm">
+                      {t('clinicAdmin.secondaryAdminBadge', 'Clinic Admin')}
+                    </StageBadge>
+                  )}
+                </td>
+
+                <td className="px-4 py-3 text-center">{renderStatusBadge(admin.status)}</td>
+
+                <td className="px-4 py-3">
+                  <span className="font-mono text-label-md text-light-on-surface-variant tabular-nums whitespace-nowrap">
+                    {formatDate(admin.createdAt)}
+                  </span>
+                </td>
+
+                <td className="px-4 py-3 text-right">{renderRowActions(admin)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </DataTableShell>
+
+      {/* CREATE CLINIC ADMIN MODAL */}
+      <ModalShell
+        isOpen={showCreateModal}
+        onClose={() => !submitting && setShowCreateModal(false)}
+        disableClose={submitting}
+        size="md"
+        zIndex={1050}
+        icon={<ShieldCheck size={18} />}
+        iconVariant="blue"
+        title={t('clinicAdmin.createModal.title', 'Invite Clinic Administrator')}
+        footer={
+          <>
+            <button
+              type="button"
+              className="ui-btn-secondary w-full sm:w-auto"
+              onClick={() => setShowCreateModal(false)}
+              disabled={submitting}
+            >
+              {t('common.cancel', 'Cancel')}
+            </button>
+            <button
+              type="submit"
+              form="clinic-admin-create-form"
+              className="ui-btn-primary w-full sm:w-auto"
+              disabled={submitting}
+            >
+              {submitting ? (
+                <>
+                  <AppIcon name="progress_activity" size="sm" className="animate-spin" />
+                  <span>{t('common.sending', 'Sending Invite...')}</span>
+                </>
+              ) : (
+                <>
+                  <Send size={15} />
+                  <span>{t('clinicAdmin.modal.sendInviteBtn', 'Send Welcome Invite')}</span>
+                </>
+              )}
+            </button>
+          </>
+        }
+      >
+        <form id="clinic-admin-create-form" onSubmit={handleCreateAdmin} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="space-y-1.5">
+              <label className="block font-label text-label-md font-semibold text-light-on-surface">
+                {t('clinicAdmin.modal.firstName', 'First Name')}{' '}
+                <span className="text-light-error">*</span>
+              </label>
+              <input
+                type="text"
+                className="ui-input"
+                placeholder="e.g. Maria"
+                value={createFormData.firstName}
+                onChange={(e) =>
+                  setCreateFormData({ ...createFormData, firstName: e.target.value })
+                }
+                required
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="block font-label text-label-md font-semibold text-light-on-surface">
+                {t('clinicAdmin.modal.lastName', 'Last Name')}
+              </label>
+              <input
+                type="text"
+                className="ui-input"
+                placeholder="e.g. Gonzalez"
+                value={createFormData.lastName}
+                onChange={(e) =>
+                  setCreateFormData({ ...createFormData, lastName: e.target.value })
+                }
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block font-label text-label-md font-semibold text-light-on-surface">
+              {t('clinicAdmin.modal.email', 'Email Address')}{' '}
+              <span className="text-light-error">*</span>
+            </label>
+            <input
+              type="email"
+              className="ui-input"
+              placeholder="maria.gonzalez@clinic.com"
+              value={createFormData.email}
+              onChange={(e) => setCreateFormData({ ...createFormData, email: e.target.value })}
+              required
+            />
+            <p className="font-body text-label-md text-light-on-surface-variant">
+              {t(
+                'clinicAdmin.modal.emailHelp',
+                'A welcome invite with password setup instructions will be dispatched to this address.',
+              )}
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block font-label text-label-md font-semibold text-light-on-surface">
+              {t('clinicAdmin.modal.phone', 'Phone Number')}
+            </label>
+            <div className="flex items-center gap-2">
+              <div className="w-[90px] shrink-0">
+                <SearchableSelect
+                  options={COUNTRY_DIALING_CODES}
+                  value={createFormData.phoneCountryCode}
+                  onChange={(val) =>
+                    setCreateFormData({ ...createFormData, phoneCountryCode: val })
+                  }
+                />
+              </div>
+              <input
+                type="tel"
+                className="ui-input flex-1"
+                placeholder="55 1234 5678"
+                value={createFormData.phoneNumber}
+                onChange={(e) =>
+                  setCreateFormData({ ...createFormData, phoneNumber: e.target.value })
+                }
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block font-label text-label-md font-semibold text-light-on-surface">
+              {t('clinicAdmin.modal.branch', 'Assigned Branch')}{' '}
+              <span className="text-light-error">*</span>
+            </label>
+            <SearchableSelect
+              options={branchOptions}
+              value={createFormData.branchId}
+              onChange={(val) => setCreateFormData({ ...createFormData, branchId: val })}
+              placeholder={t('clinicAdmin.modal.selectBranch', 'Select branch...')}
+            />
+          </div>
+
+          <AlertBanner
+            variant={isFirstAdminForSelectedBranch ? 'amber' : 'slate'}
+            icon={
+              <input
+                type="checkbox"
+                id="isDefaultAdminCreate"
+                checked={createFormData.isDefaultAdmin}
+                disabled={isFirstAdminForSelectedBranch}
+                onChange={(e) =>
+                  setCreateFormData({ ...createFormData, isDefaultAdmin: e.target.checked })
+                }
+                className={`ui-checkbox mt-0.5 ${
+                  isFirstAdminForSelectedBranch ? 'cursor-not-allowed' : 'cursor-pointer'
+                }`}
+              />
+            }
+            title={t('clinicAdmin.modal.defaultAdminLabel', 'Set as Default Clinic Admin')}
+            message={
+              <label
+                htmlFor="isDefaultAdminCreate"
+                className={isFirstAdminForSelectedBranch ? 'cursor-not-allowed' : 'cursor-pointer'}
+              >
+                {isFirstAdminForSelectedBranch
+                  ? t(
+                      'clinicAdmin.modal.firstAdminAutoDefaultNote',
+                      'First administrator for this branch is automatically designated as the Default Admin.',
+                    )
+                  : t(
+                      'clinicAdmin.modal.defaultAdminNote',
+                      'Every branch must have one default administrator. Selecting this will assign this administrator as the primary branch head.',
+                    )}
+              </label>
+            }
+          />
+        </form>
+      </ModalShell>
+
+      {/* EDIT CLINIC ADMIN MODAL */}
+      <ModalShell
+        isOpen={Boolean(editingAdmin)}
+        onClose={() => !submitting && setEditingAdmin(null)}
+        disableClose={submitting}
+        size="md"
+        zIndex={1050}
+        icon={<Edit2 size={18} />}
+        iconVariant="blue"
+        title={t('clinicAdmin.editModal.title', 'Edit Clinic Administrator')}
+        footer={
+          <>
+            <button
+              type="button"
+              className="ui-btn-secondary w-full sm:w-auto"
+              onClick={() => setEditingAdmin(null)}
+              disabled={submitting}
+            >
+              {t('common.cancel', 'Cancel')}
+            </button>
+            <button
+              type="submit"
+              form="clinic-admin-edit-form"
+              className="ui-btn-primary w-full sm:w-auto"
+              disabled={submitting}
+            >
+              {submitting ? t('common.saving', 'Saving...') : t('common.saveChanges', 'Save Changes')}
+            </button>
+          </>
+        }
+      >
+        <form id="clinic-admin-edit-form" onSubmit={handleUpdateAdmin} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="space-y-1.5">
+              <label className="block font-label text-label-md font-semibold text-light-on-surface">
+                {t('clinicAdmin.modal.firstName', 'First Name')}
+              </label>
+              <input
+                type="text"
+                className="ui-input"
+                value={editFormData.firstName}
+                onChange={(e) =>
+                  setEditFormData({ ...editFormData, firstName: e.target.value })
+                }
+                required
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="block font-label text-label-md font-semibold text-light-on-surface">
+                {t('clinicAdmin.modal.lastName', 'Last Name')}
+              </label>
+              <input
+                type="text"
+                className="ui-input"
+                value={editFormData.lastName}
+                onChange={(e) =>
+                  setEditFormData({ ...editFormData, lastName: e.target.value })
+                }
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block font-label text-label-md font-semibold text-light-on-surface">
+              {t('clinicAdmin.modal.phone', 'Phone Number')}
+            </label>
+            <div className="flex items-center gap-2">
+              <div className="w-[90px] shrink-0">
+                <SearchableSelect
+                  options={COUNTRY_DIALING_CODES}
+                  value={editFormData.phoneCountryCode}
+                  onChange={(val) =>
+                    setEditFormData({ ...editFormData, phoneCountryCode: val })
+                  }
+                />
+              </div>
+              <input
+                type="tel"
+                className="ui-input flex-1"
+                value={editFormData.phoneNumber}
+                onChange={(e) =>
+                  setEditFormData({ ...editFormData, phoneNumber: e.target.value })
+                }
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block font-label text-label-md font-semibold text-light-on-surface">
+              {t('clinicAdmin.modal.branch', 'Assigned Branch')}
+            </label>
+            <SearchableSelect
+              options={branchOptions}
+              value={editFormData.branchId}
+              onChange={(val) => setEditFormData({ ...editFormData, branchId: val })}
+            />
+          </div>
+
+          <label
+            htmlFor="isDefaultAdminEdit"
+            className="flex items-center gap-2.5 p-3 rounded-lg bg-light-surface-container-low border border-hairline-border cursor-pointer font-label text-label-lg font-semibold text-light-on-surface"
+          >
+            <input
+              type="checkbox"
+              id="isDefaultAdminEdit"
+              checked={editFormData.isDefaultAdmin}
+              onChange={(e) =>
+                setEditFormData({ ...editFormData, isDefaultAdmin: e.target.checked })
+              }
+              className="ui-checkbox"
+            />
+            <span>
+              {t('clinicAdmin.modal.defaultAdminLabel', 'Set as Default Clinic Admin for this Branch')}
+            </span>
+          </label>
+        </form>
+      </ModalShell>
     </div>
   );
 };

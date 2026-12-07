@@ -5,19 +5,25 @@ import { useAuth } from '../../core/context/AuthContext';
 import { useToast } from '../../core/context/ToastContext';
 import { SearchableSelect, SearchableSelectOption } from '../../components/common/SearchableSelect';
 import { Tooltip } from '../../components/common/Tooltip';
-import { Pagination } from '../../components/common/Pagination';
 import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
+import {
+  ActionWellButton,
+  AlertBanner,
+  AppIcon,
+  DataTableShell,
+  IconWell,
+  KpiStatCard,
+  ModalShell,
+  PageHeader,
+  StageBadge,
+  TableFilterBar,
+} from '../../components/ui';
 import {
   MessageSquare,
   Plus,
-  Search,
   Building2,
   Trash2,
   Edit2,
-  X,
-  AlertTriangle,
-  CheckCircle2,
-  XCircle,
   Sparkles,
   Eye,
 } from 'lucide-react';
@@ -82,7 +88,6 @@ export const ClinicWhatsappTemplatesPage: React.FC = () => {
   const [deletingItem, setDeletingItem] = useState<ClinicWhatsappTemplateItem | null>(null);
   const [previewTemplate, setPreviewTemplate] = useState<ClinicWhatsappTemplateItem | null>(null);
 
-  // Form States
   const [formData, setFormData] = useState<{
     name: string;
     description: string;
@@ -98,7 +103,6 @@ export const ClinicWhatsappTemplatesPage: React.FC = () => {
   const [formErrors, setFormErrors] = useState<{ [key: string]: string }>({});
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  // Fetch Clinic Branches
   useEffect(() => {
     const fetchBranches = async () => {
       try {
@@ -118,7 +122,6 @@ export const ClinicWhatsappTemplatesPage: React.FC = () => {
     fetchBranches();
   }, [user?.activeBranchId, selectedBranchFilter]);
 
-  // Fetch Templates
   const fetchTemplates = async () => {
     setLoading(true);
     try {
@@ -151,7 +154,6 @@ export const ClinicWhatsappTemplatesPage: React.FC = () => {
     fetchTemplates();
   }, [selectedBranchFilter, statusFilter]);
 
-  // Branch Options
   const branchFilterOptions: SearchableSelectOption[] = useMemo(() => {
     const opts: SearchableSelectOption[] = [
       { value: 'all', label: t('common.allBranches', 'All Branches') },
@@ -166,7 +168,6 @@ export const ClinicWhatsappTemplatesPage: React.FC = () => {
     return branches.map((b) => ({ value: b.id, label: b.name }));
   }, [branches]);
 
-  // Status Options
   const statusFilterOptions: SearchableSelectOption[] = useMemo(
     () => [
       { value: 'ALL', label: t('common.allStatuses', 'All Statuses') },
@@ -184,7 +185,6 @@ export const ClinicWhatsappTemplatesPage: React.FC = () => {
     [t],
   );
 
-  // Insert placeholder at cursor position
   const handleInsertPlaceholder = (tag: string) => {
     const textarea = textareaRef.current;
     if (!textarea) {
@@ -209,7 +209,6 @@ export const ClinicWhatsappTemplatesPage: React.FC = () => {
     }, 0);
   };
 
-  // Open Create Modal
   const handleOpenCreateModal = () => {
     setEditingItem(null);
     setFormData({
@@ -222,7 +221,6 @@ export const ClinicWhatsappTemplatesPage: React.FC = () => {
     setShowModal(true);
   };
 
-  // Open Edit Modal
   const handleOpenEditModal = (item: ClinicWhatsappTemplateItem) => {
     setEditingItem(item);
     setFormData({
@@ -235,20 +233,21 @@ export const ClinicWhatsappTemplatesPage: React.FC = () => {
     setShowModal(true);
   };
 
-  // Validate form
   const validateForm = () => {
     const errors: { [key: string]: string } = {};
     if (!formData.name.trim()) {
       errors.name = t('clinicWhatsapp.validation.nameRequired', 'Template name is required.');
     }
     if (!formData.description.trim()) {
-      errors.description = t('clinicWhatsapp.validation.descRequired', 'Template message/description is required.');
+      errors.description = t(
+        'clinicWhatsapp.validation.descRequired',
+        'Template message/description is required.',
+      );
     }
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
   };
 
-  // Handle Submit Create / Edit
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validateForm()) return;
@@ -289,7 +288,6 @@ export const ClinicWhatsappTemplatesPage: React.FC = () => {
     }
   };
 
-  // Handle Delete
   const handleDeleteConfirm = async () => {
     if (!deletingItem) return;
     setSubmitting(true);
@@ -305,7 +303,6 @@ export const ClinicWhatsappTemplatesPage: React.FC = () => {
     }
   };
 
-  // Format preview with dynamic placeholders
   const renderResolvedPreview = (msg: string) => {
     let out = msg;
     PLACEHOLDERS.forEach((p) => {
@@ -314,7 +311,6 @@ export const ClinicWhatsappTemplatesPage: React.FC = () => {
     return out;
   };
 
-  // Filter & Pagination calculations
   const filteredTemplates = useMemo(() => {
     return templates.filter((item) => {
       if (statusFilter !== 'ALL' && item.status !== statusFilter) return false;
@@ -335,711 +331,500 @@ export const ClinicWhatsappTemplatesPage: React.FC = () => {
     return filteredTemplates.slice(start, start + pageSize);
   }, [filteredTemplates, currentPage, pageSize]);
 
-  return (
-    <div style={{ paddingBottom: '60px' }}>
-      {/* Page Header */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          marginBottom: '20px',
-          flexWrap: 'wrap',
-          gap: '16px',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <div
-            style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '12px',
-              backgroundColor: 'rgba(37, 211, 102, 0.12)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#25D366',
-            }}
-          >
-            <MessageSquare size={22} />
-          </div>
-          <div>
-            <h1
-              style={{
-                fontSize: '22px',
-                fontWeight: 800,
-                color: 'var(--text-heading)',
-                margin: 0,
-                letterSpacing: '-0.02em',
-              }}
-            >
-              {t('clinicWhatsapp.title', 'WhatsApp Template')}
-            </h1>
-            <p style={{ fontSize: '13.5px', color: 'var(--text-muted)', margin: '2px 0 0' }}>
-              {t(
-                'clinicWhatsapp.subtitle',
-                'Configure automated messaging templates with dynamic placeholders for patients',
-              )}
-            </p>
-          </div>
-        </div>
+  const stats = useMemo(() => {
+    const total = templates.length;
+    const active = templates.filter((tpl) => tpl.status === 'ACTIVE').length;
+    const inactive = templates.filter((tpl) => tpl.status === 'INACTIVE').length;
+    return { total, active, inactive };
+  }, [templates]);
+
+  const renderStatusBadge = (status: WhatsappTemplateStatus) => (
+    <StageBadge variant={status === 'ACTIVE' ? 'emerald' : 'rose'} size="sm" showDot>
+      {status === 'ACTIVE' ? t('common.active', 'Active') : t('common.inactive', 'Inactive')}
+    </StageBadge>
+  );
+
+  const renderRowActions = (item: ClinicWhatsappTemplateItem, isMobile = false) => {
+    const dim = isMobile ? '!min-h-[40px] !min-w-[40px]' : '';
+    return (
+      <div className="inline-flex items-center justify-end gap-1.5">
+        <Tooltip content={t('clinicWhatsapp.preview', 'Live Preview')}>
+          <ActionWellButton
+            icon={<Eye size={14} />}
+            variant="emerald"
+            label={t('clinicWhatsapp.preview', 'Live Preview')}
+            onClick={() => setPreviewTemplate(item)}
+            className={dim}
+          />
+        </Tooltip>
 
         {!isTenantAdmin && (
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={handleOpenCreateModal}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}
-          >
-            <Plus size={16} />
-            <span>{t('clinicWhatsapp.addBtn', 'Add Template')}</span>
-          </button>
+          <Tooltip content={t('common.edit', 'Edit')}>
+            <ActionWellButton
+              icon={<Edit2 size={14} />}
+              variant="slate"
+              label={t('common.edit', 'Edit')}
+              onClick={() => handleOpenEditModal(item)}
+              className={dim}
+            />
+          </Tooltip>
+        )}
+
+        {isTenantAdmin && (
+          <Tooltip content={t('common.delete', 'Delete')}>
+            <ActionWellButton
+              icon={<Trash2 size={14} />}
+              variant="rose"
+              label={t('common.delete', 'Delete')}
+              onClick={() => setDeletingItem(item)}
+              className={dim}
+            />
+          </Tooltip>
         )}
       </div>
+    );
+  };
 
-      {/* Filter and Search Bar */}
-      <div
-        className="card"
-        style={{
-          padding: '16px',
-          marginBottom: '20px',
-          borderRadius: '12px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '12px',
+  return (
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        title={t('clinicWhatsapp.title', 'WhatsApp Template')}
+        subtitle={t(
+          'clinicWhatsapp.subtitle',
+          'Configure automated messaging templates with dynamic placeholders for patients',
+        )}
+        leadingIcon={<IconWell icon="chat" variant="emerald" size="lg" />}
+        onRefresh={fetchTemplates}
+        refreshing={loading}
+        elevated
+        actions={
+          !isTenantAdmin ? (
+            <button
+              type="button"
+              className="ui-btn-primary w-full sm:w-auto"
+              onClick={handleOpenCreateModal}
+            >
+              <Plus size={16} />
+              <span>{t('clinicWhatsapp.addBtn', 'Add Template')}</span>
+            </button>
+          ) : undefined
+        }
+      />
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <KpiStatCard
+          label={t('clinicWhatsapp.title', 'WhatsApp Template')}
+          value={stats.total}
+          icon="chat"
+          variant="emerald"
+          onClick={() => {
+            setStatusFilter('ALL');
+            setCurrentPage(1);
+          }}
+        />
+        <KpiStatCard
+          label={t('common.active', 'Active')}
+          value={stats.active}
+          icon="check_circle"
+          variant="blue"
+          onClick={() => {
+            setStatusFilter('ACTIVE');
+            setCurrentPage(1);
+          }}
+        />
+        <KpiStatCard
+          label={t('common.inactive', 'Inactive')}
+          value={stats.inactive}
+          icon="cancel"
+          variant="rose"
+          onClick={() => {
+            setStatusFilter('INACTIVE');
+            setCurrentPage(1);
+          }}
+        />
+      </div>
+
+      <TableFilterBar
+        searchValue={search}
+        onSearchChange={(val) => {
+          setSearch(val);
+          setCurrentPage(1);
         }}
-      >
-        <div className="filter-bar-fluid" style={{ flex: 1 }}>
-          {/* Branch filter */}
-          {branches.length > 1 && (
-            <div className="filter-select-fluid">
+        searchPlaceholder={t(
+          'clinicWhatsapp.searchPlaceholder',
+          'Search template by name or description...',
+        )}
+        dropdownFilters={
+          <>
+            {branches.length > 1 && (
+              <div className="w-full sm:w-[220px]">
+                <SearchableSelect
+                  options={branchFilterOptions}
+                  value={selectedBranchFilter}
+                  onChange={(val) => {
+                    setSelectedBranchFilter(val);
+                    setCurrentPage(1);
+                  }}
+                  icon={<Building2 size={15} />}
+                  placeholder={t('common.selectBranch', 'Filter Branch')}
+                />
+              </div>
+            )}
+            <div className="w-full sm:w-[190px]">
               <SearchableSelect
-                options={branchFilterOptions}
-                value={selectedBranchFilter}
+                options={statusFilterOptions}
+                value={statusFilter}
                 onChange={(val) => {
-                  setSelectedBranchFilter(val);
+                  setStatusFilter(val as any);
                   setCurrentPage(1);
                 }}
-                icon={<Building2 size={16} style={{ color: '#0284c7' }} />}
-                placeholder={t('common.selectBranch', 'Filter Branch')}
+                placeholder={t('common.status', 'Status')}
+              />
+            </div>
+          </>
+        }
+      />
+
+      <DataTableShell
+        loading={loading}
+        isEmpty={!loading && paginatedTemplates.length === 0}
+        emptyState={{
+          icon: 'chat',
+          title: t('clinicWhatsapp.noRecords', 'No WhatsApp templates found'),
+          description: search
+            ? t('clinicWhatsapp.empty.searchDesc', 'No templates matched your search criteria.')
+            : t(
+                'clinicWhatsapp.noRecordsDesc',
+                'Create your first automated WhatsApp template using the button above.',
+              ),
+          action:
+            !isTenantAdmin && !search ? (
+              <button
+                type="button"
+                className="ui-btn-primary"
+                onClick={handleOpenCreateModal}
+              >
+                <Plus size={16} />
+                <span>{t('clinicWhatsapp.addBtn', 'Add Template')}</span>
+              </button>
+            ) : undefined,
+        }}
+        pagination={
+          filteredTemplates.length > 0
+            ? {
+                currentPage,
+                totalPages,
+                totalItems: filteredTemplates.length,
+                pageSize,
+                pageSizeOptions: [10, 25, 50, 100],
+                onPageChange: setCurrentPage,
+                onPageSizeChange: (size) => {
+                  setPageSize(size);
+                  setCurrentPage(1);
+                },
+              }
+            : undefined
+        }
+        mobileCards={paginatedTemplates.map((item) => (
+          <div key={item.id} className="p-4 space-y-3 bg-light-surface">
+            <div className="flex items-start justify-between gap-2.5">
+              <div className="flex items-center gap-3 min-w-0">
+                <IconWell icon={<MessageSquare size={16} />} variant="emerald" size="sm" />
+                <span className="font-body text-body-md font-semibold text-light-on-surface truncate">
+                  {item.name}
+                </span>
+              </div>
+              {renderStatusBadge(item.status)}
+            </div>
+
+            <p className="font-body text-body-sm text-light-on-surface-variant leading-relaxed line-clamp-3">
+              {item.message}
+            </p>
+
+            <div className="pt-2.5 border-t border-hairline-border flex items-center justify-between gap-2">
+              {branches.length > 1 ? (
+                <StageBadge variant="slate" size="sm">
+                  <Building2 size={12} className="shrink-0" />
+                  <span>{item.branch?.name || t('common.allBranches', 'All Branches')}</span>
+                </StageBadge>
+              ) : (
+                <span />
+              )}
+              {renderRowActions(item, true)}
+            </div>
+          </div>
+        ))}
+      >
+        <table className="w-full min-w-[740px] border-collapse text-left">
+          <thead>
+            <tr className="bg-slate-well border-b border-hairline-border">
+              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                {t('clinicWhatsapp.fields.name', 'Template Name')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                {t('clinicWhatsapp.fields.description', 'Description (Message)')}
+              </th>
+              {branches.length > 1 && (
+                <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                  {t('clinicWhatsapp.fields.branch', 'Branch')}
+                </th>
+              )}
+              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center">
+                {t('common.status', 'Status')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right">
+                {t('common.actions', 'Actions')}
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-hairline-border">
+            {paginatedTemplates.map((item) => (
+              <tr
+                key={item.id}
+                className="hover:bg-slate-well/60 transition-colors duration-state-change"
+              >
+                <td className="px-4 py-3">
+                  <div className="flex items-center gap-2.5">
+                    <IconWell icon={<MessageSquare size={15} />} variant="emerald" size="sm" />
+                    <span className="font-body text-body-md font-semibold text-light-on-surface">
+                      {item.name}
+                    </span>
+                  </div>
+                </td>
+                <td className="px-4 py-3 max-w-[420px]">
+                  <p className="font-body text-body-sm text-light-on-surface-variant line-clamp-2 leading-relaxed">
+                    {item.message}
+                  </p>
+                </td>
+                {branches.length > 1 && (
+                  <td className="px-4 py-3">
+                    <span className="inline-flex items-center gap-1.5 font-body text-body-sm text-light-on-surface">
+                      <Building2 size={14} className="text-light-primary shrink-0" />
+                      <span>{item.branch?.name || t('common.allBranches', 'All Branches')}</span>
+                    </span>
+                  </td>
+                )}
+                <td className="px-4 py-3 text-center">{renderStatusBadge(item.status)}</td>
+                <td className="px-4 py-3 text-right">{renderRowActions(item)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </DataTableShell>
+
+      {/* CREATE / EDIT MODAL */}
+      <ModalShell
+        isOpen={showModal}
+        onClose={() => !submitting && setShowModal(false)}
+        disableClose={submitting}
+        size="md"
+        zIndex={1070}
+        icon={<MessageSquare size={18} />}
+        iconVariant="emerald"
+        title={
+          editingItem
+            ? t('clinicWhatsapp.modal.editTitle', 'Edit WhatsApp Template')
+            : t('clinicWhatsapp.modal.createTitle', 'Add WhatsApp Template')
+        }
+        subtitle={t(
+          'clinicWhatsapp.modal.subtitle',
+          'Configure template name, body message, and placeholders',
+        )}
+        footer={
+          <>
+            <button
+              type="button"
+              className="ui-btn-secondary w-full sm:w-auto"
+              onClick={() => setShowModal(false)}
+              disabled={submitting}
+            >
+              {t('common.cancel', 'Cancel')}
+            </button>
+            <button
+              type="submit"
+              form="clinic-wa-template-form"
+              className="ui-btn-primary w-full sm:w-auto"
+              disabled={submitting}
+            >
+              {submitting && (
+                <AppIcon name="progress_activity" size="sm" className="animate-spin" />
+              )}
+              <span>
+                {editingItem
+                  ? t('common.saveChanges', 'Save Changes')
+                  : t('clinicWhatsapp.modal.createBtn', 'Create Template')}
+              </span>
+            </button>
+          </>
+        }
+      >
+        <form id="clinic-wa-template-form" onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-1.5">
+            <label className="block font-label text-label-md font-semibold text-light-on-surface">
+              {t('clinicWhatsapp.fields.name', 'Template Name')}{' '}
+              <span className="text-light-error">*</span>
+            </label>
+            <input
+              type="text"
+              className={`ui-input ${formErrors.name ? 'border-light-error' : ''}`}
+              value={formData.name}
+              onChange={(e) => {
+                setFormData({ ...formData, name: e.target.value });
+                if (formErrors.name) setFormErrors({ ...formErrors, name: '' });
+              }}
+              placeholder={t(
+                'clinicWhatsapp.fields.namePlaceholder',
+                'e.g., Appointment Confirmation, Reminder, Follow-up',
+              )}
+              autoFocus
+              required
+            />
+            {formErrors.name && (
+              <p className="font-body text-label-md text-light-error">{formErrors.name}</p>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="font-label text-label-md font-semibold text-light-on-surface">
+                {t('clinicWhatsapp.fields.description', 'Description (Message)')}{' '}
+                <span className="text-light-error">*</span>
+              </label>
+              <span className="inline-flex items-center gap-1 font-body text-label-md text-light-on-surface-variant">
+                <Sparkles size={12} className="text-warning" />
+                <span>{t('clinicWhatsapp.clickToInsert', 'Click tags to insert')}</span>
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 p-2 rounded-md border border-hairline-border bg-light-surface-container-low">
+              <span className="font-label text-label-sm font-semibold text-light-on-surface-variant mr-1">
+                {t('clinicWhatsapp.tags', 'Tags:')}
+              </span>
+              {PLACEHOLDERS.map((p) => (
+                <button
+                  key={p.key}
+                  type="button"
+                  onClick={() => handleInsertPlaceholder(p.tag)}
+                  title={`${p.label} - ${p.description}`}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-sm border border-stage-emerald-border bg-stage-emerald-bg text-stage-emerald-text font-mono text-[11.5px] font-semibold hover:brightness-95 transition-all"
+                >
+                  <Plus size={11} />
+                  <span>{p.tag}</span>
+                </button>
+              ))}
+            </div>
+
+            <textarea
+              ref={textareaRef}
+              rows={4}
+              className={`ui-textarea resize-y leading-relaxed ${
+                formErrors.description ? 'border-light-error' : ''
+              }`}
+              value={formData.description}
+              onChange={(e) => {
+                setFormData({ ...formData, description: e.target.value });
+                if (formErrors.description) setFormErrors({ ...formErrors, description: '' });
+              }}
+              placeholder={t(
+                'clinicWhatsapp.fields.descPlaceholder',
+                'Hello {patient_name}, your appointment at {site_name} is confirmed. If you have questions, please call us at {phone}.',
+              )}
+              required
+            />
+            {formErrors.description && (
+              <p className="font-body text-label-md text-light-error">{formErrors.description}</p>
+            )}
+          </div>
+
+          {formData.description.trim() && (
+            <AlertBanner
+              variant="emerald"
+              icon={<Eye size={16} />}
+              title={t('clinicWhatsapp.liveSamplePreview', 'Sample Resolved Preview:')}
+              message={
+                <span className="whitespace-pre-wrap">
+                  {renderResolvedPreview(formData.description)}
+                </span>
+              }
+            />
+          )}
+
+          {branches.length > 1 && (
+            <div className="space-y-1.5">
+              <label className="block font-label text-label-md font-semibold text-light-on-surface">
+                {t('clinicWhatsapp.fields.branch', 'Clinic Branch')}
+              </label>
+              <SearchableSelect
+                options={branchFormOptions}
+                value={formData.branchId}
+                onChange={(val) => setFormData({ ...formData, branchId: val })}
+                placeholder={t('common.selectBranch', 'Select Branch')}
+                icon={<Building2 size={15} />}
               />
             </div>
           )}
 
-          {/* Status filter */}
-          <div className="filter-select-fluid">
+          <div className="space-y-1.5">
+            <label className="block font-label text-label-md font-semibold text-light-on-surface">
+              {t('common.status', 'Status')}
+            </label>
             <SearchableSelect
-              options={statusFilterOptions}
-              value={statusFilter}
-              onChange={(val) => {
-                setStatusFilter(val as any);
-                setCurrentPage(1);
-              }}
-              placeholder={t('common.status', 'Status')}
+              options={statusFormOptions}
+              value={formData.status}
+              onChange={(val) =>
+                setFormData({ ...formData, status: val as WhatsappTemplateStatus })
+              }
+              placeholder={t('common.selectStatus', 'Select Status')}
             />
           </div>
+        </form>
+      </ModalShell>
 
-        {/* Live Search Input */}
-        <div className="filter-search-fluid" style={{ maxWidth: '400px' }}>
-          <Search
-            size={16}
-            style={{
-              position: 'absolute',
-              left: '12px',
-              top: '50%',
-              transform: 'translateY(-50%)',
-              color: 'var(--text-muted)',
-              pointerEvents: 'none',
-            }}
-          />
-          <input
-            type="text"
-            className="form-input"
-            style={{ paddingLeft: '36px', paddingRight: search ? '32px' : '12px', height: '38px', fontSize: '13px', width: '100%' }}
-            placeholder={t('clinicWhatsapp.searchPlaceholder', 'Search template by name or description...')}
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setCurrentPage(1);
-            }}
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={() => {
-                setSearch('');
-                setCurrentPage(1);
-              }}
-              style={{
-                position: 'absolute',
-                right: '10px',
-                top: '50%',
-                transform: 'translateY(-50%)',
-                background: 'none',
-                border: 'none',
-                cursor: 'pointer',
-                color: 'var(--text-muted)',
-                padding: 0,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <X size={14} />
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
-
-      {/* Main Table Card */}
-      <div
-        className="card"
-        style={{
-          padding: 0,
-          borderRadius: '12px',
-          border: '1px solid var(--border-color)',
-          overflow: 'hidden',
-          backgroundColor: 'var(--bg-card)',
-        }}
+      {/* LIVE PREVIEW MODAL */}
+      <ModalShell
+        isOpen={Boolean(previewTemplate)}
+        onClose={() => setPreviewTemplate(null)}
+        size="md"
+        zIndex={1075}
+        icon={<MessageSquare size={18} />}
+        iconVariant="emerald"
+        title={previewTemplate?.name || ''}
+        footer={
+          <button
+            type="button"
+            className="ui-btn-primary w-full sm:w-auto"
+            onClick={() => setPreviewTemplate(null)}
+          >
+            {t('common.close', 'Close')}
+          </button>
+        }
       >
-        <div className="table-responsive" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', width: '100%' }}>
-          <table className="table" style={{ width: '100%', minWidth: '720px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px', margin: 0 }}>
-            <thead>
-              <tr
-                style={{
-                  backgroundColor: 'var(--table-th-bg)',
-                  borderBottom: '1px solid var(--border-color)',
-                }}
-              >
-                <th style={{ padding: '14px 18px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', fontSize: '12px' }}>
-                  {t('clinicWhatsapp.fields.name', 'Template Name')}
-                </th>
-                <th style={{ padding: '14px 18px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', fontSize: '12px' }}>
-                  {t('clinicWhatsapp.fields.description', 'Description (Message)')}
-                </th>
-                {branches.length > 1 && (
-                  <th style={{ padding: '14px 18px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', fontSize: '12px' }}>
-                    {t('clinicWhatsapp.fields.branch', 'Branch')}
-                  </th>
-                )}
-                <th style={{ padding: '14px 18px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', fontSize: '12px', textAlign: 'center' }}>
-                  {t('common.status', 'Status')}
-                </th>
-                <th style={{ padding: '14px 18px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', fontSize: '12px', textAlign: 'right' }}>
-                  {t('common.actions', 'Actions')}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={branches.length > 1 ? 5 : 4} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-                    {t('common.loading', 'Loading templates...')}
-                  </td>
-                </tr>
-              ) : paginatedTemplates.length === 0 ? (
-                <tr>
-                  <td colSpan={branches.length > 1 ? 5 : 4} style={{ textAlign: 'center', padding: '48px 24px', color: 'var(--text-muted)' }}>
-                    <div
-                      style={{
-                        width: '48px',
-                        height: '48px',
-                        borderRadius: '12px',
-                        backgroundColor: 'rgba(37, 211, 102, 0.1)',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: '#25D366',
-                        marginBottom: '12px',
-                      }}
-                    >
-                      <MessageSquare size={24} />
-                    </div>
-                    <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-heading)', marginBottom: '4px' }}>
-                      {t('clinicWhatsapp.noRecords', 'No WhatsApp templates found')}
-                    </div>
-                    <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
-                      {search
-                        ? t('clinicWhatsapp.empty.searchDesc', 'No templates matched your search criteria.')
-                        : t('clinicWhatsapp.noRecordsDesc', 'Create your first automated WhatsApp template using the button above.')}
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                paginatedTemplates.map((item) => (
-                  <tr
-                    key={item.id}
-                    style={{
-                      borderBottom: '1px solid var(--border-color)',
-                      transition: 'background-color 0.15s ease',
-                    }}
-                  >
-                    <td style={{ padding: '14px 18px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        <div
-                          style={{
-                            width: '32px',
-                            height: '32px',
-                            borderRadius: '8px',
-                            backgroundColor: 'rgba(37, 211, 102, 0.12)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            color: '#25D366',
-                            flexShrink: 0,
-                          }}
-                        >
-                          <MessageSquare size={16} />
-                        </div>
-                        <span style={{ fontWeight: 700, fontSize: '13.5px', color: 'var(--text-heading)' }}>
-                          {item.name}
-                        </span>
-                      </div>
-                    </td>
-                    <td style={{ padding: '14px 18px', color: 'var(--text-muted)', maxWidth: '420px' }}>
-                      <p style={{ margin: 0, fontSize: '12.5px', lineHeight: '1.5', overflow: 'hidden', textOverflow: 'ellipsis', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
-                        {item.message}
-                      </p>
-                    </td>
-                    {branches.length > 1 && (
-                      <td style={{ padding: '14px 18px', color: 'var(--text-main)' }}>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                          <Building2 size={14} style={{ color: '#0284c7' }} />
-                          {item.branch?.name || t('common.allBranches', 'All Branches')}
-                        </span>
-                      </td>
-                    )}
-                    <td style={{ padding: '14px 18px', textAlign: 'center' }}>
-                      <span
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '5px',
-                          padding: '4px 10px',
-                          borderRadius: '20px',
-                          fontSize: '11.5px',
-                          fontWeight: 700,
-                          backgroundColor:
-                            item.status === 'ACTIVE'
-                              ? 'rgba(16, 185, 129, 0.12)'
-                              : 'rgba(239, 68, 68, 0.12)',
-                          color: item.status === 'ACTIVE' ? '#10b981' : '#ef4444',
-                          border:
-                            item.status === 'ACTIVE'
-                              ? '1px solid rgba(16, 185, 129, 0.25)'
-                              : '1px solid rgba(239, 68, 68, 0.25)',
-                        }}
-                      >
-                        {item.status === 'ACTIVE' ? (
-                          <>
-                            <CheckCircle2 size={12} />
-                            <span>{t('common.active', 'Active')}</span>
-                          </>
-                        ) : (
-                          <>
-                            <XCircle size={12} />
-                            <span>{t('common.inactive', 'Inactive')}</span>
-                          </>
-                        )}
-                      </span>
-                    </td>
-                    <td style={{ padding: '14px 18px', textAlign: 'right' }}>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                        <Tooltip content={t('clinicWhatsapp.preview', 'Live Preview')}>
-                          <button
-                            type="button"
-                            className="btn-icon"
-                            onClick={() => setPreviewTemplate(item)}
-                            style={{
-                              width: '30px',
-                              height: '30px',
-                              borderRadius: '8px',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              border: '1px solid var(--border-color)',
-                              backgroundColor: 'var(--bg-surface)',
-                              color: '#059669',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            <Eye size={14} />
-                          </button>
-                        </Tooltip>
+        {previewTemplate && (
+          <div className="space-y-4">
+            <AlertBanner
+              variant="emerald"
+              icon={<MessageSquare size={16} />}
+              title={t('clinicWhatsapp.sampleWhatsappMessage', 'WhatsApp Preview')}
+              message={
+                <span className="whitespace-pre-wrap text-body-md">
+                  {renderResolvedPreview(previewTemplate.message)}
+                </span>
+              }
+            />
 
-                        {!isTenantAdmin && (
-                          <Tooltip content={t('common.edit', 'Edit')}>
-                            <button
-                              type="button"
-                              className="btn-icon"
-                              onClick={() => handleOpenEditModal(item)}
-                              style={{
-                                width: '30px',
-                                height: '30px',
-                                borderRadius: '8px',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                border: '1px solid var(--border-color)',
-                                backgroundColor: 'var(--bg-surface)',
-                                color: 'var(--text-main)',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <Edit2 size={14} />
-                            </button>
-                          </Tooltip>
-                        )}
-
-                        {isTenantAdmin && (
-                          <Tooltip content={t('common.delete', 'Delete')}>
-                            <button
-                              type="button"
-                              className="btn-icon"
-                              onClick={() => setDeletingItem(item)}
-                              style={{
-                                width: '30px',
-                                height: '30px',
-                                borderRadius: '8px',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                border: '1px solid var(--border-color)',
-                                backgroundColor: 'var(--bg-surface)',
-                                color: 'var(--rose-500)',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </Tooltip>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Rule 11: Mandatory Table Pagination */}
-        {filteredTemplates.length > 0 && (
-          <Pagination
-            currentPage={currentPage}
-            totalPages={totalPages}
-            onPageChange={setCurrentPage}
-            pageSize={pageSize}
-            pageSizeOptions={[10, 25, 50, 100]}
-            onPageSizeChange={(size) => {
-              setPageSize(size);
-              setCurrentPage(1);
-            }}
-            totalItems={filteredTemplates.length}
-          />
-        )}
-      </div>
-
-      {/* ─── CREATE / EDIT MODAL ─── */}
-      {showModal && (
-        <div className="modal-overlay" style={{ zIndex: 1070 }} onClick={() => !submitting && setShowModal(false)}>
-          <div
-            className="modal-content"
-            style={{
-              maxWidth: '560px',
-              width: '100%',
-              padding: '24px',
-              backgroundColor: 'var(--bg-card)',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Modal Header */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
-              <div>
-                <h3 style={{ fontSize: '17px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
-                  {editingItem
-                    ? t('clinicWhatsapp.modal.editTitle', 'Edit WhatsApp Template')
-                    : t('clinicWhatsapp.modal.createTitle', 'Add WhatsApp Template')}
-                </h3>
-                <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '2px 0 0' }}>
-                  {t('clinicWhatsapp.modal.subtitle', 'Configure template name, body message, and placeholders')}
-                </p>
-              </div>
-              <button
-                type="button"
-                className="btn-icon"
-                onClick={() => setShowModal(false)}
-                disabled={submitting}
-                style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--text-muted)' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {/* Modal Form */}
-            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              {/* Field 1: Name */}
-              <div>
-                <label className="form-label" style={{ fontWeight: 700, marginBottom: '6px', display: 'block' }}>
-                  {t('clinicWhatsapp.fields.name', 'Template Name')} *
-                </label>
-                <input
-                  type="text"
-                  className={`form-input ${formErrors.name ? 'is-invalid' : ''}`}
-                  value={formData.name}
-                  onChange={(e) => {
-                    setFormData({ ...formData, name: e.target.value });
-                    if (formErrors.name) setFormErrors({ ...formErrors, name: '' });
-                  }}
-                  placeholder={t('clinicWhatsapp.fields.namePlaceholder', 'e.g., Appointment Confirmation, Reminder, Follow-up')}
-                  autoFocus
-                  required
-                />
-                {formErrors.name && (
-                  <span style={{ fontSize: '11px', color: 'var(--rose-500)', marginTop: '4px', display: 'block' }}>
-                    {formErrors.name}
-                  </span>
-                )}
-              </div>
-
-              {/* Field 2: Description / Message with Dynamic Placeholders */}
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
-                  <label className="form-label" style={{ fontWeight: 700, margin: 0 }}>
-                    {t('clinicWhatsapp.fields.description', 'Description (Message)')} *
-                  </label>
-                  <span style={{ fontSize: '11.5px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    <Sparkles size={12} style={{ color: '#f59e0b' }} />
-                    <span>{t('clinicWhatsapp.clickToInsert', 'Click tags to insert')}</span>
-                  </span>
-                </div>
-
-                {/* Placeholder Chips Bar */}
-                <div
-                  style={{
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '8px',
-                    borderRadius: '8px',
-                    border: '1px solid var(--border-color)',
-                    backgroundColor: 'var(--bg-surface)',
-                    marginBottom: '8px',
-                  }}
-                >
-                  <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginRight: '2px' }}>
-                    {t('clinicWhatsapp.tags', 'Tags:')}
-                  </span>
-                  {PLACEHOLDERS.map((p) => (
-                    <button
-                      key={p.key}
-                      type="button"
-                      onClick={() => handleInsertPlaceholder(p.tag)}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        padding: '3px 8px',
-                        borderRadius: '6px',
-                        fontSize: '11.5px',
-                        fontFamily: 'monospace',
-                        fontWeight: 600,
-                        border: '1px solid var(--border-color)',
-                        backgroundColor: 'var(--bg-card)',
-                        color: '#059669',
-                        cursor: 'pointer',
-                        transition: 'all 0.15s ease',
-                      }}
-                      title={`${p.label} - ${p.description}`}
-                    >
-                      <Plus size={11} />
-                      <span>{p.tag}</span>
-                    </button>
-                  ))}
-                </div>
-
-                <textarea
-                  ref={textareaRef}
-                  rows={4}
-                  className={`form-input ${formErrors.description ? 'is-invalid' : ''}`}
-                  value={formData.description}
-                  onChange={(e) => {
-                    setFormData({ ...formData, description: e.target.value });
-                    if (formErrors.description) setFormErrors({ ...formErrors, description: '' });
-                  }}
-                  placeholder={t(
-                    'clinicWhatsapp.fields.descPlaceholder',
-                    'Hello {patient_name}, your appointment at {site_name} is confirmed. If you have questions, please call us at {phone}.',
-                  )}
-                  style={{ resize: 'vertical', lineHeight: '1.5' }}
-                  required
-                />
-                {formErrors.description && (
-                  <span style={{ fontSize: '11px', color: 'var(--rose-500)', marginTop: '4px', display: 'block' }}>
-                    {formErrors.description}
-                  </span>
-                )}
-              </div>
-
-              {/* Dynamic Live Resolved Preview */}
-              {formData.description.trim() && (
-                <div
-                  style={{
-                    padding: '10px 14px',
-                    borderRadius: '8px',
-                    border: '1px solid rgba(37, 211, 102, 0.3)',
-                    backgroundColor: 'rgba(37, 211, 102, 0.06)',
-                    fontSize: '12px',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 700, color: '#059669', marginBottom: '4px' }}>
-                    <Eye size={13} />
-                    <span>{t('clinicWhatsapp.liveSamplePreview', 'Sample Resolved Preview:')}</span>
-                  </div>
-                  <p style={{ margin: 0, color: 'var(--text-muted)', lineHeight: '1.5', whiteSpace: 'pre-wrap' }}>
-                    {renderResolvedPreview(formData.description)}
-                  </p>
-                </div>
-              )}
-
-              {/* Optional Branch Field */}
-              {branches.length > 1 && (
-                <div>
-                  <label className="form-label" style={{ fontWeight: 700, marginBottom: '6px', display: 'block' }}>
-                    {t('clinicWhatsapp.fields.branch', 'Clinic Branch')}
-                  </label>
-                  <SearchableSelect
-                    options={branchFormOptions}
-                    value={formData.branchId}
-                    onChange={(val) => setFormData({ ...formData, branchId: val })}
-                    placeholder={t('common.selectBranch', 'Select Branch')}
-                    icon={<Building2 size={15} style={{ color: '#0284c7' }} />}
-                  />
-                </div>
-              )}
-
-              {/* Field 3: Status */}
-              <div>
-                <label className="form-label" style={{ fontWeight: 700, marginBottom: '6px', display: 'block' }}>
-                  {t('common.status', 'Status')}
-                </label>
-                <SearchableSelect
-                  options={statusFormOptions}
-                  value={formData.status}
-                  onChange={(val) => setFormData({ ...formData, status: val as WhatsappTemplateStatus })}
-                  placeholder={t('common.selectStatus', 'Select Status')}
-                />
-              </div>
-
-              {/* Actions */}
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '10px' }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setShowModal(false)}
-                  disabled={submitting}
-                >
-                  {t('common.cancel', 'Cancel')}
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={submitting}
-                >
-                  {submitting && (
-                    <div className="spinner-border spinner-border-sm" role="status" style={{ width: '14px', height: '14px' }} />
-                  )}
-                  <span>
-                    {editingItem
-                      ? t('common.saveChanges', 'Save Changes')
-                      : t('clinicWhatsapp.modal.createBtn', 'Create Template')}
-                  </span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ─── LIVE PREVIEW MODAL ─── */}
-      {previewTemplate && (
-        <div className="modal-overlay" style={{ zIndex: 1075 }} onClick={() => setPreviewTemplate(null)}>
-          <div
-            className="modal-content"
-            style={{
-              maxWidth: '460px',
-              width: '100%',
-              padding: '24px',
-              backgroundColor: 'var(--bg-card)',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', borderBottom: '1px solid var(--border-color)', paddingBottom: '10px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#059669', fontWeight: 700, fontSize: '14px' }}>
-                <MessageSquare size={17} />
-                <span>{previewTemplate.name}</span>
-              </div>
-              <button
-                type="button"
-                className="btn-icon"
-                onClick={() => setPreviewTemplate(null)}
-                style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--text-muted)' }}
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            {/* Bubble style preview */}
-            <div
-              style={{
-                padding: '16px',
-                borderRadius: '12px',
-                border: '1px solid rgba(37, 211, 102, 0.3)',
-                backgroundColor: 'rgba(37, 211, 102, 0.08)',
-                marginBottom: '14px',
-                fontSize: '13.5px',
-                lineHeight: '1.5',
-              }}
-            >
-              <span style={{ fontSize: '10.5px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#059669', display: 'block', marginBottom: '6px' }}>
-                {t('clinicWhatsapp.sampleWhatsappMessage', 'WhatsApp Preview')}
-              </span>
-              <p style={{ margin: 0, color: 'var(--text-main)', whiteSpace: 'pre-wrap' }}>
-                {renderResolvedPreview(previewTemplate.message)}
-              </p>
-            </div>
-
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '18px' }}>
-              <span style={{ fontWeight: 700, display: 'block', marginBottom: '4px' }}>
+            <div className="space-y-1.5">
+              <span className="block font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
                 {t('clinicWhatsapp.templateRaw', 'Raw Template:')}
               </span>
-              <p style={{ margin: 0, fontFamily: 'monospace', padding: '8px 10px', borderRadius: '6px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-color)', whiteSpace: 'pre-wrap', fontSize: '11.5px' }}>
+              <pre className="m-0 p-3 rounded-lg bg-light-surface-container-low border border-hairline-border font-mono text-body-sm text-light-on-surface whitespace-pre-wrap">
                 {previewTemplate.message}
-              </p>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => setPreviewTemplate(null)}
-              >
-                {t('common.close', 'Close')}
-              </button>
+              </pre>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </ModalShell>
 
-      {/* ─── DELETE CONFIRMATION MODAL ─── */}
+      {/* DELETE CONFIRMATION MODAL */}
       <DeleteConfirmationModal
         isOpen={Boolean(deletingItem)}
         onClose={() => !submitting && setDeletingItem(null)}

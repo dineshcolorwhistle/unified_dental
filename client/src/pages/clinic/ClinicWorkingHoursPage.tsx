@@ -5,18 +5,15 @@ import { useAuth } from '../../core/context/AuthContext';
 import { useToast } from '../../core/context/ToastContext';
 import { SearchableSelect, SearchableSelectOption } from '../../components/common/SearchableSelect';
 import {
-  Clock,
-  Building2,
-  User,
-  Save,
-  Copy,
-  Shield,
-  Calendar,
-  Coffee,
-  CheckCircle2,
-  UserRound,
-  Sparkles,
-} from 'lucide-react';
+  PageHeader,
+  BentoCard,
+  KpiStatCard,
+  SegmentedTabs,
+  StageBadge,
+  AlertBanner,
+  EmptyState,
+  AppIcon,
+} from '../../components/ui';
 
 interface DaySchedule {
   dayOfWeek: number;
@@ -61,7 +58,6 @@ const DEFAULT_SCHEDULE: DaySchedule[] = DAYS_OF_WEEK.map((d) => ({
   slotDurationMinutes: 30,
 }));
 
-// Helper to compute net hours for a day
 const computeDailyHours = (
   isActive: boolean,
   start: string,
@@ -73,13 +69,13 @@ const computeDailyHours = (
   if (!isActive) return { label: '0h', minutes: 0 };
   const [sh, sm] = (start || '09:00').split(':').map(Number);
   const [eh, em] = (end || '18:00').split(':').map(Number);
-  let total = (eh * 60 + (em || 0)) - (sh * 60 + (sm || 0));
+  let total = eh * 60 + (em || 0) - (sh * 60 + (sm || 0));
   if (total < 0) total = 0;
 
   if (hasLunch && lunchStart && lunchEnd) {
     const [lsh, lsm] = lunchStart.split(':').map(Number);
     const [leh, lem] = lunchEnd.split(':').map(Number);
-    const lTotal = (leh * 60 + (lem || 0)) - (lsh * 60 + (lsm || 0));
+    const lTotal = leh * 60 + (lem || 0) - (lsh * 60 + (lsm || 0));
     if (lTotal > 0 && lTotal < total) {
       total -= lTotal;
     }
@@ -119,7 +115,7 @@ export const ClinicWorkingHoursPage: React.FC = () => {
       setLoading(true);
       const res = await api.get('/clinic/appointments/working-hours/clinic');
       const raw = res.data;
-      const data = Array.isArray(raw) ? raw : (raw?.schedule || []);
+      const data = Array.isArray(raw) ? raw : raw?.schedule || [];
 
       if (Array.isArray(data) && data.length > 0) {
         const merged = DAYS_OF_WEEK.map((d) => {
@@ -154,7 +150,7 @@ export const ClinicWorkingHoursPage: React.FC = () => {
     try {
       const res = await api.get('/clinic/appointments/working-hours/doctors');
       const raw = res.data;
-      const docs = Array.isArray(raw) ? raw : (raw?.doctors || []);
+      const docs = Array.isArray(raw) ? raw : raw?.doctors || [];
       setDoctors(docs);
       if (docs.length > 0 && !selectedDoctorId) {
         setSelectedDoctorId(docs[0].id);
@@ -171,7 +167,7 @@ export const ClinicWorkingHoursPage: React.FC = () => {
       setDoctorLoading(true);
       const res = await api.get(`/clinic/appointments/working-hours/doctors/${docId}`);
       const raw = res.data;
-      const data = Array.isArray(raw) ? raw : (raw?.schedule || []);
+      const data = Array.isArray(raw) ? raw : raw?.schedule || [];
 
       if (Array.isArray(data) && data.length > 0) {
         const merged = DAYS_OF_WEEK.map((d) => {
@@ -213,20 +209,6 @@ export const ClinicWorkingHoursPage: React.FC = () => {
     if (!canEdit) return;
     setClinicSchedule((prev) =>
       prev.map((day) => (day.dayOfWeek === dayOfWeek ? { ...day, [field]: value } : day)),
-    );
-  };
-
-  const copyClinicMondayToWeekdays = () => {
-    if (!canEdit) return;
-    const monday = clinicSchedule.find((d) => d.dayOfWeek === 1);
-    if (!monday) return;
-    setClinicSchedule((prev) =>
-      prev.map((d) => (d.dayOfWeek >= 2 && d.dayOfWeek <= 5 ? { ...monday, dayOfWeek: d.dayOfWeek } : d)),
-    );
-    success(
-      isSpanish
-        ? 'Horario de Lunes copiado a Martes-Viernes'
-        : 'Monday schedule copied to all weekdays (Tue-Fri)',
     );
   };
 
@@ -299,12 +281,13 @@ export const ClinicWorkingHoursPage: React.FC = () => {
     }
   };
 
-  // Searchable Select Options for Doctors
   const doctorOptions: SearchableSelectOption[] = useMemo(() => {
     return doctors.map((doc) => ({
       value: doc.id,
       label: `Dr. ${doc.name}`,
-      sublabel: `${doc.roleName || (isSpanish ? 'Doctor de Clínica' : 'Clinic Doctor')} • ${doc.daysConfigured || 0} ${isSpanish ? 'días' : 'days'}`,
+      sublabel: `${doc.roleName || (isSpanish ? 'Doctor de Clínica' : 'Clinic Doctor')} • ${
+        doc.daysConfigured || 0
+      } ${isSpanish ? 'días' : 'days'}`,
       badge: `${doc.daysConfigured || 0}d`,
     }));
   }, [doctors, isSpanish]);
@@ -358,323 +341,146 @@ export const ClinicWorkingHoursPage: React.FC = () => {
     return { activeDays, totalHours };
   }, [doctorSchedule]);
 
-  // Slot duration options
-  const slotOptions: SearchableSelectOption[] = useMemo(
-    () => [
-      { value: '15', label: `15 ${isSpanish ? 'minutos' : 'minutes'}` },
-      { value: '20', label: `20 ${isSpanish ? 'minutos' : 'minutes'}` },
-      { value: '30', label: `30 ${isSpanish ? 'minutos' : 'minutes'}` },
-      { value: '45', label: `45 ${isSpanish ? 'minutos' : 'minutes'}` },
-      { value: '60', label: `60 ${isSpanish ? 'minutos' : 'minutes'}` },
-    ],
-    [isSpanish],
-  );
-
   return (
-    <div className="clinic-working-hours-page" style={{ padding: '4px 0 32px' }}>
-      {/* Top Header */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '16px',
-          marginBottom: '20px',
+    <div className="flex flex-col gap-5 pb-6">
+      {/* Page Header */}
+      <PageHeader
+        title={isSpanish ? 'Horarios de Trabajo' : 'Working Hours'}
+        subtitle={
+          isSpanish
+            ? 'Configura los horarios operativos de la clínica y las jornadas de los especialistas.'
+            : 'Configure clinic operating schedule, break periods, and individual specialist working hours.'
+        }
+        leadingIcon={<AppIcon name="schedule" size="lg" />}
+        onRefresh={() => {
+          fetchClinicSchedule();
+          if (selectedDoctorId) fetchDoctorSchedule(selectedDoctorId);
         }}
-      >
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
-            <div
-              style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: '10px',
-                backgroundColor: 'rgba(56, 189, 248, 0.12)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#0284c7',
-              }}
-            >
-              <Clock size={20} />
-            </div>
-            <h1 style={{ fontSize: '22px', fontWeight: 700, color: 'var(--text-heading)', margin: 0 }}>
-              {isSpanish ? 'Horarios de Trabajo' : 'Working Hours'}
-            </h1>
-          </div>
-          <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: 0 }}>
-            {isSpanish
-              ? 'Configura los horarios operativos de la clínica y las jornadas de los especialistas.'
-              : 'Configure clinic operating schedule, break periods, and individual specialist working hours.'}
-          </p>
-        </div>
+        refreshing={loading || doctorLoading}
+        actions={
+          canEdit ? (
+            activeTab === 'clinic' ? (
+              <button
+                type="button"
+                onClick={handleSaveClinicSchedule}
+                disabled={saving}
+                className="ui-btn-primary !min-h-[42px]"
+              >
+                <AppIcon name="save" size="sm" />
+                <span>
+                  {saving
+                    ? isSpanish
+                      ? 'Guardando...'
+                      : 'Saving...'
+                    : isSpanish
+                      ? 'Guardar Horario'
+                      : 'Save Operating Hours'}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleSaveDoctorSchedule}
+                disabled={saving || !selectedDoctorId}
+                className="ui-btn-primary !min-h-[42px]"
+              >
+                <AppIcon name="save" size="sm" />
+                <span>
+                  {saving
+                    ? isSpanish
+                      ? 'Guardando Horario...'
+                      : 'Saving Schedule...'
+                    : isSpanish
+                      ? 'Guardar Horario del Doctor'
+                      : 'Save Doctor Hours'}
+                </span>
+              </button>
+            )
+          ) : undefined
+        }
+      />
 
-        {/* Read-Only Notice for Tenant Admin, Staff, Doctor */}
-        {!canEdit && (
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '8px 14px',
-              borderRadius: '8px',
-              backgroundColor: 'rgba(234, 179, 8, 0.12)',
-              border: '1px solid rgba(234, 179, 8, 0.3)',
-              fontSize: '12.5px',
-              color: 'var(--amber-500)',
-              fontWeight: 500,
-            }}
-          >
-            <Shield size={16} />
-            <span>
-              {isSpanish
-                ? 'Vista de solo lectura: Solo los Administradores de Clínica pueden modificar horarios'
-                : 'Read-only view: Only Clinic Administrators can configure working hours'}
-            </span>
-          </div>
-        )}
-      </div>
+      {!canEdit && (
+        <AlertBanner
+          variant="warning"
+          message={
+            isSpanish
+              ? 'Vista de solo lectura: Solo los Administradores de Clínica pueden modificar horarios'
+              : 'Read-only view: Only Clinic Administrators can configure working hours'
+          }
+        />
+      )}
 
-      {/* Modern Tabs */}
-      <div
-        style={{
-          display: 'flex',
-          gap: '8px',
-          borderBottom: '1px solid var(--border-color)',
-          marginBottom: '24px',
-          paddingBottom: '2px',
-        }}
-      >
-        <button
-          type="button"
-          onClick={() => setActiveTab('clinic')}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '10px 18px',
-            border: 'none',
-            background: 'none',
-            borderBottom: activeTab === 'clinic' ? '2px solid var(--primary-600)' : '2px solid transparent',
-            color: activeTab === 'clinic' ? 'var(--primary-600)' : 'var(--text-muted)',
-            fontWeight: activeTab === 'clinic' ? 600 : 500,
-            fontSize: '14px',
-            cursor: 'pointer',
-            transition: 'all 0.15s ease',
-          }}
-        >
-          <Building2 size={16} />
-          <span>{isSpanish ? 'Horario de la Clínica' : 'Clinic Operating Hours'}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('doctors')}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '10px 18px',
-            border: 'none',
-            background: 'none',
-            borderBottom: activeTab === 'doctors' ? '2px solid var(--primary-600)' : '2px solid transparent',
-            color: activeTab === 'doctors' ? 'var(--primary-600)' : 'var(--text-muted)',
-            fontWeight: activeTab === 'doctors' ? 600 : 500,
-            fontSize: '14px',
-            cursor: 'pointer',
-            transition: 'all 0.15s ease',
-          }}
-        >
-          <User size={16} />
-          <span>{isSpanish ? 'Horarios por Doctor' : 'Doctor Working Hours'}</span>
-          {doctors.length > 0 && (
-            <span
-              style={{
-                fontSize: '11px',
-                padding: '1px 6px',
-                borderRadius: '10px',
-                backgroundColor: activeTab === 'doctors' ? 'var(--primary-600)' : 'rgba(148, 163, 184, 0.2)',
-                color: activeTab === 'doctors' ? '#fff' : 'var(--text-muted)',
-                fontWeight: 600,
-              }}
-            >
-              {doctors.length}
-            </span>
-          )}
-        </button>
+      {/* Navigation Tabs */}
+      <div className="flex">
+        <SegmentedTabs<'clinic' | 'doctors'>
+          value={activeTab}
+          onChange={setActiveTab}
+          items={[
+            {
+              key: 'clinic',
+              label: isSpanish ? 'Horario de la Clínica' : 'Clinic Operating Hours',
+              icon: <AppIcon name="apartment" size="sm" />,
+            },
+            {
+              key: 'doctors',
+              label: isSpanish ? 'Horarios por Doctor' : 'Doctor Working Hours',
+              icon: <AppIcon name="person" size="sm" />,
+              count: doctors.length > 0 ? doctors.length : undefined,
+              countVariant: 'blue',
+            },
+          ]}
+        />
       </div>
 
       {/* TAB 1: CLINIC OPERATING HOURS */}
       {activeTab === 'clinic' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          {/* Executive Overview Cards */}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-              gap: '14px',
-            }}
-          >
-            <div className="card" style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', gap: '14px' }}>
-              <div
-                style={{
-                  width: '42px',
-                  height: '42px',
-                  borderRadius: '10px',
-                  backgroundColor: 'rgba(16, 185, 129, 0.12)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#10b981',
-                }}
-              >
-                <Calendar size={20} />
-              </div>
-              <div>
-                <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                  {isSpanish ? 'Días Operativos' : 'Operating Days'}
-                </div>
-                <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-heading)', marginTop: '2px' }}>
-                  {clinicWeeklyStats.openDays} <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--text-muted)' }}>/ 7 {isSpanish ? 'días' : 'days'}</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="card" style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', gap: '14px' }}>
-              <div
-                style={{
-                  width: '42px',
-                  height: '42px',
-                  borderRadius: '10px',
-                  backgroundColor: 'rgba(56, 189, 248, 0.12)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#0284c7',
-                }}
-              >
-                <Clock size={20} />
-              </div>
-              <div>
-                <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                  {isSpanish ? 'Horas Semanales' : 'Weekly Capacity'}
-                </div>
-                <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-heading)', marginTop: '2px' }}>
-                  {clinicWeeklyStats.totalHours} <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--text-muted)' }}>{isSpanish ? 'hrs netas' : 'hrs net'}</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="card" style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', gap: '14px' }}>
-              <div
-                style={{
-                  width: '42px',
-                  height: '42px',
-                  borderRadius: '10px',
-                  backgroundColor: 'rgba(234, 179, 8, 0.12)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#ca8a04',
-                }}
-              >
-                <Coffee size={20} />
-              </div>
-              <div>
-                <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                  {isSpanish ? 'Receso de Almuerzo' : 'Lunch Break'}
-                </div>
-                <div style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-heading)', marginTop: '4px' }}>
-                  13:00 — 14:00 <span style={{ fontSize: '12px', fontWeight: 500, color: 'var(--text-muted)' }}>(1h)</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Slot Duration KPI card — Hidden for now */}
-            {false && (
-              <div className="card" style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', gap: '14px' }}>
-                <div
-                  style={{
-                    width: '42px',
-                    height: '42px',
-                    borderRadius: '10px',
-                    backgroundColor: 'rgba(99, 102, 241, 0.12)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: '#6366f1',
-                  }}
-                >
-                  <CheckCircle2 size={20} />
-                </div>
-                <div>
-                  <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                    {isSpanish ? 'Intervalo de Turno' : 'Slot Duration'}
-                  </div>
-                  <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-heading)', marginTop: '2px' }}>
-                    {slotDuration} <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--text-muted)' }}>min</span>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Schedule Controls Toolbar */}
-          <div
-            className="card"
-            style={{
-              padding: '16px 20px',
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '14px',
-            }}
-          >
-            {/* Slot duration config — Hidden for now; can be enabled later if needed */}
-            {false && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: '260px' }}>
-                <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)' }}>
-                  {isSpanish ? 'Duración de Cita Predeterminada:' : 'Default Slot Duration:'}
-                </span>
-                <div style={{ width: '140px' }}>
-                  <SearchableSelect
-                    options={slotOptions}
-                    value={String(slotDuration)}
-                    onChange={(val) => setSlotDuration(Number(val))}
-                    disabled={!canEdit}
-                    placeholder="30 min"
-                  />
-                </div>
-              </div>
-            )}
-
-            {/* Quick Actions (Copy Monday removed as per instruction) */}
-            {canEdit && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px', marginLeft: 'auto' }}>
-                <button
-                  type="button"
-                  onClick={handleSaveClinicSchedule}
-                  disabled={saving}
-                  className="btn btn-primary btn-sm"
-                  style={{ display: 'flex', alignItems: 'center', gap: '6px', height: '38px', padding: '0 16px' }}
-                >
-                  <Save size={14} />
-                  <span>
-                    {saving
-                      ? (isSpanish ? 'Guardando...' : 'Saving...')
-                      : isSpanish
-                      ? 'Guardar Horario'
-                      : 'Save Operating Hours'}
+        <div className="flex flex-col gap-5">
+          {/* KPI Summary Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <KpiStatCard
+              label={isSpanish ? 'Días Operativos' : 'Operating Days'}
+              value={
+                <>
+                  {clinicWeeklyStats.openDays}{' '}
+                  <span className="text-body-sm font-medium text-light-on-surface-variant">
+                    / 7 {isSpanish ? 'días' : 'days'}
                   </span>
-                </button>
-              </div>
-            )}
+                </>
+              }
+              icon={<AppIcon name="calendar_today" size="md" />}
+              variant="emerald"
+            />
+            <KpiStatCard
+              label={isSpanish ? 'Horas Semanales' : 'Weekly Capacity'}
+              value={
+                <>
+                  {clinicWeeklyStats.totalHours}{' '}
+                  <span className="text-body-sm font-medium text-light-on-surface-variant">
+                    {isSpanish ? 'hrs netas' : 'hrs net'}
+                  </span>
+                </>
+              }
+              icon={<AppIcon name="schedule" size="md" />}
+              variant="blue"
+            />
+            <KpiStatCard
+              label={isSpanish ? 'Receso de Almuerzo' : 'Lunch Break'}
+              value={
+                <span className="text-title-lg">
+                  13:00 — 14:00{' '}
+                  <span className="text-body-sm font-medium text-light-on-surface-variant">
+                    (1h)
+                  </span>
+                </span>
+              }
+              icon={<AppIcon name="coffee" size="md" />}
+              variant="amber"
+            />
           </div>
 
-          {/* Professional 7-Day Schedule Matrix */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          {/* 7-Day Schedule Matrix */}
+          <div className="flex flex-col gap-3">
             {DAYS_OF_WEEK.map((d) => {
               const dayConfig = clinicSchedule.find((item) => item.dayOfWeek === d.day) || {
                 dayOfWeek: d.day,
@@ -696,241 +502,165 @@ export const ClinicWorkingHoursPage: React.FC = () => {
               );
 
               return (
-                <div
+                <BentoCard
                   key={d.day}
-                  className="card"
-                  style={{
-                    padding: '16px 20px',
-                    borderRadius: '12px',
-                    border: `1px solid ${dayConfig.isOpen ? 'var(--border-color)' : 'rgba(148, 163, 184, 0.15)'}`,
-                    backgroundColor: dayConfig.isOpen ? 'var(--bg-card)' : 'rgba(148, 163, 184, 0.04)',
-                    boxShadow: dayConfig.isOpen ? '0 1px 3px rgba(0,0,0,0.03)' : 'none',
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '16px',
-                    transition: 'all 0.15s ease',
-                  }}
+                  padding="sm"
+                  className={
+                    dayConfig.isOpen
+                      ? ''
+                      : 'opacity-80 !bg-light-surface-container-low/70 border-dashed'
+                  }
                 >
-                  {/* Left Column: Switch + Day Name + Status Pill */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px', minWidth: '200px' }}>
-                    <label
-                      style={{
-                        position: 'relative',
-                        display: 'inline-block',
-                        width: '44px',
-                        height: '24px',
-                        cursor: canEdit ? 'pointer' : 'not-allowed',
-                        flexShrink: 0,
-                      }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={Boolean(dayConfig.isOpen)}
-                        disabled={!canEdit}
-                        onChange={(e) => handleClinicChange(d.day, 'isOpen', e.target.checked)}
-                        style={{ opacity: 0, width: 0, height: 0 }}
-                      />
-                      <span
-                        style={{
-                          position: 'absolute',
-                          top: 0,
-                          left: 0,
-                          right: 0,
-                          bottom: 0,
-                          backgroundColor: dayConfig.isOpen ? 'var(--primary-600)' : '#cbd5e1',
-                          borderRadius: '24px',
-                          transition: '0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-                        }}
-                      >
-                        <span
-                          style={{
-                            position: 'absolute',
-                            height: '18px',
-                            width: '18px',
-                            left: dayConfig.isOpen ? '22px' : '3px',
-                            bottom: '3px',
-                            backgroundColor: 'white',
-                            borderRadius: '50%',
-                            boxShadow: '0 1px 2px rgba(0,0,0,0.2)',
-                            transition: '0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-                          }}
-                        />
-                      </span>
-                    </label>
-
-                    <div>
-                      <div
-                        style={{
-                          fontSize: '15px',
-                          fontWeight: 700,
-                          color: dayConfig.isOpen ? 'var(--text-heading)' : 'var(--text-muted)',
-                        }}
-                      >
-                        {isSpanish ? d.nameEs : d.nameEn}
-                      </div>
-                      <span
-                        style={{
-                          display: 'inline-block',
-                          fontSize: '11px',
-                          fontWeight: 600,
-                          padding: '1px 8px',
-                          borderRadius: '10px',
-                          marginTop: '2px',
-                          backgroundColor: dayConfig.isOpen ? 'rgba(16, 185, 129, 0.12)' : 'rgba(148, 163, 184, 0.14)',
-                          color: dayConfig.isOpen ? '#10b981' : 'var(--text-muted)',
-                          border: dayConfig.isOpen ? '1px solid rgba(16, 185, 129, 0.25)' : '1px solid transparent',
-                        }}
-                      >
-                        {dayConfig.isOpen ? (isSpanish ? '● Abierto' : '● Open') : (isSpanish ? 'Cerrado' : 'Closed')}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Middle Column: Operational Hours */}
-                  {dayConfig.isOpen ? (
-                    <div
-                      style={{
-                        display: 'flex',
-                        flexWrap: 'wrap',
-                        alignItems: 'center',
-                        gap: '12px',
-                        flex: '1 1 320px',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>
-                          {isSpanish ? 'Apertura' : 'Open'}
-                        </span>
-                        <input
-                          type="time"
-                          className="input"
-                          disabled={!canEdit}
-                          value={dayConfig.startTime || '09:00'}
-                          onChange={(e) => handleClinicChange(d.day, 'startTime', e.target.value)}
-                          style={{
-                            height: '38px',
-                            padding: '6px 10px',
-                            fontSize: '13px',
-                            fontWeight: 600,
-                            borderRadius: '8px',
-                          }}
-                        />
-                        <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>—</span>
-                        <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>
-                          {isSpanish ? 'Cierre' : 'Close'}
-                        </span>
-                        <input
-                          type="time"
-                          className="input"
-                          disabled={!canEdit}
-                          value={dayConfig.endTime || '18:00'}
-                          onChange={(e) => handleClinicChange(d.day, 'endTime', e.target.value)}
-                          style={{
-                            height: '38px',
-                            padding: '6px 10px',
-                            fontSize: '13px',
-                            fontWeight: 600,
-                            borderRadius: '8px',
-                          }}
-                        />
-                      </div>
-
-                      <span
-                        style={{
-                          fontSize: '11.5px',
-                          padding: '3px 8px',
-                          borderRadius: '6px',
-                          backgroundColor: 'rgba(56, 189, 248, 0.1)',
-                          color: '#0284c7',
-                          fontWeight: 600,
-                        }}
-                      >
-                        {dailyHours.label} {isSpanish ? 'netas' : 'net'}
-                      </span>
-                    </div>
-                  ) : (
-                    <div style={{ flex: '1 1 320px', color: 'var(--text-muted)', fontSize: '13px', fontStyle: 'italic', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <Coffee size={15} style={{ opacity: 0.6 }} />
-                      <span>{isSpanish ? 'Cerrado todo el día' : 'Closed all day'}</span>
-                    </div>
-                  )}
-
-                  {/* Right Column: Lunch Break */}
-                  {dayConfig.isOpen && (
-                    <div
-                      style={{
-                        display: 'flex',
-                        flexWrap: 'wrap',
-                        alignItems: 'center',
-                        gap: '10px',
-                        paddingLeft: '16px',
-                        borderLeft: '1px solid var(--border-color)',
-                        flex: '1 1 240px',
-                        minWidth: 0,
-                      }}
-                    >
+                  <div className="flex flex-wrap items-center justify-between gap-4 p-1">
+                    {/* Left Column: Switch + Day Name + Status */}
+                    <div className="flex items-center gap-3.5 min-w-[190px]">
                       <label
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          fontSize: '13px',
-                          fontWeight: 600,
-                          cursor: canEdit ? 'pointer' : 'default',
-                          color: dayConfig.hasLunchBreak ? 'var(--text-heading)' : 'var(--text-muted)',
-                        }}
+                        className={`relative inline-block w-11 h-6 shrink-0 ${
+                          canEdit ? 'cursor-pointer' : 'cursor-not-allowed'
+                        }`}
                       >
                         <input
                           type="checkbox"
-                          checked={Boolean(dayConfig.hasLunchBreak)}
+                          checked={Boolean(dayConfig.isOpen)}
                           disabled={!canEdit}
-                          onChange={(e) => handleClinicChange(d.day, 'hasLunchBreak', e.target.checked)}
-                          style={{ width: '16px', height: '16px', accentColor: 'var(--primary-600)', cursor: 'pointer' }}
+                          onChange={(e) => handleClinicChange(d.day, 'isOpen', e.target.checked)}
+                          className="opacity-0 w-0 h-0"
                         />
-                        <Coffee size={14} style={{ color: '#ca8a04' }} />
-                        <span>{isSpanish ? 'Almuerzo' : 'Lunch Break'}</span>
+                        <span
+                          className={`absolute inset-0 rounded-full transition-colors duration-200 ${
+                            dayConfig.isOpen
+                              ? 'bg-medical-blue'
+                              : 'bg-slate-300 dark:bg-slate-600'
+                          }`}
+                        >
+                          <span
+                            className={`absolute h-[18px] w-[18px] bottom-[3px] bg-white rounded-full shadow transition-all duration-200 ${
+                              dayConfig.isOpen ? 'left-[22px]' : 'left-[3px]'
+                            }`}
+                          />
+                        </span>
                       </label>
 
-                      {dayConfig.hasLunchBreak ? (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <div>
+                        <div
+                          className={`text-body-md font-bold ${
+                            dayConfig.isOpen
+                              ? 'text-light-on-surface'
+                              : 'text-light-on-surface-variant'
+                          }`}
+                        >
+                          {isSpanish ? d.nameEs : d.nameEn}
+                        </div>
+                        <StageBadge
+                          variant={dayConfig.isOpen ? 'emerald' : 'slate'}
+                          showDot={Boolean(dayConfig.isOpen)}
+                          size="sm"
+                        >
+                          {dayConfig.isOpen
+                            ? isSpanish
+                              ? 'Abierto'
+                              : 'Open'
+                            : isSpanish
+                              ? 'Cerrado'
+                              : 'Closed'}
+                        </StageBadge>
+                      </div>
+                    </div>
+
+                    {/* Middle Column: Operational Hours */}
+                    {dayConfig.isOpen ? (
+                      <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[260px]">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-label-sm font-semibold text-light-on-surface-variant">
+                            {isSpanish ? 'Apertura' : 'Open'}
+                          </span>
                           <input
                             type="time"
-                            className="input"
+                            className="ui-input !w-auto !min-h-[40px] !py-1.5 font-semibold"
                             disabled={!canEdit}
-                            value={dayConfig.lunchStartTime || '13:00'}
-                            onChange={(e) => handleClinicChange(d.day, 'lunchStartTime', e.target.value)}
-                            style={{
-                              height: '34px',
-                              padding: '4px 8px',
-                              fontSize: '12px',
-                              borderRadius: '6px',
-                            }}
+                            value={dayConfig.startTime || '09:00'}
+                            onChange={(e) => handleClinicChange(d.day, 'startTime', e.target.value)}
                           />
-                          <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>—</span>
+                          <span className="text-label-sm text-light-on-surface-variant">—</span>
+                          <span className="text-label-sm font-semibold text-light-on-surface-variant">
+                            {isSpanish ? 'Cierre' : 'Close'}
+                          </span>
                           <input
                             type="time"
-                            className="input"
+                            className="ui-input !w-auto !min-h-[40px] !py-1.5 font-semibold"
                             disabled={!canEdit}
-                            value={dayConfig.lunchEndTime || '14:00'}
-                            onChange={(e) => handleClinicChange(d.day, 'lunchEndTime', e.target.value)}
-                            style={{
-                              height: '34px',
-                              padding: '4px 8px',
-                              fontSize: '12px',
-                              borderRadius: '6px',
-                            }}
+                            value={dayConfig.endTime || '18:00'}
+                            onChange={(e) => handleClinicChange(d.day, 'endTime', e.target.value)}
                           />
                         </div>
-                      ) : (
-                        <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontStyle: 'italic' }}>
-                          {isSpanish ? 'Sin receso programado' : 'No lunch break'}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
+
+                        <StageBadge variant="blue" size="sm">
+                          {dailyHours.label} {isSpanish ? 'netas' : 'net'}
+                        </StageBadge>
+                      </div>
+                    ) : (
+                      <div className="flex-1 min-w-[220px] text-light-on-surface-variant text-body-sm italic flex items-center gap-1.5">
+                        <AppIcon name="coffee" size="xs" className="opacity-70" />
+                        <span>{isSpanish ? 'Cerrado todo el día' : 'Closed all day'}</span>
+                      </div>
+                    )}
+
+                    {/* Right Column: Lunch Break */}
+                    {dayConfig.isOpen && (
+                      <div className="flex flex-wrap items-center gap-2.5 pt-2 sm:pt-0 sm:pl-4 border-t sm:border-t-0 sm:border-l border-hairline-border flex-1 min-w-[240px]">
+                        <label
+                          className={`inline-flex items-center gap-1.5 text-label-md font-semibold ${
+                            canEdit ? 'cursor-pointer' : 'cursor-default'
+                          } ${
+                            dayConfig.hasLunchBreak
+                              ? 'text-light-on-surface'
+                              : 'text-light-on-surface-variant'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            className="ui-checkbox"
+                            checked={Boolean(dayConfig.hasLunchBreak)}
+                            disabled={!canEdit}
+                            onChange={(e) =>
+                              handleClinicChange(d.day, 'hasLunchBreak', e.target.checked)
+                            }
+                          />
+                          <AppIcon name="coffee" size="xs" className="text-amber-600" />
+                          <span>{isSpanish ? 'Almuerzo' : 'Lunch Break'}</span>
+                        </label>
+
+                        {dayConfig.hasLunchBreak ? (
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="time"
+                              className="ui-input !w-auto !min-h-[38px] !py-1 !text-body-sm"
+                              disabled={!canEdit}
+                              value={dayConfig.lunchStartTime || '13:00'}
+                              onChange={(e) =>
+                                handleClinicChange(d.day, 'lunchStartTime', e.target.value)
+                              }
+                            />
+                            <span className="text-label-sm text-light-on-surface-variant">—</span>
+                            <input
+                              type="time"
+                              className="ui-input !w-auto !min-h-[38px] !py-1 !text-body-sm"
+                              disabled={!canEdit}
+                              value={dayConfig.lunchEndTime || '14:00'}
+                              onChange={(e) =>
+                                handleClinicChange(d.day, 'lunchEndTime', e.target.value)
+                              }
+                            />
+                          </div>
+                        ) : (
+                          <span className="text-label-sm text-light-on-surface-variant italic">
+                            {isSpanish ? 'Sin receso programado' : 'No lunch break'}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </BentoCard>
               );
             })}
           </div>
@@ -939,173 +669,93 @@ export const ClinicWorkingHoursPage: React.FC = () => {
 
       {/* TAB 2: DOCTOR WORKING HOURS */}
       {activeTab === 'doctors' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          {/* Doctor Selector & Header */}
-          <div
-            className="card"
-            style={{
-              padding: '18px 22px',
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'flex-end',
-              justifyContent: 'space-between',
-              gap: '16px',
-            }}
-          >
-            {/* Searchable Doctor Select */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0, flex: '1 1 280px', maxWidth: '520px' }}>
-              <label
-                style={{
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  color: 'var(--text-muted)',
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.04em',
-                }}
-              >
-                {isSpanish ? 'Seleccionar Especialista / Doctor *' : 'Select Specialist / Doctor *'}
-              </label>
-              <SearchableSelect
-                options={doctorOptions}
-                value={selectedDoctorId}
-                onChange={(val) => setSelectedDoctorId(val)}
-                placeholder={isSpanish ? 'Seleccionar doctor...' : 'Select doctor...'}
-                searchPlaceholder={isSpanish ? 'Buscar especialista por nombre...' : 'Search doctor by name...'}
-                icon={<UserRound size={15} />}
-              />
-            </div>
-
-            {/* Save Doctor Hours Button (Copy buttons permanently removed as per user instruction) */}
-            {canEdit && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <button
-                  type="button"
-                  onClick={handleSaveDoctorSchedule}
-                  disabled={saving || !selectedDoctorId}
-                  className="btn btn-primary"
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    height: '40px',
-                    padding: '0 20px',
-                    fontWeight: 600,
-                    borderRadius: '10px',
-                  }}
-                >
-                  <Save size={16} />
-                  <span>
-                    {saving
-                      ? (isSpanish ? 'Guardando Horario...' : 'Saving Schedule...')
-                      : isSpanish
-                      ? 'Guardar Horario del Doctor'
-                      : 'Save Doctor Hours'}
-                  </span>
-                </button>
+        <div className="flex flex-col gap-5">
+          {/* Doctor Selector Bar */}
+          <BentoCard padding="md">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div className="flex flex-col gap-1.5 flex-1 min-w-[240px] max-w-[520px]">
+                <label className="text-label-sm font-bold text-light-on-surface-variant uppercase tracking-wider">
+                  {isSpanish ? 'Seleccionar Especialista / Doctor *' : 'Select Specialist / Doctor *'}
+                </label>
+                <SearchableSelect
+                  options={doctorOptions}
+                  value={selectedDoctorId}
+                  onChange={(val) => setSelectedDoctorId(val)}
+                  placeholder={isSpanish ? 'Seleccionar doctor...' : 'Select doctor...'}
+                  searchPlaceholder={
+                    isSpanish ? 'Buscar especialista por nombre...' : 'Search doctor by name...'
+                  }
+                  icon={<AppIcon name="person" size="xs" />}
+                />
               </div>
-            )}
-          </div>
+
+              {selectedDoctor && (
+                <div className="flex items-center gap-2 flex-wrap">
+                  <StageBadge variant="emerald" size="md">
+                    <AppIcon name="calendar_today" size="xs" />
+                    <span>
+                      {doctorWeeklyStats.activeDays}{' '}
+                      {isSpanish ? 'días laborables' : 'working days'}
+                    </span>
+                  </StageBadge>
+                  <StageBadge variant="blue" size="md">
+                    <AppIcon name="schedule" size="xs" />
+                    <span>
+                      {doctorWeeklyStats.totalHours}{' '}
+                      {isSpanish ? 'hrs semanales' : 'hrs / week'}
+                    </span>
+                  </StageBadge>
+                </div>
+              )}
+            </div>
+          </BentoCard>
 
           {/* Selected Doctor Summary Card */}
           {selectedDoctor && (
-            <div
-              className="card"
-              style={{
-                padding: '16px 20px',
-                borderRadius: '12px',
-                display: 'flex',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '14px',
-                background: 'linear-gradient(135deg, rgba(56, 189, 248, 0.05) 0%, rgba(99, 102, 241, 0.05) 100%)',
-                border: '1px solid rgba(56, 189, 248, 0.2)',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <div
-                  style={{
-                    width: '46px',
-                    height: '46px',
-                    borderRadius: '50%',
-                    backgroundColor: 'rgba(56, 189, 248, 0.15)',
-                    color: '#0284c7',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontWeight: 700,
-                    fontSize: '16px',
-                  }}
-                >
-                  {selectedDoctor.name.substring(0, 2).toUpperCase()}
-                </div>
-                <div>
-                  <div style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                    Dr. {selectedDoctor.name}
+            <BentoCard padding="sm" className="!bg-sky-500/[0.04] !border-sky-500/20">
+              <div className="flex flex-wrap items-center justify-between gap-3 p-1">
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-full bg-sky-500/15 text-medical-blue flex items-center justify-center font-bold text-body-md shrink-0">
+                    {selectedDoctor.name.substring(0, 2).toUpperCase()}
                   </div>
-                  <div style={{ fontSize: '12.5px', color: 'var(--text-muted)' }}>
-                    {selectedDoctor.email} • {selectedDoctor.roleName || (isSpanish ? 'Doctor de Clínica' : 'Clinic Doctor')}
+                  <div>
+                    <div className="text-body-lg font-bold text-light-on-surface">
+                      Dr. {selectedDoctor.name}
+                    </div>
+                    <div className="text-body-sm text-light-on-surface-variant">
+                      {selectedDoctor.email} •{' '}
+                      {selectedDoctor.roleName ||
+                        (isSpanish ? 'Doctor de Clínica' : 'Clinic Doctor')}
+                    </div>
                   </div>
                 </div>
               </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <div
-                  style={{
-                    padding: '6px 12px',
-                    borderRadius: '8px',
-                    backgroundColor: 'rgba(16, 185, 129, 0.1)',
-                    border: '1px solid rgba(16, 185, 129, 0.2)',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    color: '#10b981',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                  }}
-                >
-                  <Calendar size={13} />
-                  <span>
-                    {doctorWeeklyStats.activeDays} {isSpanish ? 'días laborables' : 'working days'}
-                  </span>
-                </div>
-
-                <div
-                  style={{
-                    padding: '6px 12px',
-                    borderRadius: '8px',
-                    backgroundColor: 'rgba(56, 189, 248, 0.1)',
-                    border: '1px solid rgba(56, 189, 248, 0.2)',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    color: '#0284c7',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                  }}
-                >
-                  <Clock size={13} />
-                  <span>
-                    {doctorWeeklyStats.totalHours} {isSpanish ? 'hrs semanales' : 'hrs / week'}
-                  </span>
-                </div>
-              </div>
-            </div>
+            </BentoCard>
           )}
 
-          {/* Doctor Schedule List */}
+          {/* Doctor Schedule Matrix */}
           {doctorLoading ? (
-            <div className="card" style={{ padding: '60px', textAlign: 'center', color: 'var(--text-muted)' }}>
-              <Clock size={28} style={{ animation: 'spin 2s linear infinite', margin: '0 auto 12px', opacity: 0.6 }} />
-              <div>{isSpanish ? 'Cargando horario del doctor...' : 'Loading doctor schedule...'}</div>
-            </div>
+            <BentoCard padding="lg">
+              <div className="py-10 flex flex-col items-center justify-center gap-3 text-light-on-surface-variant">
+                <AppIcon name="progress_activity" size="lg" className="animate-spin text-medical-blue" />
+                <div className="text-body-sm">
+                  {isSpanish ? 'Cargando horario del doctor...' : 'Loading doctor schedule...'}
+                </div>
+              </div>
+            </BentoCard>
           ) : !selectedDoctorId ? (
-            <div className="card" style={{ padding: '60px', textAlign: 'center', color: 'var(--text-muted)' }}>
-              <UserRound size={32} style={{ margin: '0 auto 12px', opacity: 0.5 }} />
-              <div>{isSpanish ? 'Por favor selecciona un doctor para ver su horario.' : 'Please select a doctor to configure their schedule.'}</div>
-            </div>
+            <BentoCard padding="lg">
+              <EmptyState
+                icon={<AppIcon name="person" size="lg" />}
+                title={
+                  isSpanish
+                    ? 'Por favor selecciona un doctor para ver su horario.'
+                    : 'Please select a doctor to configure their schedule.'
+                }
+              />
+            </BentoCard>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <div className="flex flex-col gap-3">
               {DAYS_OF_WEEK.map((d) => {
                 const dayConfig = doctorSchedule.find((item) => item.dayOfWeek === d.day) || {
                   dayOfWeek: d.day,
@@ -1127,241 +777,169 @@ export const ClinicWorkingHoursPage: React.FC = () => {
                 );
 
                 return (
-                  <div
+                  <BentoCard
                     key={d.day}
-                    className="card"
-                    style={{
-                      padding: '16px 20px',
-                      borderRadius: '12px',
-                      border: `1px solid ${dayConfig.isWorking ? 'var(--border-color)' : 'rgba(148, 163, 184, 0.15)'}`,
-                      backgroundColor: dayConfig.isWorking ? 'var(--bg-card)' : 'rgba(148, 163, 184, 0.04)',
-                      boxShadow: dayConfig.isWorking ? '0 1px 3px rgba(0,0,0,0.03)' : 'none',
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '16px',
-                      transition: 'all 0.15s ease',
-                    }}
+                    padding="sm"
+                    className={
+                      dayConfig.isWorking
+                        ? ''
+                        : 'opacity-80 !bg-light-surface-container-low/70 border-dashed'
+                    }
                   >
-                    {/* Left Column: Toggle + Day Name + Status Badge */}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '14px', minWidth: '200px' }}>
-                      <label
-                        style={{
-                          position: 'relative',
-                          display: 'inline-block',
-                          width: '44px',
-                          height: '24px',
-                          cursor: canEdit ? 'pointer' : 'not-allowed',
-                          flexShrink: 0,
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={Boolean(dayConfig.isWorking)}
-                          disabled={!canEdit}
-                          onChange={(e) => handleDoctorChange(d.day, 'isWorking', e.target.checked)}
-                          style={{ opacity: 0, width: 0, height: 0 }}
-                        />
-                        <span
-                          style={{
-                            position: 'absolute',
-                            top: 0,
-                            left: 0,
-                            right: 0,
-                            bottom: 0,
-                            backgroundColor: dayConfig.isWorking ? 'var(--primary-600)' : '#cbd5e1',
-                            borderRadius: '24px',
-                            transition: '0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-                          }}
-                        >
-                          <span
-                            style={{
-                              position: 'absolute',
-                              height: '18px',
-                              width: '18px',
-                              left: dayConfig.isWorking ? '22px' : '3px',
-                              bottom: '3px',
-                              backgroundColor: 'white',
-                              borderRadius: '50%',
-                              boxShadow: '0 1px 2px rgba(0,0,0,0.2)',
-                              transition: '0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-                            }}
-                          />
-                        </span>
-                      </label>
-
-                      <div>
-                        <div
-                          style={{
-                            fontSize: '15px',
-                            fontWeight: 700,
-                            color: dayConfig.isWorking ? 'var(--text-heading)' : 'var(--text-muted)',
-                          }}
-                        >
-                          {isSpanish ? d.nameEs : d.nameEn}
-                        </div>
-                        <span
-                          style={{
-                            display: 'inline-block',
-                            fontSize: '11px',
-                            fontWeight: 600,
-                            padding: '1px 8px',
-                            borderRadius: '10px',
-                            marginTop: '2px',
-                            backgroundColor: dayConfig.isWorking ? 'rgba(16, 185, 129, 0.12)' : 'rgba(148, 163, 184, 0.14)',
-                            color: dayConfig.isWorking ? '#10b981' : 'var(--text-muted)',
-                            border: dayConfig.isWorking ? '1px solid rgba(16, 185, 129, 0.25)' : '1px solid transparent',
-                          }}
-                        >
-                          {dayConfig.isWorking ? (isSpanish ? '● Laborable' : '● Working Day') : (isSpanish ? 'Descanso' : 'Day Off')}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Middle Column: Operational Hours */}
-                    {dayConfig.isWorking ? (
-                      <div
-                        style={{
-                          display: 'flex',
-                          flexWrap: 'wrap',
-                          alignItems: 'center',
-                          gap: '12px',
-                          flex: '1 1 320px',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>
-                            {isSpanish ? 'Entrada' : 'Start'}
-                          </span>
-                          <input
-                            type="time"
-                            className="input"
-                            disabled={!canEdit}
-                            value={dayConfig.startTime || '09:00'}
-                            onChange={(e) => handleDoctorChange(d.day, 'startTime', e.target.value)}
-                            style={{
-                              height: '38px',
-                              padding: '6px 10px',
-                              fontSize: '13px',
-                              fontWeight: 600,
-                              borderRadius: '8px',
-                            }}
-                          />
-                          <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>—</span>
-                          <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>
-                            {isSpanish ? 'Salida' : 'End'}
-                          </span>
-                          <input
-                            type="time"
-                            className="input"
-                            disabled={!canEdit}
-                            value={dayConfig.endTime || '17:00'}
-                            onChange={(e) => handleDoctorChange(d.day, 'endTime', e.target.value)}
-                            style={{
-                              height: '38px',
-                              padding: '6px 10px',
-                              fontSize: '13px',
-                              fontWeight: 600,
-                              borderRadius: '8px',
-                            }}
-                          />
-                        </div>
-
-                        <span
-                          style={{
-                            fontSize: '11.5px',
-                            padding: '3px 8px',
-                            borderRadius: '6px',
-                            backgroundColor: 'rgba(56, 189, 248, 0.1)',
-                            color: '#0284c7',
-                            fontWeight: 600,
-                          }}
-                        >
-                          {dailyHours.label}
-                        </span>
-                      </div>
-                    ) : (
-                      <div style={{ flex: '1 1 320px', color: 'var(--text-muted)', fontSize: '13px', fontStyle: 'italic', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <Coffee size={15} style={{ opacity: 0.6 }} />
-                        <span>{isSpanish ? 'No labora este día' : 'Day off'}</span>
-                      </div>
-                    )}
-
-                    {/* Right Column: Lunch Break */}
-                    {dayConfig.isWorking && (
-                      <div
-                        style={{
-                          display: 'flex',
-                          flexWrap: 'wrap',
-                          alignItems: 'center',
-                          gap: '10px',
-                          paddingLeft: '16px',
-                          borderLeft: '1px solid var(--border-color)',
-                          flex: '1 1 240px',
-                          minWidth: 0,
-                        }}
-                      >
+                    <div className="flex flex-wrap items-center justify-between gap-4 p-1">
+                      {/* Left Column: Toggle + Day Name */}
+                      <div className="flex items-center gap-3.5 min-w-[190px]">
                         <label
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '6px',
-                            fontSize: '13px',
-                            fontWeight: 600,
-                            cursor: canEdit ? 'pointer' : 'default',
-                            color: dayConfig.hasLunchBreak ? 'var(--text-heading)' : 'var(--text-muted)',
-                          }}
+                          className={`relative inline-block w-11 h-6 shrink-0 ${
+                            canEdit ? 'cursor-pointer' : 'cursor-not-allowed'
+                          }`}
                         >
                           <input
                             type="checkbox"
-                            checked={Boolean(dayConfig.hasLunchBreak)}
+                            checked={Boolean(dayConfig.isWorking)}
                             disabled={!canEdit}
-                            onChange={(e) => handleDoctorChange(d.day, 'hasLunchBreak', e.target.checked)}
-                            style={{ width: '16px', height: '16px', accentColor: 'var(--primary-600)', cursor: 'pointer' }}
+                            onChange={(e) =>
+                              handleDoctorChange(d.day, 'isWorking', e.target.checked)
+                            }
+                            className="opacity-0 w-0 h-0"
                           />
-                          <Coffee size={14} style={{ color: '#ca8a04' }} />
-                          <span>{isSpanish ? 'Almuerzo' : 'Lunch Break'}</span>
+                          <span
+                            className={`absolute inset-0 rounded-full transition-colors duration-200 ${
+                              dayConfig.isWorking
+                                ? 'bg-medical-blue'
+                                : 'bg-slate-300 dark:bg-slate-600'
+                            }`}
+                          >
+                            <span
+                              className={`absolute h-[18px] w-[18px] bottom-[3px] bg-white rounded-full shadow transition-all duration-200 ${
+                                dayConfig.isWorking ? 'left-[22px]' : 'left-[3px]'
+                              }`}
+                            />
+                          </span>
                         </label>
 
-                        {dayConfig.hasLunchBreak ? (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <div>
+                          <div
+                            className={`text-body-md font-bold ${
+                              dayConfig.isWorking
+                                ? 'text-light-on-surface'
+                                : 'text-light-on-surface-variant'
+                            }`}
+                          >
+                            {isSpanish ? d.nameEs : d.nameEn}
+                          </div>
+                          <StageBadge
+                            variant={dayConfig.isWorking ? 'emerald' : 'slate'}
+                            showDot={Boolean(dayConfig.isWorking)}
+                            size="sm"
+                          >
+                            {dayConfig.isWorking
+                              ? isSpanish
+                                ? 'Laborable'
+                                : 'Working Day'
+                              : isSpanish
+                                ? 'Descanso'
+                                : 'Day Off'}
+                          </StageBadge>
+                        </div>
+                      </div>
+
+                      {/* Middle Column: Operational Hours */}
+                      {dayConfig.isWorking ? (
+                        <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[260px]">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-label-sm font-semibold text-light-on-surface-variant">
+                              {isSpanish ? 'Entrada' : 'Start'}
+                            </span>
                             <input
                               type="time"
-                              className="input"
+                              className="ui-input !w-auto !min-h-[40px] !py-1.5 font-semibold"
                               disabled={!canEdit}
-                              value={dayConfig.lunchStartTime || '13:00'}
-                              onChange={(e) => handleDoctorChange(d.day, 'lunchStartTime', e.target.value)}
-                              style={{
-                                height: '34px',
-                                padding: '4px 8px',
-                                fontSize: '12px',
-                                borderRadius: '6px',
-                              }}
+                              value={dayConfig.startTime || '09:00'}
+                              onChange={(e) =>
+                                handleDoctorChange(d.day, 'startTime', e.target.value)
+                              }
                             />
-                            <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>—</span>
+                            <span className="text-label-sm text-light-on-surface-variant">—</span>
+                            <span className="text-label-sm font-semibold text-light-on-surface-variant">
+                              {isSpanish ? 'Salida' : 'End'}
+                            </span>
                             <input
                               type="time"
-                              className="input"
+                              className="ui-input !w-auto !min-h-[40px] !py-1.5 font-semibold"
                               disabled={!canEdit}
-                              value={dayConfig.lunchEndTime || '14:00'}
-                              onChange={(e) => handleDoctorChange(d.day, 'lunchEndTime', e.target.value)}
-                              style={{
-                                height: '34px',
-                                padding: '4px 8px',
-                                fontSize: '12px',
-                                borderRadius: '6px',
-                              }}
+                              value={dayConfig.endTime || '17:00'}
+                              onChange={(e) => handleDoctorChange(d.day, 'endTime', e.target.value)}
                             />
                           </div>
-                        ) : (
-                          <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontStyle: 'italic' }}>
-                            {isSpanish ? 'Sin receso de almuerzo' : 'No lunch break'}
-                          </span>
-                        )}
-                      </div>
-                    )}
-                  </div>
+
+                          <StageBadge variant="blue" size="sm">
+                            {dailyHours.label}
+                          </StageBadge>
+                        </div>
+                      ) : (
+                        <div className="flex-1 min-w-[220px] text-light-on-surface-variant text-body-sm italic flex items-center gap-1.5">
+                          <AppIcon name="coffee" size="xs" className="opacity-70" />
+                          <span>{isSpanish ? 'No labora este día' : 'Day off'}</span>
+                        </div>
+                      )}
+
+                      {/* Right Column: Lunch Break */}
+                      {dayConfig.isWorking && (
+                        <div className="flex flex-wrap items-center gap-2.5 pt-2 sm:pt-0 sm:pl-4 border-t sm:border-t-0 sm:border-l border-hairline-border flex-1 min-w-[240px]">
+                          <label
+                            className={`inline-flex items-center gap-1.5 text-label-md font-semibold ${
+                              canEdit ? 'cursor-pointer' : 'cursor-default'
+                            } ${
+                              dayConfig.hasLunchBreak
+                                ? 'text-light-on-surface'
+                                : 'text-light-on-surface-variant'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              className="ui-checkbox"
+                              checked={Boolean(dayConfig.hasLunchBreak)}
+                              disabled={!canEdit}
+                              onChange={(e) =>
+                                handleDoctorChange(d.day, 'hasLunchBreak', e.target.checked)
+                              }
+                            />
+                            <AppIcon name="coffee" size="xs" className="text-amber-600" />
+                            <span>{isSpanish ? 'Almuerzo' : 'Lunch Break'}</span>
+                          </label>
+
+                          {dayConfig.hasLunchBreak ? (
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="time"
+                                className="ui-input !w-auto !min-h-[38px] !py-1 !text-body-sm"
+                                disabled={!canEdit}
+                                value={dayConfig.lunchStartTime || '13:00'}
+                                onChange={(e) =>
+                                  handleDoctorChange(d.day, 'lunchStartTime', e.target.value)
+                                }
+                              />
+                              <span className="text-label-sm text-light-on-surface-variant">—</span>
+                              <input
+                                type="time"
+                                className="ui-input !w-auto !min-h-[38px] !py-1 !text-body-sm"
+                                disabled={!canEdit}
+                                value={dayConfig.lunchEndTime || '14:00'}
+                                onChange={(e) =>
+                                  handleDoctorChange(d.day, 'lunchEndTime', e.target.value)
+                                }
+                              />
+                            </div>
+                          ) : (
+                            <span className="text-label-sm text-light-on-surface-variant italic">
+                              {isSpanish ? 'Sin receso de almuerzo' : 'No lunch break'}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </BentoCard>
                 );
               })}
             </div>

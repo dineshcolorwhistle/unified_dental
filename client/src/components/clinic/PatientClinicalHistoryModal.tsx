@@ -11,22 +11,11 @@ import { ToothIcon } from '../common/ToothIcon';
 import { Tooltip } from '../common/Tooltip';
 import { formatDate, formatDateTime } from '../../core/utils/dateUtils';
 import {
-  X,
-  History,
-  FilePlus,
-  Search,
-  Calendar,
-  Clock,
-  User,
-  Trash2,
-  AlertCircle,
-  Tag,
-  ShieldCheck,
-  RefreshCw,
-  Phone,
-  FileText,
-  ClipboardList,
-} from 'lucide-react';
+  ModalShell,
+  StageBadge,
+  EmptyState,
+  AppIcon,
+} from '../ui';
 
 export interface PatientNoteItem {
   id: string;
@@ -103,7 +92,7 @@ export const PatientClinicalHistoryModal: React.FC<PatientClinicalHistoryModalPr
           lower.includes('tenant administrator') ||
           lower.includes('tenant admin')
         );
-      })
+      }),
   );
 
   const fetchHistory = useCallback(async () => {
@@ -125,7 +114,7 @@ export const PatientClinicalHistoryModal: React.FC<PatientClinicalHistoryModalPr
         err.response?.data?.message ||
         t(
           'clinicPatients.clinicalHistoryModal.loadFailed',
-          'Failed to load clinical history notes.'
+          'Failed to load clinical history notes.',
         );
       errorRef.current(msg);
     } finally {
@@ -137,7 +126,6 @@ export const PatientClinicalHistoryModal: React.FC<PatientClinicalHistoryModalPr
     let isMounted = true;
     if (isOpen && patient?.id) {
       fetchHistory();
-      // Check if patient has any treatments recorded on the odontogram
       clinicOdontogramService
         .getPatientOdontogram(patient.id)
         .then((res) => {
@@ -170,8 +158,8 @@ export const PatientClinicalHistoryModal: React.FC<PatientClinicalHistoryModalPr
       success(
         t(
           'clinicPatients.clinicalHistoryModal.deleteSuccess',
-          'Clinical note deleted successfully.'
-        )
+          'Clinical note deleted successfully.',
+        ),
       );
       setDeleteTargetId(null);
       fetchHistory();
@@ -186,7 +174,6 @@ export const PatientClinicalHistoryModal: React.FC<PatientClinicalHistoryModalPr
     .filter(Boolean)
     .join(' ');
 
-  // Format date and time for audit
   const formatAuditDateTime = (dateString: string) => {
     return formatDateTime(dateString);
   };
@@ -196,475 +183,205 @@ export const PatientClinicalHistoryModal: React.FC<PatientClinicalHistoryModalPr
   };
 
   return (
-    <div
-      className="modal-backdrop"
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 1050,
-        backgroundColor: 'rgba(15, 23, 42, 0.65)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '16px',
-      }}
-      onClick={onClose}
-    >
-      <div
-        className="modal-content"
-        style={{
-          width: '100%',
-          maxWidth: '840px',
-          maxHeight: '90vh',
-          backgroundColor: 'var(--card-bg, #ffffff)',
-          borderRadius: '16px',
-          border: '1px solid var(--border-color)',
-          overflow: 'hidden',
-          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
-          display: 'flex',
-          flexDirection: 'column',
-        }}
-        onClick={(e) => e.stopPropagation()}
+    <>
+      <ModalShell
+        isOpen={isOpen && Boolean(patient)}
+        onClose={onClose}
+        title={t('clinicPatients.clinicalHistoryModal.title', 'Clinical History')}
+        subtitle={`${patientFullName} · #${patient.recordNumber}${patient.branch?.name ? ` · ${patient.branch.name}` : ''}`}
+        icon={<AppIcon name="history" size="md" />}
+        iconVariant="violet"
+        headerBadge={
+          <StageBadge variant="violet" size="sm">
+            {totalCount}
+          </StageBadge>
+        }
+        size="4xl"
+        zIndex={1050}
+        bodyClassName="!p-0 !overflow-hidden flex flex-col"
       >
-        {/* Modal Header */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '18px 24px',
-            borderBottom: '1px solid var(--border-color)',
-            backgroundColor: 'var(--bg-card, #ffffff)',
-            gap: '12px',
-            flexWrap: 'wrap',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <div
-              style={{
-                width: '42px',
-                height: '42px',
-                borderRadius: '12px',
-                backgroundColor: 'rgba(99, 102, 241, 0.12)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--indigo-600, #6366f1)',
-              }}
-            >
-              <History size={22} />
-            </div>
-            <div>
-              <h2
-                style={{
-                  fontSize: '18px',
-                  fontWeight: 800,
-                  margin: 0,
-                  color: 'var(--text-heading, #0f172a)',
-                }}
-              >
-                {t('clinicPatients.clinicalHistoryModal.title', 'Clinical History')}
-              </h2>
-              <div
-                style={{
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  color: 'var(--text-muted, #64748b)',
-                  marginTop: '2px',
-                }}
-              >
-                {patientFullName}
-              </div>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            {/* 1. View Odontogram Button */}
-            <button
-              type="button"
-              className="btn btn-outline"
-              onClick={() => {
-                onClose();
-                navigate(`/clinic/patients/${patient.id}/odontogram`);
-              }}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                fontSize: '13px',
-                fontWeight: 600,
-                padding: '8px 12px',
-                borderRadius: '8px',
-              }}
-              aria-label={t('clinicPatients.clinicalHistoryModal.viewOdontogram', 'View Odontogram')}
-            >
-              <ToothIcon size={15} />
-              <span>{t('clinicPatients.clinicalHistoryModal.viewOdontogram', 'View Odontogram')}</span>
-            </button>
-
-            {/* 2. Treatment Plan Button (shown only if treatments exist) */}
-            {hasTreatments && (
+        {/* Quick Clinical Actions + Search Bar */}
+        <div className="px-4 sm:px-6 py-3 bg-light-surface-container-low border-b border-hairline-border flex flex-col gap-3 shrink-0">
+          {/* Patient Action Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                className="btn btn-outline"
+                className="ui-btn-secondary !min-h-[40px] text-label-md"
                 onClick={() => {
                   onClose();
-                  navigate(`/clinic/patients/${patient.id}/treatment-plan`);
+                  navigate(`/clinic/patients/${patient.id}/odontogram`);
                 }}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  padding: '8px 12px',
-                  borderRadius: '8px',
-                }}
-                aria-label={t('clinicPatients.clinicalHistoryModal.treatmentPlan', 'Treatment Plan')}
+                aria-label={t('clinicPatients.clinicalHistoryModal.viewOdontogram', 'View Odontogram')}
               >
-                <ClipboardList size={15} />
-                <span>{t('clinicPatients.clinicalHistoryModal.treatmentPlan', 'Treatment Plan')}</span>
+                <ToothIcon size={15} />
+                <span>{t('clinicPatients.clinicalHistoryModal.viewOdontogram', 'View Odontogram')}</span>
               </button>
-            )}
 
-            {/* 3. Existing Add Note Button */}
+              {hasTreatments && (
+                <button
+                  type="button"
+                  className="ui-btn-secondary !min-h-[40px] text-label-md"
+                  onClick={() => {
+                    onClose();
+                    navigate(`/clinic/patients/${patient.id}/treatment-plan`);
+                  }}
+                  aria-label={t('clinicPatients.clinicalHistoryModal.treatmentPlan', 'Treatment Plan')}
+                >
+                  <AppIcon name="assignment" size="sm" />
+                  <span>{t('clinicPatients.clinicalHistoryModal.treatmentPlan', 'Treatment Plan')}</span>
+                </button>
+              )}
+            </div>
+
             <button
               type="button"
-              className="btn btn-primary"
+              className="ui-btn-primary !min-h-[40px] text-label-md"
               onClick={() => onOpenAddNote(patient.id)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                fontSize: '13px',
-                fontWeight: 600,
-                padding: '8px 14px',
-                borderRadius: '8px',
-              }}
             >
-              <FilePlus size={16} />
+              <AppIcon name="note_add" size="sm" />
               <span>{t('clinicPatients.clinicalHistoryModal.addNoteBtn', 'Add Note')}</span>
             </button>
-
-            <Tooltip content={t('common.close', 'Close')}>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={onClose}
-                style={{ width: '34px', height: '34px', padding: 0, borderRadius: '8px' }}
-                aria-label={t('common.close', 'Close')}
-              >
-                <X size={18} />
-              </button>
-            </Tooltip>
-          </div>
-        </div>
-
-        {/* Search & Stats Bar */}
-        <div
-          style={{
-            padding: '12px 24px',
-            backgroundColor: 'var(--bg-muted, #f8fafc)',
-            borderBottom: '1px solid var(--border-color)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '12px',
-            flexWrap: 'wrap',
-          }}
-        >
-          <div style={{ position: 'relative', flex: 1, minWidth: '220px', maxWidth: '420px' }}>
-            <span
-              style={{
-                position: 'absolute',
-                left: '10px',
-                top: '50%',
-                transform: 'translateY(-50%)',
-                color: 'var(--text-muted, #94a3b8)',
-                pointerEvents: 'none',
-                display: 'flex',
-              }}
-            >
-              <Search size={15} />
-            </span>
-            <input
-              type="text"
-              className="input"
-              placeholder={t(
-                'clinicPatients.clinicalHistoryModal.searchPlaceholder',
-                'Search notes by topic or content...'
-              )}
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-              style={{
-                paddingLeft: '34px',
-                height: '36px',
-                fontSize: '13px',
-                width: '100%',
-                borderRadius: '8px',
-              }}
-            />
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span
-              style={{
-                fontSize: '12px',
-                fontWeight: 600,
-                color: 'var(--text-muted, #64748b)',
-              }}
-            >
-              {t('clinicPatients.clinicalHistoryModal.totalNotes', 'Total Notes')}:{' '}
-              <strong style={{ color: 'var(--text-heading, #0f172a)' }}>{totalCount}</strong>
-            </span>
-            <Tooltip content={t('common.refresh', 'Refresh')}>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={fetchHistory}
-                aria-label={t('common.refresh', 'Refresh')}
-                style={{ padding: '6px', borderRadius: '6px' }}
-              >
-                <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-              </button>
-            </Tooltip>
+          {/* Search & Stats Row */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="relative flex-1 min-w-[200px] sm:max-w-[420px]">
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-light-on-surface-variant flex items-center">
+                <AppIcon name="search" size="sm" />
+              </span>
+              <input
+                type="text"
+                className="ui-input !pl-9 !min-h-[40px]"
+                placeholder={t(
+                  'clinicPatients.clinicalHistoryModal.searchPlaceholder',
+                  'Search notes by topic or content...',
+                )}
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+              />
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-body-sm font-medium text-light-on-surface-variant">
+                {t('clinicPatients.clinicalHistoryModal.totalNotes', 'Total Notes')}:{' '}
+                <strong className="text-light-on-surface font-semibold tabular-nums">{totalCount}</strong>
+              </span>
+              <Tooltip content={t('common.refresh', 'Refresh')}>
+                <button
+                  type="button"
+                  className="ui-btn-icon !w-10 !h-10"
+                  onClick={fetchHistory}
+                  aria-label={t('common.refresh', 'Refresh')}
+                >
+                  <AppIcon
+                    name="refresh"
+                    size="sm"
+                    className={loading ? 'animate-spin' : ''}
+                  />
+                </button>
+              </Tooltip>
+            </div>
           </div>
         </div>
 
         {/* Modal Body: Notes Timeline List */}
-        <div
-          style={{
-            padding: '20px 24px',
-            overflowY: 'auto',
-            flex: 1,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '16px',
-          }}
-        >
+        <div className="p-4 sm:p-6 overflow-y-auto flex-1 bento-thin-scroll flex flex-col gap-4 bg-light-surface">
           {loading ? (
-            <div style={{ padding: '48px 0', textAlign: 'center', color: 'var(--text-muted)' }}>
-              <RefreshCw
-                size={24}
-                className="animate-spin"
-                style={{ margin: '0 auto 12px', color: 'var(--primary-600, #0284c7)' }}
-              />
-              <p style={{ fontSize: '13px', margin: 0 }}>
+            <div className="py-12 flex flex-col items-center justify-center gap-3 text-light-on-surface-variant">
+              <AppIcon name="progress_activity" size="lg" className="animate-spin text-medical-blue" />
+              <p className="text-body-sm m-0">
                 {t('clinicPatients.clinicalHistoryModal.loading', 'Loading clinical history...')}
               </p>
             </div>
           ) : notes.length === 0 ? (
-            <div
-              style={{
-                padding: '48px 24px',
-                textAlign: 'center',
-                backgroundColor: 'var(--bg-muted, #f8fafc)',
-                borderRadius: '12px',
-                border: '1px dashed var(--border-color)',
-              }}
-            >
-              <div
-                style={{
-                  width: '48px',
-                  height: '48px',
-                  borderRadius: '12px',
-                  backgroundColor: 'rgba(99, 102, 241, 0.1)',
-                  color: 'var(--indigo-600, #6366f1)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  margin: '0 auto 12px',
-                }}
-              >
-                <FileText size={24} />
-              </div>
-              <h3
-                style={{
-                  fontSize: '15px',
-                  fontWeight: 700,
-                  margin: '0 0 6px',
-                  color: 'var(--text-heading, #0f172a)',
-                }}
-              >
-                {t(
-                  'clinicPatients.clinicalHistoryModal.emptyTitle',
-                  'No Clinical Notes Recorded'
-                )}
-              </h3>
-              <p
-                style={{
-                  fontSize: '13px',
-                  color: 'var(--text-muted, #64748b)',
-                  margin: '0 0 16px',
-                  maxWidth: '420px',
-                  marginLeft: 'auto',
-                  marginRight: 'auto',
-                }}
-              >
-                {t(
-                  'clinicPatients.clinicalHistoryModal.emptyHelp',
-                  'No clinical notes have been added for this patient yet. Click "+ Add Note" to create the first note.'
-                )}
-              </p>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => onOpenAddNote(patient.id)}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  fontSize: '13px',
-                }}
-              >
-                <FilePlus size={15} />
-                <span>
-                  {t('clinicPatients.clinicalHistoryModal.addNoteBtn', 'Add Note')}
-                </span>
-              </button>
-            </div>
+            <EmptyState
+              icon={<AppIcon name="description" size="lg" />}
+              title={t('clinicPatients.clinicalHistoryModal.emptyTitle', 'No Clinical Notes Recorded')}
+              description={t(
+                'clinicPatients.clinicalHistoryModal.emptyHelp',
+                'No clinical notes have been added for this patient yet. Click "+ Add Note" to create the first note.',
+              )}
+              action={
+                <button
+                  type="button"
+                  className="ui-btn-primary !min-h-[40px]"
+                  onClick={() => onOpenAddNote(patient.id)}
+                >
+                  <AppIcon name="note_add" size="sm" />
+                  <span>{t('clinicPatients.clinicalHistoryModal.addNoteBtn', 'Add Note')}</span>
+                </button>
+              }
+            />
           ) : (
             notes.map((item) => {
-              const canDelete =
-                isTenantAdmin || (user?.id && item.createdById === user.id);
+              const canDelete = isTenantAdmin || (user?.id && item.createdById === user.id);
 
               return (
                 <div
                   key={item.id}
-                  style={{
-                    backgroundColor: 'var(--card-bg, #ffffff)',
-                    border: '1px solid var(--border-color)',
-                    borderRadius: '12px',
-                    padding: '16px 20px',
-                    boxShadow: '0 1px 3px rgba(0, 0, 0, 0.05)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '12px',
-                    position: 'relative',
-                  }}
+                  className="bg-light-surface border border-hairline-border rounded-xl p-4 sm:p-5 shadow-xs flex flex-col gap-3"
                 >
                   {/* Note Card Header */}
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'flex-start',
-                      justifyContent: 'space-between',
-                      flexWrap: 'wrap',
-                      gap: '8px',
-                      borderBottom: '1px solid var(--border-color, #e2e8f0)',
-                      paddingBottom: '10px',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                      {/* Note Date Badge */}
-                      <span
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '5px',
-                          padding: '3px 8px',
-                          borderRadius: '6px',
-                          fontSize: '12px',
-                          fontWeight: 700,
-                          backgroundColor: 'rgba(14, 165, 233, 0.1)',
-                          color: 'var(--primary-700, #0369a1)',
-                        }}
-                      >
-                        <Calendar size={13} />
+                  <div className="flex items-start justify-between flex-wrap gap-2 pb-2.5 border-b border-hairline-border">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <StageBadge variant="blue" size="sm">
+                        <AppIcon name="calendar_today" size="xs" />
                         <span>{formatNoteDateOnly(item.noteDate)}</span>
-                      </span>
+                      </StageBadge>
 
-                      {/* Topic Badge if exists */}
                       {item.topic && (
-                        <span
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            padding: '3px 10px',
-                            borderRadius: '6px',
-                            fontSize: '12px',
-                            fontWeight: 700,
-                            backgroundColor: 'rgba(99, 102, 241, 0.1)',
-                            color: 'var(--indigo-700, #4338ca)',
-                          }}
-                        >
-                          <Tag size={12} />
+                        <StageBadge variant="violet" size="sm">
+                          <AppIcon name="sell" size="xs" />
                           <span>{item.topic}</span>
-                        </span>
+                        </StageBadge>
                       )}
                     </div>
 
-                    {/* Delete action button */}
                     {canDelete && (
                       <Tooltip
                         content={t(
                           'clinicPatients.clinicalHistoryModal.deleteNoteTitle',
-                          'Delete Clinical Note'
+                          'Delete Clinical Note',
                         )}
                       >
                         <button
                           type="button"
-                          className="btn btn-ghost"
+                          className="ui-action-well-rose !w-9 !h-9"
                           onClick={() => setDeleteTargetId(item.id)}
                           aria-label={t(
                             'clinicPatients.clinicalHistoryModal.deleteNoteTitle',
-                            'Delete Clinical Note'
+                            'Delete Clinical Note',
                           )}
-                          style={{
-                            padding: '4px 6px',
-                            borderRadius: '6px',
-                            color: '#ef4444',
-                          }}
                         >
-                          <Trash2 size={14} />
+                          <AppIcon name="delete" size="sm" />
                         </button>
                       </Tooltip>
                     )}
                   </div>
 
                   {/* Note Content Body */}
-                  <div
-                    style={{
-                      fontSize: '13px',
-                      color: 'var(--text-body, #334155)',
-                      lineHeight: '1.6',
-                      whiteSpace: 'pre-wrap',
-                      wordBreak: 'break-word',
-                    }}
-                  >
+                  <div className="text-body-md text-light-on-surface leading-relaxed whitespace-pre-wrap break-words">
                     {item.note}
                   </div>
 
                   {/* Creator and Audit Information Footer */}
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      flexWrap: 'wrap',
-                      gap: '8px',
-                      paddingTop: '8px',
-                      borderTop: '1px dashed var(--border-color, #e2e8f0)',
-                      fontSize: '11px',
-                      color: 'var(--text-muted, #64748b)',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <User size={13} style={{ color: 'var(--primary-600, #0284c7)' }} />
+                  <div className="flex items-center justify-between flex-wrap gap-2 pt-2.5 border-t border-dashed border-hairline-border text-label-sm text-light-on-surface-variant">
+                    <div className="flex items-center gap-1.5">
+                      <AppIcon name="person" size="xs" className="text-medical-blue" />
                       <span>
                         {t('clinicPatients.clinicalHistoryModal.createdBy', 'Created by')}:{' '}
-                        <strong style={{ color: 'var(--text-heading, #1e293b)' }}>
+                        <strong className="text-light-on-surface font-semibold">
                           {item.createdBy?.name || item.createdBy?.email || 'Staff'}
                         </strong>
                       </span>
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                      <Clock size={12} />
+                    <div className="flex items-center gap-1.5 tabular-nums">
+                      <AppIcon name="schedule" size="xs" />
                       <span>
                         {t('clinicPatients.clinicalHistoryModal.onDate', 'on')}{' '}
                         {formatAuditDateTime(item.createdAt)}
@@ -679,13 +396,7 @@ export const PatientClinicalHistoryModal: React.FC<PatientClinicalHistoryModalPr
 
         {/* Modal Pagination Footer (Rule 11: Render when totalCount > 0) */}
         {totalCount > 0 && (
-          <div
-            style={{
-              padding: '10px 24px',
-              borderTop: '1px solid var(--border-color)',
-              backgroundColor: 'var(--bg-muted, #f8fafc)',
-            }}
-          >
+          <div className="px-4 sm:px-6 py-2.5 border-t border-hairline-border bg-light-surface-container-low shrink-0">
             <Pagination
               currentPage={page}
               totalPages={totalPages}
@@ -700,29 +411,28 @@ export const PatientClinicalHistoryModal: React.FC<PatientClinicalHistoryModalPr
             />
           </div>
         )}
+      </ModalShell>
 
-        {/* Delete Confirmation Dialog */}
-        <DeleteConfirmationModal
-          isOpen={Boolean(deleteTargetId)}
-          onClose={() => !isDeleting && setDeleteTargetId(null)}
-          onConfirm={() =>
-            deleteTargetId ? handleDeleteNote(deleteTargetId) : Promise.resolve()
-          }
-          title={t(
-            'clinicPatients.clinicalHistoryModal.deleteNoteTitle',
-            'Delete Clinical Note',
-          )}
-          message={t(
-            'clinicPatients.clinicalHistoryModal.deleteNoteConfirm',
-            'Are you sure you want to delete this clinical note? This action cannot be undone.',
-          )}
-          confirmText={t('common.delete', 'Delete')}
-          cancelText={t('clinicPatients.addNoteModal.cancelBtn', 'Cancel')}
-          loading={isDeleting}
-          zIndex={1300}
-        />
-      </div>
-    </div>
+      {/* Delete Confirmation Dialog */}
+      <DeleteConfirmationModal
+        isOpen={Boolean(deleteTargetId)}
+        onClose={() => !isDeleting && setDeleteTargetId(null)}
+        onConfirm={() =>
+          deleteTargetId ? handleDeleteNote(deleteTargetId) : Promise.resolve()
+        }
+        title={t(
+          'clinicPatients.clinicalHistoryModal.deleteNoteTitle',
+          'Delete Clinical Note',
+        )}
+        message={t(
+          'clinicPatients.clinicalHistoryModal.deleteNoteConfirm',
+          'Are you sure you want to delete this clinical note? This action cannot be undone.',
+        )}
+        confirmText={t('common.delete', 'Delete')}
+        cancelText={t('clinicPatients.addNoteModal.cancelBtn', 'Cancel')}
+        loading={isDeleting}
+        zIndex={1300}
+      />
+    </>
   );
 };
-

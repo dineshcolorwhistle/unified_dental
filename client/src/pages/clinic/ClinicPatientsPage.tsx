@@ -6,38 +6,23 @@ import { useAuth } from '../../core/context/AuthContext';
 import { useToast } from '../../core/context/ToastContext';
 import { ToothIcon } from '../../components/common/ToothIcon';
 import { SearchableSelect, SearchableSelectOption } from '../../components/common/SearchableSelect';
-import { Pagination } from '../../components/common/Pagination';
 import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
 import { Tooltip } from '../../components/common/Tooltip';
 import { formatDate } from '../../core/utils/dateUtils';
-import {
-  Users,
-  UserPlus,
-  Search,
-  CheckCircle2,
-  X,
-  Phone,
-  Mail,
-  MapPin,
-  Pill,
-  ShieldAlert,
-  Building2,
-  Eye,
-  Edit2,
-  Trash2,
-  ChevronRight,
-  ChevronLeft,
-  Activity,
-  User,
-  Sparkles,
-  FilePlus,
-  History,
-  ClipboardList,
-  Wallet,
-} from 'lucide-react';
 import { AddPatientNoteModal } from '../../components/clinic/AddPatientNoteModal';
 import { PatientClinicalHistoryModal } from '../../components/clinic/PatientClinicalHistoryModal';
 import { PatientAdvancePaymentModal } from '../../components/clinic/PatientAdvancePaymentModal';
+import {
+  PageHeader,
+  KpiStatCard,
+  TableFilterBar,
+  DataTableShell,
+  ModalShell,
+  SegmentedTabs,
+  StageBadge,
+  AlertBanner,
+  AppIcon,
+} from '../../components/ui';
 
 interface PatientRecord {
   id: string;
@@ -93,6 +78,19 @@ const COUNTRY_DIALING_CODES: SearchableSelectOption[] = [
 
 type ModalTab = 'personal' | 'contact' | 'medical';
 
+function computeAgeYears(dateOfBirth?: string | null): number | null {
+  if (!dateOfBirth) return null;
+  const dob = new Date(dateOfBirth);
+  if (isNaN(dob.getTime())) return null;
+  const today = new Date();
+  let age = today.getFullYear() - dob.getFullYear();
+  const m = today.getMonth() - dob.getMonth();
+  if (m < 0 || (m === 0 && today.getDate() < dob.getDate())) {
+    age--;
+  }
+  return age >= 0 ? age : null;
+}
+
 export const ClinicPatientsPage: React.FC = () => {
   const { t } = useTranslation();
   const { user, isTenantAdmin: authIsTenantAdmin } = useAuth();
@@ -127,7 +125,7 @@ export const ClinicPatientsPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<ModalTab>('personal');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
-  // View Modal State (Centered Dialog)
+  // View Modal State
   const [viewingPatient, setViewingPatient] = useState<PatientRecord | null>(null);
   const [viewActiveTab, setViewActiveTab] = useState<ModalTab>('personal');
 
@@ -179,15 +177,15 @@ export const ClinicPatientsPage: React.FC = () => {
   const isTenantAdmin = useMemo(() => {
     return Boolean(
       authIsTenantAdmin ||
-      user?.isTenantAdmin ||
-      user?.roles?.some((r: string) => {
-        const lower = r.toLowerCase();
-        return (
-          lower === 'tenant-admin' ||
-          lower.includes('tenant administrator') ||
-          lower.includes('tenant admin')
-        );
-      })
+        user?.isTenantAdmin ||
+        user?.roles?.some((r: string) => {
+          const lower = r.toLowerCase();
+          return (
+            lower === 'tenant-admin' ||
+            lower.includes('tenant administrator') ||
+            lower.includes('tenant admin')
+          );
+        }),
     );
   }, [authIsTenantAdmin, user]);
 
@@ -212,7 +210,10 @@ export const ClinicPatientsPage: React.FC = () => {
   // Fetch KPI Stats
   const fetchStats = useCallback(async () => {
     try {
-      const url = branchFilter !== 'ALL' ? `/clinic/patients/stats?branchId=${branchFilter}` : '/clinic/patients/stats';
+      const url =
+        branchFilter !== 'ALL'
+          ? `/clinic/patients/stats?branchId=${branchFilter}`
+          : '/clinic/patients/stats';
       const res = await api.get(url);
       setStats(res.data);
     } catch (err) {
@@ -249,18 +250,7 @@ export const ClinicPatientsPage: React.FC = () => {
   }, [fetchPatients, fetchStats]);
 
   // Real-time Age calculation
-  const calculatedAge = useMemo(() => {
-    if (!formData.dateOfBirth) return null;
-    const dob = new Date(formData.dateOfBirth);
-    if (isNaN(dob.getTime())) return null;
-    const today = new Date();
-    let age = today.getFullYear() - dob.getFullYear();
-    const m = today.getMonth() - dob.getMonth();
-    if (m < 0 || (m === 0 && today.getDate() < dob.getDate())) {
-      age--;
-    }
-    return age >= 0 ? age : null;
-  }, [formData.dateOfBirth]);
+  const calculatedAge = useMemo(() => computeAgeYears(formData.dateOfBirth), [formData.dateOfBirth]);
 
   // Live BMI calculation
   const calculatedBmi = useMemo(() => {
@@ -272,28 +262,29 @@ export const ClinicPatientsPage: React.FC = () => {
     const rounded = Math.round(bmiVal * 10) / 10;
 
     let category = 'Normal';
-    let color = '#10b981';
-    let bg = 'rgba(16, 185, 129, 0.12)';
+    let toneClass =
+      'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300';
 
     if (rounded < 18.5) {
       category = 'Underweight';
-      color = '#d97706';
-      bg = 'rgba(217, 119, 6, 0.12)';
+      toneClass = 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300';
     } else if (rounded >= 25 && rounded < 30) {
       category = 'Overweight';
-      color = '#d97706';
-      bg = 'rgba(217, 119, 6, 0.12)';
+      toneClass = 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300';
     } else if (rounded >= 30) {
       category = 'Obese';
-      color = '#e11d48';
-      bg = 'rgba(225, 29, 72, 0.12)';
+      toneClass = 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300';
     }
 
-    return { value: rounded, category, color, bg };
+    return { value: rounded, category, toneClass };
   }, [formData.height, formData.weight]);
 
   // Full name helper
-  const formatFullName = (p: { firstName: string; fatherLastName?: string | null; motherLastName?: string | null }) => {
+  const formatFullName = (p: {
+    firstName: string;
+    fatherLastName?: string | null;
+    motherLastName?: string | null;
+  }) => {
     return [p.firstName, p.fatherLastName, p.motherLastName].filter(Boolean).join(' ');
   };
 
@@ -370,7 +361,10 @@ export const ClinicPatientsPage: React.FC = () => {
     } else if (activeTab === 'contact') {
       const errors: Record<string, string> = {};
       if (!formData.phoneNumber.trim()) {
-        errors.phoneNumber = t('clinicPatients.modal.phoneRequired', 'Contact phone number is required');
+        errors.phoneNumber = t(
+          'clinicPatients.modal.phoneRequired',
+          'Contact phone number is required',
+        );
       }
       if (Object.keys(errors).length > 0) {
         setFormErrors(errors);
@@ -391,13 +385,16 @@ export const ClinicPatientsPage: React.FC = () => {
       errors.dateOfBirth = t('clinicPatients.modal.dobRequired', 'Date of birth is required');
     }
     if (!formData.phoneNumber.trim()) {
-      errors.phoneNumber = t('clinicPatients.modal.phoneRequired', 'Contact phone number is required');
+      errors.phoneNumber = t(
+        'clinicPatients.modal.phoneRequired',
+        'Contact phone number is required',
+      );
     }
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
   };
 
-  // Handle Save (only called on Final tab or submit)
+  // Handle Save
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validateAll()) {
@@ -447,7 +444,11 @@ export const ClinicPatientsPage: React.FC = () => {
       fetchPatients();
       fetchStats();
     } catch (err: any) {
-      const msg = err.response?.data?.message || (modalMode === 'create' ? t('clinicPatients.alerts.createFailed') : t('clinicPatients.alerts.updateFailed'));
+      const msg =
+        err.response?.data?.message ||
+        (modalMode === 'create'
+          ? t('clinicPatients.alerts.createFailed')
+          : t('clinicPatients.alerts.updateFailed'));
       error(msg);
     } finally {
       setIsSubmitting(false);
@@ -486,239 +487,93 @@ export const ClinicPatientsPage: React.FC = () => {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      {/* ──────────────── Header Section ──────────────── */}
-      <div
-        style={{
-          display: 'flex',
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '16px',
+    <div className="flex flex-col gap-5">
+      {/* Page Header */}
+      <PageHeader
+        title={t('clinicPatients.pageTitle', 'Clinic Patients')}
+        subtitle={t(
+          'clinicPatients.pageSubtitle',
+          'Manage clinical patient records, contact directories, medical alerts, and intake history.',
+        )}
+        leadingIcon={<AppIcon name="group" size="lg" />}
+        onRefresh={() => {
+          fetchPatients();
+          fetchStats();
         }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <div
-            style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '12px',
-              backgroundColor: 'rgba(14, 165, 233, 0.12)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: 'var(--primary-600, #0284c7)',
-            }}
-          >
-            <Users size={22} />
-          </div>
-          <div>
-            <h1 style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
-              {t('clinicPatients.pageTitle', 'Clinic Patients')}
-            </h1>
-            <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '2px 0 0' }}>
-              {t('clinicPatients.pageSubtitle', 'Manage clinical patient records, contact directories, medical alerts, and intake history.')}
-            </p>
-          </div>
-        </div>
-
-        {canCreatePatient && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+        refreshing={loading}
+        actions={
+          canCreatePatient ? (
             <button
               type="button"
-              className="btn btn-primary"
+              className="ui-btn-primary !min-h-[42px]"
               onClick={handleOpenCreate}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '10px 18px',
-                fontSize: '13px',
-                fontWeight: 600,
-                borderRadius: '10px',
-                boxShadow: '0 2px 8px rgba(14, 165, 233, 0.25)',
-              }}
             >
-              <UserPlus size={16} />
+              <AppIcon name="person_add" size="sm" />
               <span>{t('clinicPatients.addPatientBtn', 'New Patient')}</span>
             </button>
-          </div>
+          ) : undefined
+        }
+      />
+
+      {/* KPI Statistics Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <KpiStatCard
+          label={t('clinicPatients.stats.total', 'Total Patients')}
+          value={stats.total}
+          icon={<AppIcon name="group" size="md" />}
+          variant="blue"
+        />
+        <KpiStatCard
+          label={t('clinicPatients.stats.active', 'Active Patients')}
+          value={stats.active}
+          icon={<AppIcon name="check_circle" size="md" />}
+          variant="emerald"
+        />
+        <KpiStatCard
+          label={t('clinicPatients.stats.newThisMonth', 'New This Month')}
+          value={stats.newThisMonth}
+          icon={<AppIcon name="auto_awesome" size="md" />}
+          variant="violet"
+        />
+        <KpiStatCard
+          label={t('clinicPatients.stats.withAlerts', 'Medical Alerts')}
+          value={stats.withAlerts}
+          icon={<AppIcon name="warning" size="md" />}
+          variant="rose"
+        />
+      </div>
+
+      {/* Search & Filter Toolbar */}
+      <TableFilterBar
+        searchValue={search}
+        onSearchChange={(val) => {
+          setSearch(val);
+          setPage(1);
+        }}
+        searchPlaceholder={t(
+          'clinicPatients.searchPlaceholder',
+          'Search by patient name, record #, phone, or email...',
         )}
-      </div>
-
-      {/* ──────────────── KPI Statistics Cards ──────────────── */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-          gap: '16px',
+        stageFilters={[
+          { key: 'ALL', label: t('clinicPatients.allStatus', 'All Statuses'), variant: 'slate' },
+          { key: 'ACTIVE', label: t('clinicPatients.activeOnly', 'Active'), variant: 'emerald' },
+          { key: 'INACTIVE', label: t('clinicPatients.inactiveOnly', 'Inactive'), variant: 'amber' },
+        ]}
+        activeStage={statusFilter}
+        onStageChange={(val) => {
+          setStatusFilter(val);
+          setPage(1);
         }}
-      >
-        <div className="card" style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div
-            style={{
-              width: '40px',
-              height: '40px',
-              borderRadius: '10px',
-              backgroundColor: 'rgba(14, 165, 233, 0.12)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#0284c7',
-            }}
-          >
-            <Users size={20} />
-          </div>
-          <div>
-            <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-              {t('clinicPatients.stats.total', 'Total Patients')}
-            </div>
-            <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-heading)', marginTop: '2px' }}>
-              {stats.total}
-            </div>
-          </div>
-        </div>
-
-        <div className="card" style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div
-            style={{
-              width: '40px',
-              height: '40px',
-              borderRadius: '10px',
-              backgroundColor: 'rgba(16, 185, 129, 0.12)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#10b981',
-            }}
-          >
-            <CheckCircle2 size={20} />
-          </div>
-          <div>
-            <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-              {t('clinicPatients.stats.active', 'Active Patients')}
-            </div>
-            <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-heading)', marginTop: '2px' }}>
-              {stats.active}
-            </div>
-          </div>
-        </div>
-
-        <div className="card" style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div
-            style={{
-              width: '40px',
-              height: '40px',
-              borderRadius: '10px',
-              backgroundColor: 'rgba(99, 102, 241, 0.12)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#6366f1',
-            }}
-          >
-            <Sparkles size={20} />
-          </div>
-          <div>
-            <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-              {t('clinicPatients.stats.newThisMonth', 'New This Month')}
-            </div>
-            <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-heading)', marginTop: '2px' }}>
-              {stats.newThisMonth}
-            </div>
-          </div>
-        </div>
-
-        <div className="card" style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div
-            style={{
-              width: '40px',
-              height: '40px',
-              borderRadius: '10px',
-              backgroundColor: 'rgba(239, 68, 68, 0.12)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#ef4444',
-            }}
-          >
-            <ShieldAlert size={20} />
-          </div>
-          <div>
-            <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-              {t('clinicPatients.stats.withAlerts', 'Medical Alerts')}
-            </div>
-            <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-heading)', marginTop: '2px' }}>
-              {stats.withAlerts}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* ──────────────── Search & Filter Toolbar ──────────────── */}
-      <div
-        className="card"
-        style={{
-          padding: '16px 20px',
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: '12px',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-        }}
-      >
-        <div className="filter-search-fluid">
-          <span
-            style={{
-              position: 'absolute',
-              left: '12px',
-              top: '50%',
-              transform: 'translateY(-50%)',
-              color: 'var(--text-muted)',
-              pointerEvents: 'none',
-              display: 'flex',
-            }}
-          >
-            <Search size={16} />
-          </span>
-          <input
-            type="text"
-            className="input"
-            placeholder={t('clinicPatients.searchPlaceholder', 'Search by patient name, record #, phone, or email...')}
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-            }}
-            style={{ paddingLeft: '38px', height: '40px', width: '100%', fontSize: '13px' }}
-          />
-        </div>
-
-        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', flex: '0 1 auto' }}>
-          <select
-            className="input filter-select-fluid"
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setPage(1);
-            }}
-            style={{ height: '40px', fontSize: '13px' }}
-          >
-            <option value="ALL">{t('clinicPatients.allStatus', 'All Statuses')}</option>
-            <option value="ACTIVE">{t('clinicPatients.activeOnly', 'Active')}</option>
-            <option value="INACTIVE">{t('clinicPatients.inactiveOnly', 'Inactive')}</option>
-          </select>
-
-          {isTenantAdmin && availableBranches.length > 0 && (
+        dropdownFilters={
+          isTenantAdmin && availableBranches.length > 0 ? (
             <select
-              className="input filter-select-fluid"
+              className="ui-select min-w-[180px]"
               value={branchFilter}
               onChange={(e) => {
                 setBranchFilter(e.target.value);
                 setPage(1);
               }}
-              style={{ height: '40px', fontSize: '13px' }}
+              aria-label={t('clinicPatients.allBranches', 'All Branches')}
             >
               <option value="ALL">{t('clinicPatients.allBranches', 'All Branches')}</option>
               {availableBranches.map((b) => (
@@ -727,1391 +582,1241 @@ export const ClinicPatientsPage: React.FC = () => {
                 </option>
               ))}
             </select>
-          )}
-        </div>
-      </div>
+          ) : undefined
+        }
+      />
 
-      {/* ──────────────── Dedicated Data Table (Pure Table Format) ──────────────── */}
-      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-        {loading ? (
-          <div style={{ padding: '48px 24px', textAlign: 'center', color: 'var(--text-muted)' }}>
-            <Activity className="animate-spin" size={24} style={{ margin: '0 auto 12px' }} />
-            <p style={{ fontSize: '14px', margin: 0 }}>{t('common.loading', 'Loading patients...')}</p>
-          </div>
-        ) : patients.length === 0 ? (
-          <div style={{ padding: '48px 24px', textAlign: 'center' }}>
-            <div
-              style={{
-                width: '52px',
-                height: '52px',
-                borderRadius: '12px',
-                backgroundColor: 'var(--badge-primary-bg)',
-                color: 'var(--primary-600)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                margin: '0 auto 14px',
-              }}
-            >
-              <Users size={26} />
-            </div>
-            <h3 style={{ fontSize: '16px', fontWeight: 700, margin: '0 0 6px', color: 'var(--text-heading)' }}>
-              {t('clinicPatients.table.emptyTitle', 'No Patients Found')}
-            </h3>
-            <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '0 0 16px', maxWidth: '420px', marginLeft: 'auto', marginRight: 'auto' }}>
-              {t('clinicPatients.table.emptyHelp', 'Get started by clicking "+ New Patient" to register clinical records.')}
-            </p>
-            {canCreatePatient && (
-              <button type="button" className="btn btn-primary" onClick={handleOpenCreate} style={{ fontSize: '13px' }}>
-                <UserPlus size={15} style={{ marginRight: '6px' }} />
-                {t('clinicPatients.addPatientBtn', 'New Patient')}
-              </button>
-            )}
-          </div>
-        ) : (
-          <>
-            <div className="table-responsive">
-              <table className="table" style={{ width: '100%', minWidth: '900px', borderCollapse: 'collapse', fontSize: '13px', margin: 0 }}>
-                <thead>
-                  <tr style={{ borderBottom: '1px solid var(--border-color)', background: 'var(--bg-secondary)' }}>
-                    <th style={{ padding: '12px 18px', textAlign: 'left', width: '22%', fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                      {t('clinicPatients.table.patient', 'Patient Name & Record')}
-                    </th>
-                    <th style={{ padding: '12px 18px', textAlign: 'left', width: '10%', fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                      {t('clinicPatients.table.ageGender', 'Age / Gender')}
-                    </th>
-                    <th style={{ padding: '12px 18px', textAlign: 'left', width: '16%', fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                      {t('clinicPatients.table.contact', 'Contact Info')}
-                    </th>
-                    <th style={{ padding: '12px 18px', textAlign: 'left', width: '14%', fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                      {t('clinicPatients.table.medicalAlert', 'Medical Alert')}
-                    </th>
-                    <th style={{ padding: '12px 18px', textAlign: 'left', width: '12%', fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                      {t('clinicPatients.table.branch', 'Branch')}
-                    </th>
-                    <th style={{ padding: '12px 18px', textAlign: 'center', width: '6%', fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                      {t('clinicPatients.table.status', 'Status')}
-                    </th>
-                    <th style={{ padding: '12px 18px', textAlign: 'center', width: '12%', fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                      {t('clinicPatients.table.clinicalActions', 'Clinical Actions')}
-                    </th>
-                    <th style={{ padding: '12px 18px', textAlign: 'right', width: '8%', fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                      {t('clinicPatients.table.actions', 'Actions')}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {patients.map((p) => {
-                    const fullName = formatFullName(p);
-                    const hasAllergies = Boolean(p.allergies && p.allergies.trim().length > 0);
-                    let pAge: number | null = null;
-                    if (p.dateOfBirth) {
-                      const dob = new Date(p.dateOfBirth);
-                      if (!isNaN(dob.getTime())) {
-                        const today = new Date();
-                        let a = today.getFullYear() - dob.getFullYear();
-                        const m = today.getMonth() - dob.getMonth();
-                        if (m < 0 || (m === 0 && today.getDate() < dob.getDate())) a--;
-                        if (a >= 0) pAge = a;
-                      }
-                    }
-
-                    return (
-                      <tr
-                        key={p.id}
-                        style={{
-                          borderBottom: '1px solid var(--border-color)',
-                          transition: 'background-color 0.15s ease',
-                        }}
-                      >
-                        {/* Patient Name & Record Folio */}
-                        <td style={{ padding: '14px 18px' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                            <div
-                              style={{
-                                width: '36px',
-                                height: '36px',
-                                borderRadius: '10px',
-                                backgroundColor: 'var(--badge-primary-bg)',
-                                color: 'var(--primary-600)',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                fontWeight: 700,
-                                fontSize: '13px',
-                                flexShrink: 0,
-                              }}
-                            >
-                              {p.firstName?.charAt(0)?.toUpperCase() || 'P'}
-                            </div>
-                            <div>
-                              <div style={{ fontWeight: 700, color: 'var(--text-heading)' }}>{fullName}</div>
-                              <span
-                                style={{
-                                  fontSize: '11px',
-                                  fontFamily: 'monospace',
-                                  fontWeight: 600,
-                                  color: 'var(--primary-600)',
-                                  backgroundColor: 'var(--badge-primary-bg)',
-                                  padding: '2px 6px',
-                                  borderRadius: '4px',
-                                  marginTop: '2px',
-                                  display: 'inline-block',
-                                }}
-                              >
-                                {p.recordNumber}
-                              </span>
-                            </div>
-                          </div>
-                        </td>
-
-                        {/* Age & Gender */}
-                        <td style={{ padding: '14px 18px' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <span style={{ fontWeight: 700, color: 'var(--text-heading)' }}>
-                              {pAge !== null ? `${pAge} yrs` : '—'}
-                            </span>
-                            <span
-                              style={{
-                                fontSize: '11px',
-                                textTransform: 'capitalize',
-                                padding: '2px 6px',
-                                borderRadius: '4px',
-                                backgroundColor: 'var(--badge-neutral-bg, #f1f5f9)',
-                                color: 'var(--text-muted)',
-                              }}
-                            >
-                              {p.gender?.toLowerCase() || 'unspecified'}
-                            </span>
-                          </div>
-                        </td>
-
-                        {/* Contact Info */}
-                        <td style={{ padding: '14px 18px' }}>
-                          <div>
-                            {p.phoneNumber ? (
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}>
-                                <Phone size={12} style={{ color: 'var(--text-muted)' }} />
-                                <span style={{ fontWeight: 600 }}>
-                                  {p.phoneCountryCode || '+52'} {p.phoneNumber}
-                                </span>
-                              </div>
-                            ) : (
-                              <span style={{ color: 'var(--text-muted)' }}>—</span>
-                            )}
-                            {p.email && (
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                                <Mail size={11} />
-                                <span>{p.email}</span>
-                              </div>
-                            )}
-                          </div>
-                        </td>
-
-                        {/* Medical Alert */}
-                        <td style={{ padding: '14px 18px' }}>
-                          {hasAllergies ? (
-                            <span
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '5px',
-                                padding: '3px 8px',
-                                borderRadius: '6px',
-                                fontSize: '11px',
-                                fontWeight: 700,
-                                backgroundColor: 'rgba(239, 68, 68, 0.12)',
-                                color: '#ef4444',
-                              }}
-                            >
-                              <ShieldAlert size={12} />
-                              <span>{p.allergies}</span>
-                            </span>
-                          ) : (
-                            <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                              {t('clinicPatients.table.noAlerts', 'No alerts')}
-                            </span>
-                          )}
-                        </td>
-
-                        {/* Branch */}
-                        <td style={{ padding: '14px 18px' }}>
-                          <span style={{ fontSize: '12px', color: 'var(--text-body)' }}>
-                            {p.branch?.name || '—'}
-                          </span>
-                        </td>
-
-                        {/* Status */}
-                        <td style={{ padding: '14px 18px', textAlign: 'center' }}>
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              padding: '2px 8px',
-                              borderRadius: '12px',
-                              fontSize: '11px',
-                              fontWeight: 700,
-                              backgroundColor:
-                                p.status === 'ACTIVE'
-                                  ? 'rgba(16, 185, 129, 0.12)'
-                                  : 'rgba(100, 116, 139, 0.12)',
-                              color: p.status === 'ACTIVE' ? '#10b981' : '#64748b',
-                            }}
-                          >
-                            <span
-                              style={{
-                                width: '6px',
-                                height: '6px',
-                                borderRadius: '50%',
-                                backgroundColor: p.status === 'ACTIVE' ? '#10b981' : '#64748b',
-                              }}
-                            />
-                            {p.status === 'ACTIVE' ? t('clinicPatients.modal.statusActive') : t('clinicPatients.modal.statusInactive')}
-                          </span>
-                        </td>
-
-                        {/* Clinical Actions: Odontogram, Treatment Plans, Add Note, Clinical History */}
-                        <td style={{ padding: '14px 18px', textAlign: 'center' }}>
-                          <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
-                            {/* 1. Odontogram */}
-                            <Tooltip content={t('clinicPatients.table.odontogram', 'Odontogram')}>
-                              <button
-                                type="button"
-                                className="btn btn-ghost"
-                                onClick={() => navigate(`/clinic/patients/${p.id}/odontogram`)}
-                                aria-label={t('clinicPatients.table.odontogram', 'Odontogram')}
-                                style={{
-                                  padding: '6px',
-                                  borderRadius: '6px',
-                                  color: 'var(--primary-600, #0d9488)',
-                                  backgroundColor: 'rgba(20, 184, 166, 0.08)',
-                                  border: '1px solid rgba(20, 184, 166, 0.25)',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  cursor: 'pointer',
-                                  transition: 'all 0.15s ease',
-                                }}
-                                onMouseEnter={(e) => {
-                                  e.currentTarget.style.backgroundColor = 'rgba(20, 184, 166, 0.18)';
-                                  e.currentTarget.style.borderColor = 'var(--primary-500, #14b8a6)';
-                                }}
-                                onMouseLeave={(e) => {
-                                  e.currentTarget.style.backgroundColor = 'rgba(20, 184, 166, 0.08)';
-                                  e.currentTarget.style.borderColor = 'rgba(20, 184, 166, 0.25)';
-                                }}
-                              >
-                                <ToothIcon size={15} />
-                              </button>
-                            </Tooltip>
-
-                            {/* 2. Treatment Plans */}
-                            <Tooltip content={t('clinicPatients.table.treatmentPlan', 'Treatment Plans')}>
-                              <button
-                                type="button"
-                                className="btn btn-ghost"
-                                onClick={() => navigate(`/clinic/patients/${p.id}/treatment-plan`)}
-                                aria-label={t('clinicPatients.table.treatmentPlan', 'Treatment Plans')}
-                                style={{
-                                  padding: '6px',
-                                  borderRadius: '6px',
-                                  color: 'var(--emerald-600, #059669)',
-                                  backgroundColor: 'rgba(16, 185, 129, 0.08)',
-                                  border: '1px solid rgba(16, 185, 129, 0.25)',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  cursor: 'pointer',
-                                  transition: 'all 0.15s ease',
-                                }}
-                                onMouseEnter={(e) => {
-                                  e.currentTarget.style.backgroundColor = 'rgba(16, 185, 129, 0.18)';
-                                  e.currentTarget.style.borderColor = 'var(--emerald-500, #10b981)';
-                                }}
-                                onMouseLeave={(e) => {
-                                  e.currentTarget.style.backgroundColor = 'rgba(16, 185, 129, 0.08)';
-                                  e.currentTarget.style.borderColor = 'rgba(16, 185, 129, 0.25)';
-                                }}
-                              >
-                                <ClipboardList size={15} />
-                              </button>
-                            </Tooltip>
-
-                            {/* 3. Add Note */}
-                            <Tooltip content={t('clinicPatients.table.addNote', 'Add Note')}>
-                              <button
-                                type="button"
-                                className="btn btn-ghost"
-                                onClick={() => handleOpenAddNote(p)}
-                                aria-label={t('clinicPatients.table.addNote', 'Add Note')}
-                                style={{
-                                  padding: '6px',
-                                  borderRadius: '6px',
-                                  color: 'var(--primary-600, #0284c7)',
-                                  backgroundColor: 'rgba(14, 165, 233, 0.08)',
-                                  border: '1px solid rgba(14, 165, 233, 0.25)',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  cursor: 'pointer',
-                                  transition: 'all 0.15s ease',
-                                }}
-                                onMouseEnter={(e) => {
-                                  e.currentTarget.style.backgroundColor = 'rgba(14, 165, 233, 0.18)';
-                                  e.currentTarget.style.borderColor = 'var(--primary-500, #0284c7)';
-                                }}
-                                onMouseLeave={(e) => {
-                                  e.currentTarget.style.backgroundColor = 'rgba(14, 165, 233, 0.08)';
-                                  e.currentTarget.style.borderColor = 'rgba(14, 165, 233, 0.25)';
-                                }}
-                              >
-                                <FilePlus size={15} />
-                              </button>
-                            </Tooltip>
-
-                            {/* 4. Advance Payment */}
-                            <Tooltip content={t('clinicPatients.table.advancePayment', 'Advance Payment')}>
-                              <button
-                                type="button"
-                                className="btn btn-ghost"
-                                onClick={() => handleOpenAdvancePayment(p)}
-                                aria-label={t('clinicPatients.table.advancePayment', 'Advance Payment')}
-                                style={{
-                                  padding: '6px',
-                                  borderRadius: '6px',
-                                  color: 'var(--emerald-600, #059669)',
-                                  backgroundColor: 'rgba(16, 185, 129, 0.08)',
-                                  border: '1px solid rgba(16, 185, 129, 0.25)',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  cursor: 'pointer',
-                                  transition: 'all 0.15s ease',
-                                }}
-                                onMouseEnter={(e) => {
-                                  e.currentTarget.style.backgroundColor = 'rgba(16, 185, 129, 0.18)';
-                                  e.currentTarget.style.borderColor = 'var(--emerald-500, #10b981)';
-                                }}
-                                onMouseLeave={(e) => {
-                                  e.currentTarget.style.backgroundColor = 'rgba(16, 185, 129, 0.08)';
-                                  e.currentTarget.style.borderColor = 'rgba(16, 185, 129, 0.25)';
-                                }}
-                              >
-                                <Wallet size={15} />
-                              </button>
-                            </Tooltip>
-
-                            {/* 5. Clinical History */}
-                            <Tooltip content={t('clinicPatients.table.clinicalHistory', 'Clinical History')}>
-                              <button
-                                type="button"
-                                className="btn btn-ghost"
-                                onClick={() => handleOpenClinicalHistory(p)}
-                                aria-label={t('clinicPatients.table.clinicalHistory', 'Clinical History')}
-                                style={{
-                                  padding: '6px',
-                                  borderRadius: '6px',
-                                  color: 'var(--indigo-600, #6366f1)',
-                                  backgroundColor: 'rgba(99, 102, 241, 0.08)',
-                                  border: '1px solid rgba(99, 102, 241, 0.25)',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  cursor: 'pointer',
-                                  transition: 'all 0.15s ease',
-                                }}
-                                onMouseEnter={(e) => {
-                                  e.currentTarget.style.backgroundColor = 'rgba(99, 102, 241, 0.18)';
-                                  e.currentTarget.style.borderColor = 'var(--indigo-500, #6366f1)';
-                                }}
-                                onMouseLeave={(e) => {
-                                  e.currentTarget.style.backgroundColor = 'rgba(99, 102, 241, 0.08)';
-                                  e.currentTarget.style.borderColor = 'rgba(99, 102, 241, 0.25)';
-                                }}
-                              >
-                                <History size={15} />
-                              </button>
-                            </Tooltip>
-                          </div>
-                        </td>
-
-                        {/* Actions (Delete only visible for Tenant Admin) */}
-                        <td style={{ padding: '14px 18px', textAlign: 'right' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '6px' }}>
-                            <Tooltip content={t('clinicPatients.table.viewDetails', 'View Profile')}>
-                              <button
-                                type="button"
-                                className="btn btn-ghost"
-                                onClick={() => {
-                                  setViewingPatient(p);
-                                  setViewActiveTab('personal');
-                                }}
-                                aria-label={t('clinicPatients.table.viewDetails', 'View Profile')}
-                                style={{ padding: '6px', borderRadius: '6px' }}
-                              >
-                                <Eye size={15} />
-                              </button>
-                            </Tooltip>
-                            {canEditPatient && (
-                              <Tooltip content={t('clinicPatients.table.edit', 'Edit Patient')}>
-                                <button
-                                  type="button"
-                                  className="btn btn-ghost"
-                                  onClick={() => handleOpenEdit(p)}
-                                  aria-label={t('clinicPatients.table.edit', 'Edit Patient')}
-                                  style={{ padding: '6px', borderRadius: '6px' }}
-                                >
-                                  <Edit2 size={15} />
-                                </button>
-                              </Tooltip>
-                            )}
-                            {isTenantAdmin && (
-                              <Tooltip content={t('clinicPatients.table.delete', 'Delete Patient')}>
-                                <button
-                                  type="button"
-                                  className="btn btn-ghost"
-                                  onClick={() => setDeletePatientTarget(p)}
-                                  aria-label={t('clinicPatients.table.delete', 'Delete Patient')}
-                                  style={{ padding: '6px', borderRadius: '6px', color: '#ef4444' }}
-                                >
-                                  <Trash2 size={15} />
-                                </button>
-                              </Tooltip>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Pagination Footer */}
-            {totalCount > 0 && (
-              <Pagination
-                currentPage={page}
-                totalPages={totalPages}
-                pageSize={limit}
-                pageSizeOptions={[10, 25, 50, 100]}
-                onPageChange={(p) => setPage(p)}
-                onPageSizeChange={(newSize) => {
+      {/* Patients Data Table & Mobile Cards */}
+      <DataTableShell
+        loading={loading}
+        isEmpty={patients.length === 0}
+        emptyState={{
+          icon: <AppIcon name="group" size="lg" />,
+          title: t('clinicPatients.table.emptyTitle', 'No Patients Found'),
+          description: t(
+            'clinicPatients.table.emptyHelp',
+            'Get started by clicking "+ New Patient" to register clinical records.',
+          ),
+          action: canCreatePatient ? (
+            <button type="button" className="ui-btn-primary" onClick={handleOpenCreate}>
+              <AppIcon name="person_add" size="sm" />
+              <span>{t('clinicPatients.addPatientBtn', 'New Patient')}</span>
+            </button>
+          ) : undefined,
+        }}
+        pagination={
+          totalCount > 0
+            ? {
+                currentPage: page,
+                totalPages,
+                pageSize: limit,
+                pageSizeOptions: [10, 25, 50, 100],
+                totalItems: totalCount,
+                onPageChange: (p) => setPage(p),
+                onPageSizeChange: (newSize) => {
                   setLimit(newSize);
                   setPage(1);
-                }}
-                totalItems={totalCount}
-              />
-            )}
-          </>
-        )}
-      </div>
+                },
+              }
+            : null
+        }
+        mobileCards={patients.map((p) => {
+          const fullName = formatFullName(p);
+          const hasAllergies = Boolean(p.allergies && p.allergies.trim().length > 0);
+          const pAge = computeAgeYears(p.dateOfBirth);
 
-      {/* ──────────────── ZERO-SCROLL TABBED REGISTRATION / EDIT MODAL ──────────────── */}
-      {isModalOpen && (
-        <div
-          className="modal-backdrop"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 1050,
-            backgroundColor: 'rgba(15, 23, 42, 0.65)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '16px',
-          }}
-        >
-          <div
-            className="modal-content"
-            style={{
-              width: '100%',
-              maxWidth: '640px',
-              backgroundColor: 'var(--bg-modal, var(--bg-card))',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-              overflow: 'hidden',
-              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
-              display: 'flex',
-              flexDirection: 'column',
-            }}
-          >
-            {/* Modal Pinned Header */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '16px 22px',
-                borderBottom: '1px solid var(--border-color)',
-                backgroundColor: 'var(--bg-card)',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <div
-                  style={{
-                    width: '36px',
-                    height: '36px',
-                    borderRadius: '10px',
-                    backgroundColor: 'var(--badge-primary-bg)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: 'var(--primary-600)',
-                  }}
-                >
-                  <UserPlus size={18} />
+          return (
+            <div key={p.id} className="p-4 space-y-3 bg-light-surface">
+              {/* Top Header */}
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-sky-500/10 text-medical-blue flex items-center justify-center font-bold text-body-md shrink-0">
+                    {p.firstName?.charAt(0)?.toUpperCase() || 'P'}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-bold text-body-md text-light-on-surface truncate">
+                      {fullName}
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                      <span className="text-[11px] font-mono font-semibold text-medical-blue bg-sky-500/10 px-1.5 py-0.5 rounded">
+                        {p.recordNumber}
+                      </span>
+                      <span className="text-label-sm text-light-on-surface-variant">
+                        {pAge !== null ? `${pAge} yrs` : '—'} ·{' '}
+                        <span className="capitalize">{p.gender?.toLowerCase() || 'unspecified'}</span>
+                      </span>
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <h2 style={{ fontSize: '17px', fontWeight: 700, margin: 0, color: 'var(--text-heading)' }}>
-                    {modalMode === 'create'
-                      ? t('clinicPatients.modal.createTitle', 'Register New Patient')
-                      : t('clinicPatients.modal.editTitle', 'Edit Patient Record')}
-                  </h2>
-                  <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                    {t('clinicPatients.pageSubtitle', 'Fill out clinical and demographic intake.')}
-                  </span>
-                </div>
+
+                <StageBadge variant={p.status === 'ACTIVE' ? 'emerald' : 'slate'} showDot size="sm">
+                  {p.status === 'ACTIVE'
+                    ? t('clinicPatients.modal.statusActive', 'Active')
+                    : t('clinicPatients.modal.statusInactive', 'Inactive')}
+                </StageBadge>
               </div>
 
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => setIsModalOpen(false)}
-                style={{ width: '32px', height: '32px', padding: 0, borderRadius: '8px' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
+              {/* Contact & Branch Details */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-body-sm text-light-on-surface-variant bg-light-surface-container-low rounded-lg px-3 py-2 border border-hairline-border">
+                <div className="flex flex-col gap-0.5 min-w-0">
+                  <div className="flex items-center gap-1.5 font-semibold text-light-on-surface">
+                    <AppIcon name="call" size="xs" className="text-light-on-surface-variant" />
+                    <span>
+                      {p.phoneNumber ? `${p.phoneCountryCode || '+52'} ${p.phoneNumber}` : '—'}
+                    </span>
+                  </div>
+                  {p.email && (
+                    <div className="flex items-center gap-1.5 text-label-sm truncate">
+                      <AppIcon name="mail" size="xs" />
+                      <span className="truncate">{p.email}</span>
+                    </div>
+                  )}
+                </div>
 
-            {/* Tabs Navigation Header (Personal | Contact | Medical) */}
-            <div
-              style={{
-                display: 'flex',
-                borderBottom: '1px solid var(--border-color)',
-                backgroundColor: 'var(--bg-secondary)',
-                padding: '4px 14px 0',
-                gap: '8px',
-              }}
-            >
-              {[
-                { id: 'personal', label: t('clinicPatients.tabs.personal', 'Personal'), icon: User, hasError: formErrors.firstName || formErrors.dateOfBirth },
-                { id: 'contact', label: t('clinicPatients.tabs.contact', 'Contact'), icon: Phone, hasError: formErrors.phoneNumber },
-                { id: 'medical', label: t('clinicPatients.tabs.medical', 'Medical'), icon: Pill, hasError: false },
-              ].map((tab) => {
-                const isActive = activeTab === tab.id;
-                const IconComponent = tab.icon;
+                {p.branch?.name && (
+                  <span className="text-label-sm font-medium text-light-on-surface-variant shrink-0">
+                    {p.branch.name}
+                  </span>
+                )}
+              </div>
+
+              {/* Allergy Alert */}
+              {hasAllergies && (
+                <StageBadge variant="rose" size="sm">
+                  <AppIcon name="warning" size="xs" />
+                  <span>{p.allergies}</span>
+                </StageBadge>
+              )}
+
+              {/* Clinical Action Pills & Row Actions */}
+              <div className="flex items-center justify-between flex-wrap gap-2 pt-1 border-t border-hairline-border">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/clinic/patients/${p.id}/odontogram`)}
+                    aria-label={t('clinicPatients.table.odontogram', 'Odontogram')}
+                    className="w-10 h-10 rounded-lg inline-flex items-center justify-center bg-teal-500/10 text-teal-600 dark:text-teal-400 border border-teal-500/25 cursor-pointer"
+                  >
+                    <ToothIcon size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/clinic/patients/${p.id}/treatment-plan`)}
+                    aria-label={t('clinicPatients.table.treatmentPlan', 'Treatment Plans')}
+                    className="w-10 h-10 rounded-lg inline-flex items-center justify-center bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 cursor-pointer"
+                  >
+                    <AppIcon name="assignment" size="sm" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenAddNote(p)}
+                    aria-label={t('clinicPatients.table.addNote', 'Add Note')}
+                    className="w-10 h-10 rounded-lg inline-flex items-center justify-center bg-sky-500/10 text-medical-blue border border-sky-500/25 cursor-pointer"
+                  >
+                    <AppIcon name="note_add" size="sm" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenAdvancePayment(p)}
+                    aria-label={t('clinicPatients.table.advancePayment', 'Advance Payment')}
+                    className="w-10 h-10 rounded-lg inline-flex items-center justify-center bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 cursor-pointer"
+                  >
+                    <AppIcon name="account_balance_wallet" size="sm" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenClinicalHistory(p)}
+                    aria-label={t('clinicPatients.table.clinicalHistory', 'Clinical History')}
+                    className="w-10 h-10 rounded-lg inline-flex items-center justify-center bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/25 cursor-pointer"
+                  >
+                    <AppIcon name="history" size="sm" />
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    className="ui-action-well !w-10 !h-10"
+                    onClick={() => {
+                      setViewingPatient(p);
+                      setViewActiveTab('personal');
+                    }}
+                    aria-label={t('clinicPatients.table.viewDetails', 'View Profile')}
+                  >
+                    <AppIcon name="visibility" size="sm" />
+                  </button>
+                  {canEditPatient && (
+                    <button
+                      type="button"
+                      className="ui-action-well !w-10 !h-10"
+                      onClick={() => handleOpenEdit(p)}
+                      aria-label={t('clinicPatients.table.edit', 'Edit Patient')}
+                    >
+                      <AppIcon name="edit" size="sm" />
+                    </button>
+                  )}
+                  {isTenantAdmin && (
+                    <button
+                      type="button"
+                      className="ui-action-well-rose !w-10 !h-10"
+                      onClick={() => setDeletePatientTarget(p)}
+                      aria-label={t('clinicPatients.table.delete', 'Delete Patient')}
+                    >
+                      <AppIcon name="delete" size="sm" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      >
+        <div className="overflow-x-auto bento-thin-scroll">
+          <table className="w-full min-w-[960px] border-collapse text-left">
+            <thead>
+              <tr className="bg-slate-well border-b border-hairline-border">
+                <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant w-[22%]">
+                  {t('clinicPatients.table.patient', 'Patient Name & Record')}
+                </th>
+                <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant w-[10%]">
+                  {t('clinicPatients.table.ageGender', 'Age / Gender')}
+                </th>
+                <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant w-[16%]">
+                  {t('clinicPatients.table.contact', 'Contact Info')}
+                </th>
+                <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant w-[14%]">
+                  {t('clinicPatients.table.medicalAlert', 'Medical Alert')}
+                </th>
+                <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant w-[12%]">
+                  {t('clinicPatients.table.branch', 'Branch')}
+                </th>
+                <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center w-[7%]">
+                  {t('clinicPatients.table.status', 'Status')}
+                </th>
+                <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center w-[11%]">
+                  {t('clinicPatients.table.clinicalActions', 'Clinical Actions')}
+                </th>
+                <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right w-[8%]">
+                  {t('clinicPatients.table.actions', 'Actions')}
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-hairline-border">
+              {patients.map((p) => {
+                const fullName = formatFullName(p);
+                const hasAllergies = Boolean(p.allergies && p.allergies.trim().length > 0);
+                const pAge = computeAgeYears(p.dateOfBirth);
 
                 return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => {
-                      setFormErrors({});
-                      setActiveTab(tab.id as ModalTab);
-                    }}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '10px 16px',
-                      fontSize: '13px',
-                      fontWeight: isActive ? 700 : 500,
-                      color: isActive ? 'var(--primary-600)' : 'var(--text-muted)',
-                      borderBottom: isActive ? '2px solid var(--primary-600)' : '2px solid transparent',
-                      backgroundColor: 'transparent',
-                      borderTop: 'none',
-                      borderLeft: 'none',
-                      borderRight: 'none',
-                      cursor: 'pointer',
-                      transition: 'all 0.15s ease',
-                    }}
+                  <tr
+                    key={p.id}
+                    className="hover:bg-slate-well/60 transition-colors duration-state-change"
                   >
-                    <IconComponent size={14} />
-                    <span>{tab.label}</span>
-                    {tab.hasError && (
-                      <span
-                        style={{
-                          width: '6px',
-                          height: '6px',
-                          borderRadius: '50%',
-                          backgroundColor: '#ef4444',
-                          marginLeft: '2px',
-                        }}
-                      />
-                    )}
-                  </button>
+                    {/* Patient Name & Record Folio */}
+                    <td className="px-4 py-3.5">
+                      <div className="flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-xl bg-sky-500/10 text-medical-blue flex items-center justify-center font-bold text-body-sm shrink-0">
+                          {p.firstName?.charAt(0)?.toUpperCase() || 'P'}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-bold text-body-md text-light-on-surface truncate">
+                            {fullName}
+                          </div>
+                          <span className="text-[11px] font-mono font-semibold text-medical-blue bg-sky-500/10 px-1.5 py-0.5 rounded mt-0.5 inline-block">
+                            {p.recordNumber}
+                          </span>
+                        </div>
+                      </div>
+                    </td>
+
+                    {/* Age & Gender */}
+                    <td className="px-4 py-3.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-bold text-body-sm text-light-on-surface tabular-nums">
+                          {pAge !== null ? `${pAge} yrs` : '—'}
+                        </span>
+                        <span className="text-[11px] capitalize px-1.5 py-0.5 rounded bg-light-surface-container-low text-light-on-surface-variant border border-hairline-border">
+                          {p.gender?.toLowerCase() || 'unspecified'}
+                        </span>
+                      </div>
+                    </td>
+
+                    {/* Contact Info */}
+                    <td className="px-4 py-3.5">
+                      <div className="space-y-0.5">
+                        {p.phoneNumber ? (
+                          <div className="flex items-center gap-1.5 text-label-md font-semibold text-light-on-surface">
+                            <AppIcon name="call" size="xs" className="text-light-on-surface-variant" />
+                            <span>
+                              {p.phoneCountryCode || '+52'} {p.phoneNumber}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-light-on-surface-variant">—</span>
+                        )}
+                        {p.email && (
+                          <div className="flex items-center gap-1.5 text-label-sm text-light-on-surface-variant">
+                            <AppIcon name="mail" size="xs" />
+                            <span className="truncate max-w-[180px]">{p.email}</span>
+                          </div>
+                        )}
+                      </div>
+                    </td>
+
+                    {/* Medical Alert */}
+                    <td className="px-4 py-3.5">
+                      {hasAllergies ? (
+                        <StageBadge variant="rose" size="sm">
+                          <AppIcon name="warning" size="xs" />
+                          <span>{p.allergies}</span>
+                        </StageBadge>
+                      ) : (
+                        <span className="text-label-md text-light-on-surface-variant">
+                          {t('clinicPatients.table.noAlerts', 'No alerts')}
+                        </span>
+                      )}
+                    </td>
+
+                    {/* Branch */}
+                    <td className="px-4 py-3.5 text-body-sm text-light-on-surface">
+                      {p.branch?.name || '—'}
+                    </td>
+
+                    {/* Status */}
+                    <td className="px-4 py-3.5 text-center">
+                      <StageBadge
+                        variant={p.status === 'ACTIVE' ? 'emerald' : 'slate'}
+                        showDot
+                        size="sm"
+                      >
+                        {p.status === 'ACTIVE'
+                          ? t('clinicPatients.modal.statusActive', 'Active')
+                          : t('clinicPatients.modal.statusInactive', 'Inactive')}
+                      </StageBadge>
+                    </td>
+
+                    {/* Clinical Actions */}
+                    <td className="px-4 py-3.5 text-center">
+                      <div className="inline-flex items-center justify-center gap-1.5">
+                        <Tooltip content={t('clinicPatients.table.odontogram', 'Odontogram')}>
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/clinic/patients/${p.id}/odontogram`)}
+                            aria-label={t('clinicPatients.table.odontogram', 'Odontogram')}
+                            className="w-8 h-8 rounded-lg inline-flex items-center justify-center bg-teal-500/10 text-teal-600 dark:text-teal-400 border border-teal-500/25 hover:bg-teal-500/20 hover:border-teal-500 transition-colors cursor-pointer"
+                          >
+                            <ToothIcon size={15} />
+                          </button>
+                        </Tooltip>
+
+                        <Tooltip content={t('clinicPatients.table.treatmentPlan', 'Treatment Plans')}>
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/clinic/patients/${p.id}/treatment-plan`)}
+                            aria-label={t('clinicPatients.table.treatmentPlan', 'Treatment Plans')}
+                            className="w-8 h-8 rounded-lg inline-flex items-center justify-center bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 hover:bg-emerald-500/20 hover:border-emerald-500 transition-colors cursor-pointer"
+                          >
+                            <AppIcon name="assignment" size="sm" />
+                          </button>
+                        </Tooltip>
+
+                        <Tooltip content={t('clinicPatients.table.addNote', 'Add Note')}>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenAddNote(p)}
+                            aria-label={t('clinicPatients.table.addNote', 'Add Note')}
+                            className="w-8 h-8 rounded-lg inline-flex items-center justify-center bg-sky-500/10 text-medical-blue border border-sky-500/25 hover:bg-sky-500/20 hover:border-medical-blue transition-colors cursor-pointer"
+                          >
+                            <AppIcon name="note_add" size="sm" />
+                          </button>
+                        </Tooltip>
+
+                        <Tooltip content={t('clinicPatients.table.advancePayment', 'Advance Payment')}>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenAdvancePayment(p)}
+                            aria-label={t('clinicPatients.table.advancePayment', 'Advance Payment')}
+                            className="w-8 h-8 rounded-lg inline-flex items-center justify-center bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 hover:bg-emerald-500/20 hover:border-emerald-500 transition-colors cursor-pointer"
+                          >
+                            <AppIcon name="account_balance_wallet" size="sm" />
+                          </button>
+                        </Tooltip>
+
+                        <Tooltip content={t('clinicPatients.table.clinicalHistory', 'Clinical History')}>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenClinicalHistory(p)}
+                            aria-label={t('clinicPatients.table.clinicalHistory', 'Clinical History')}
+                            className="w-8 h-8 rounded-lg inline-flex items-center justify-center bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/25 hover:bg-violet-500/20 hover:border-violet-500 transition-colors cursor-pointer"
+                          >
+                            <AppIcon name="history" size="sm" />
+                          </button>
+                        </Tooltip>
+                      </div>
+                    </td>
+
+                    {/* Row Actions */}
+                    <td className="px-4 py-3.5 text-right">
+                      <div className="flex items-center justify-end gap-1">
+                        <Tooltip content={t('clinicPatients.table.viewDetails', 'View Profile')}>
+                          <button
+                            type="button"
+                            className="ui-action-well !w-8 !h-8"
+                            onClick={() => {
+                              setViewingPatient(p);
+                              setViewActiveTab('personal');
+                            }}
+                            aria-label={t('clinicPatients.table.viewDetails', 'View Profile')}
+                          >
+                            <AppIcon name="visibility" size="sm" />
+                          </button>
+                        </Tooltip>
+                        {canEditPatient && (
+                          <Tooltip content={t('clinicPatients.table.edit', 'Edit Patient')}>
+                            <button
+                              type="button"
+                              className="ui-action-well !w-8 !h-8"
+                              onClick={() => handleOpenEdit(p)}
+                              aria-label={t('clinicPatients.table.edit', 'Edit Patient')}
+                            >
+                              <AppIcon name="edit" size="sm" />
+                            </button>
+                          </Tooltip>
+                        )}
+                        {isTenantAdmin && (
+                          <Tooltip content={t('clinicPatients.table.delete', 'Delete Patient')}>
+                            <button
+                              type="button"
+                              className="ui-action-well-rose !w-8 !h-8"
+                              onClick={() => setDeletePatientTarget(p)}
+                              aria-label={t('clinicPatients.table.delete', 'Delete Patient')}
+                            >
+                              <AppIcon name="delete" size="sm" />
+                            </button>
+                          </Tooltip>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
                 );
               })}
-            </div>
+            </tbody>
+          </table>
+        </div>
+      </DataTableShell>
 
-            {/* Modal Body & Safe Form Submission Handler */}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (activeTab === 'medical') {
-                  handleSave(e);
-                } else {
-                  handleNextTab();
-                }
-              }}
-              style={{ display: 'flex', flexDirection: 'column' }}
-            >
-              <div
-                style={{
-                  padding: '20px 22px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '16px',
-                }}
-              >
-                {/* ──── TAB 1: PERSONAL ──── */}
-                {activeTab === 'personal' && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '12px' }}>
-                      <div>
-                        <label className="form-label" style={{ fontSize: '12px', fontWeight: 600, marginBottom: '4px', display: 'block' }}>
-                          {t('clinicPatients.modal.name', 'First Name')} <span style={{ color: '#ef4444' }}>*</span>
-                        </label>
-                        <input
-                          type="text"
-                          className={`input ${formErrors.firstName ? 'is-invalid' : ''}`}
-                          placeholder="e.g. Maria"
-                          value={formData.firstName}
-                          onChange={(e) => {
-                            setFormData({ ...formData, firstName: e.target.value });
-                            if (formErrors.firstName) setFormErrors({ ...formErrors, firstName: '' });
-                          }}
-                          style={{ height: '38px', fontSize: '13px', width: '100%' }}
-                        />
-                        {formErrors.firstName && (
-                          <span style={{ fontSize: '11px', color: '#ef4444', marginTop: '2px', display: 'block' }}>
-                            {formErrors.firstName}
-                          </span>
-                        )}
-                      </div>
+      {/* Registration / Edit Modal */}
+      <ModalShell
+        isOpen={isModalOpen}
+        onClose={() => !isSubmitting && setIsModalOpen(false)}
+        title={
+          modalMode === 'create'
+            ? t('clinicPatients.modal.createTitle', 'Register New Patient')
+            : t('clinicPatients.modal.editTitle', 'Edit Patient Record')
+        }
+        subtitle={t('clinicPatients.pageSubtitle', 'Fill out clinical and demographic intake.')}
+        icon={<AppIcon name={modalMode === 'create' ? 'person_add' : 'edit'} size="md" />}
+        iconVariant="blue"
+        size="2xl"
+        zIndex={1050}
+        disableClose={isSubmitting}
+        bodyClassName="!p-0 !overflow-hidden flex flex-col"
+      >
+        {/* Modal Tabs */}
+        <div className="px-4 sm:px-6 py-2.5 border-b border-hairline-border bg-light-surface-container-low shrink-0">
+          <SegmentedTabs
+            fullWidth
+            value={activeTab}
+            onChange={(tab) => {
+              setFormErrors({});
+              setActiveTab(tab);
+            }}
+            items={[
+              {
+                key: 'personal',
+                label: t('clinicPatients.tabs.personal', 'Personal'),
+                icon: <AppIcon name="person" size="sm" />,
+                badge:
+                  formErrors.firstName || formErrors.dateOfBirth ? (
+                    <span className="w-2 h-2 rounded-full bg-red-500 inline-block" />
+                  ) : undefined,
+              },
+              {
+                key: 'contact',
+                label: t('clinicPatients.tabs.contact', 'Contact'),
+                icon: <AppIcon name="call" size="sm" />,
+                badge: formErrors.phoneNumber ? (
+                  <span className="w-2 h-2 rounded-full bg-red-500 inline-block" />
+                ) : undefined,
+              },
+              {
+                key: 'medical',
+                label: t('clinicPatients.tabs.medical', 'Medical'),
+                icon: <AppIcon name="medication" size="sm" />,
+              },
+            ]}
+          />
+        </div>
 
-                      <div>
-                        <label className="form-label" style={{ fontSize: '12px', fontWeight: 600, marginBottom: '4px', display: 'block' }}>
-                          {t('clinicPatients.modal.fatherLastName', "Father's Last Name")}
-                        </label>
-                        <input
-                          type="text"
-                          className="input"
-                          placeholder="e.g. Rodriguez"
-                          value={formData.fatherLastName}
-                          onChange={(e) => setFormData({ ...formData, fatherLastName: e.target.value })}
-                          style={{ height: '38px', fontSize: '13px', width: '100%' }}
-                        />
-                      </div>
-
-                      <div>
-                        <label className="form-label" style={{ fontSize: '12px', fontWeight: 600, marginBottom: '4px', display: 'block' }}>
-                          {t('clinicPatients.modal.motherLastName', "Mother's Last Name")}
-                        </label>
-                        <input
-                          type="text"
-                          className="input"
-                          placeholder="e.g. Lopez"
-                          value={formData.motherLastName}
-                          onChange={(e) => setFormData({ ...formData, motherLastName: e.target.value })}
-                          style={{ height: '38px', fontSize: '13px', width: '100%' }}
-                        />
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '12px', alignItems: 'flex-start' }}>
-                      <div>
-                        <label className="form-label" style={{ fontSize: '12px', fontWeight: 600, marginBottom: '4px', display: 'block' }}>
-                          {t('clinicPatients.modal.gender', 'Gender')}
-                        </label>
-                        <SearchableSelect
-                          options={[
-                            { value: 'MALE', label: t('clinicPatients.modal.genderMale', 'Male') },
-                            { value: 'FEMALE', label: t('clinicPatients.modal.genderFemale', 'Female') },
-                            { value: 'OTHER', label: t('clinicPatients.modal.genderOther', 'Other') },
-                            { value: 'PREFER_NOT_TO_SAY', label: t('clinicPatients.modal.genderPreferNotToSay', 'Prefer not to say') },
-                          ]}
-                          value={formData.gender || ''}
-                          onChange={(val) => setFormData({ ...formData, gender: val })}
-                          placeholder={t('clinicPatients.modal.genderSelect', 'Select Gender')}
-                          searchPlaceholder={t('common.search', 'Search...')}
-                        />
-                      </div>
-
-                      <div>
-                        <label className="form-label" style={{ fontSize: '12px', fontWeight: 600, marginBottom: '4px', display: 'block' }}>
-                          {t('clinicPatients.modal.dateOfBirth', 'Date of Birth')} <span style={{ color: '#ef4444' }}>*</span>
-                        </label>
-                        <input
-                          type="date"
-                          className={`input ${formErrors.dateOfBirth ? 'is-invalid' : ''}`}
-                          value={formData.dateOfBirth}
-                          onChange={(e) => {
-                            setFormData({ ...formData, dateOfBirth: e.target.value });
-                            if (formErrors.dateOfBirth) setFormErrors({ ...formErrors, dateOfBirth: '' });
-                          }}
-                          style={{ height: '38px', fontSize: '13px', width: '100%' }}
-                        />
-                        <div style={{ marginTop: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          {calculatedAge !== null ? (
-                            <span
-                              style={{
-                                fontSize: '11px',
-                                fontWeight: 700,
-                                color: 'var(--primary-600)',
-                                backgroundColor: 'var(--badge-primary-bg)',
-                                padding: '2px 8px',
-                                borderRadius: '4px',
-                              }}
-                            >
-                              {t('clinicPatients.modal.ageCalculated', '{{age}} years old', { age: calculatedAge })}
-                            </span>
-                          ) : (
-                            <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                              {t('clinicPatients.modal.ageHint', 'Age will be calculated automatically')}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="form-label" style={{ fontSize: '12px', fontWeight: 600, marginBottom: '4px', display: 'block' }}>
-                          {t('clinicPatients.modal.status', 'Status')}
-                        </label>
-                        <select
-                          className="input"
-                          value={formData.status}
-                          onChange={(e) => setFormData({ ...formData, status: e.target.value as 'ACTIVE' | 'INACTIVE' })}
-                          style={{ height: '38px', fontSize: '13px', width: '100%' }}
-                        >
-                          <option value="ACTIVE">{t('clinicPatients.modal.statusActive', 'Active')}</option>
-                          <option value="INACTIVE">{t('clinicPatients.modal.statusInactive', 'Inactive')}</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '12px', alignItems: 'flex-start' }}>
-                      <div>
-                        <label className="form-label" style={{ fontSize: '12px', fontWeight: 600, marginBottom: '4px', display: 'block' }}>
-                          {t('clinicPatients.modal.height', 'Height')} ({t('clinicPatients.modal.heightUnit', 'cm')})
-                        </label>
-                        <input
-                          type="number"
-                          className="input"
-                          placeholder="e.g. 170"
-                          value={formData.height}
-                          onChange={(e) => setFormData({ ...formData, height: e.target.value })}
-                          style={{ height: '38px', fontSize: '13px', width: '100%' }}
-                        />
-                      </div>
-
-                      <div>
-                        <label className="form-label" style={{ fontSize: '12px', fontWeight: 600, marginBottom: '4px', display: 'block' }}>
-                          {t('clinicPatients.modal.weight', 'Weight')} ({t('clinicPatients.modal.weightUnit', 'kg')})
-                        </label>
-                        <input
-                          type="number"
-                          className="input"
-                          placeholder="e.g. 68"
-                          value={formData.weight}
-                          onChange={(e) => setFormData({ ...formData, weight: e.target.value })}
-                          style={{ height: '38px', fontSize: '13px', width: '100%' }}
-                        />
-                      </div>
-
-                      <div>
-                        <label className="form-label" style={{ fontSize: '12px', fontWeight: 600, marginBottom: '4px', display: 'block' }}>
-                          {t('clinicPatients.modal.bmi', 'BMI Indicator')}
-                        </label>
-                        <div
-                          style={{
-                            height: '38px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            padding: '0 12px',
-                            borderRadius: '8px',
-                            backgroundColor: calculatedBmi ? calculatedBmi.bg : 'var(--bg-secondary)',
-                            color: calculatedBmi ? calculatedBmi.color : 'var(--text-muted)',
-                            fontSize: '12px',
-                            fontWeight: 600,
-                            border: '1px solid var(--border-color)',
-                          }}
-                        >
-                          {calculatedBmi ? (
-                            <span>
-                              BMI: <strong>{calculatedBmi.value}</strong> ({calculatedBmi.category})
-                            </span>
-                          ) : (
-                            <span style={{ color: 'var(--text-muted)' }}>Enter height & weight</span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    {isTenantAdmin && availableBranches.length > 0 && (
-                      <div>
-                        <label className="form-label" style={{ fontSize: '12px', fontWeight: 600, marginBottom: '4px', display: 'block' }}>
-                          {t('clinicPatients.table.branch', 'Clinic Branch')}
-                        </label>
-                        <select
-                          className="input"
-                          value={formData.branchId}
-                          onChange={(e) => setFormData({ ...formData, branchId: e.target.value })}
-                          style={{ height: '38px', fontSize: '13px', width: '100%' }}
-                        >
-                          <option value="">{t('clinicPatients.allBranches', 'All Branches')}</option>
-                          {availableBranches.map((b) => (
-                            <option key={b.id} value={b.id}>
-                              {b.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+        {/* Form Body & Footer */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (activeTab === 'medical') {
+              handleSave(e);
+            } else {
+              handleNextTab();
+            }
+          }}
+          className="flex flex-col flex-1 min-h-0"
+        >
+          <div className="p-4 sm:p-6 overflow-y-auto flex-1 bento-thin-scroll flex flex-col gap-4">
+            {/* TAB 1: PERSONAL */}
+            {activeTab === 'personal' && (
+              <div className="flex flex-col gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-label-md font-semibold text-light-on-surface mb-1">
+                      {t('clinicPatients.modal.name', 'First Name')}{' '}
+                      <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      className={`ui-input !min-h-[40px] ${
+                        formErrors.firstName ? '!border-red-500' : ''
+                      }`}
+                      placeholder="e.g. Maria"
+                      value={formData.firstName}
+                      onChange={(e) => {
+                        setFormData({ ...formData, firstName: e.target.value });
+                        if (formErrors.firstName) setFormErrors({ ...formErrors, firstName: '' });
+                      }}
+                    />
+                    {formErrors.firstName && (
+                      <span className="block text-label-sm text-red-500 mt-1">
+                        {formErrors.firstName}
+                      </span>
                     )}
                   </div>
+
+                  <div>
+                    <label className="block text-label-md font-semibold text-light-on-surface mb-1">
+                      {t('clinicPatients.modal.fatherLastName', "Father's Last Name")}
+                    </label>
+                    <input
+                      type="text"
+                      className="ui-input !min-h-[40px]"
+                      placeholder="e.g. Rodriguez"
+                      value={formData.fatherLastName}
+                      onChange={(e) => setFormData({ ...formData, fatherLastName: e.target.value })}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-label-md font-semibold text-light-on-surface mb-1">
+                      {t('clinicPatients.modal.motherLastName', "Mother's Last Name")}
+                    </label>
+                    <input
+                      type="text"
+                      className="ui-input !min-h-[40px]"
+                      placeholder="e.g. Lopez"
+                      value={formData.motherLastName}
+                      onChange={(e) => setFormData({ ...formData, motherLastName: e.target.value })}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-start">
+                  <div>
+                    <label className="block text-label-md font-semibold text-light-on-surface mb-1">
+                      {t('clinicPatients.modal.gender', 'Gender')}
+                    </label>
+                    <SearchableSelect
+                      options={[
+                        { value: 'MALE', label: t('clinicPatients.modal.genderMale', 'Male') },
+                        { value: 'FEMALE', label: t('clinicPatients.modal.genderFemale', 'Female') },
+                        { value: 'OTHER', label: t('clinicPatients.modal.genderOther', 'Other') },
+                        {
+                          value: 'PREFER_NOT_TO_SAY',
+                          label: t('clinicPatients.modal.genderPreferNotToSay', 'Prefer not to say'),
+                        },
+                      ]}
+                      value={formData.gender || ''}
+                      onChange={(val) => setFormData({ ...formData, gender: val })}
+                      placeholder={t('clinicPatients.modal.genderSelect', 'Select Gender')}
+                      searchPlaceholder={t('common.search', 'Search...')}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-label-md font-semibold text-light-on-surface mb-1">
+                      {t('clinicPatients.modal.dateOfBirth', 'Date of Birth')}{' '}
+                      <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="date"
+                      className={`ui-input !min-h-[40px] ${
+                        formErrors.dateOfBirth ? '!border-red-500' : ''
+                      }`}
+                      value={formData.dateOfBirth}
+                      onChange={(e) => {
+                        setFormData({ ...formData, dateOfBirth: e.target.value });
+                        if (formErrors.dateOfBirth) {
+                          setFormErrors({ ...formErrors, dateOfBirth: '' });
+                        }
+                      }}
+                    />
+                    {formErrors.dateOfBirth && (
+                      <span className="block text-label-sm text-red-500 mt-1">
+                        {formErrors.dateOfBirth}
+                      </span>
+                    )}
+                    <div className="mt-1.5 flex items-center gap-1.5">
+                      {calculatedAge !== null ? (
+                        <StageBadge variant="blue" size="sm">
+                          {t('clinicPatients.modal.ageCalculated', '{{age}} years old', {
+                            age: calculatedAge,
+                          })}
+                        </StageBadge>
+                      ) : (
+                        <span className="text-label-sm text-light-on-surface-variant">
+                          {t('clinicPatients.modal.ageHint', 'Age will be calculated automatically')}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-label-md font-semibold text-light-on-surface mb-1">
+                      {t('clinicPatients.modal.status', 'Status')}
+                    </label>
+                    <select
+                      className="ui-select !min-h-[40px]"
+                      value={formData.status}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          status: e.target.value as 'ACTIVE' | 'INACTIVE',
+                        })
+                      }
+                    >
+                      <option value="ACTIVE">{t('clinicPatients.modal.statusActive', 'Active')}</option>
+                      <option value="INACTIVE">
+                        {t('clinicPatients.modal.statusInactive', 'Inactive')}
+                      </option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-start">
+                  <div>
+                    <label className="block text-label-md font-semibold text-light-on-surface mb-1">
+                      {t('clinicPatients.modal.height', 'Height')} (
+                      {t('clinicPatients.modal.heightUnit', 'cm')})
+                    </label>
+                    <input
+                      type="number"
+                      className="ui-input !min-h-[40px]"
+                      placeholder="e.g. 170"
+                      value={formData.height}
+                      onChange={(e) => setFormData({ ...formData, height: e.target.value })}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-label-md font-semibold text-light-on-surface mb-1">
+                      {t('clinicPatients.modal.weight', 'Weight')} (
+                      {t('clinicPatients.modal.weightUnit', 'kg')})
+                    </label>
+                    <input
+                      type="number"
+                      className="ui-input !min-h-[40px]"
+                      placeholder="e.g. 68"
+                      value={formData.weight}
+                      onChange={(e) => setFormData({ ...formData, weight: e.target.value })}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-label-md font-semibold text-light-on-surface mb-1">
+                      {t('clinicPatients.modal.bmi', 'BMI Indicator')}
+                    </label>
+                    <div
+                      className={`min-h-[40px] flex items-center px-3 rounded-lg border text-label-md font-semibold ${
+                        calculatedBmi
+                          ? calculatedBmi.toneClass
+                          : 'bg-light-surface-container-low border-hairline-border text-light-on-surface-variant'
+                      }`}
+                    >
+                      {calculatedBmi ? (
+                        <span>
+                          BMI: <strong>{calculatedBmi.value}</strong> ({calculatedBmi.category})
+                        </span>
+                      ) : (
+                        <span>Enter height & weight</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {isTenantAdmin && availableBranches.length > 0 && (
+                  <div>
+                    <label className="block text-label-md font-semibold text-light-on-surface mb-1">
+                      {t('clinicPatients.table.branch', 'Clinic Branch')}
+                    </label>
+                    <select
+                      className="ui-select !min-h-[40px]"
+                      value={formData.branchId}
+                      onChange={(e) => setFormData({ ...formData, branchId: e.target.value })}
+                    >
+                      <option value="">{t('clinicPatients.allBranches', 'All Branches')}</option>
+                      {availableBranches.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 )}
+              </div>
+            )}
 
-                {/* ──── TAB 2: CONTACT ──── */}
-                {activeTab === 'contact' && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '12px' }}>
-                      <div>
-                        <label className="form-label" style={{ fontSize: '12px', fontWeight: 600, marginBottom: '4px', display: 'block' }}>
-                          {t('clinicPatients.modal.phone', 'Contact Number')} <span style={{ color: '#ef4444' }}>*</span>
-                        </label>
-                        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                          <div style={{ width: '90px', flexShrink: 0 }}>
-                            <SearchableSelect
-                              options={COUNTRY_DIALING_CODES}
-                              value={formData.phoneCountryCode}
-                              onChange={(val) => setFormData({ ...formData, phoneCountryCode: val })}
-                            />
-                          </div>
-                          <input
-                            type="tel"
-                            className={`input ${formErrors.phoneNumber ? 'is-invalid' : ''}`}
-                            placeholder="55 1234 5678"
-                            value={formData.phoneNumber}
-                            onChange={(e) => {
-                              setFormData({ ...formData, phoneNumber: e.target.value });
-                              if (formErrors.phoneNumber) setFormErrors({ ...formErrors, phoneNumber: '' });
-                            }}
-                            style={{ flex: 1, width: '100%', height: '38px', fontSize: '13px' }}
-                          />
-                        </div>
-                        {formErrors.phoneNumber && (
-                          <span style={{ fontSize: '11px', color: '#ef4444', marginTop: '2px', display: 'block' }}>
-                            {formErrors.phoneNumber}
-                          </span>
-                        )}
-                      </div>
-
-                      <div>
-                        <label className="form-label" style={{ fontSize: '12px', fontWeight: 600, marginBottom: '4px', display: 'block' }}>
-                          {t('clinicPatients.modal.email', 'Email Address')}
-                        </label>
-                        <input
-                          type="email"
-                          className="input"
-                          placeholder="patient@example.com"
-                          value={formData.email}
-                          onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                          style={{ height: '38px', fontSize: '13px', width: '100%' }}
+            {/* TAB 2: CONTACT */}
+            {activeTab === 'contact' && (
+              <div className="flex flex-col gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-label-md font-semibold text-light-on-surface mb-1">
+                      {t('clinicPatients.modal.phone', 'Contact Number')}{' '}
+                      <span className="text-red-500">*</span>
+                    </label>
+                    <div className="flex gap-2 items-center">
+                      <div className="w-[90px] shrink-0">
+                        <SearchableSelect
+                          options={COUNTRY_DIALING_CODES}
+                          value={formData.phoneCountryCode}
+                          onChange={(val) => setFormData({ ...formData, phoneCountryCode: val })}
                         />
                       </div>
+                      <input
+                        type="tel"
+                        className={`ui-input flex-1 !min-h-[40px] ${
+                          formErrors.phoneNumber ? '!border-red-500' : ''
+                        }`}
+                        placeholder="55 1234 5678"
+                        value={formData.phoneNumber}
+                        onChange={(e) => {
+                          setFormData({ ...formData, phoneNumber: e.target.value });
+                          if (formErrors.phoneNumber) {
+                            setFormErrors({ ...formErrors, phoneNumber: '' });
+                          }
+                        }}
+                      />
                     </div>
+                    {formErrors.phoneNumber && (
+                      <span className="block text-label-sm text-red-500 mt-1">
+                        {formErrors.phoneNumber}
+                      </span>
+                    )}
+                  </div>
 
+                  <div>
+                    <label className="block text-label-md font-semibold text-light-on-surface mb-1">
+                      {t('clinicPatients.modal.email', 'Email Address')}
+                    </label>
+                    <input
+                      type="email"
+                      className="ui-input !min-h-[40px]"
+                      placeholder="patient@example.com"
+                      value={formData.email}
+                      onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-label-md font-semibold text-light-on-surface mb-1">
+                    {t('clinicPatients.modal.address', 'Address')}
+                  </label>
+                  <input
+                    type="text"
+                    className="ui-input !min-h-[40px]"
+                    placeholder={t(
+                      'clinicPatients.modal.addressPlaceholder',
+                      'Street, number, neighborhood...',
+                    )}
+                    value={formData.address}
+                    onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                  />
+                </div>
+
+                <div className="p-4 rounded-xl bg-light-surface-container-low border border-hairline-border flex flex-col gap-3">
+                  <div className="flex items-center gap-2">
+                    <span className="w-7 h-7 rounded-lg bg-sky-500/10 text-medical-blue flex items-center justify-center shrink-0">
+                      <AppIcon name="call" size="xs" />
+                    </span>
+                    <span className="text-body-sm font-bold text-light-on-surface">
+                      {t('clinicPatients.modal.emergencySection', 'Guardian / Emergency Contact')}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="form-label" style={{ fontSize: '12px', fontWeight: 600, marginBottom: '4px', display: 'block' }}>
-                        {t('clinicPatients.modal.address', 'Address')}
+                      <label className="block text-label-md font-semibold text-light-on-surface mb-1">
+                        {t('clinicPatients.modal.emergencyName', 'Contact Name')}
                       </label>
                       <input
                         type="text"
-                        className="input"
-                        placeholder={t('clinicPatients.modal.addressPlaceholder', 'Street, number, neighborhood...')}
-                        value={formData.address}
-                        onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                        style={{ height: '38px', fontSize: '13px', width: '100%' }}
+                        className="ui-input !min-h-[40px]"
+                        placeholder="e.g. Carlos Rodriguez"
+                        value={formData.emergencyContactName}
+                        onChange={(e) =>
+                          setFormData({ ...formData, emergencyContactName: e.target.value })
+                        }
                       />
                     </div>
 
-                    <div
-                      style={{
-                        padding: '14px 16px',
-                        borderRadius: '10px',
-                        backgroundColor: 'var(--bg-secondary)',
-                        border: '1px solid var(--border-color)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '12px',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <div
-                          style={{
-                            width: '26px',
-                            height: '26px',
-                            borderRadius: '6px',
-                            backgroundColor: 'var(--badge-primary-bg)',
-                            color: 'var(--primary-600)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            flexShrink: 0,
-                          }}
-                        >
-                          <Phone size={13} />
-                        </div>
-                        <div>
-                          <span style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--text-heading)', display: 'block' }}>
-                            {t('clinicPatients.modal.emergencySection', 'Guardian / Emergency Contact')}
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Row 1: Contact Name and Relationship (2 balanced columns) */}
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
-                        <div>
-                          <label className="form-label" style={{ fontSize: '12px', fontWeight: 600, marginBottom: '4px', display: 'block' }}>
-                            {t('clinicPatients.modal.emergencyName', 'Contact Name')}
-                          </label>
-                          <input
-                            type="text"
-                            className="input"
-                            placeholder="e.g. Carlos Rodriguez"
-                            value={formData.emergencyContactName}
-                            onChange={(e) => setFormData({ ...formData, emergencyContactName: e.target.value })}
-                            style={{ height: '38px', fontSize: '13px', width: '100%' }}
-                          />
-                        </div>
-
-                        <div>
-                          <label className="form-label" style={{ fontSize: '12px', fontWeight: 600, marginBottom: '4px', display: 'block' }}>
-                            {t('clinicPatients.modal.emergencyRelation', 'Contact Relation')}
-                          </label>
-                          <input
-                            type="text"
-                            className="input"
-                            placeholder={t('clinicPatients.modal.emergencyRelationPlaceholder', 'e.g. Parent, Spouse, Sibling')}
-                            value={formData.emergencyContactRelation}
-                            onChange={(e) => setFormData({ ...formData, emergencyContactRelation: e.target.value })}
-                            style={{ height: '38px', fontSize: '13px', width: '100%' }}
-                          />
-                        </div>
-                      </div>
-
-                      {/* Row 2: Emergency Contact Phone with ample width */}
-                      <div>
-                        <label className="form-label" style={{ fontSize: '12px', fontWeight: 600, marginBottom: '4px', display: 'block' }}>
-                          {t('clinicPatients.modal.emergencyPhone', 'Contact Phone')}
-                        </label>
-                        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                          <div style={{ width: '90px', flexShrink: 0 }}>
-                            <SearchableSelect
-                              options={COUNTRY_DIALING_CODES}
-                              value={formData.emergencyContactCountryCode}
-                              onChange={(val) => setFormData({ ...formData, emergencyContactCountryCode: val })}
-                            />
-                          </div>
-                          <input
-                            type="tel"
-                            className="input"
-                            placeholder="55 9876 5432"
-                            value={formData.emergencyContactPhone}
-                            onChange={(e) => setFormData({ ...formData, emergencyContactPhone: e.target.value })}
-                            style={{ flex: 1, width: '100%', height: '38px', fontSize: '13px' }}
-                          />
-                        </div>
-                      </div>
+                    <div>
+                      <label className="block text-label-md font-semibold text-light-on-surface mb-1">
+                        {t('clinicPatients.modal.emergencyRelation', 'Contact Relation')}
+                      </label>
+                      <input
+                        type="text"
+                        className="ui-input !min-h-[40px]"
+                        placeholder={t(
+                          'clinicPatients.modal.emergencyRelationPlaceholder',
+                          'e.g. Parent, Spouse, Sibling',
+                        )}
+                        value={formData.emergencyContactRelation}
+                        onChange={(e) =>
+                          setFormData({ ...formData, emergencyContactRelation: e.target.value })
+                        }
+                      />
                     </div>
                   </div>
-                )}
 
-                {/* ──── TAB 3: MEDICAL ──── */}
-                {activeTab === 'medical' && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '12px' }}>
-                      <div>
-                        <label className="form-label" style={{ fontSize: '12px', fontWeight: 600, marginBottom: '4px', display: 'block' }}>
-                          <Pill size={12} style={{ display: 'inline', marginRight: '4px', verticalAlign: 'middle' }} />
-                          {t('clinicPatients.modal.medications', 'Current Medications')}
-                        </label>
-                        <textarea
-                          className="input"
-                          placeholder={t('clinicPatients.modal.medicationsPlaceholder', 'Add current medications...')}
-                          rows={3}
-                          value={formData.medications}
-                          onChange={(e) => setFormData({ ...formData, medications: e.target.value })}
-                          style={{ width: '100%', fontSize: '12px', resize: 'vertical' }}
+                  <div>
+                    <label className="block text-label-md font-semibold text-light-on-surface mb-1">
+                      {t('clinicPatients.modal.emergencyPhone', 'Contact Phone')}
+                    </label>
+                    <div className="flex gap-2 items-center">
+                      <div className="w-[90px] shrink-0">
+                        <SearchableSelect
+                          options={COUNTRY_DIALING_CODES}
+                          value={formData.emergencyContactCountryCode}
+                          onChange={(val) =>
+                            setFormData({ ...formData, emergencyContactCountryCode: val })
+                          }
                         />
                       </div>
-
-                      <div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
-                          <label className="form-label" style={{ fontSize: '12px', fontWeight: 600, margin: 0 }}>
-                            <ShieldAlert size={12} style={{ display: 'inline', marginRight: '4px', color: '#ef4444', verticalAlign: 'middle' }} />
-                            {t('clinicPatients.modal.allergies', 'Known Allergies')}
-                          </label>
-                          {formData.allergies.trim() && (
-                            <span style={{ fontSize: '10px', color: '#ef4444', fontWeight: 700 }}>
-                              {t('clinicPatients.modal.allergiesWarning', 'Medical Alert')}
-                            </span>
-                          )}
-                        </div>
-                        <textarea
-                          className="input"
-                          placeholder={t('clinicPatients.modal.allergiesPlaceholder', 'List any known allergies (penicillin, latex, etc.)...')}
-                          rows={3}
-                          value={formData.allergies}
-                          onChange={(e) => setFormData({ ...formData, allergies: e.target.value })}
-                          style={{ width: '100%', fontSize: '12px', resize: 'vertical' }}
-                        />
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '12px' }}>
-                      <div>
-                        <label className="form-label" style={{ fontSize: '12px', fontWeight: 600, marginBottom: '4px', display: 'block' }}>
-                          {t('clinicPatients.modal.referralSource', 'How did you hear about our clinic?')}
-                        </label>
-                        <select
-                          className="input"
-                          value={formData.referralSource}
-                          onChange={(e) => setFormData({ ...formData, referralSource: e.target.value })}
-                          style={{ height: '38px', fontSize: '12px', width: '100%' }}
-                        >
-                          <option value="">{t('clinicPatients.modal.referralSelect', 'Select an option')}</option>
-                          <option value="GOOGLE">{t('clinicPatients.modal.referralGoogle', 'Google Search')}</option>
-                          <option value="SOCIAL_MEDIA">{t('clinicPatients.modal.referralSocial', 'Social Media (Instagram/Facebook)')}</option>
-                          <option value="FRIEND_FAMILY">{t('clinicPatients.modal.referralFriend', 'Friend or Family Recommendation')}</option>
-                          <option value="DOCTOR_REFERRAL">{t('clinicPatients.modal.referralDoctor', 'Doctor or Specialist Referral')}</option>
-                          <option value="WALK_IN">{t('clinicPatients.modal.referralWalkin', 'Walk-in / Clinic Signage')}</option>
-                          <option value="WEBSITE">{t('clinicPatients.modal.referralWebsite', 'Clinic Website')}</option>
-                          <option value="OTHER">{t('clinicPatients.modal.referralOther', 'Other')}</option>
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className="form-label" style={{ fontSize: '12px', fontWeight: 600, marginBottom: '4px', display: 'block' }}>
-                          {t('clinicPatients.modal.description', 'Internal Description / Notes')}
-                        </label>
-                        <textarea
-                          className="input"
-                          placeholder={t('clinicPatients.modal.descriptionPlaceholder', 'Add internal clinical reception notes...')}
-                          rows={3}
-                          value={formData.notes}
-                          onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                          style={{ width: '100%', fontSize: '12px', resize: 'vertical' }}
-                        />
-                      </div>
+                      <input
+                        type="tel"
+                        className="ui-input flex-1 !min-h-[40px]"
+                        placeholder="55 9876 5432"
+                        value={formData.emergencyContactPhone}
+                        onChange={(e) =>
+                          setFormData({ ...formData, emergencyContactPhone: e.target.value })
+                        }
+                      />
                     </div>
                   </div>
-                )}
+                </div>
               </div>
+            )}
 
-              {/* Pinned Modal Navigation Actions */}
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '14px 22px',
-                  borderTop: '1px solid var(--border-color)',
-                  backgroundColor: 'var(--bg-card)',
-                }}
-              >
+            {/* TAB 3: MEDICAL */}
+            {activeTab === 'medical' && (
+              <div className="flex flex-col gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="flex items-center gap-1.5 text-label-md font-semibold text-light-on-surface mb-1">
+                      <AppIcon name="medication" size="xs" />
+                      <span>{t('clinicPatients.modal.medications', 'Current Medications')}</span>
+                    </label>
+                    <textarea
+                      className="ui-textarea min-h-[84px]"
+                      placeholder={t(
+                        'clinicPatients.modal.medicationsPlaceholder',
+                        'Add current medications...',
+                      )}
+                      rows={3}
+                      value={formData.medications}
+                      onChange={(e) => setFormData({ ...formData, medications: e.target.value })}
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between items-center mb-1">
+                      <label className="flex items-center gap-1.5 text-label-md font-semibold text-light-on-surface m-0">
+                        <AppIcon name="warning" size="xs" className="text-red-500" />
+                        <span>{t('clinicPatients.modal.allergies', 'Known Allergies')}</span>
+                      </label>
+                      {formData.allergies.trim() && (
+                        <StageBadge variant="rose" size="sm">
+                          {t('clinicPatients.modal.allergiesWarning', 'Medical Alert')}
+                        </StageBadge>
+                      )}
+                    </div>
+                    <textarea
+                      className="ui-textarea min-h-[84px]"
+                      placeholder={t(
+                        'clinicPatients.modal.allergiesPlaceholder',
+                        'List any known allergies (penicillin, latex, etc.)...',
+                      )}
+                      rows={3}
+                      value={formData.allergies}
+                      onChange={(e) => setFormData({ ...formData, allergies: e.target.value })}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-label-md font-semibold text-light-on-surface mb-1">
+                      {t('clinicPatients.modal.referralSource', 'How did you hear about our clinic?')}
+                    </label>
+                    <select
+                      className="ui-select !min-h-[40px]"
+                      value={formData.referralSource}
+                      onChange={(e) => setFormData({ ...formData, referralSource: e.target.value })}
+                    >
+                      <option value="">
+                        {t('clinicPatients.modal.referralSelect', 'Select an option')}
+                      </option>
+                      <option value="GOOGLE">
+                        {t('clinicPatients.modal.referralGoogle', 'Google Search')}
+                      </option>
+                      <option value="SOCIAL_MEDIA">
+                        {t(
+                          'clinicPatients.modal.referralSocial',
+                          'Social Media (Instagram/Facebook)',
+                        )}
+                      </option>
+                      <option value="FRIEND_FAMILY">
+                        {t('clinicPatients.modal.referralFriend', 'Friend or Family Recommendation')}
+                      </option>
+                      <option value="DOCTOR_REFERRAL">
+                        {t('clinicPatients.modal.referralDoctor', 'Doctor or Specialist Referral')}
+                      </option>
+                      <option value="WALK_IN">
+                        {t('clinicPatients.modal.referralWalkin', 'Walk-in / Clinic Signage')}
+                      </option>
+                      <option value="WEBSITE">
+                        {t('clinicPatients.modal.referralWebsite', 'Clinic Website')}
+                      </option>
+                      <option value="OTHER">{t('clinicPatients.modal.referralOther', 'Other')}</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-label-md font-semibold text-light-on-surface mb-1">
+                      {t('clinicPatients.modal.description', 'Internal Description / Notes')}
+                    </label>
+                    <textarea
+                      className="ui-textarea min-h-[84px]"
+                      placeholder={t(
+                        'clinicPatients.modal.descriptionPlaceholder',
+                        'Add internal clinical reception notes...',
+                      )}
+                      rows={3}
+                      value={formData.notes}
+                      onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Pinned Modal Navigation Actions */}
+          <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 border-t border-hairline-border bg-light-surface-container-low shrink-0">
+            <button
+              type="button"
+              className="ui-btn-secondary !min-h-[42px]"
+              onClick={() => setIsModalOpen(false)}
+              disabled={isSubmitting}
+            >
+              {t('clinicPatients.modal.cancelBtn', 'Cancel')}
+            </button>
+
+            <div className="flex items-center gap-2">
+              {activeTab !== 'personal' && (
                 <button
                   type="button"
-                  className="btn btn-ghost"
-                  onClick={() => setIsModalOpen(false)}
-                  style={{ fontSize: '13px' }}
-                >
-                  {t('clinicPatients.modal.cancelBtn', 'Cancel')}
-                </button>
-
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  {activeTab !== 'personal' && (
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      onClick={() => {
-                        if (activeTab === 'medical') setActiveTab('contact');
-                        else if (activeTab === 'contact') setActiveTab('personal');
-                      }}
-                      style={{ fontSize: '13px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                    >
-                      <ChevronLeft size={14} />
-                      {t('clinicPatients.modal.prevBtn', 'Previous')}
-                    </button>
-                  )}
-
-                  {activeTab !== 'medical' ? (
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={(e) => handleNextTab(e)}
-                      style={{ fontSize: '13px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                    >
-                      <span>{t('clinicPatients.modal.nextBtn', 'Next')}</span>
-                      <ChevronRight size={14} />
-                    </button>
-                  ) : (
-                    <button
-                      type="submit"
-                      className="btn btn-primary"
-                      disabled={isSubmitting}
-                      style={{ fontSize: '13px' }}
-                    >
-                      {isSubmitting
-                        ? t('clinicPatients.modal.savingBtn', 'Saving...')
-                        : modalMode === 'create'
-                        ? t('clinicPatients.modal.saveBtn', 'Save Patient')
-                        : t('clinicPatients.modal.updateBtn', 'Update Patient')}
-                    </button>
-                  )}
-                </div>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ──────────────── CENTERED VIEW PATIENT MODAL (CONSISTENT MODAL STYLE) ──────────────── */}
-      {viewingPatient && (
-        <div
-          className="modal-backdrop"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 1060,
-            backgroundColor: 'rgba(15, 23, 42, 0.65)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '16px',
-          }}
-          onClick={() => setViewingPatient(null)}
-        >
-          <div
-            className="modal-content"
-            style={{
-              width: '100%',
-              maxWidth: '640px',
-              backgroundColor: 'var(--card-bg, #ffffff)',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color)',
-              overflow: 'hidden',
-              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
-              display: 'flex',
-              flexDirection: 'column',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Modal Centered Header */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '18px 24px',
-                borderBottom: '1px solid var(--border-color)',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <div
-                  style={{
-                    width: '40px',
-                    height: '40px',
-                    borderRadius: '10px',
-                    backgroundColor: 'rgba(14, 165, 233, 0.12)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: 'var(--primary-600, #0284c7)',
-                    fontWeight: 700,
+                  className="ui-btn-secondary !min-h-[42px]"
+                  onClick={() => {
+                    if (activeTab === 'medical') setActiveTab('contact');
+                    else if (activeTab === 'contact') setActiveTab('personal');
                   }}
                 >
-                  {viewingPatient.firstName?.charAt(0)?.toUpperCase() || 'P'}
-                </div>
-                <div>
-                  <h3 style={{ fontSize: '17px', fontWeight: 700, margin: 0, color: 'var(--text-heading)' }}>
-                    {formatFullName(viewingPatient)}
-                  </h3>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '2px' }}>
-                    <span
-                      style={{
-                        fontSize: '11px',
-                        fontFamily: 'monospace',
-                        fontWeight: 600,
-                        color: 'var(--primary-600, #0284c7)',
-                        backgroundColor: 'rgba(14, 165, 233, 0.08)',
-                        padding: '1px 6px',
-                        borderRadius: '4px',
-                      }}
-                    >
-                      {viewingPatient.recordNumber}
-                    </span>
-                    <span
-                      style={{
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        padding: '1px 6px',
-                        borderRadius: '10px',
-                        backgroundColor:
-                          viewingPatient.status === 'ACTIVE'
-                            ? 'rgba(16, 185, 129, 0.12)'
-                            : 'rgba(100, 116, 139, 0.12)',
-                        color: viewingPatient.status === 'ACTIVE' ? '#10b981' : '#64748b',
-                      }}
-                    >
-                      {viewingPatient.status}
-                    </span>
-                  </div>
-                </div>
-              </div>
+                  <AppIcon name="chevron_left" size="sm" />
+                  <span>{t('clinicPatients.modal.prevBtn', 'Previous')}</span>
+                </button>
+              )}
 
+              {activeTab !== 'medical' ? (
+                <button
+                  type="button"
+                  className="ui-btn-primary !min-h-[42px]"
+                  onClick={(e) => handleNextTab(e)}
+                >
+                  <span>{t('clinicPatients.modal.nextBtn', 'Next')}</span>
+                  <AppIcon name="chevron_right" size="sm" />
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  className="ui-btn-primary !min-h-[42px]"
+                  disabled={isSubmitting}
+                >
+                  {isSubmitting
+                    ? t('clinicPatients.modal.savingBtn', 'Saving...')
+                    : modalMode === 'create'
+                      ? t('clinicPatients.modal.saveBtn', 'Save Patient')
+                      : t('clinicPatients.modal.updateBtn', 'Update Patient')}
+                </button>
+              )}
+            </div>
+          </div>
+        </form>
+      </ModalShell>
+
+      {/* View Patient Profile Modal */}
+      <ModalShell
+        isOpen={Boolean(viewingPatient)}
+        onClose={() => setViewingPatient(null)}
+        title={viewingPatient ? formatFullName(viewingPatient) : ''}
+        subtitle={viewingPatient?.branch?.name || undefined}
+        icon={
+          <span className="font-bold text-body-md">
+            {viewingPatient?.firstName?.charAt(0)?.toUpperCase() || 'P'}
+          </span>
+        }
+        iconVariant="blue"
+        headerBadge={
+          viewingPatient ? (
+            <div className="flex items-center gap-1.5">
+              <StageBadge variant="blue" size="sm" mono>
+                {viewingPatient.recordNumber}
+              </StageBadge>
+              <StageBadge
+                variant={viewingPatient.status === 'ACTIVE' ? 'emerald' : 'slate'}
+                showDot
+                size="sm"
+              >
+                {viewingPatient.status}
+              </StageBadge>
+            </div>
+          ) : undefined
+        }
+        size="2xl"
+        zIndex={1060}
+        bodyClassName="!p-0 !overflow-hidden flex flex-col"
+        footer={
+          viewingPatient ? (
+            <div className="flex flex-wrap items-center justify-end gap-2 w-full">
               <button
                 type="button"
-                className="btn btn-ghost"
+                className="ui-btn-secondary !min-h-[40px]"
                 onClick={() => setViewingPatient(null)}
-                style={{ width: '32px', height: '32px', padding: 0, borderRadius: '8px' }}
               >
-                <X size={18} />
+                {t('common.close', 'Close')}
               </button>
+              <button
+                type="button"
+                className="ui-btn-secondary !min-h-[40px] !text-medical-blue"
+                onClick={() => {
+                  const p = viewingPatient;
+                  setViewingPatient(null);
+                  handleOpenAddNote(p);
+                }}
+              >
+                <AppIcon name="note_add" size="xs" />
+                <span>{t('clinicPatients.table.addNote', 'Add Note')}</span>
+              </button>
+              <button
+                type="button"
+                className="ui-btn-secondary !min-h-[40px] !text-emerald-700 dark:!text-emerald-300"
+                onClick={() => {
+                  const p = viewingPatient;
+                  setViewingPatient(null);
+                  handleOpenAdvancePayment(p);
+                }}
+              >
+                <AppIcon name="account_balance_wallet" size="xs" />
+                <span>{t('clinicPatients.table.advancePayment', 'Advance Payment')}</span>
+              </button>
+              <button
+                type="button"
+                className="ui-btn-secondary !min-h-[40px] !text-violet-600 dark:!text-violet-300"
+                onClick={() => {
+                  const p = viewingPatient;
+                  setViewingPatient(null);
+                  handleOpenClinicalHistory(p);
+                }}
+              >
+                <AppIcon name="history" size="xs" />
+                <span>{t('clinicPatients.table.clinicalHistory', 'Clinical History')}</span>
+              </button>
+              <button
+                type="button"
+                className="ui-btn-secondary !min-h-[40px] !text-emerald-600 dark:!text-emerald-300"
+                onClick={() => {
+                  const id = viewingPatient.id;
+                  setViewingPatient(null);
+                  navigate(`/clinic/patients/${id}/treatment-plan`);
+                }}
+              >
+                <AppIcon name="assignment" size="xs" />
+                <span>{t('clinicPatients.table.treatmentPlan', 'Treatment Plans')}</span>
+              </button>
+              <button
+                type="button"
+                className="ui-btn-secondary !min-h-[40px] !text-teal-600 dark:!text-teal-300"
+                onClick={() => {
+                  const id = viewingPatient.id;
+                  setViewingPatient(null);
+                  navigate(`/clinic/patients/${id}/odontogram`);
+                }}
+              >
+                <ToothIcon size={14} />
+                <span>{t('clinicPatients.table.odontogram', 'Odontogram')}</span>
+              </button>
+              {canEditPatient && (
+                <button
+                  type="button"
+                  className="ui-btn-primary !min-h-[40px]"
+                  onClick={() => {
+                    const p = viewingPatient;
+                    setViewingPatient(null);
+                    handleOpenEdit(p);
+                  }}
+                >
+                  <AppIcon name="edit" size="xs" />
+                  <span>{t('clinicPatients.table.edit', 'Edit Patient')}</span>
+                </button>
+              )}
+            </div>
+          ) : undefined
+        }
+      >
+        {viewingPatient && (
+          <>
+            <div className="px-4 sm:px-6 py-2.5 border-b border-hairline-border bg-light-surface-container-low shrink-0">
+              <SegmentedTabs<ModalTab>
+                fullWidth
+                value={viewActiveTab}
+                onChange={setViewActiveTab}
+                items={[
+                  {
+                    key: 'personal',
+                    label: t('clinicPatients.tabs.personal', 'Personal'),
+                    icon: <AppIcon name="person" size="sm" />,
+                  },
+                  {
+                    key: 'contact',
+                    label: t('clinicPatients.tabs.contact', 'Contact'),
+                    icon: <AppIcon name="call" size="sm" />,
+                  },
+                  {
+                    key: 'medical',
+                    label: t('clinicPatients.tabs.medical', 'Medical'),
+                    icon: <AppIcon name="medication" size="sm" />,
+                  },
+                ]}
+              />
             </div>
 
-            {/* View Modal Tabs */}
-            <div
-              style={{
-                display: 'flex',
-                borderBottom: '1px solid var(--border-color)',
-                backgroundColor: 'var(--bg-muted, #f8fafc)',
-                padding: '4px 16px 0',
-                gap: '8px',
-              }}
-            >
-              {[
-                { id: 'personal', label: t('clinicPatients.tabs.personal', 'Personal'), icon: User },
-                { id: 'contact', label: t('clinicPatients.tabs.contact', 'Contact'), icon: Phone },
-                { id: 'medical', label: t('clinicPatients.tabs.medical', 'Medical'), icon: Pill },
-              ].map((tab) => {
-                const isActive = viewActiveTab === tab.id;
-                const IconComponent = tab.icon;
-
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setViewActiveTab(tab.id as ModalTab)}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '10px 14px',
-                      fontSize: '13px',
-                      fontWeight: isActive ? 700 : 500,
-                      color: isActive ? 'var(--primary-600, #0284c7)' : 'var(--text-muted)',
-                      borderBottom: isActive ? '2px solid var(--primary-600, #0284c7)' : '2px solid transparent',
-                      backgroundColor: 'transparent',
-                      borderTop: 'none',
-                      borderLeft: 'none',
-                      borderRight: 'none',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <IconComponent size={14} />
-                    <span>{tab.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* View Modal Body */}
-            <div style={{ padding: '20px 22px' }}>
+            <div className="p-4 sm:p-6 overflow-y-auto flex-1 bento-thin-scroll">
               {viewActiveTab === 'personal' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                  <div className="rg-2" style={{ fontSize: '13px' }}>
-                    <div>
-                      <span style={{ color: 'var(--text-muted)', fontSize: '11px', display: 'block', marginBottom: '2px' }}>
-                        {t('clinicPatients.modal.gender')}:
-                      </span>
-                      <div style={{ fontWeight: 600 }}>{viewingPatient.gender || '—'}</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-body-sm">
+                  <div className="p-3 rounded-xl bg-light-surface-container-low border border-hairline-border">
+                    <span className="text-label-sm text-light-on-surface-variant block mb-0.5">
+                      {t('clinicPatients.modal.gender')}
+                    </span>
+                    <div className="font-semibold text-light-on-surface">
+                      {viewingPatient.gender || '—'}
                     </div>
-                    <div>
-                      <span style={{ color: 'var(--text-muted)', fontSize: '11px', display: 'block', marginBottom: '2px' }}>
-                        {t('clinicPatients.modal.dateOfBirth')}:
-                      </span>
-                      <div style={{ fontWeight: 600 }}>
-                        {viewingPatient.dateOfBirth ? formatDate(viewingPatient.dateOfBirth) : '—'}
-                      </div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-light-surface-container-low border border-hairline-border">
+                    <span className="text-label-sm text-light-on-surface-variant block mb-0.5">
+                      {t('clinicPatients.modal.dateOfBirth')}
+                    </span>
+                    <div className="font-semibold text-light-on-surface">
+                      {viewingPatient.dateOfBirth ? formatDate(viewingPatient.dateOfBirth) : '—'}
                     </div>
-                    <div>
-                      <span style={{ color: 'var(--text-muted)', fontSize: '11px', display: 'block', marginBottom: '2px' }}>
-                        {t('clinicPatients.modal.height')}:
-                      </span>
-                      <div style={{ fontWeight: 600 }}>{viewingPatient.height ? `${viewingPatient.height} cm` : '—'}</div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-light-surface-container-low border border-hairline-border">
+                    <span className="text-label-sm text-light-on-surface-variant block mb-0.5">
+                      {t('clinicPatients.modal.height')}
+                    </span>
+                    <div className="font-semibold text-light-on-surface">
+                      {viewingPatient.height ? `${viewingPatient.height} cm` : '—'}
                     </div>
-                    <div>
-                      <span style={{ color: 'var(--text-muted)', fontSize: '11px', display: 'block', marginBottom: '2px' }}>
-                        {t('clinicPatients.modal.weight')}:
-                      </span>
-                      <div style={{ fontWeight: 600 }}>{viewingPatient.weight ? `${viewingPatient.weight} kg` : '—'}</div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-light-surface-container-low border border-hairline-border">
+                    <span className="text-label-sm text-light-on-surface-variant block mb-0.5">
+                      {t('clinicPatients.modal.weight')}
+                    </span>
+                    <div className="font-semibold text-light-on-surface">
+                      {viewingPatient.weight ? `${viewingPatient.weight} kg` : '—'}
                     </div>
-                    <div>
-                      <span style={{ color: 'var(--text-muted)', fontSize: '11px', display: 'block', marginBottom: '2px' }}>
-                        {t('clinicPatients.table.branch')}:
-                      </span>
-                      <div style={{ fontWeight: 600 }}>{viewingPatient.branch?.name || '—'}</div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-light-surface-container-low border border-hairline-border">
+                    <span className="text-label-sm text-light-on-surface-variant block mb-0.5">
+                      {t('clinicPatients.table.branch')}
+                    </span>
+                    <div className="font-semibold text-light-on-surface">
+                      {viewingPatient.branch?.name || '—'}
                     </div>
-                    <div>
-                      <span style={{ color: 'var(--text-muted)', fontSize: '11px', display: 'block', marginBottom: '2px' }}>
-                        {t('clinicPatients.table.registered')}:
-                      </span>
-                      <div style={{ fontWeight: 600 }}>{formatDate(viewingPatient.createdAt)}</div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-light-surface-container-low border border-hairline-border">
+                    <span className="text-label-sm text-light-on-surface-variant block mb-0.5">
+                      {t('clinicPatients.table.registered')}
+                    </span>
+                    <div className="font-semibold text-light-on-surface">
+                      {formatDate(viewingPatient.createdAt)}
                     </div>
                   </div>
                 </div>
               )}
 
               {viewActiveTab === 'contact' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <Phone size={14} style={{ color: 'var(--primary-600)' }} />
-                      <span style={{ fontWeight: 600 }}>
-                        {viewingPatient.phoneCountryCode || '+52'} {viewingPatient.phoneNumber || '—'}
+                <div className="flex flex-col gap-4 text-body-sm">
+                  <div className="p-4 rounded-xl bg-light-surface-container-low border border-hairline-border space-y-2.5">
+                    <div className="flex items-center gap-2 font-semibold text-light-on-surface">
+                      <AppIcon name="call" size="sm" className="text-medical-blue" />
+                      <span>
+                        {viewingPatient.phoneCountryCode || '+52'}{' '}
+                        {viewingPatient.phoneNumber || '—'}
                       </span>
                     </div>
                     {viewingPatient.email && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <Mail size={14} style={{ color: 'var(--text-muted)' }} />
+                      <div className="flex items-center gap-2 text-light-on-surface-variant">
+                        <AppIcon name="mail" size="sm" />
                         <span>{viewingPatient.email}</span>
                       </div>
                     )}
                     {viewingPatient.address && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <MapPin size={14} style={{ color: 'var(--text-muted)' }} />
+                      <div className="flex items-center gap-2 text-light-on-surface-variant">
+                        <AppIcon name="location_on" size="sm" />
                         <span>{viewingPatient.address}</span>
                       </div>
                     )}
                   </div>
 
                   {viewingPatient.emergencyContactName && (
-                    <div
-                      style={{
-                        padding: '12px 14px',
-                        borderRadius: '10px',
-                        backgroundColor: 'var(--bg-secondary)',
-                        border: '1px solid var(--border-color)',
-                      }}
-                    >
-                      <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '4px' }}>
+                    <div className="p-4 rounded-xl bg-light-surface-container-low border border-hairline-border">
+                      <div className="text-label-sm font-bold text-light-on-surface-variant uppercase tracking-wide mb-1">
                         {t('clinicPatients.modal.emergencySection', 'Guardian / Emergency Contact')}
                       </div>
-                      <div style={{ fontWeight: 700, fontSize: '13px' }}>{viewingPatient.emergencyContactName}</div>
-                      <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                        {viewingPatient.emergencyContactRelation || 'Emergency Contact'} • {viewingPatient.emergencyContactCountryCode || '+52'} {viewingPatient.emergencyContactPhone || ''}
+                      <div className="font-bold text-body-md text-light-on-surface">
+                        {viewingPatient.emergencyContactName}
+                      </div>
+                      <div className="text-label-md text-light-on-surface-variant mt-0.5">
+                        {viewingPatient.emergencyContactRelation || 'Emergency Contact'} •{' '}
+                        {viewingPatient.emergencyContactCountryCode || '+52'}{' '}
+                        {viewingPatient.emergencyContactPhone || ''}
                       </div>
                     </div>
                   )}
@@ -2119,204 +1824,57 @@ export const ClinicPatientsPage: React.FC = () => {
               )}
 
               {viewActiveTab === 'medical' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                <div className="flex flex-col gap-4 text-body-sm">
                   {viewingPatient.allergies ? (
-                    <div
-                      style={{
-                        padding: '10px 14px',
-                        borderRadius: '8px',
-                        backgroundColor: 'rgba(239, 68, 68, 0.1)',
-                        border: '1px solid rgba(239, 68, 68, 0.25)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        color: '#ef4444',
-                      }}
-                    >
-                      <ShieldAlert size={16} />
-                      <div>
-                        <span style={{ fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', display: 'block' }}>
-                          {t('clinicPatients.modal.allergiesWarning', 'Medical Alert')}
-                        </span>
-                        <span style={{ fontSize: '13px', fontWeight: 600 }}>{viewingPatient.allergies}</span>
-                      </div>
-                    </div>
+                    <AlertBanner
+                      variant="danger"
+                      title={t('clinicPatients.modal.allergiesWarning', 'Medical Alert')}
+                      message={viewingPatient.allergies}
+                    />
                   ) : (
-                    <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                    <div className="text-label-md text-light-on-surface-variant">
                       No critical allergies recorded.
                     </div>
                   )}
 
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '13px' }}>
-                    <div>
-                      <span style={{ color: 'var(--text-muted)', fontSize: '11px', display: 'block', marginBottom: '2px' }}>
-                        {t('clinicPatients.modal.medications')}:
+                  <div className="flex flex-col gap-3">
+                    <div className="p-3 rounded-xl bg-light-surface-container-low border border-hairline-border">
+                      <span className="text-label-sm text-light-on-surface-variant block mb-0.5">
+                        {t('clinicPatients.modal.medications')}
                       </span>
-                      <div style={{ fontWeight: 500 }}>{viewingPatient.medications || 'None recorded'}</div>
+                      <div className="font-medium text-light-on-surface">
+                        {viewingPatient.medications || 'None recorded'}
+                      </div>
                     </div>
                     {viewingPatient.referralSource && (
-                      <div>
-                        <span style={{ color: 'var(--text-muted)', fontSize: '11px', display: 'block', marginBottom: '2px' }}>
-                          {t('clinicPatients.modal.referralSource')}:
+                      <div className="p-3 rounded-xl bg-light-surface-container-low border border-hairline-border">
+                        <span className="text-label-sm text-light-on-surface-variant block mb-0.5">
+                          {t('clinicPatients.modal.referralSource')}
                         </span>
-                        <div style={{ fontWeight: 500 }}>{viewingPatient.referralSource}</div>
+                        <div className="font-medium text-light-on-surface">
+                          {viewingPatient.referralSource}
+                        </div>
                       </div>
                     )}
                     {viewingPatient.notes && (
-                      <div>
-                        <span style={{ color: 'var(--text-muted)', fontSize: '11px', display: 'block', marginBottom: '2px' }}>
-                          {t('clinicPatients.modal.description')}:
+                      <div className="p-3 rounded-xl bg-light-surface-container-low border border-hairline-border">
+                        <span className="text-label-sm text-light-on-surface-variant block mb-0.5">
+                          {t('clinicPatients.modal.description')}
                         </span>
-                        <div style={{ fontWeight: 500 }}>{viewingPatient.notes}</div>
+                        <div className="font-medium text-light-on-surface whitespace-pre-wrap">
+                          {viewingPatient.notes}
+                        </div>
                       </div>
                     )}
                   </div>
                 </div>
               )}
             </div>
+          </>
+        )}
+      </ModalShell>
 
-            {/* Modal Centered Footer */}
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'flex-end',
-                gap: '8px',
-                padding: '14px 24px',
-                borderTop: '1px solid var(--border-color)',
-                backgroundColor: 'var(--header-bg, #ffffff)',
-                flexWrap: 'wrap',
-              }}
-            >
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setViewingPatient(null)}
-                style={{ fontSize: '13px' }}
-              >
-                {t('common.close', 'Close')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => {
-                  const p = viewingPatient;
-                  setViewingPatient(null);
-                  handleOpenAddNote(p);
-                }}
-                style={{
-                  fontSize: '13px',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  color: 'var(--primary-600, #0284c7)',
-                  borderColor: 'rgba(14, 165, 233, 0.3)',
-                }}
-              >
-                <FilePlus size={14} />
-                {t('clinicPatients.table.addNote', 'Add Note')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => {
-                  const p = viewingPatient;
-                  setViewingPatient(null);
-                  handleOpenAdvancePayment(p);
-                }}
-                style={{
-                  fontSize: '13px',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  color: 'var(--emerald-700, #047857)',
-                  borderColor: 'rgba(16, 185, 129, 0.3)',
-                  backgroundColor: 'rgba(16, 185, 129, 0.08)',
-                }}
-              >
-                <Wallet size={14} />
-                {t('clinicPatients.table.advancePayment', 'Advance Payment')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => {
-                  const p = viewingPatient;
-                  setViewingPatient(null);
-                  handleOpenClinicalHistory(p);
-                }}
-                style={{
-                  fontSize: '13px',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  color: 'var(--indigo-600, #6366f1)',
-                  borderColor: 'rgba(99, 102, 241, 0.3)',
-                }}
-              >
-                <History size={14} />
-                {t('clinicPatients.table.clinicalHistory', 'Clinical History')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => {
-                  const id = viewingPatient.id;
-                  setViewingPatient(null);
-                  navigate(`/clinic/patients/${id}/treatment-plan`);
-                }}
-                style={{
-                  fontSize: '13px',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  color: 'var(--emerald-600, #059669)',
-                  borderColor: 'rgba(16, 185, 129, 0.3)',
-                }}
-              >
-                <ClipboardList size={14} />
-                {t('clinicPatients.table.treatmentPlan', 'Treatment Plans')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => {
-                  const id = viewingPatient.id;
-                  setViewingPatient(null);
-                  navigate(`/clinic/patients/${id}/odontogram`);
-                }}
-                style={{
-                  fontSize: '13px',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  color: 'var(--primary-600, #0d9488)',
-                  borderColor: 'rgba(20, 184, 166, 0.3)',
-                }}
-              >
-                <ToothIcon size={14} />
-                {t('clinicPatients.table.odontogram', 'Odontogram')}
-              </button>
-              {canEditPatient && (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => {
-                    const p = viewingPatient;
-                    setViewingPatient(null);
-                    handleOpenEdit(p);
-                  }}
-                  style={{ fontSize: '13px' }}
-                >
-                  <Edit2 size={14} style={{ marginRight: '6px' }} />
-                  {t('clinicPatients.table.edit', 'Edit Patient')}
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ──────────────── DELETE CONFIRMATION DIALOG (STRICT TENANT ADMIN) ──────────────── */}
+      {/* Delete Confirmation Dialog (Strict Tenant Admin) */}
       <DeleteConfirmationModal
         isOpen={Boolean(deletePatientTarget)}
         onClose={() => !isDeleting && setDeletePatientTarget(null)}
@@ -2341,7 +1899,7 @@ export const ClinicPatientsPage: React.FC = () => {
         zIndex={1070}
       />
 
-      {/* ──────────────── ADD PATIENT NOTE MODAL ──────────────── */}
+      {/* Add Patient Note Modal */}
       <AddPatientNoteModal
         isOpen={isAddNoteOpen}
         onClose={() => {
@@ -2355,7 +1913,7 @@ export const ClinicPatientsPage: React.FC = () => {
         patientsList={patients}
       />
 
-      {/* ──────────────── PATIENT CLINICAL HISTORY MODAL ──────────────── */}
+      {/* Patient Clinical History Modal */}
       <PatientClinicalHistoryModal
         isOpen={isHistoryOpen}
         onClose={() => {
@@ -2369,7 +1927,7 @@ export const ClinicPatientsPage: React.FC = () => {
         }}
       />
 
-      {/* ──────────────── PATIENT ADVANCE PAYMENT MODAL ──────────────── */}
+      {/* Patient Advance Payment Modal */}
       <PatientAdvancePaymentModal
         isOpen={isAdvancePaymentOpen}
         onClose={() => {

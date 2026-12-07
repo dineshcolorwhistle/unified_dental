@@ -1,22 +1,16 @@
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  Printer,
-  ArrowLeft,
-  Calendar,
-  User,
-  Phone,
-  Mail,
-  CheckCircle2,
-  AlertCircle,
-  Activity,
-  Layers,
-} from 'lucide-react';
 import { ToothIcon } from '../common/ToothIcon';
-import { ToothZone, ToothQuadrant, getToothZoneAndQuadrant } from './PatientTeethChart';
-import { ProposedGroup, ProposedItem, DoctorWithServices, STATUS_CONFIG, TreatmentPlanStatus } from '../../pages/clinic/PatientTreatmentPlanPage';
+import { ToothQuadrant, getToothZoneAndQuadrant } from './PatientTeethChart';
+import {
+  ProposedGroup,
+  DoctorWithServices,
+  STATUS_CONFIG,
+  TreatmentPlanStatus,
+} from '../../pages/clinic/PatientTreatmentPlanPage';
 import { ClinicServiceItem } from '../../services/clinicServiceService';
 import { PatientOdontogramTreatmentItem } from '../../services/clinicOdontogramService';
+import { BentoCard, AppIcon } from '../ui';
 
 export interface TreatmentPlanPrintViewProps {
   onBack: () => void;
@@ -68,7 +62,9 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
 
   const patientFullName = useMemo(() => {
     if (!patient) return '';
-    return [patient.firstName, patient.fatherLastName, patient.motherLastName].filter(Boolean).join(' ');
+    return [patient.firstName, patient.fatherLastName, patient.motherLastName]
+      .filter(Boolean)
+      .join(' ');
   }, [patient]);
 
   const patientPhone = useMemo(() => {
@@ -101,13 +97,19 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
     return { maxilla, mandible, posterior, anterior, total: treatments.length };
   }, [treatments]);
 
-  // Compute 4-Quadrant Anatomical Summary (Application-Native Style, NOT Reference Spreadsheet)
+  // Compute 4-Quadrant Anatomical Summary
   const quadrantsData = useMemo<QuadrantDetail[]>(() => {
     const helperMap: Record<
       ToothQuadrant,
       {
-        posteriorMap: Map<string, { treatmentName: string; color?: string; toothNumbers: number[]; count: number }>;
-        anteriorMap: Map<string, { treatmentName: string; color?: string; toothNumbers: number[]; count: number }>;
+        posteriorMap: Map<
+          string,
+          { treatmentName: string; color?: string; toothNumbers: number[]; count: number }
+        >;
+        anteriorMap: Map<
+          string,
+          { treatmentName: string; color?: string; toothNumbers: number[]; count: number }
+        >;
         total: number;
       }
     > = {
@@ -192,7 +194,6 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
     return res;
   }, [planGroups]);
 
-  // Doctor & Service Lookups
   const getDoctorName = (doctorId: string): string => {
     if (!doctorId) return '—';
     const doc = doctors.find((d) => d.id === doctorId);
@@ -214,17 +215,8 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
   };
 
   return (
-    <div
-      className="treatment-plan-print-page"
-      style={{
-        width: '100%',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '20px',
-        boxSizing: 'border-box',
-      }}
-    >
-      {/* ─── Embedded Clean Print Stylesheet ─── */}
+    <div className="treatment-plan-print-page w-full flex flex-col gap-5 box-border">
+      {/* Embedded Clean Print Stylesheet (Strictly Preserved) */}
       <style>{`
         @media screen and (max-width: 768px) {
           #printable-treatment-plan-document {
@@ -283,84 +275,45 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
         }
       `}</style>
 
-      {/* ─── Full-Page Print Navigation Header Toolbar ─── */}
-      <div
-        className="card no-print-toolbar"
-        style={{
-          width: '100%',
-          backgroundColor: 'var(--bg-card, #ffffff)',
-          borderRadius: '12px',
-          border: '1px solid var(--border-color, #e2e8f0)',
-          padding: '14px 20px',
-          boxShadow: 'var(--shadow-sm, 0 1px 2px 0 rgb(0 0 0 / 0.05))',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '12px',
-          boxSizing: 'border-box',
-        }}
-      >
-        <button
-          type="button"
-          onClick={onBack}
-          className="btn btn-secondary"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            height: '38px',
-            padding: '0 14px',
-            borderRadius: '8px',
-            fontSize: '13px',
-            fontWeight: 600,
-            cursor: 'pointer',
-            transition: 'all 0.15s ease',
-          }}
-        >
-          <ArrowLeft size={16} />
-          <span>{t('patientTreatmentPlan.backToPlan', 'Back to Treatment Plan')}</span>
-        </button>
+      {/* Screen Toolbar (Hidden during Print) */}
+      <BentoCard padding="sm" className="no-print-toolbar">
+        <div className="flex items-center justify-between flex-wrap gap-3 p-1">
+          <button
+            type="button"
+            onClick={onBack}
+            className="ui-btn-secondary !min-h-[40px]"
+          >
+            <AppIcon name="arrow_back" size="sm" />
+            <span>{t('patientTreatmentPlan.backToPlan', 'Back to Treatment Plan')}</span>
+          </button>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <Printer size={18} style={{ color: 'var(--primary-600, #0d9488)' }} />
-          <span style={{ fontWeight: 800, fontSize: '15px', color: '#0f172a', letterSpacing: '-0.01em' }}>
-            {t('patientTreatmentPlan.printPreviewTitle', 'Treatment Plan Print Preview')}
-          </span>
+          <div className="flex items-center gap-2">
+            <AppIcon name="print" size="md" className="text-medical-blue" />
+            <span className="font-extrabold text-body-md text-light-on-surface tracking-tight">
+              {t('patientTreatmentPlan.printPreviewTitle', 'Treatment Plan Print Preview')}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={handlePrint}
+            className="ui-btn-primary !min-h-[40px]"
+          >
+            <AppIcon name="print" size="sm" />
+            <span>{t('patientTreatmentPlan.printNow', 'Print Document')}</span>
+          </button>
         </div>
+      </BentoCard>
 
-        <button
-          type="button"
-          onClick={handlePrint}
-          className="btn btn-primary"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            height: '38px',
-            padding: '0 18px',
-            borderRadius: '8px',
-            fontSize: '13px',
-            fontWeight: 600,
-            cursor: 'pointer',
-            transition: 'all 0.15s ease',
-          }}
-        >
-          <Printer size={16} />
-          <span>{t('patientTreatmentPlan.printNow', 'Print Document')}</span>
-        </button>
-      </div>
-
-      {/* ─── Printable Document Paper Container ─── */}
+      {/* Printable Document Paper Container */}
       <div
         id="printable-treatment-plan-document"
-        className="card"
         style={{
           width: '100%',
           backgroundColor: '#ffffff',
           borderRadius: '14px',
-          border: '1px solid var(--border-color, #cbd5e1)',
-          boxShadow: 'var(--shadow-sm, 0 1px 3px 0 rgb(0 0 0 / 0.08))',
+          border: '1px solid #cbd5e1',
+          boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.08)',
           padding: '32px 36px',
           display: 'flex',
           flexDirection: 'column',
@@ -433,7 +386,6 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
               </div>
             </div>
 
-            {/* Document Date Badge */}
             <div
               style={{
                 display: 'inline-flex',
@@ -448,9 +400,10 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
                 color: '#475569',
               }}
             >
-              <Calendar size={14} style={{ color: '#0d9488' }} />
+              <AppIcon name="calendar_today" size="xs" className="text-[#0d9488]" />
               <span>
-                {t('patientTreatmentPlan.dateOfIssue', 'Date of Issue')}: <strong>{formattedDate}</strong>
+                {t('patientTreatmentPlan.dateOfIssue', 'Date of Issue')}:{' '}
+                <strong>{formattedDate}</strong>
               </span>
             </div>
           </div>
@@ -470,7 +423,7 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <User size={15} style={{ color: '#0d9488' }} />
+              <AppIcon name="person" size="xs" className="text-[#0d9488]" />
               <span style={{ color: '#64748b', fontWeight: 500 }}>
                 {t('patientTreatmentPlan.name', 'Patient Name')}:
               </span>
@@ -493,7 +446,7 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
               <>
                 <span style={{ color: '#cbd5e1' }}>•</span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <Phone size={14} style={{ color: '#0d9488' }} />
+                  <AppIcon name="call" size="xs" className="text-[#0d9488]" />
                   <span style={{ color: '#64748b', fontWeight: 500 }}>
                     {t('patientTreatmentPlan.contactNumber', 'Contact Number')}:
                   </span>
@@ -506,7 +459,7 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
               <>
                 <span style={{ color: '#cbd5e1' }}>•</span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <Mail size={14} style={{ color: '#0d9488' }} />
+                  <AppIcon name="mail" size="xs" className="text-[#0d9488]" />
                   <span style={{ color: '#64748b', fontWeight: 500 }}>
                     {t('patientTreatmentPlan.email', 'Email')}:
                   </span>
@@ -517,7 +470,7 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
           </div>
         </div>
 
-        {/* 2. Treatments Summary Section — Application-Native 4-Quadrant Anatomical Cards (NOT Reference Spreadsheet) */}
+        {/* 2. Treatments Summary Section */}
         <div
           className="print-avoid-break"
           style={{
@@ -526,7 +479,6 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
             overflow: 'hidden',
           }}
         >
-          {/* Section Header */}
           <div
             style={{
               padding: '12px 18px',
@@ -540,7 +492,7 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Activity size={16} style={{ color: '#0d9488' }} />
+              <AppIcon name="vital_signs" size="sm" className="text-[#0d9488]" />
               <h2
                 style={{
                   fontSize: '13.5px',
@@ -555,8 +507,15 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
               </h2>
             </div>
 
-            {/* Quick Metrics Chips */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '11.5px', flexWrap: 'wrap' }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '10px',
+                fontSize: '11.5px',
+                flexWrap: 'wrap',
+              }}
+            >
               <span style={{ color: '#64748b' }}>
                 {t('patientTreatmentPlan.upperArch', 'Maxilla')}:{' '}
                 <strong style={{ color: '#0f172a' }}>{archStats.maxilla}</strong>
@@ -579,7 +538,6 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
             </div>
           </div>
 
-          {/* 4-Quadrant Anatomical Cards Cross Grid (2 x 2 Layout) */}
           <div
             className="treatment-plan-quadrant-grid"
             style={{
@@ -603,7 +561,6 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
                   gap: '10px',
                 }}
               >
-                {/* Quadrant Header */}
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <div>
                     <span style={{ fontSize: '12.5px', fontWeight: 800, color: '#0f172a' }}>
@@ -621,21 +578,40 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
                       color: q.totalCount > 0 ? '#0f766e' : '#94a3b8',
                     }}
                   >
-                    {q.totalCount} {q.totalCount === 1 ? t('patientTreatmentPlan.procedure', 'procedure') : t('patientTreatmentPlan.procedures', 'procedures')}
+                    {q.totalCount}{' '}
+                    {q.totalCount === 1
+                      ? t('patientTreatmentPlan.procedure', 'procedure')
+                      : t('patientTreatmentPlan.procedures', 'procedures')}
                   </span>
                 </div>
 
-                {/* Procedures List */}
                 {q.totalCount === 0 ? (
-                  <div style={{ fontSize: '11px', color: '#94a3b8', fontStyle: 'italic', padding: '6px 0' }}>
-                    {t('patientTreatmentPlan.noProceduresInQuad', 'No planned procedures in this quadrant')}
+                  <div
+                    style={{
+                      fontSize: '11px',
+                      color: '#94a3b8',
+                      fontStyle: 'italic',
+                      padding: '6px 0',
+                    }}
+                  >
+                    {t(
+                      'patientTreatmentPlan.noProceduresInQuad',
+                      'No planned procedures in this quadrant',
+                    )}
                   </div>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    {/* Posterior Procedures */}
                     {q.posterior.length > 0 && (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                        <div style={{ fontSize: '10.5px', fontWeight: 700, color: '#0d9488', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                        <div
+                          style={{
+                            fontSize: '10.5px',
+                            fontWeight: 700,
+                            color: '#0d9488',
+                            textTransform: 'uppercase',
+                            letterSpacing: '0.04em',
+                          }}
+                        >
                           {t('patientTreatmentPlan.posteriorZone', 'Posterior')}
                         </div>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
@@ -666,8 +642,16 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
                                   flexShrink: 0,
                                 }}
                               />
-                              <strong style={{ color: '#0f172a', whiteSpace: 'nowrap' }}>{proc.treatmentName}</strong>
-                              <span style={{ fontSize: '10px', color: '#64748b', whiteSpace: 'nowrap' }}>
+                              <strong style={{ color: '#0f172a', whiteSpace: 'nowrap' }}>
+                                {proc.treatmentName}
+                              </strong>
+                              <span
+                                style={{
+                                  fontSize: '10px',
+                                  color: '#64748b',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
                                 ({proc.toothNumbers.join(', ')})
                               </span>
                             </div>
@@ -676,10 +660,17 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
                       </div>
                     )}
 
-                    {/* Anterior Procedures */}
                     {q.anterior.length > 0 && (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                        <div style={{ fontSize: '10.5px', fontWeight: 700, color: '#0d9488', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                        <div
+                          style={{
+                            fontSize: '10.5px',
+                            fontWeight: 700,
+                            color: '#0d9488',
+                            textTransform: 'uppercase',
+                            letterSpacing: '0.04em',
+                          }}
+                        >
                           {t('patientTreatmentPlan.anteriorZone', 'Anterior')}
                         </div>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
@@ -710,8 +701,16 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
                                   flexShrink: 0,
                                 }}
                               />
-                              <strong style={{ color: '#0f172a', whiteSpace: 'nowrap' }}>{proc.treatmentName}</strong>
-                              <span style={{ fontSize: '10px', color: '#64748b', whiteSpace: 'nowrap' }}>
+                              <strong style={{ color: '#0f172a', whiteSpace: 'nowrap' }}>
+                                {proc.treatmentName}
+                              </strong>
+                              <span
+                                style={{
+                                  fontSize: '10px',
+                                  color: '#64748b',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
                                 ({proc.toothNumbers.join(', ')})
                               </span>
                             </div>
@@ -726,7 +725,7 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
           </div>
         </div>
 
-        {/* 3. Proposed Treatment Plan (Organized by Visits) */}
+        {/* 3. Proposed Treatment Plan */}
         <div
           className="print-avoid-break"
           style={{
@@ -746,7 +745,7 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Layers size={16} style={{ color: '#0d9488' }} />
+              <AppIcon name="layers" size="sm" className="text-[#0d9488]" />
               <h2
                 style={{
                   fontSize: '13.5px',
@@ -782,7 +781,14 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
                   <th style={{ padding: '10px 12px', fontWeight: 700, color: '#334155' }}>
                     {t('patientTreatmentPlan.zoneQuadrantColumn', 'Zone / Quadrant')}
                   </th>
-                  <th style={{ padding: '10px 8px', fontWeight: 700, color: '#334155', textAlign: 'center' }}>
+                  <th
+                    style={{
+                      padding: '10px 8px',
+                      fontWeight: 700,
+                      color: '#334155',
+                      textAlign: 'center',
+                    }}
+                  >
                     {t('patientTreatmentPlan.qtyColumn', 'Qty')}
                   </th>
                   <th style={{ padding: '10px 12px', fontWeight: 700, color: '#334155' }}>
@@ -791,10 +797,24 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
                   <th style={{ padding: '10px 12px', fontWeight: 700, color: '#334155' }}>
                     {t('patientTreatmentPlan.serviceColumn', 'Service')}
                   </th>
-                  <th style={{ padding: '10px 12px', fontWeight: 700, color: '#334155', textAlign: 'right' }}>
+                  <th
+                    style={{
+                      padding: '10px 12px',
+                      fontWeight: 700,
+                      color: '#334155',
+                      textAlign: 'right',
+                    }}
+                  >
                     {t('patientTreatmentPlan.unitPriceColumn', 'Unit Price')}
                   </th>
-                  <th style={{ padding: '10px 14px', fontWeight: 700, color: '#334155', textAlign: 'right' }}>
+                  <th
+                    style={{
+                      padding: '10px 14px',
+                      fontWeight: 700,
+                      color: '#334155',
+                      textAlign: 'right',
+                    }}
+                  >
                     {t('patientTreatmentPlan.subtotalColumn', 'Subtotal')}
                   </th>
                 </tr>
@@ -805,7 +825,6 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
 
                   return (
                     <React.Fragment key={group.id}>
-                      {/* Visit Group Header Row */}
                       <tr
                         style={{
                           backgroundColor: '#f1f5f9',
@@ -840,26 +859,29 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
                               #
                             </span>
                             <span>{group.name}</span>
-                            {group.status && (() => {
-                              const st = STATUS_CONFIG[group.status as TreatmentPlanStatus] || STATUS_CONFIG.CREATED;
-                              return (
-                                <span
-                                  style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    padding: '2px 8px',
-                                    borderRadius: '10px',
-                                    backgroundColor: st.bg,
-                                    border: `1px solid ${st.border}`,
-                                    color: st.color,
-                                    fontSize: '10px',
-                                    fontWeight: 700,
-                                  }}
-                                >
-                                  {t(`patientTreatmentPlan.${st.labelKey}`, st.defaultLabel)}
-                                </span>
-                              );
-                            })()}
+                            {group.status &&
+                              (() => {
+                                const st =
+                                  STATUS_CONFIG[group.status as TreatmentPlanStatus] ||
+                                  STATUS_CONFIG.CREATED;
+                                return (
+                                  <span
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      padding: '2px 8px',
+                                      borderRadius: '10px',
+                                      backgroundColor: st.bg,
+                                      border: `1px solid ${st.border}`,
+                                      color: st.color,
+                                      fontSize: '10px',
+                                      fontWeight: 700,
+                                    }}
+                                  >
+                                    {t(`patientTreatmentPlan.${st.labelKey}`, st.defaultLabel)}
+                                  </span>
+                                );
+                              })()}
                             {group.confirmed && (
                               <span
                                 style={{
@@ -874,8 +896,8 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
                                   fontWeight: 700,
                                 }}
                               >
-                                <CheckCircle2 size={12} />
-                                {t('patientTreatmentPlan.confirmed', 'Confirmed')}
+                                <AppIcon name="check_circle" size="xs" />
+                                <span>{t('patientTreatmentPlan.confirmed', 'Confirmed')}</span>
                               </span>
                             )}
                           </div>
@@ -895,7 +917,6 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
                         </td>
                       </tr>
 
-                      {/* Group Item Rows */}
                       {group.items.length === 0 ? (
                         <tr>
                           <td
@@ -908,7 +929,10 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
                               fontSize: '11px',
                             }}
                           >
-                            {t('patientTreatmentPlan.noTreatmentsInPlan', 'No treatments assigned to this visit.')}
+                            {t(
+                              'patientTreatmentPlan.noTreatmentsInPlan',
+                              'No treatments assigned to this visit.',
+                            )}
                           </td>
                         </tr>
                       ) : (
@@ -920,13 +944,24 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
                               borderBottom: '1px solid #f1f5f9',
                             }}
                           >
-                            <td style={{ padding: '8px 14px', fontWeight: 600, color: '#0f172a' }}>
+                            <td
+                              style={{ padding: '8px 14px', fontWeight: 600, color: '#0f172a' }}
+                            >
                               {item.treatmentName}
                             </td>
                             <td style={{ padding: '8px 12px', color: '#475569' }}>
-                              {item.otTeethNumber ? item.otTeethNumber.replace(/#/g, '').trim() : item.zoneText || '—'}
+                              {item.otTeethNumber
+                                ? item.otTeethNumber.replace(/#/g, '').trim()
+                                : item.zoneText || '—'}
                             </td>
-                            <td style={{ padding: '8px 8px', textAlign: 'center', fontWeight: 700, color: '#0f172a' }}>
+                            <td
+                              style={{
+                                padding: '8px 8px',
+                                textAlign: 'center',
+                                fontWeight: 700,
+                                color: '#0f172a',
+                              }}
+                            >
                               {item.quantity}
                             </td>
                             <td style={{ padding: '8px 12px', color: '#334155' }}>
@@ -935,7 +970,13 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
                             <td style={{ padding: '8px 12px', color: '#334155' }}>
                               {getServiceName(item.doctorId, item.serviceId)}
                             </td>
-                            <td style={{ padding: '8px 12px', textAlign: 'right', color: '#475569' }}>
+                            <td
+                              style={{
+                                padding: '8px 12px',
+                                textAlign: 'right',
+                                color: '#475569',
+                              }}
+                            >
                               {(item.unitPrice || 0).toFixed(2)} MXN
                             </td>
                             <td
@@ -958,7 +999,6 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
             </table>
           </div>
 
-          {/* Quadrant Subtotals & Grand Total Section */}
           <div
             className="print-avoid-break"
             style={{
@@ -972,12 +1012,25 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
               gap: '20px',
             }}
           >
-            {/* Quadrant Subtotals Breakdown */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px' }}>
-              <div style={{ fontWeight: 700, color: '#334155', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              <div
+                style={{
+                  fontWeight: 700,
+                  color: '#334155',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.04em',
+                }}
+              >
                 {t('patientTreatmentPlan.quadrantBreakdown', 'Quadrant Breakdown')}:
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'auto auto', columnGap: '20px', rowGap: '4px' }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'auto auto',
+                  columnGap: '20px',
+                  rowGap: '4px',
+                }}
+              >
                 <span style={{ color: '#64748b' }}>PQ1, AQ1:</span>
                 <strong style={{ color: '#0f766e' }}>{quadrantSubtotals.q1.toFixed(2)} MXN</strong>
 
@@ -992,7 +1045,6 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
               </div>
             </div>
 
-            {/* Grand Total Callout Box */}
             <div
               style={{
                 display: 'flex',
@@ -1029,7 +1081,7 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
           </div>
         </div>
 
-        {/* 4. Professional Estimate Disclaimer & Notes */}
+        {/* 4. Professional Estimate Disclaimer */}
         <div
           className="print-avoid-break"
           style={{
@@ -1045,12 +1097,12 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
             lineHeight: 1.5,
           }}
         >
-          <AlertCircle size={16} style={{ color: '#0d9488', flexShrink: 0, marginTop: '2px' }} />
+          <AppIcon name="info" size="xs" className="text-[#0d9488] shrink-0 mt-0.5" />
           <div>
             <strong>{t('common.note', 'Note')}: </strong>
             {t(
               'patientTreatmentPlan.estimateDisclaimer',
-              'This estimate is based on the odontogram solution chart. Final fees and procedures may vary after clinical evaluation. Estimate valid for 30 days.'
+              'This estimate is based on the odontogram solution chart. Final fees and procedures may vary after clinical evaluation. Estimate valid for 30 days.',
             )}
           </div>
         </div>
@@ -1066,8 +1118,14 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
             paddingTop: '30px',
           }}
         >
-          {/* Doctor Signature */}
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center' }}>
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              textAlign: 'center',
+            }}
+          >
             <div
               style={{
                 width: '100%',
@@ -1084,8 +1142,14 @@ export const TreatmentPlanPrintView: React.FC<TreatmentPlanPrintViewProps> = ({
             </div>
           </div>
 
-          {/* Patient Signature */}
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center' }}>
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              textAlign: 'center',
+            }}
+          >
             <div
               style={{
                 width: '100%',

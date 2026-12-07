@@ -24,29 +24,16 @@ import { Pagination } from '../../components/common/Pagination';
 import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
 import { Tooltip } from '../../components/common/Tooltip';
 import {
-  ArrowLeft,
-  Calendar,
-  Clock,
-  User,
-  DollarSign,
-  Plus,
-  Trash2,
-  CheckCircle,
-  AlertCircle,
-  AlertTriangle,
-  History,
-  FileText,
-  Package,
-  CreditCard,
-  Check,
-  X,
-  RefreshCw,
-  Wallet,
-  ShieldAlert,
-  Edit3,
-  ChevronDown,
-  ChevronUp,
-} from 'lucide-react';
+  PageHeader,
+  BentoCard,
+  StageBadge,
+  SegmentedTabs,
+  AlertBanner,
+  EmptyState,
+  ModalShell,
+  AppIcon,
+} from '../../components/ui';
+import type { StageVariant } from '../../components/ui';
 
 export const AppointmentIncomePage: React.FC = () => {
   const { appointmentId, incomeId } = useParams<{ appointmentId?: string; incomeId?: string }>();
@@ -725,18 +712,9 @@ export const AppointmentIncomePage: React.FC = () => {
 
   if (loading) {
     return (
-      <div
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          minHeight: '400px',
-          gap: '12px',
-        }}
-      >
-        <RefreshCw size={28} style={{ color: 'var(--primary-600)', animation: 'spin 1s linear infinite' }} />
-        <p style={{ fontSize: '14px', color: 'var(--text-muted)', fontWeight: 500 }}>
+      <div className="min-h-[400px] flex flex-col items-center justify-center gap-3 p-8 text-light-on-surface-variant">
+        <AppIcon name="progress_activity" size="xl" className="animate-spin text-light-primary" />
+        <p className="font-body text-body-md font-medium m-0">
           {isSpanish ? 'Cargando registro de ingresos...' : 'Loading income record...'}
         </p>
       </div>
@@ -746,26 +724,28 @@ export const AppointmentIncomePage: React.FC = () => {
   if (!record) {
     const notFoundBackTarget = incomeId ? '/clinic/income' : '/clinic/appointments';
     return (
-      <div className="card" style={{ maxWidth: '600px', margin: '40px auto', padding: '32px', textAlign: 'center' }}>
-        <AlertCircle size={44} style={{ color: 'var(--rose-500)', margin: '0 auto 12px' }} />
-        <h2 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-heading)', margin: '0 0 8px' }}>
-          {isSpanish ? 'Registro no encontrado' : 'Record Not Found'}
-        </h2>
-        <p style={{ fontSize: '14px', color: 'var(--text-muted)', margin: '0 0 20px' }}>
-          {t('income.recordNotFoundDesc', 'Could not find the requested income record.')}
-        </p>
-        <button
-          onClick={() => navigate(notFoundBackTarget)}
-          className="btn btn-primary btn-sm"
-          style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', margin: '0 auto' }}
-        >
-          <ArrowLeft size={16} />
-          <span>
-            {incomeId
-              ? t('income.backToIncomeList', 'Back to Income List')
-              : t('income.backToAppointments', 'Back to Appointments')}
-          </span>
-        </button>
+      <div className="flex flex-col gap-5 py-4">
+        <BentoCard padding="lg" radius="xl">
+          <EmptyState
+            icon="error"
+            title={isSpanish ? 'Registro no encontrado' : 'Record Not Found'}
+            description={t('income.recordNotFoundDesc', 'Could not find the requested income record.')}
+            action={
+              <button
+                type="button"
+                onClick={() => navigate(notFoundBackTarget)}
+                className="ui-btn-primary"
+              >
+                <AppIcon name="arrow_back" size="sm" />
+                <span>
+                  {incomeId
+                    ? t('income.backToIncomeList', 'Back to Income List')
+                    : t('income.backToAppointments', 'Back to Appointments')}
+                </span>
+              </button>
+            }
+          />
+        </BentoCard>
       </div>
     );
   }
@@ -821,16 +801,16 @@ export const AppointmentIncomePage: React.FC = () => {
   const isIncomePaid = hasServiceOrProduct && balDue <= 0 && (paid > 0 || grandTotal > 0);
   const isIncomePartiallyPaid = hasServiceOrProduct && paid > 0 && balDue > 0;
 
-  const incomeStatusBadgeClass =
+  const incomeStatusVariant: StageVariant =
     isAppointmentScheduled
-      ? 'badge-secondary'
+      ? 'slate'
       : isIncomeInProgress
-      ? 'badge-info'
+      ? 'violet'
       : isIncomePaid
-      ? 'badge-success'
+      ? 'emerald'
       : isIncomePartiallyPaid
-      ? 'badge-info'
-      : 'badge-warning';
+      ? 'blue'
+      : 'amber';
 
   const incomeStatusLabel =
     isAppointmentScheduled
@@ -844,1005 +824,763 @@ export const AppointmentIncomePage: React.FC = () => {
       : t('income.statusUnpaid', 'Pending');
 
   return (
-    <div
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '20px',
-        paddingBottom: '32px',
-      }}
-    >
+    <div className="flex flex-col gap-5 pb-8">
       {/* Top Header */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'flex-start',
-          gap: '16px',
-          flexWrap: 'wrap',
-          paddingBottom: '16px',
-          borderBottom: '1px solid var(--border-color)',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
+      <PageHeader
+        title={
+          isInventoryIncome
+            ? t('income.inventoryIncomeDetailTitle', 'Inventory Income & Billing')
+            : t('income.incomeDetailTitle', 'Appointment Income & Billing')
+        }
+        subtitle={
+          isInventoryIncome
+            ? t(
+                'income.inventoryPageSubtitle',
+                'Manage direct inventory sales, stock items, and payment collection',
+              )
+            : t(
+                'income.pageSubtitle',
+                'Manage appointment revenue, services, products, and collection records',
+              )
+        }
+        badge={{ label: incomeStatusLabel, variant: incomeStatusVariant }}
+        leadingIcon={
           <Tooltip content={backLabel}>
             <button
               type="button"
               onClick={() => navigate(backRoute)}
-              className="btn btn-secondary btn-icon"
-              style={{ marginTop: '2px', flexShrink: 0 }}
+              className="ui-btn-secondary !px-2.5 !min-h-[40px] !min-w-[40px]"
               aria-label={backLabel}
             >
-              <ArrowLeft size={16} />
+              <AppIcon name="arrow_back" size="sm" />
             </button>
           </Tooltip>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <h1 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-heading)', margin: 0 }}>
-                {isInventoryIncome
-                  ? t('income.inventoryIncomeDetailTitle', 'Inventory Income & Billing')
-                  : t('income.incomeDetailTitle', 'Appointment Income & Billing')}
-              </h1>
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  padding: '2px 9px',
-                  borderRadius: '12px',
-                  backgroundColor: isInventoryIncome ? 'rgba(16, 185, 129, 0.12)' : 'rgba(99, 102, 241, 0.12)',
-                  color: isInventoryIncome ? '#059669' : '#4f46e5',
-                  border: isInventoryIncome
-                    ? '1px solid rgba(16, 185, 129, 0.3)'
-                    : '1px solid rgba(99, 102, 241, 0.3)',
-                }}
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+            {!isInventoryIncome && isAppointmentInProgress && (
+              <button
+                type="button"
+                onClick={() => setShowEndModal(true)}
+                className="ui-btn-primary !bg-success flex-1 sm:flex-initial"
               >
-                {isInventoryIncome ? <Package size={12} /> : <Calendar size={12} />}
-                <span>
-                  {isInventoryIncome
-                    ? t('income.typeInventory', 'Inventory Income')
-                    : t('income.typeAppointment', 'Appointment Income')}
-                </span>
-              </span>
-              <span
-                style={{
-                  fontSize: '11px',
-                  fontWeight: 600,
-                  padding: '2px 8px',
-                  borderRadius: '12px',
-                  backgroundColor: 'var(--bg-secondary)',
-                  color: 'var(--text-muted)',
-                  border: '1px solid var(--border-color)',
-                }}
-              >
-                {isInventoryIncome ? record.incomeNumber || 'INC' : record.appointment?.appointmentNumber}
-              </span>
-
-              {/* ONLY DISPLAY INCOME STATUS BADGE */}
-              <span
-                className={`badge ${incomeStatusBadgeClass}`}
-                style={{ fontSize: '11px', padding: '3px 10px', fontWeight: 700 }}
-              >
-                {incomeStatusLabel}
-              </span>
-            </div>
-            <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '4px 0 0' }}>
-              {isInventoryIncome
-                ? t(
-                    'income.inventoryPageSubtitle',
-                    'Manage direct inventory sales, stock items, and payment collection',
-                  )
-                : t('income.pageSubtitle', 'Manage appointment revenue, services, products, and collection records')}
-            </p>
-          </div>
-        </div>
-
-        {/* Action Buttons */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          {!isInventoryIncome && isAppointmentInProgress && (
-            <button
-              type="button"
-              onClick={() => setShowEndModal(true)}
-              className="btn btn-primary btn-sm"
-              style={{
-                backgroundColor: 'var(--emerald-600)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
+                <AppIcon name="check_circle" size="sm" />
+                <span>{t('income.endAppointment', 'End Appointment')}</span>
+              </button>
+            )}
+            <SegmentedTabs<'income' | 'audit'>
+              ariaLabel={t('income.viewSwitcher', 'Income View')}
+              value={activeTab}
+              onChange={(nextTab) => {
+                setActiveTab(nextTab);
+                if (nextTab === 'audit' && record?.id) {
+                  fetchAuditLogs(record.id, auditPage, auditLimit);
+                }
               }}
-            >
-              <CheckCircle size={15} />
-              <span>{t('income.endAppointment', 'End Appointment')}</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              const nextTab = activeTab === 'income' ? 'audit' : 'income';
-              setActiveTab(nextTab);
-              if (nextTab === 'audit' && record?.id) {
-                fetchAuditLogs(record.id, auditPage, auditLimit);
-              }
-            }}
-            className={`btn btn-sm ${activeTab === 'audit' ? 'btn-primary' : 'btn-secondary'}`}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-          >
-            <History size={15} />
-            <span>
-              {activeTab === 'audit'
-                ? isSpanish
-                  ? 'Ver Facturación'
-                  : 'View Billing'
-                : t('income.auditSection', 'Audit History')}
-            </span>
-          </button>
-        </div>
+              items={[
+                {
+                  key: 'income',
+                  label: t('income.viewBilling', 'Billing'),
+                  icon: <AppIcon name="receipt_long" size="xs" />,
+                },
+                {
+                  key: 'audit',
+                  label: t('income.auditSection', 'Audit History'),
+                  icon: <AppIcon name="history" size="xs" />,
+                },
+              ]}
+            />
+          </div>
+        }
+      />
+
+      {/* Context Pills Row (Type + Reference #) */}
+      <div className="flex flex-wrap items-center gap-2 px-1 -mt-2">
+        <StageBadge variant={isInventoryIncome ? 'emerald' : 'violet'} size="sm">
+          <AppIcon
+            name={isInventoryIncome ? 'inventory_2' : 'calendar_today'}
+            size="xs"
+            className="mr-1"
+          />
+          {isInventoryIncome
+            ? t('income.typeInventory', 'Inventory Income')
+            : t('income.typeAppointment', 'Appointment Income')}
+        </StageBadge>
+        <StageBadge variant="slate" size="sm" mono>
+          {isInventoryIncome ? record.incomeNumber || 'INC' : record.appointment?.appointmentNumber}
+        </StageBadge>
       </div>
 
       {/* Appointment Scheduled (Not Started) Warning Banner */}
       {isAppointmentScheduled && (
-        <div
-          style={{
-            padding: '14px 18px',
-            borderRadius: '10px',
-            backgroundColor: 'rgba(245, 158, 11, 0.1)',
-            border: '1px solid rgba(245, 158, 11, 0.35)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '12px',
-            fontSize: '13.5px',
-            color: '#b45309',
-            fontWeight: 500,
-          }}
-        >
-          <AlertTriangle size={20} style={{ color: '#d97706', flexShrink: 0 }} />
-          <div>
-            <strong style={{ display: 'block', marginBottom: '2px', color: '#92400e' }}>
-              {isSpanish ? 'Cita No Iniciada' : 'Appointment Not Started'}
-            </strong>
-            <span>
-              {isSpanish
-                ? 'Esta cita está en estado Programada. No se permite agregar, editar ni completar servicios o productos, ni registrar pagos hasta que la cita sea iniciada desde la lista de citas.'
-                : 'This appointment has not started yet. Managing services, products, and recording payments is disabled until the appointment is started from the appointment list.'}
-            </span>
-          </div>
-        </div>
+        <AlertBanner
+          variant="warning"
+          title={isSpanish ? 'Cita No Iniciada' : 'Appointment Not Started'}
+          message={
+            isSpanish
+              ? 'Esta cita está en estado Programada. No se permite agregar, editar ni completar servicios o productos, ni registrar pagos hasta que la cita sea iniciada desde la lista de citas.'
+              : 'This appointment has not started yet. Managing services, products, and recording payments is disabled until the appointment is started from the appointment list.'
+          }
+        />
       )}
 
       {/* Inventory Income Finalized Notice */}
       {isInventoryIncome && record.status === 'FINALIZED' && (
-        <div
-          style={{
-            padding: '14px 18px',
-            borderRadius: '10px',
-            backgroundColor: 'rgba(16, 185, 129, 0.08)',
-            border: '1px solid rgba(16, 185, 129, 0.3)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '12px',
-            fontSize: '13.5px',
-            color: 'var(--text-heading)',
-          }}
-        >
-          <CheckCircle size={20} style={{ color: '#059669', flexShrink: 0 }} />
-          <div>
-            <strong style={{ display: 'block', marginBottom: '2px' }}>
-              {t('income.inventoryFinalizedNoticeTitle', 'Inventory Income Settled')}
-            </strong>
-            <span>
-              {t(
-                'income.inventoryFinalizedNoticeDesc',
-                'This inventory income record has been fully paid and finalized. Product items can no longer be modified.',
-              )}
-            </span>
-          </div>
-        </div>
+        <AlertBanner
+          variant="success"
+          title={t('income.inventoryFinalizedNoticeTitle', 'Inventory Income Settled')}
+          message={t(
+            'income.inventoryFinalizedNoticeDesc',
+            'This inventory income record has been fully paid and finalized. Product items can no longer be modified.',
+          )}
+        />
       )}
 
       {/* Appointment Ended Lock Notice */}
       {!isInventoryIncome && isAppointmentEnded && (
-        <div
-          style={{
-            padding: '14px 18px',
-            borderRadius: '10px',
-            backgroundColor: 'var(--bg-secondary)',
-            border: '1px solid var(--border-color)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '12px',
-            fontSize: '13.5px',
-            color: 'var(--text-heading)',
-          }}
-        >
-          <ShieldAlert size={20} style={{ color: 'var(--primary-600)', flexShrink: 0 }} />
-          <div>
-            <strong style={{ display: 'block', marginBottom: '2px' }}>
-              {isSpanish ? 'Cita Finalizada' : 'Appointment Completed'}
-            </strong>
-            <span>
-              {t(
-                'income.appointmentEndedLocked',
-                isSpanish
-                  ? 'La cita ha finalizado. No se pueden agregar, editar ni eliminar servicios o productos. Solo se permite liquidar el saldo pendiente.'
-                  : 'Appointment ended. Services and products cannot be added, edited, or deleted. Only pending balance settlement is permitted.'
-              )}
-            </span>
-          </div>
-        </div>
+        <AlertBanner
+          variant="info"
+          title={isSpanish ? 'Cita Finalizada' : 'Appointment Completed'}
+          message={t(
+            'income.appointmentEndedLocked',
+            isSpanish
+              ? 'La cita ha finalizado. No se pueden agregar, editar ni eliminar servicios o productos. Solo se permite liquidar el saldo pendiente.'
+              : 'Appointment ended. Services and products cannot be added, edited, or deleted. Only pending balance settlement is permitted.',
+          )}
+        />
       )}
 
       {/* Appointment & Patient Info Card (5 Columns) */}
-      <div
-        className="card"
-        style={{
-          padding: '16px 20px',
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-          gap: '18px',
-        }}
-      >
-        {/* Patient */}
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
-          <div
-            style={{
-              width: '38px',
-              height: '38px',
-              borderRadius: '50%',
-              backgroundColor: 'var(--primary-50)',
-              color: 'var(--primary-600)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-          >
-            <User size={18} />
-          </div>
-          <div>
-            <span style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>
-              {t('income.colPatient', 'Patient Name')}
-            </span>
-            <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-heading)', marginTop: '2px' }}>
-              {patientFullName}
+      <BentoCard padding="md" radius="xl">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          {/* Patient */}
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-full bg-light-primary/10 text-light-primary flex items-center justify-center shrink-0">
+              <AppIcon name="person" size="md" />
             </div>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontFamily: 'monospace', marginTop: '2px' }}>
-              {record.patient.recordNumber}
-              {record.patient.phoneNumber && ` • ${record.patient.phoneNumber}`}
-            </div>
-          </div>
-        </div>
-
-        {/* Doctor */}
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
-          <div
-            style={{
-              width: '38px',
-              height: '38px',
-              borderRadius: '50%',
-              backgroundColor: record.doctor.colorCode || 'var(--primary-600)',
-              color: '#ffffff',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontWeight: 700,
-              fontSize: '13px',
-              flexShrink: 0,
-            }}
-          >
-            {record.doctor.name.substring(0, 2).toUpperCase()}
-          </div>
-          <div>
-            <span style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>
-              {t('income.colDoctor', 'Assigned Doctor')}
-            </span>
-            <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-heading)', marginTop: '2px' }}>
-              {record.doctor.name}
-            </div>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>{record.doctor.email}</div>
-          </div>
-        </div>
-
-        {/* Date & Schedule */}
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
-          <div
-            style={{
-              width: '38px',
-              height: '38px',
-              borderRadius: '50%',
-              backgroundColor: 'var(--badge-warning-bg)',
-              color: 'var(--badge-warning-text)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-          >
-            <Calendar size={18} />
-          </div>
-          <div>
-            <span style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>
-              {isInventoryIncome
-                ? t('income.transactionDate', 'Transaction Date')
-                : t('income.colDate', 'Appointment Date')}
-            </span>
-            <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-heading)', marginTop: '2px' }}>
-              {new Date(
-                isInventoryIncome
-                  ? record.incomeDate || record.createdAt
-                  : record.appointment?.date || record.createdAt,
-              ).toLocaleDateString()}
-            </div>
-            {isInventoryIncome ? (
-              record.notes && (
-                <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                  {record.notes}
-                </div>
-              )
-            ) : (
-              <div
-                style={{
-                  fontSize: '12px',
-                  color: 'var(--text-muted)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  marginTop: '2px',
-                }}
-              >
-                <Clock size={13} />
-                <span>
-                  {record.appointment?.startTime} - {record.appointment?.endTime}
-                </span>
+            <div className="min-w-0">
+              <span className="font-label text-[11px] text-light-on-surface-variant uppercase font-semibold tracking-wider block">
+                {t('income.colPatient', 'Patient Name')}
+              </span>
+              <div className="font-headline text-body-md font-bold text-light-on-surface mt-0.5 truncate">
+                {patientFullName}
               </div>
-            )}
-          </div>
-        </div>
-
-        {/* Expected Amount (Appointment) or Inventory Total (Inventory Income) */}
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
-          <div
-            style={{
-              width: '38px',
-              height: '38px',
-              borderRadius: '50%',
-              backgroundColor: 'var(--badge-success-bg)',
-              color: 'var(--badge-success-text)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-          >
-            <DollarSign size={18} />
-          </div>
-          <div>
-            <span style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>
-              {isInventoryIncome
-                ? t('income.inventoryGrandTotal', 'Inventory Total')
-                : t('income.expectedAmount', 'Expected Amount')}
-            </span>
-            <div
-              style={{
-                fontSize: '15px',
-                fontWeight: 700,
-                color: 'var(--text-heading)',
-                fontFamily: 'monospace',
-                marginTop: '2px',
-              }}
-            >
-              $
-              {Number(
-                isInventoryIncome
-                  ? record.totalProducts || 0
-                  : record.appointment?.expectedAmount || 0,
-              ).toFixed(2)}
+              <div className="font-mono text-[12px] text-light-on-surface-variant mt-0.5">
+                {record.patient.recordNumber}
+                {record.patient.phoneNumber && ` • ${record.patient.phoneNumber}`}
+              </div>
             </div>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
+          </div>
+
+          {/* Doctor */}
+          <div className="flex items-start gap-3">
+            <div
+              className="w-10 h-10 rounded-full text-white flex items-center justify-center font-bold text-[13px] shrink-0"
+              style={{ backgroundColor: record.doctor.colorCode || 'rgb(var(--ui-primary-rgb))' }}
+            >
+              {record.doctor.name.substring(0, 2).toUpperCase()}
+            </div>
+            <div className="min-w-0">
+              <span className="font-label text-[11px] text-light-on-surface-variant uppercase font-semibold tracking-wider block">
+                {t('income.colDoctor', 'Assigned Doctor')}
+              </span>
+              <div className="font-headline text-body-md font-bold text-light-on-surface mt-0.5 truncate">
+                {record.doctor.name}
+              </div>
+              <div className="font-body text-[12px] text-light-on-surface-variant mt-0.5 truncate">
+                {record.doctor.email}
+              </div>
+            </div>
+          </div>
+
+          {/* Date & Schedule */}
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-full bg-stage-amber-bg text-stage-amber-text flex items-center justify-center shrink-0">
+              <AppIcon name="calendar_today" size="md" />
+            </div>
+            <div className="min-w-0">
+              <span className="font-label text-[11px] text-light-on-surface-variant uppercase font-semibold tracking-wider block">
+                {isInventoryIncome
+                  ? t('income.transactionDate', 'Transaction Date')
+                  : t('income.colDate', 'Appointment Date')}
+              </span>
+              <div className="font-headline text-body-md font-bold text-light-on-surface mt-0.5">
+                {new Date(
+                  isInventoryIncome
+                    ? record.incomeDate || record.createdAt
+                    : record.appointment?.date || record.createdAt,
+                ).toLocaleDateString()}
+              </div>
               {isInventoryIncome ? (
-                <>
-                  {record.productLines.length}{' '}
-                  {record.productLines.length === 1
-                    ? t('income.productItemSingular', 'item')
-                    : t('income.productItemPlural', 'items')}
-                </>
+                record.notes && (
+                  <div className="font-body text-[12px] text-light-on-surface-variant mt-0.5 truncate">
+                    {record.notes}
+                  </div>
+                )
               ) : (
-                <>
-                  {record.serviceLines.filter((l) => l.isCompleted).length} / {record.serviceLines.length}{' '}
-                  {isSpanish ? 'servicios completados' : 'services completed'}
-                </>
+                <div className="text-[12px] text-light-on-surface-variant flex items-center gap-1 mt-0.5">
+                  <AppIcon name="schedule" size="xs" />
+                  <span>
+                    {record.appointment?.startTime} - {record.appointment?.endTime}
+                  </span>
+                </div>
               )}
             </div>
           </div>
-        </div>
 
-        {/* Patient Available Advance Balance */}
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
-          <div
-            style={{
-              width: '38px',
-              height: '38px',
-              borderRadius: '50%',
-              backgroundColor: 'rgba(16, 185, 129, 0.12)',
-              color: '#059669',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-          >
-            <Wallet size={18} />
-          </div>
-          <div>
-            <span style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>
-              {isInventoryIncome
-                ? t('income.generalAdvanceBalanceLabel')
-                : t('income.doctorAdvanceBalanceLabel')}
-            </span>
-            <div
-              style={{
-                fontSize: '15px',
-                fontWeight: 700,
-                color: patientAdvanceBalance > 0 ? 'var(--emerald-600)' : 'var(--text-heading)',
-                fontFamily: 'monospace',
-                marginTop: '2px',
-              }}
-            >
-              ${patientAdvanceBalance.toFixed(2)}
+          {/* Expected Amount (Appointment) or Inventory Total */}
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-full bg-stage-emerald-bg text-stage-emerald-text flex items-center justify-center shrink-0">
+              <AppIcon name="attach_money" size="md" />
             </div>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-              {patientAdvanceBalance > 0
-                ? isInventoryIncome
-                  ? t('income.generalAdvanceEligibleHint')
-                  : t('income.doctorAdvanceEligibleHint', { doctor: record.doctor?.name || '' })
-                : isSpanish
-                ? 'Sin saldo a favor'
-                : 'No advance credit'}
+            <div className="min-w-0">
+              <span className="font-label text-[11px] text-light-on-surface-variant uppercase font-semibold tracking-wider block">
+                {isInventoryIncome
+                  ? t('income.inventoryGrandTotal', 'Inventory Total')
+                  : t('income.expectedAmount', 'Expected Amount')}
+              </span>
+              <div className="font-mono text-title-md font-bold text-light-on-surface mt-0.5">
+                $
+                {Number(
+                  isInventoryIncome
+                    ? record.totalProducts || 0
+                    : record.appointment?.expectedAmount || 0,
+                ).toFixed(2)}
+              </div>
+              <div className="text-[12px] text-light-on-surface-variant mt-0.5">
+                {isInventoryIncome ? (
+                  <>
+                    {record.productLines.length}{' '}
+                    {record.productLines.length === 1
+                      ? t('income.productItemSingular', 'item')
+                      : t('income.productItemPlural', 'items')}
+                  </>
+                ) : (
+                  <>
+                    {record.serviceLines.filter((l) => l.isCompleted).length} /{' '}
+                    {record.serviceLines.length}{' '}
+                    {isSpanish ? 'servicios completados' : 'services completed'}
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Patient Available Advance Balance */}
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-full bg-stage-emerald-bg text-stage-emerald-text flex items-center justify-center shrink-0">
+              <AppIcon name="account_balance_wallet" size="md" />
+            </div>
+            <div className="min-w-0">
+              <span className="font-label text-[11px] text-light-on-surface-variant uppercase font-semibold tracking-wider block">
+                {isInventoryIncome
+                  ? t('income.generalAdvanceBalanceLabel')
+                  : t('income.doctorAdvanceBalanceLabel')}
+              </span>
+              <div
+                className={`font-mono text-title-md font-bold mt-0.5 ${
+                  patientAdvanceBalance > 0 ? 'text-stage-emerald-text' : 'text-light-on-surface'
+                }`}
+              >
+                ${patientAdvanceBalance.toFixed(2)}
+              </div>
+              <div className="text-[12px] text-light-on-surface-variant mt-0.5">
+                {patientAdvanceBalance > 0
+                  ? isInventoryIncome
+                    ? t('income.generalAdvanceEligibleHint')
+                    : t('income.doctorAdvanceEligibleHint', { doctor: record.doctor?.name || '' })
+                  : isSpanish
+                  ? 'Sin saldo a favor'
+                  : 'No advance credit'}
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      </BentoCard>
 
       {activeTab === 'audit' ? (
         /* AUDIT TAB */
-        <div className="card" style={{ padding: '20px' }}>
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              marginBottom: '16px',
-            }}
-          >
-            <h2
-              style={{
-                fontSize: '16px',
-                fontWeight: 700,
-                color: 'var(--text-heading)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                margin: 0,
-              }}
-            >
-              <History size={18} style={{ color: 'var(--primary-600)' }} />
+        <BentoCard padding="none" radius="xl" className="overflow-hidden">
+          <div className="px-4 sm:px-5 py-4 border-b border-hairline-border flex items-center justify-between gap-3">
+            <h2 className="font-headline text-title-md font-bold text-light-on-surface flex items-center gap-2 m-0">
+              <AppIcon name="history" size="md" className="text-light-primary" />
               <span>{t('income.auditSection', 'Audit History')}</span>
             </h2>
-            <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+            <StageBadge variant="slate" size="sm">
               {auditTotal} {isSpanish ? 'registros' : 'records'}
-            </span>
+            </StageBadge>
           </div>
 
-          {auditLoading ? (
-            <div style={{ textAlign: 'center', padding: '36px', color: 'var(--text-muted)' }}>
-              <RefreshCw size={24} style={{ animation: 'spin 1s linear infinite', margin: '0 auto 8px' }} />
-              <p style={{ fontSize: '13px', margin: 0 }}>
-                {isSpanish ? 'Cargando registros...' : 'Loading audit entries...'}
-              </p>
-            </div>
-          ) : auditLogs.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '36px', color: 'var(--text-muted)', fontSize: '14px' }}>
-              {isSpanish ? 'No hay registros de auditoría aún.' : 'No audit entries recorded yet.'}
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              {auditLogs.map((log) => (
-                <div
-                  key={log.id}
-                  style={{
-                    padding: '12px 14px',
-                    borderRadius: '8px',
-                    border: '1px solid var(--border-color)',
-                    backgroundColor: 'var(--bg-secondary)',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: '12px',
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <span className="badge badge-info" style={{ fontSize: '11px', padding: '1px 6px' }}>
-                        {log.action}
-                      </span>
-                      <span style={{ fontSize: '11px', fontFamily: 'monospace', color: 'var(--text-muted)' }}>
-                        {log.resourceType}
-                      </span>
-                    </div>
-                    <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)' }}>
-                      {log.description || 'Activity performed'}
-                    </div>
-                    {log.user && (
-                      <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                        {isSpanish ? 'Por: ' : 'By: '}
-                        <strong>{log.user.name}</strong> ({log.user.email})
+          <div className="p-4 sm:p-5">
+            {auditLoading ? (
+              <div className="py-10 text-center text-light-on-surface-variant flex flex-col items-center gap-2">
+                <AppIcon name="progress_activity" size="lg" className="animate-spin text-light-primary" />
+                <p className="text-body-sm m-0">
+                  {isSpanish ? 'Cargando registros...' : 'Loading audit entries...'}
+                </p>
+              </div>
+            ) : auditLogs.length === 0 ? (
+              <EmptyState
+                icon="history"
+                title={isSpanish ? 'No hay registros de auditoría aún.' : 'No audit entries recorded yet.'}
+              />
+            ) : (
+              <div className="flex flex-col gap-2.5">
+                {auditLogs.map((log) => (
+                  <div
+                    key={log.id}
+                    className="p-3.5 rounded-lg border border-hairline-border bg-light-surface-container-low flex flex-wrap justify-between items-center gap-3"
+                  >
+                    <div className="flex flex-col gap-1">
+                      <div className="flex items-center gap-2">
+                        <StageBadge variant="blue" size="sm">
+                          {log.action}
+                        </StageBadge>
+                        <span className="font-mono text-[11px] text-light-on-surface-variant">
+                          {log.resourceType}
+                        </span>
                       </div>
-                    )}
+                      <div className="font-body text-body-sm font-semibold text-light-on-surface">
+                        {log.description || 'Activity performed'}
+                      </div>
+                      {log.user && (
+                        <div className="text-[11px] text-light-on-surface-variant">
+                          {isSpanish ? 'Por: ' : 'By: '}
+                          <strong className="text-light-on-surface">{log.user.name}</strong> ({log.user.email})
+                        </div>
+                      )}
+                    </div>
+                    <div className="font-mono text-[11px] text-light-on-surface-variant">
+                      {new Date(log.createdAt).toLocaleString()}
+                    </div>
                   </div>
-                  <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontFamily: 'monospace' }}>
-                    {new Date(log.createdAt).toLocaleString()}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+                ))}
+              </div>
+            )}
+          </div>
 
           {/* Mandatory Table/List Pagination Standard (Rule 11) */}
           {auditTotal > 0 && (
-            <div style={{ marginTop: '16px', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
-              <Pagination
-                currentPage={auditPage}
-                totalPages={auditTotalPages}
-                totalItems={auditTotal}
-                pageSize={auditLimit}
-                pageSizeOptions={[10, 25, 50, 100]}
-                onPageChange={(p) => {
-                  if (record?.id) {
-                    fetchAuditLogs(record.id, p, auditLimit);
-                  }
-                }}
-                onPageSizeChange={(sz) => {
-                  setAuditLimit(sz);
-                  if (record?.id) {
-                    fetchAuditLogs(record.id, 1, sz);
-                  }
-                }}
-              />
-            </div>
+            <Pagination
+              currentPage={auditPage}
+              totalPages={auditTotalPages}
+              totalItems={auditTotal}
+              pageSize={auditLimit}
+              pageSizeOptions={[10, 25, 50, 100]}
+              onPageChange={(p) => {
+                if (record?.id) {
+                  fetchAuditLogs(record.id, p, auditLimit);
+                }
+              }}
+              onPageSizeChange={(sz) => {
+                setAuditLimit(sz);
+                if (record?.id) {
+                  fetchAuditLogs(record.id, 1, sz);
+                }
+              }}
+            />
           )}
-        </div>
+        </BentoCard>
       ) : (
         /* MAIN BILLING & INCOME CONTENT */
         <>
           {/* Variance Flag Card (Appointment Income Only) */}
           {!isInventoryIncome && variance && (
-            <div
-              className="card"
-              style={{
-                padding: '16px 20px',
-                borderLeft: `4px solid ${
-                  variance.hasVariation
-                    ? variance.variationType === 'HIGHER'
-                      ? 'var(--sky-500)'
-                      : 'var(--amber-500)'
-                    : 'var(--emerald-500)'
-                }`,
-                backgroundColor: 'var(--bg-card)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: '16px',
-                flexWrap: 'wrap',
-              }}
+            <BentoCard
+              padding="md"
+              radius="xl"
+              className={`border-l-4 ${
+                variance.hasVariation
+                  ? variance.variationType === 'HIGHER'
+                    ? 'border-l-stage-blue-text'
+                    : 'border-l-stage-amber-text'
+                  : 'border-l-success'
+              }`}
             >
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
-                {variance.hasVariation ? (
-                  <AlertTriangle
-                    size={22}
-                    style={{
-                      color: variance.variationType === 'HIGHER' ? 'var(--sky-500)' : 'var(--amber-500)',
-                      flexShrink: 0,
-                      marginTop: '2px',
-                    }}
-                  />
-                ) : (
-                  <CheckCircle size={22} style={{ color: 'var(--emerald-500)', flexShrink: 0, marginTop: '2px' }} />
-                )}
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <h3 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-heading)', margin: 0 }}>
-                      {variance.hasVariation
+              <div className="flex flex-wrap justify-between items-center gap-4">
+                <div className="flex items-start gap-3">
+                  <AppIcon
+                    name={variance.hasVariation ? 'warning' : 'check_circle'}
+                    size="lg"
+                    className={`shrink-0 mt-0.5 ${
+                      variance.hasVariation
                         ? variance.variationType === 'HIGHER'
-                          ? t('income.varianceHigher', 'Higher than Expected')
-                          : t('income.varianceLower', 'Lower than Expected')
-                        : t('income.noVariance', 'Matches Expected Amount')}
-                    </h3>
-                    <span
-                      className={`badge ${
-                        variance.difference > 0
-                          ? 'badge-info'
-                          : variance.difference < 0
-                          ? 'badge-warning'
-                          : 'badge-success'
-                      }`}
-                      style={{ fontSize: '11px', padding: '2px 8px', fontFamily: 'monospace', fontWeight: 700 }}
-                    >
-                      {variance.difference >= 0
-                        ? `+$${variance.difference.toFixed(2)}`
-                        : `-$${Math.abs(variance.difference).toFixed(2)}`}
-                    </span>
+                          ? 'text-stage-blue-text'
+                          : 'text-stage-amber-text'
+                        : 'text-stage-emerald-text'
+                    }`}
+                  />
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="font-headline text-title-md font-bold text-light-on-surface m-0">
+                        {variance.hasVariation
+                          ? variance.variationType === 'HIGHER'
+                            ? t('income.varianceHigher', 'Higher than Expected')
+                            : t('income.varianceLower', 'Lower than Expected')
+                          : t('income.noVariance', 'Matches Expected Amount')}
+                      </h3>
+                      <StageBadge
+                        variant={
+                          variance.difference > 0
+                            ? 'blue'
+                            : variance.difference < 0
+                            ? 'amber'
+                            : 'emerald'
+                        }
+                        size="sm"
+                        mono
+                      >
+                        {variance.difference >= 0
+                          ? `+$${variance.difference.toFixed(2)}`
+                          : `-$${Math.abs(variance.difference).toFixed(2)}`}
+                      </StageBadge>
+                    </div>
+                    <p className="font-body text-body-sm text-light-on-surface-variant mt-1 mb-0">
+                      {isSpanish
+                        ? `Monto Planeado: $${variance.expectedAmount.toFixed(2)} | Monto Completado: $${variance.actualCompletedTotal.toFixed(2)}`
+                        : `Planned Amount: $${variance.expectedAmount.toFixed(2)} | Completed Amount: $${variance.actualCompletedTotal.toFixed(2)}`}
+                      {variance.pendingServicesCount > 0 && (
+                        <span className="block text-stage-amber-text mt-0.5 font-semibold">
+                          • {variance.pendingServicesCount}{' '}
+                          {isSpanish
+                            ? `servicio(s) aún pendiente(s) ($${variance.pendingTotal.toFixed(2)})`
+                            : `service(s) still pending ($${variance.pendingTotal.toFixed(2)})`}
+                        </span>
+                      )}
+                      {variance.addedServicesCount > 0 && (
+                        <span className="block text-light-primary mt-0.5 font-semibold">
+                          • {variance.addedServicesCount}{' '}
+                          {isSpanish
+                            ? 'servicio(s) adicional(es) agregado(s)'
+                            : 'additional service(s) added'}
+                        </span>
+                      )}
+                    </p>
                   </div>
-                  <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '4px 0 0' }}>
-                    {isSpanish
-                      ? `Monto Planeado: $${variance.expectedAmount.toFixed(2)} | Monto Completado: $${variance.actualCompletedTotal.toFixed(2)}`
-                      : `Planned Amount: $${variance.expectedAmount.toFixed(2)} | Completed Amount: $${variance.actualCompletedTotal.toFixed(2)}`}
-                    {variance.pendingServicesCount > 0 && (
-                      <span style={{ display: 'block', color: 'var(--amber-600)', marginTop: '2px', fontWeight: 600 }}>
-                        • {variance.pendingServicesCount}{' '}
-                        {isSpanish
-                          ? `servicio(s) aún pendiente(s) ($${variance.pendingTotal.toFixed(2)})`
-                          : `service(s) still pending ($${variance.pendingTotal.toFixed(2)})`}
-                      </span>
-                    )}
-                    {variance.addedServicesCount > 0 && (
-                      <span style={{ display: 'block', color: 'var(--primary-600)', marginTop: '2px', fontWeight: 600 }}>
-                        • {variance.addedServicesCount}{' '}
-                        {isSpanish ? 'servicio(s) adicional(es) agregado(s)' : 'additional service(s) added'}
-                      </span>
-                    )}
-                  </p>
+                </div>
+
+                <div className="text-left sm:text-right">
+                  <span className="font-label text-[11px] text-light-on-surface-variant uppercase font-bold tracking-wider block">
+                    {t('income.actualCompletedAmount', 'Actual Completed Amount')}
+                  </span>
+                  <span className="font-mono text-headline-md font-extrabold text-light-on-surface">
+                    ${variance.actualCompletedTotal.toFixed(2)}
+                  </span>
                 </div>
               </div>
-
-              <div style={{ textAlign: 'right' }}>
-                <span
-                  style={{
-                    fontSize: '11px',
-                    color: 'var(--text-muted)',
-                    textTransform: 'uppercase',
-                    fontWeight: 700,
-                    letterSpacing: '0.5px',
-                    display: 'block',
-                  }}
-                >
-                  {t('income.actualCompletedAmount', 'Actual Completed Amount')}
-                </span>
-                <span
-                  style={{
-                    fontSize: '20px',
-                    fontWeight: 800,
-                    fontFamily: 'monospace',
-                    color: 'var(--text-heading)',
-                  }}
-                >
-                  ${variance.actualCompletedTotal.toFixed(2)}
-                </span>
-              </div>
-            </div>
+            </BentoCard>
           )}
 
           {/* Section 1: Services Table (Appointment Income Only) */}
           {!isInventoryIncome && (
-          <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-            <div
-              style={{
-                padding: '16px 20px',
-                borderBottom: '1px solid var(--border-color)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: '12px',
-                flexWrap: 'wrap',
-              }}
-            >
-              <div>
-                <h2
-                  style={{
-                    fontSize: '16px',
-                    fontWeight: 700,
-                    color: 'var(--text-heading)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    margin: 0,
-                  }}
-                >
-                  <FileText size={18} style={{ color: 'var(--primary-600)' }} />
-                  <span>{t('income.servicesSection', 'Services')}</span>
-                </h2>
-                <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '2px 0 0' }}>
-                  {isSpanish
-                    ? 'Los servicios completados se integran al total general a facturar.'
-                    : 'Completed services contribute to billable ledger calculations.'}
-                </p>
-              </div>
+            <BentoCard padding="none" radius="xl" className="overflow-hidden">
+              <div className="px-4 sm:px-5 py-4 border-b border-hairline-border flex flex-wrap justify-between items-center gap-3">
+                <div>
+                  <h2 className="font-headline text-title-md font-bold text-light-on-surface flex items-center gap-2 m-0">
+                    <AppIcon name="description" size="md" className="text-light-primary" />
+                    <span>{t('income.servicesSection', 'Services')}</span>
+                  </h2>
+                  <p className="font-body text-[12px] text-light-on-surface-variant mt-0.5 mb-0">
+                    {isSpanish
+                      ? 'Los servicios completados se integran al total general a facturar.'
+                      : 'Completed services contribute to billable ledger calculations.'}
+                  </p>
+                </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
                 {canManageServicesAndProducts && (
                   <button
                     type="button"
                     onClick={handleOpenAddService}
-                    className="btn btn-primary btn-sm"
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                    className="ui-btn-primary w-full sm:w-auto"
                   >
-                    <Plus size={15} />
+                    <AppIcon name="add" size="sm" />
                     <span>{t('income.addService', 'Add Service')}</span>
                   </button>
                 )}
               </div>
-            </div>
 
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
-                <thead>
-                  <tr style={{ backgroundColor: 'var(--bg-secondary)', borderBottom: '1px solid var(--border-color)' }}>
-                    <th style={{ padding: '12px 14px', fontWeight: 600, color: 'var(--text-muted)', textAlign: 'center', width: '70px' }}>
-                      {t('income.colComplete', 'Complete')}
-                    </th>
-                    <th style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--text-muted)' }}>
-                      {t('income.colService', 'Service')}
-                    </th>
-                    <th style={{ padding: '12px 12px', fontWeight: 600, color: 'var(--text-muted)', textAlign: 'center' }}>
-                      {t('income.colQuantity', 'Qty')}
-                    </th>
-                    <th style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--text-muted)', textAlign: 'right' }}>
-                      {t('income.colAmount', 'Amount')}
-                    </th>
-                    <th style={{ padding: '12px 12px', fontWeight: 600, color: 'var(--text-muted)', textAlign: 'center' }}>
-                      {t('income.colDiscount', 'Discount (%)')}
-                    </th>
-                    <th style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--text-muted)', textAlign: 'right' }}>
-                      {t('income.colTotal', 'Total')}
-                    </th>
-                    <th style={{ padding: '12px 14px', fontWeight: 600, color: 'var(--text-muted)', textAlign: 'center' }}>
-                      {t('income.colStatus', 'Status')}
-                    </th>
-                    <th style={{ padding: '12px 14px', fontWeight: 600, color: 'var(--text-muted)', textAlign: 'center' }}>
-                      {t('income.colPaymentStatus', 'Payment Status')}
-                    </th>
-                    <th style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--text-muted)', textAlign: 'right', width: '90px' }}>
-                      {t('income.colActions', 'Actions')}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {record.serviceLines.length === 0 ? (
-                    <tr>
-                      <td colSpan={9} style={{ padding: '36px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                        {t('income.noServicesYet', 'No services added to this income record.')}
-                      </td>
-                    </tr>
-                  ) : (
-                    record.serviceLines.map((line) => {
+              {record.serviceLines.length === 0 ? (
+                <div className="p-5">
+                  <EmptyState
+                    icon="description"
+                    title={t('income.noServicesYet', 'No services added to this income record.')}
+                  />
+                </div>
+              ) : (
+                <>
+                  {/* Mobile Service Cards (< md) */}
+                  <div className="md:hidden divide-y divide-hairline-border">
+                    {record.serviceLines.map((line) => {
                       const canDelete = !line.isCompleted && line.paymentStatus !== 'PAID' && canManageServicesAndProducts;
                       const canEdit = !line.isCompleted && line.paymentStatus !== 'PAID' && canManageServicesAndProducts;
-
                       return (
-                        <tr
+                        <div
                           key={line.id}
-                          style={{
-                            borderBottom: '1px solid var(--border-color)',
-                            backgroundColor: line.isCompleted ? 'transparent' : 'rgba(245, 158, 11, 0.04)',
-                          }}
+                          className={`p-3.5 flex flex-col gap-2.5 ${
+                            line.isCompleted ? 'bg-light-surface' : 'bg-stage-amber-bg/15'
+                          }`}
                         >
-                          {/* 1. Complete Action Column: Circular Indicator */}
-                          <td style={{ padding: '12px 14px', textAlign: 'center' }}>
-                            {line.isCompleted ? (
-                              <Tooltip content={t('income.serviceCompleted', 'Completed')}>
-                                <div
-                                  style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    width: '24px',
-                                    height: '24px',
-                                    borderRadius: '50%',
-                                    backgroundColor: 'var(--emerald-600)',
-                                    color: '#ffffff',
-                                    margin: '0 auto',
-                                    boxShadow: '0 1px 2px rgba(16, 185, 129, 0.3)',
-                                  }}
-                                >
-                                  <Check size={14} strokeWidth={3} />
-                                </div>
-                              </Tooltip>
-                            ) : !canManageServicesAndProducts ? (
-                              <Tooltip
-                                content={
-                                  isAppointmentScheduled
-                                    ? isSpanish ? 'Cita no iniciada' : 'Appointment not started'
-                                    : t('income.appointmentEndedBadge', 'Appointment Ended')
-                                }
-                              >
-                                <div
-                                  style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    width: '24px',
-                                    height: '24px',
-                                    borderRadius: '50%',
-                                    border: '2px solid var(--border-color)',
-                                    backgroundColor: 'transparent',
-                                    margin: '0 auto',
-                                    opacity: 0.4,
-                                    cursor: 'not-allowed',
-                                  }}
-                                />
-                              </Tooltip>
-                            ) : (
-                              <Tooltip content={t('income.markAsCompleted', 'Mark as Completed')}>
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              {line.isCompleted ? (
+                                <span className="w-6 h-6 rounded-full bg-success text-white inline-flex items-center justify-center shrink-0">
+                                  <AppIcon name="check" size="xs" />
+                                </span>
+                              ) : canManageServicesAndProducts ? (
                                 <button
                                   type="button"
                                   onClick={() => setConfirmCompleteServiceLine(line)}
                                   disabled={togglingLineId === line.id}
-                                  style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    width: '24px',
-                                    height: '24px',
-                                    borderRadius: '50%',
-                                    border: '2px solid var(--border-color)',
-                                    backgroundColor: 'transparent',
-                                    cursor: 'pointer',
-                                    margin: '0 auto',
-                                    transition: 'all 0.15s ease',
-                                  }}
-                                  onMouseEnter={(e) => {
-                                    e.currentTarget.style.borderColor = 'var(--emerald-600)';
-                                    e.currentTarget.style.backgroundColor = 'rgba(16, 185, 129, 0.1)';
-                                  }}
-                                  onMouseLeave={(e) => {
-                                    e.currentTarget.style.borderColor = 'var(--border-color)';
-                                    e.currentTarget.style.backgroundColor = 'transparent';
-                                  }}
+                                  className="w-7 h-7 rounded-full border-2 border-hairline-border hover:border-success hover:bg-success/10 inline-flex items-center justify-center shrink-0 cursor-pointer bg-transparent"
                                   aria-label={t('income.markAsCompleted', 'Mark as Completed')}
                                 />
-                              </Tooltip>
-                            )}
-                          </td>
+                              ) : (
+                                <span className="w-6 h-6 rounded-full border-2 border-hairline-border opacity-40 inline-flex shrink-0" />
+                              )}
+                              <div className="min-w-0">
+                                <div className="font-semibold text-body-md text-light-on-surface truncate">
+                                  {line.serviceName}
+                                </div>
+                                {line.isFromAppointment && (
+                                  <span className="text-[10px] uppercase tracking-wider text-light-on-surface-variant">
+                                    {isSpanish ? 'Desde Cita' : 'From Appointment'}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {canEdit && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditService(line)}
+                                  className="ui-action-well-blue !w-10 !h-10"
+                                  aria-label={t('income.editService', 'Edit Service')}
+                                >
+                                  <AppIcon name="edit" size="xs" />
+                                </button>
+                              )}
+                              {canDelete && (
+                                <button
+                                  type="button"
+                                  onClick={() => setDeletingServiceLine(line)}
+                                  className="ui-action-well-rose !w-10 !h-10"
+                                  aria-label={isSpanish ? 'Eliminar servicio' : 'Delete service'}
+                                >
+                                  <AppIcon name="delete" size="xs" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
 
-                          {/* 2. Service */}
-                          <td style={{ padding: '12px 16px' }}>
-                            <div style={{ fontWeight: 600, color: 'var(--text-heading)' }}>{line.serviceName}</div>
-                            {line.isFromAppointment && (
-                              <span
-                                style={{
-                                  fontSize: '10px',
-                                  textTransform: 'uppercase',
-                                  letterSpacing: '0.4px',
-                                  color: 'var(--text-muted)',
-                                }}
-                              >
-                                {isSpanish ? 'Desde Cita' : 'From Appointment'}
-                              </span>
-                            )}
-                          </td>
-
-                          {/* 4. Qty */}
-                          <td style={{ padding: '12px 12px', textAlign: 'center', fontFamily: 'monospace' }}>
-                            {line.quantity}
-                          </td>
-
-                          {/* 5. Unit Price */}
-                          <td style={{ padding: '12px 16px', textAlign: 'right', fontFamily: 'monospace' }}>
-                            ${Number(line.unitPrice).toFixed(2)}
-                          </td>
-
-                          {/* 6. Discount */}
-                          <td style={{ padding: '12px 12px', textAlign: 'center', fontFamily: 'monospace' }}>
-                            {Number(line.discountValue) > 0 ? `${Number(line.discountValue)}%` : '0%'}
-                          </td>
-
-                          {/* 7. Total */}
-                          <td
-                            style={{
-                              padding: '12px 16px',
-                              textAlign: 'right',
-                              fontFamily: 'monospace',
-                              fontWeight: 700,
-                              color: 'var(--text-heading)',
-                            }}
-                          >
-                            ${Number(line.lineTotal).toFixed(2)}
-                          </td>
-
-                          {/* 8. Service Status (Read-only) */}
-                          <td style={{ padding: '12px 14px', textAlign: 'center' }}>
-                            <span
-                              className={`badge ${line.isCompleted ? 'badge-success' : 'badge-warning'}`}
-                              style={{
-                                fontSize: '11px',
-                                padding: '3px 8px',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                              }}
-                            >
-                              {line.isCompleted ? <Check size={12} /> : <Clock size={12} />}
-                              <span>
-                                {line.isCompleted
-                                  ? t('income.serviceCompleted', 'Completed')
-                                  : t('income.servicePending', 'Pending')}
-                              </span>
+                          <div className="flex items-center justify-between flex-wrap gap-2 text-body-sm">
+                            <span className="font-mono text-light-on-surface-variant">
+                              {line.quantity} × ${Number(line.unitPrice).toFixed(2)}
+                              {Number(line.discountValue) > 0 && ` (-${Number(line.discountValue)}%)`}
                             </span>
-                          </td>
+                            <span className="font-mono font-bold text-light-on-surface">
+                              ${Number(line.lineTotal).toFixed(2)}
+                            </span>
+                          </div>
 
-                          {/* 9. Payment Status */}
-                          <td style={{ padding: '12px 14px', textAlign: 'center' }}>
-                            <span
-                              className={`badge ${line.paymentStatus === 'PAID' ? 'badge-success' : 'badge-warning'}`}
-                              style={{ fontSize: '11px', padding: '3px 8px', fontWeight: 600 }}
-                            >
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <StageBadge variant={line.isCompleted ? 'emerald' : 'amber'} size="sm">
+                              {line.isCompleted
+                                ? t('income.serviceCompleted', 'Completed')
+                                : t('income.servicePending', 'Pending')}
+                            </StageBadge>
+                            <StageBadge variant={line.paymentStatus === 'PAID' ? 'emerald' : 'slate'} size="sm">
                               {line.paymentStatus === 'PAID'
                                 ? t('income.statusPaid', 'Paid')
                                 : t('income.statusUnpaid', 'Pending')}
-                            </span>
-                          </td>
-
-                          {/* 10. Actions (Edit & Delete) */}
-                          <td style={{ padding: '12px 16px', textAlign: 'right' }}>
-                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                              {canEdit && (
-                                <Tooltip content={t('income.editService', 'Edit Service')}>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenEditService(line)}
-                                    className="btn-icon"
-                                    style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--primary-600)' }}
-                                    aria-label={t('income.editService', 'Edit Service')}
-                                  >
-                                    <Edit3 size={15} />
-                                  </button>
-                                </Tooltip>
-                              )}
-                              {canDelete ? (
-                                <Tooltip content={isSpanish ? 'Eliminar servicio' : 'Delete service'}>
-                                  <button
-                                    type="button"
-                                    onClick={() => setDeletingServiceLine(line)}
-                                    className="btn-icon btn-icon-danger"
-                                    style={{ border: 'none', background: 'none', cursor: 'pointer' }}
-                                    aria-label={isSpanish ? 'Eliminar servicio' : 'Delete service'}
-                                  >
-                                    <Trash2 size={15} />
-                                  </button>
-                                </Tooltip>
-                              ) : (
-                                <Tooltip
-                                  content={
-                                    isAppointmentEnded
-                                      ? t(
-                                          'income.appointmentEndedActionDisabled',
-                                          'Appointment ended. Items cannot be modified or deleted.',
-                                        )
-                                      : t('income.cannotDeleteCompletedOrPaid', 'Completed or paid items cannot be deleted')
-                                  }
-                                >
-                                  <span
-                                    style={{ color: 'var(--text-muted)', opacity: 0.4, cursor: 'not-allowed', display: 'inline-flex' }}
-                                  >
-                                    <Trash2 size={15} />
-                                  </span>
-                                </Tooltip>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
+                            </StageBadge>
+                          </div>
+                        </div>
                       );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
+                    })}
+                  </div>
+
+                  {/* Desktop Services Table (>= md) */}
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full min-w-[820px] border-collapse text-left text-body-sm">
+                      <thead>
+                        <tr className="bg-slate-well border-b border-hairline-border">
+                          <th className="px-3.5 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center w-[70px]">
+                            {t('income.colComplete', 'Complete')}
+                          </th>
+                          <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                            {t('income.colService', 'Service')}
+                          </th>
+                          <th className="px-3 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center">
+                            {t('income.colQuantity', 'Qty')}
+                          </th>
+                          <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right">
+                            {t('income.colAmount', 'Amount')}
+                          </th>
+                          <th className="px-3 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center">
+                            {t('income.colDiscount', 'Discount (%)')}
+                          </th>
+                          <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right">
+                            {t('income.colTotal', 'Total')}
+                          </th>
+                          <th className="px-3.5 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center">
+                            {t('income.colStatus', 'Status')}
+                          </th>
+                          <th className="px-3.5 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center">
+                            {t('income.colPaymentStatus', 'Payment Status')}
+                          </th>
+                          <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right w-[100px]">
+                            {t('income.colActions', 'Actions')}
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-hairline-border">
+                        {record.serviceLines.map((line) => {
+                          const canDelete = !line.isCompleted && line.paymentStatus !== 'PAID' && canManageServicesAndProducts;
+                          const canEdit = !line.isCompleted && line.paymentStatus !== 'PAID' && canManageServicesAndProducts;
+
+                          return (
+                            <tr
+                              key={line.id}
+                              className={`transition-colors duration-state-change ${
+                                line.isCompleted ? 'hover:bg-slate-well/40' : 'bg-stage-amber-bg/15 hover:bg-stage-amber-bg/25'
+                              }`}
+                            >
+                              <td className="px-3.5 py-3 text-center align-middle">
+                                {line.isCompleted ? (
+                                  <Tooltip content={t('income.serviceCompleted', 'Completed')}>
+                                    <div className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-success text-white mx-auto">
+                                      <AppIcon name="check" size="xs" />
+                                    </div>
+                                  </Tooltip>
+                                ) : !canManageServicesAndProducts ? (
+                                  <Tooltip
+                                    content={
+                                      isAppointmentScheduled
+                                        ? isSpanish
+                                          ? 'Cita no iniciada'
+                                          : 'Appointment not started'
+                                        : t('income.appointmentEndedBadge', 'Appointment Ended')
+                                    }
+                                  >
+                                    <div className="inline-flex w-6 h-6 rounded-full border-2 border-hairline-border mx-auto opacity-40 cursor-not-allowed" />
+                                  </Tooltip>
+                                ) : (
+                                  <Tooltip content={t('income.markAsCompleted', 'Mark as Completed')}>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmCompleteServiceLine(line)}
+                                      disabled={togglingLineId === line.id}
+                                      className="inline-flex items-center justify-center w-6 h-6 rounded-full border-2 border-hairline-border hover:border-success hover:bg-success/10 cursor-pointer mx-auto transition-all bg-transparent"
+                                      aria-label={t('income.markAsCompleted', 'Mark as Completed')}
+                                    />
+                                  </Tooltip>
+                                )}
+                              </td>
+
+                              <td className="px-4 py-3 align-middle">
+                                <div className="font-semibold text-light-on-surface">
+                                  {line.serviceName}
+                                </div>
+                                {line.isFromAppointment && (
+                                  <span className="text-[10px] uppercase tracking-wider text-light-on-surface-variant">
+                                    {isSpanish ? 'Desde Cita' : 'From Appointment'}
+                                  </span>
+                                )}
+                              </td>
+
+                              <td className="px-3 py-3 text-center font-mono align-middle text-light-on-surface">
+                                {line.quantity}
+                              </td>
+
+                              <td className="px-4 py-3 text-right font-mono align-middle text-light-on-surface">
+                                ${Number(line.unitPrice).toFixed(2)}
+                              </td>
+
+                              <td className="px-3 py-3 text-center font-mono align-middle text-light-on-surface-variant">
+                                {Number(line.discountValue) > 0 ? `${Number(line.discountValue)}%` : '0%'}
+                              </td>
+
+                              <td className="px-4 py-3 text-right font-mono font-bold text-light-on-surface align-middle">
+                                ${Number(line.lineTotal).toFixed(2)}
+                              </td>
+
+                              <td className="px-3.5 py-3 text-center align-middle">
+                                <StageBadge variant={line.isCompleted ? 'emerald' : 'amber'} size="sm">
+                                  <AppIcon
+                                    name={line.isCompleted ? 'check' : 'schedule'}
+                                    size="xs"
+                                    className="mr-1"
+                                  />
+                                  {line.isCompleted
+                                    ? t('income.serviceCompleted', 'Completed')
+                                    : t('income.servicePending', 'Pending')}
+                                </StageBadge>
+                              </td>
+
+                              <td className="px-3.5 py-3 text-center align-middle">
+                                <StageBadge variant={line.paymentStatus === 'PAID' ? 'emerald' : 'amber'} size="sm">
+                                  {line.paymentStatus === 'PAID'
+                                    ? t('income.statusPaid', 'Paid')
+                                    : t('income.statusUnpaid', 'Pending')}
+                                </StageBadge>
+                              </td>
+
+                              <td className="px-4 py-3 text-right align-middle">
+                                <div className="inline-flex items-center gap-1.5">
+                                  {canEdit && (
+                                    <Tooltip content={t('income.editService', 'Edit Service')}>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenEditService(line)}
+                                        className="ui-action-well-blue"
+                                        aria-label={t('income.editService', 'Edit Service')}
+                                      >
+                                        <AppIcon name="edit" size="xs" />
+                                      </button>
+                                    </Tooltip>
+                                  )}
+                                  {canDelete ? (
+                                    <Tooltip content={isSpanish ? 'Eliminar servicio' : 'Delete service'}>
+                                      <button
+                                        type="button"
+                                        onClick={() => setDeletingServiceLine(line)}
+                                        className="ui-action-well-rose"
+                                        aria-label={isSpanish ? 'Eliminar servicio' : 'Delete service'}
+                                      >
+                                        <AppIcon name="delete" size="xs" />
+                                      </button>
+                                    </Tooltip>
+                                  ) : (
+                                    <Tooltip
+                                      content={
+                                        isAppointmentEnded
+                                          ? t(
+                                              'income.appointmentEndedActionDisabled',
+                                              'Appointment ended. Items cannot be modified or deleted.',
+                                            )
+                                          : t('income.cannotDeleteCompletedOrPaid', 'Completed or paid items cannot be deleted')
+                                      }
+                                    >
+                                      <span className="ui-action-well-slate opacity-40 cursor-not-allowed">
+                                        <AppIcon name="delete" size="xs" />
+                                      </span>
+                                    </Tooltip>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </BentoCard>
           )}
 
           {/* Section 2: Products & Inventory Table (Collapsible & Expandable) */}
-          <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+          <BentoCard padding="none" radius="xl" className="overflow-hidden">
             <div
               onClick={() => setProductsExpanded((prev) => !prev)}
               role="button"
@@ -1854,66 +1592,36 @@ export const AppointmentIncomePage: React.FC = () => {
                   setProductsExpanded((prev) => !prev);
                 }
               }}
-              style={{
-                padding: '16px 20px',
-                borderBottom: productsExpanded ? '1px solid var(--border-color)' : 'none',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: '12px',
-                flexWrap: 'wrap',
-                cursor: 'pointer',
-                userSelect: 'none',
-                transition: 'background-color 0.15s ease',
-              }}
+              className={`px-4 sm:px-5 py-4 flex flex-wrap justify-between items-center gap-3 cursor-pointer select-none hover:bg-slate-well/40 transition-colors duration-state-change ${
+                productsExpanded ? 'border-b border-hairline-border' : ''
+              }`}
             >
               <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                  <h2
-                    style={{
-                      fontSize: '16px',
-                      fontWeight: 700,
-                      color: 'var(--text-heading)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      margin: 0,
-                    }}
-                  >
-                    <Package size={18} style={{ color: 'var(--primary-600)' }} />
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="font-headline text-title-md font-bold text-light-on-surface flex items-center gap-2 m-0">
+                    <AppIcon name="inventory_2" size="md" className="text-light-primary" />
                     <span>{t('income.productsSection', 'Products & Inventory')}</span>
                   </h2>
-                  <span
-                    style={{
-                      fontSize: '11px',
-                      fontWeight: 700,
-                      padding: '2px 8px',
-                      borderRadius: '10px',
-                      backgroundColor:
-                        record.productLines.length > 0
-                          ? 'var(--badge-primary-bg, rgba(13, 148, 136, 0.12))'
-                          : 'var(--bg-secondary)',
-                      color:
-                        record.productLines.length > 0
-                          ? 'var(--primary-700, #0f766e)'
-                          : 'var(--text-muted)',
-                    }}
+                  <StageBadge
+                    variant={record.productLines.length > 0 ? 'emerald' : 'slate'}
+                    size="sm"
                   >
                     {record.productLines.length}{' '}
                     {record.productLines.length === 1
                       ? t('income.productItemSingular', 'item')
                       : t('income.productItemPlural', 'items')}
-                    {Number(record.totalProducts || 0) > 0 && ` • $${Number(record.totalProducts).toFixed(2)}`}
-                  </span>
+                    {Number(record.totalProducts || 0) > 0 &&
+                      ` • $${Number(record.totalProducts).toFixed(2)}`}
+                  </StageBadge>
                 </div>
-                <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '2px 0 0' }}>
+                <p className="font-body text-[12px] text-light-on-surface-variant mt-0.5 mb-0">
                   {isSpanish
                     ? 'Los productos reducen automáticamente el stock del inventario de la clínica.'
                     : 'Adding products automatically deducts Clinic Inventory stock.'}
                 </p>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <div className="flex items-center gap-2.5 flex-wrap">
                 {canManageServicesAndProducts && (
                   <button
                     type="button"
@@ -1921,10 +1629,9 @@ export const AppointmentIncomePage: React.FC = () => {
                       e.stopPropagation();
                       handleOpenAddProduct();
                     }}
-                    className="btn btn-primary btn-sm"
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', minHeight: '40px' }}
+                    className="ui-btn-primary !min-h-[40px]"
                   >
-                    <Plus size={15} />
+                    <AppIcon name="add" size="sm" />
                     <span>{t('income.addProduct', 'Add Product')}</span>
                   </button>
                 )}
@@ -1935,17 +1642,7 @@ export const AppointmentIncomePage: React.FC = () => {
                     e.stopPropagation();
                     setProductsExpanded((prev) => !prev);
                   }}
-                  className="btn btn-secondary btn-sm"
-                  style={{
-                    minHeight: '40px',
-                    minWidth: '40px',
-                    padding: '6px 12px',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    fontSize: '12.5px',
-                    fontWeight: 600,
-                  }}
+                  className="ui-btn-secondary !min-h-[40px]"
                   aria-label={
                     productsExpanded
                       ? t('income.collapseProducts', 'Collapse Products & Inventory')
@@ -1958,1344 +1655,1165 @@ export const AppointmentIncomePage: React.FC = () => {
                       ? t('income.hideProducts', 'Hide Products')
                       : t('income.showProducts', 'Show Products')}
                   </span>
-                  {productsExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                  <AppIcon
+                    name={productsExpanded ? 'keyboard_arrow_up' : 'keyboard_arrow_down'}
+                    size="sm"
+                  />
                 </button>
               </div>
             </div>
 
             {productsExpanded && (
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
-                <thead>
-                  <tr style={{ backgroundColor: 'var(--bg-secondary)', borderBottom: '1px solid var(--border-color)' }}>
-                    <th style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--text-muted)' }}>
-                      {t('income.colProduct', 'Product')}
-                    </th>
-                    <th style={{ padding: '12px 12px', fontWeight: 600, color: 'var(--text-muted)', textAlign: 'center' }}>
-                      {t('income.colQuantity', 'Qty')}
-                    </th>
-                    <th style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--text-muted)', textAlign: 'right' }}>
-                      {t('income.colAmount', 'Unit Price')}
-                    </th>
-                    <th style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--text-muted)', textAlign: 'right' }}>
-                      {t('income.colTotal', 'Total')}
-                    </th>
-                    <th style={{ padding: '12px 14px', fontWeight: 600, color: 'var(--text-muted)', textAlign: 'center' }}>
-                      {t('income.colPaymentStatus', 'Payment Status')}
-                    </th>
-                    <th style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--text-muted)', textAlign: 'right', width: '90px' }}>
-                      {t('income.colActions', 'Actions')}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {record.productLines.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} style={{ padding: '36px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                        {t('income.noProductsYet', 'No products added to this income record.')}
-                      </td>
-                    </tr>
-                  ) : (
-                    record.productLines.map((prod) => {
+              record.productLines.length === 0 ? (
+                <div className="p-5">
+                  <EmptyState
+                    icon="inventory_2"
+                    title={t('income.noProductsYet', 'No products added to this income record.')}
+                  />
+                </div>
+              ) : (
+                <>
+                  {/* Mobile Product Cards (< md) */}
+                  <div className="md:hidden divide-y divide-hairline-border">
+                    {record.productLines.map((prod) => {
                       const canDelete = prod.paymentStatus !== 'PAID' && canManageServicesAndProducts;
                       const canEdit = prod.paymentStatus !== 'PAID' && canManageServicesAndProducts;
-
                       return (
-                        <tr key={prod.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                          <td style={{ padding: '12px 16px' }}>
-                            <div style={{ fontWeight: 600, color: 'var(--text-heading)' }}>{prod.productName}</div>
-                            {prod.inventoryItem?.sku && (
-                              <span style={{ fontSize: '11px', fontFamily: 'monospace', color: 'var(--text-muted)' }}>
-                                SKU: {prod.inventoryItem.sku}
-                              </span>
-                            )}
-                          </td>
-                          <td style={{ padding: '12px 12px', textAlign: 'center', fontFamily: 'monospace' }}>
-                            {prod.quantity}
-                          </td>
-                          <td style={{ padding: '12px 16px', textAlign: 'right', fontFamily: 'monospace' }}>
-                            ${Number(prod.unitPrice).toFixed(2)}
-                          </td>
-                          <td
-                            style={{
-                              padding: '12px 16px',
-                              textAlign: 'right',
-                              fontFamily: 'monospace',
-                              fontWeight: 700,
-                              color: 'var(--text-heading)',
-                            }}
-                          >
-                            ${Number(prod.lineTotal).toFixed(2)}
-                          </td>
-
-                          {/* Payment Status */}
-                          <td style={{ padding: '12px 14px', textAlign: 'center' }}>
-                            <span
-                              className={`badge ${prod.paymentStatus === 'PAID' ? 'badge-success' : 'badge-warning'}`}
-                              style={{ fontSize: '11px', padding: '3px 8px', fontWeight: 600 }}
-                            >
-                              {prod.paymentStatus === 'PAID'
-                                ? t('income.statusPaid', 'Paid')
-                                : t('income.statusUnpaid', 'Pending')}
-                            </span>
-                          </td>
-
-                          {/* Actions */}
-                          <td style={{ padding: '12px 16px', textAlign: 'right' }}>
-                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                              {canEdit && (
-                                <Tooltip content={t('income.editProduct', 'Edit Product Quantity')}>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenEditProduct(prod)}
-                                    className="btn-icon"
-                                    style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--primary-600)' }}
-                                    aria-label={t('income.editProduct', 'Edit Product Quantity')}
-                                  >
-                                    <Edit3 size={15} />
-                                  </button>
-                                </Tooltip>
-                              )}
-                              {canDelete ? (
-                                <Tooltip content={isSpanish ? 'Eliminar producto y restaurar stock' : 'Remove product & restore stock'}>
-                                  <button
-                                    type="button"
-                                    onClick={() => setDeletingProductLine(prod)}
-                                    className="btn-icon btn-icon-danger"
-                                    style={{ border: 'none', background: 'none', cursor: 'pointer' }}
-                                    aria-label={isSpanish ? 'Eliminar producto y restaurar stock' : 'Remove product & restore stock'}
-                                  >
-                                    <Trash2 size={15} />
-                                  </button>
-                                </Tooltip>
-                              ) : (
-                                <Tooltip
-                                  content={
-                                    isAppointmentEnded
-                                      ? t(
-                                          'income.appointmentEndedActionDisabled',
-                                          'Appointment ended. Items cannot be modified or deleted.',
-                                        )
-                                      : t('income.cannotDeleteCompletedOrPaid', 'Completed or paid items cannot be deleted')
-                                  }
-                                >
-                                  <span
-                                    style={{ color: 'var(--text-muted)', opacity: 0.4, cursor: 'not-allowed', display: 'inline-flex' }}
-                                  >
-                                    <Trash2 size={15} />
-                                  </span>
-                                </Tooltip>
+                        <div key={prod.id} className="p-3.5 flex flex-col gap-2 bg-light-surface">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="font-semibold text-body-md text-light-on-surface truncate">
+                                {prod.productName}
+                              </div>
+                              {prod.inventoryItem?.sku && (
+                                <span className="font-mono text-[11px] text-light-on-surface-variant">
+                                  SKU: {prod.inventoryItem.sku}
+                                </span>
                               )}
                             </div>
-                          </td>
-                        </tr>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {canEdit && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditProduct(prod)}
+                                  className="ui-action-well-blue !w-10 !h-10"
+                                  aria-label={t('income.editProduct', 'Edit Product Quantity')}
+                                >
+                                  <AppIcon name="edit" size="xs" />
+                                </button>
+                              )}
+                              {canDelete && (
+                                <button
+                                  type="button"
+                                  onClick={() => setDeletingProductLine(prod)}
+                                  className="ui-action-well-rose !w-10 !h-10"
+                                  aria-label={
+                                    isSpanish
+                                      ? 'Eliminar producto y restaurar stock'
+                                      : 'Remove product & restore stock'
+                                  }
+                                >
+                                  <AppIcon name="delete" size="xs" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between flex-wrap gap-2 text-body-sm">
+                            <span className="font-mono text-light-on-surface-variant">
+                              {prod.quantity} × ${Number(prod.unitPrice).toFixed(2)}
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <StageBadge
+                                variant={prod.paymentStatus === 'PAID' ? 'emerald' : 'amber'}
+                                size="sm"
+                              >
+                                {prod.paymentStatus === 'PAID'
+                                  ? t('income.statusPaid', 'Paid')
+                                  : t('income.statusUnpaid', 'Pending')}
+                              </StageBadge>
+                              <span className="font-mono font-bold text-light-on-surface">
+                                ${Number(prod.lineTotal).toFixed(2)}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
                       );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
+                    })}
+                  </div>
+
+                  {/* Desktop Products Table (>= md) */}
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full min-w-[680px] border-collapse text-left text-body-sm">
+                      <thead>
+                        <tr className="bg-slate-well border-b border-hairline-border">
+                          <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                            {t('income.colProduct', 'Product')}
+                          </th>
+                          <th className="px-3 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center">
+                            {t('income.colQuantity', 'Qty')}
+                          </th>
+                          <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right">
+                            {t('income.colAmount', 'Unit Price')}
+                          </th>
+                          <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right">
+                            {t('income.colTotal', 'Total')}
+                          </th>
+                          <th className="px-3.5 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center">
+                            {t('income.colPaymentStatus', 'Payment Status')}
+                          </th>
+                          <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right w-[100px]">
+                            {t('income.colActions', 'Actions')}
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-hairline-border">
+                        {record.productLines.map((prod) => {
+                          const canDelete = prod.paymentStatus !== 'PAID' && canManageServicesAndProducts;
+                          const canEdit = prod.paymentStatus !== 'PAID' && canManageServicesAndProducts;
+
+                          return (
+                            <tr
+                              key={prod.id}
+                              className="hover:bg-slate-well/40 transition-colors duration-state-change"
+                            >
+                              <td className="px-4 py-3 align-middle">
+                                <div className="font-semibold text-light-on-surface">
+                                  {prod.productName}
+                                </div>
+                                {prod.inventoryItem?.sku && (
+                                  <span className="font-mono text-[11px] text-light-on-surface-variant">
+                                    SKU: {prod.inventoryItem.sku}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-3 py-3 text-center font-mono align-middle text-light-on-surface">
+                                {prod.quantity}
+                              </td>
+                              <td className="px-4 py-3 text-right font-mono align-middle text-light-on-surface">
+                                ${Number(prod.unitPrice).toFixed(2)}
+                              </td>
+                              <td className="px-4 py-3 text-right font-mono font-bold text-light-on-surface align-middle">
+                                ${Number(prod.lineTotal).toFixed(2)}
+                              </td>
+
+                              <td className="px-3.5 py-3 text-center align-middle">
+                                <StageBadge
+                                  variant={prod.paymentStatus === 'PAID' ? 'emerald' : 'amber'}
+                                  size="sm"
+                                >
+                                  {prod.paymentStatus === 'PAID'
+                                    ? t('income.statusPaid', 'Paid')
+                                    : t('income.statusUnpaid', 'Pending')}
+                                </StageBadge>
+                              </td>
+
+                              <td className="px-4 py-3 text-right align-middle">
+                                <div className="inline-flex items-center gap-1.5">
+                                  {canEdit && (
+                                    <Tooltip content={t('income.editProduct', 'Edit Product Quantity')}>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenEditProduct(prod)}
+                                        className="ui-action-well-blue"
+                                        aria-label={t('income.editProduct', 'Edit Product Quantity')}
+                                      >
+                                        <AppIcon name="edit" size="xs" />
+                                      </button>
+                                    </Tooltip>
+                                  )}
+                                  {canDelete ? (
+                                    <Tooltip
+                                      content={
+                                        isSpanish
+                                          ? 'Eliminar producto y restaurar stock'
+                                          : 'Remove product & restore stock'
+                                      }
+                                    >
+                                      <button
+                                        type="button"
+                                        onClick={() => setDeletingProductLine(prod)}
+                                        className="ui-action-well-rose"
+                                        aria-label={
+                                          isSpanish
+                                            ? 'Eliminar producto y restaurar stock'
+                                            : 'Remove product & restore stock'
+                                        }
+                                      >
+                                        <AppIcon name="delete" size="xs" />
+                                      </button>
+                                    </Tooltip>
+                                  ) : (
+                                    <Tooltip
+                                      content={
+                                        isAppointmentEnded
+                                          ? t(
+                                              'income.appointmentEndedActionDisabled',
+                                              'Appointment ended. Items cannot be modified or deleted.',
+                                            )
+                                          : t(
+                                              'income.cannotDeleteCompletedOrPaid',
+                                              'Completed or paid items cannot be deleted',
+                                            )
+                                      }
+                                    >
+                                      <span className="ui-action-well-slate opacity-40 cursor-not-allowed">
+                                        <AppIcon name="delete" size="xs" />
+                                      </span>
+                                    </Tooltip>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )
             )}
-          </div>
+          </BentoCard>
 
           {/* Section 3: Financial Summary & Payments */}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))',
-              gap: '20px',
-            }}
-          >
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             {/* Financial Ledger Card */}
-            <div className="card" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <h3 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-heading)', margin: 0 }}>
-                {isSpanish ? 'Resumen Financiero' : 'Financial Summary'}
-              </h3>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '13px' }}>
-                {/* 1. Pending Services (Appointment Income Only) */}
-                {!isInventoryIncome && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-muted)' }}>
-                  <span>{t('income.pendingServicesTotal', 'Pending Services')}</span>
-                  <span style={{ fontFamily: 'monospace', fontWeight: 600, color: 'var(--text-heading)' }}>
-                    ${pendingServicesAmount.toFixed(2)}
-                  </span>
-                </div>
-                )}
-
-                {/* 2. Pending Products */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-muted)' }}>
-                  <span>{t('income.pendingProductsTotal', 'Pending Products')}</span>
-                  <span style={{ fontFamily: 'monospace', fontWeight: 600, color: 'var(--text-heading)' }}>
-                    ${pendingProductsAmount.toFixed(2)}
-                  </span>
-                </div>
-
-                {/* Separator line below these two fields */}
-                <div style={{ borderTop: '1px solid var(--border-color)', margin: '2px 0' }} />
-
-                {/* 3. Total (Combined Pending Amount) */}
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    fontWeight: 700,
-                    fontSize: '15px',
-                    color: 'var(--text-heading)',
-                  }}
-                >
-                  <span>{t('income.totalPendingCombined', 'Total')}</span>
-                  <span style={{ fontFamily: 'monospace' }}>${totalPendingAmount.toFixed(2)}</span>
-                </div>
-
-                {/* Separator line below the Total */}
-                <div style={{ borderTop: '1px solid var(--border-color)', margin: '2px 0' }} />
-
-                {/* 4. Completed Service Amount (Appointment Income Only) */}
-                {!isInventoryIncome && (
-                <div
-                  style={{
-                    fontSize: '11px',
-                    color: 'var(--text-muted)',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                  }}
-                >
-                  <span>{t('income.completedServiceAmount', 'Completed Service Amount')}</span>
-                  <span style={{ fontFamily: 'monospace' }}>${settledServicesAmount.toFixed(2)}</span>
-                </div>
-                )}
-
-                {/* 5. Completed Product Amount (Same font size and styling as settled services text) */}
-                <div
-                  style={{
-                    fontSize: '11px',
-                    color: 'var(--text-muted)',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                  }}
-                >
-                  <span>{t('income.completedProductAmount', 'Completed Product Amount')}</span>
-                  <span style={{ fontFamily: 'monospace' }}>${completedProductsAmount.toFixed(2)}</span>
-                </div>
-
-                {paid > 0 && balDue > 0 && (
-                  <>
-                    <div style={{ borderTop: '1px solid var(--border-color)', margin: '2px 0' }} />
-                    <div
-                      style={{
-                        fontSize: '12px',
-                        color: 'var(--emerald-600)',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        fontWeight: 600,
-                      }}
-                    >
-                      <span>{t('income.alreadyPaidAmount', 'Total Paid')}</span>
-                      <span style={{ fontFamily: 'monospace' }}>-${paid.toFixed(2)}</span>
+            <BentoCard padding="md" radius="xl" className="flex flex-col gap-4 justify-between">
+              <div className="flex flex-col gap-4">
+                <h3 className="font-headline text-title-md font-bold text-light-on-surface m-0">
+                  {isSpanish ? 'Resumen Financiero' : 'Financial Summary'}
+                </h3>
+                <div className="flex flex-col gap-2.5 text-body-sm">
+                  {!isInventoryIncome && (
+                    <div className="flex justify-between text-light-on-surface-variant">
+                      <span>{t('income.pendingServicesTotal', 'Pending Services')}</span>
+                      <span className="font-mono font-semibold text-light-on-surface">
+                        ${pendingServicesAmount.toFixed(2)}
+                      </span>
                     </div>
-                    <div
-                      style={{
-                        fontSize: '13.5px',
-                        color: '#b45309',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        fontWeight: 700,
-                      }}
-                    >
-                      <span>{t('income.remainingBalanceDue', 'Remaining Balance Due')}</span>
-                      <span style={{ fontFamily: 'monospace' }}>${balDue.toFixed(2)}</span>
+                  )}
+
+                  <div className="flex justify-between text-light-on-surface-variant">
+                    <span>{t('income.pendingProductsTotal', 'Pending Products')}</span>
+                    <span className="font-mono font-semibold text-light-on-surface">
+                      ${pendingProductsAmount.toFixed(2)}
+                    </span>
+                  </div>
+
+                  <div className="border-t border-hairline-border my-0.5" />
+
+                  <div className="flex justify-between font-bold text-title-md text-light-on-surface">
+                    <span>{t('income.totalPendingCombined', 'Total')}</span>
+                    <span className="font-mono">${totalPendingAmount.toFixed(2)}</span>
+                  </div>
+
+                  <div className="border-t border-hairline-border my-0.5" />
+
+                  {!isInventoryIncome && (
+                    <div className="text-[11px] text-light-on-surface-variant flex justify-between">
+                      <span>{t('income.completedServiceAmount', 'Completed Service Amount')}</span>
+                      <span className="font-mono">${settledServicesAmount.toFixed(2)}</span>
                     </div>
-                  </>
-                )}
+                  )}
+
+                  <div className="text-[11px] text-light-on-surface-variant flex justify-between">
+                    <span>{t('income.completedProductAmount', 'Completed Product Amount')}</span>
+                    <span className="font-mono">${completedProductsAmount.toFixed(2)}</span>
+                  </div>
+
+                  {paid > 0 && balDue > 0 && (
+                    <>
+                      <div className="border-t border-hairline-border my-0.5" />
+                      <div className="text-[12px] text-stage-emerald-text flex justify-between font-semibold">
+                        <span>{t('income.alreadyPaidAmount', 'Total Paid')}</span>
+                        <span className="font-mono">-${paid.toFixed(2)}</span>
+                      </div>
+                      <div className="text-body-sm text-stage-amber-text flex justify-between font-bold">
+                        <span>{t('income.remainingBalanceDue', 'Remaining Balance Due')}</span>
+                        <span className="font-mono">${balDue.toFixed(2)}</span>
+                      </div>
+                    </>
+                  )}
+                </div>
               </div>
 
               <button
                 type="button"
                 onClick={handleOpenPayment}
-                disabled={!canRecordPayments || (totalPendingAmount <= 0 && Number(record.balanceDue) <= 0)}
-                className="btn btn-primary"
-                style={{
-                  width: '100%',
-                  justifyContent: 'center',
-                  padding: '10px 16px',
-                  gap: '8px',
-                  backgroundColor:
-                    !canRecordPayments || (totalPendingAmount <= 0 && Number(record.balanceDue) <= 0)
-                      ? 'var(--bg-secondary)'
-                      : 'var(--emerald-600)',
-                  color:
-                    !canRecordPayments || (totalPendingAmount <= 0 && Number(record.balanceDue) <= 0)
-                      ? 'var(--text-muted)'
-                      : '#ffffff',
-                  cursor:
-                    !canRecordPayments || (totalPendingAmount <= 0 && Number(record.balanceDue) <= 0)
-                      ? 'not-allowed'
-                      : 'pointer',
-                }}
+                disabled={
+                  !canRecordPayments ||
+                  (totalPendingAmount <= 0 && Number(record.balanceDue) <= 0)
+                }
+                className="ui-btn-primary w-full"
               >
-                <CreditCard size={16} />
+                <AppIcon name="credit_card" size="sm" />
                 <span>{t('income.recordPayment', 'Record Payment')}</span>
               </button>
-            </div>
+            </BentoCard>
 
-            {/* Payment History Card (Without 'Total Settled' Column) */}
-            <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-              <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-color)' }}>
-                <h3
-                  style={{
-                    fontSize: '15px',
-                    fontWeight: 700,
-                    color: 'var(--text-heading)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    margin: 0,
-                  }}
-                >
-                  <CreditCard size={16} style={{ color: 'var(--primary-600)' }} />
+            {/* Payment History Card */}
+            <BentoCard padding="none" radius="xl" className="overflow-hidden flex flex-col">
+              <div className="px-4 sm:px-5 py-4 border-b border-hairline-border">
+                <h3 className="font-headline text-title-md font-bold text-light-on-surface flex items-center gap-2 m-0">
+                  <AppIcon name="credit_card" size="md" className="text-light-primary" />
                   <span>{t('income.paymentHistory', 'Payment History')}</span>
                 </h3>
               </div>
 
-              <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
-                  <thead>
-                    <tr style={{ backgroundColor: 'var(--bg-secondary)', borderBottom: '1px solid var(--border-color)' }}>
-                      <th style={{ padding: '10px 14px', fontWeight: 600, color: 'var(--text-muted)' }}>
-                        {t('income.colDate', 'Date')}
-                      </th>
-                      <th style={{ padding: '10px 14px', fontWeight: 600, color: 'var(--text-muted)' }}>
-                        {t('income.colMethod', 'Method')}
-                      </th>
-                      <th style={{ padding: '10px 10px', fontWeight: 600, color: 'var(--text-muted)', textAlign: 'center' }}>
-                        {t('income.colAllocation', 'Allocation')}
-                      </th>
-                      <th style={{ padding: '10px 14px', fontWeight: 600, color: 'var(--text-muted)', textAlign: 'right' }}>
-                        {t('income.colDirectPayment', 'Payment Amount')}
-                      </th>
-                      <th style={{ padding: '10px 14px', fontWeight: 600, color: 'var(--text-muted)', textAlign: 'right' }}>
-                        {t('income.colAdvanceAdjusted', 'Advance Adjusted')}
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {record.payments.length === 0 ? (
-                      <tr>
-                        <td colSpan={5} style={{ padding: '32px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                          {t('income.noPaymentsYet', 'No payments have been recorded yet.')}
-                        </td>
-                      </tr>
-                    ) : (
-                      record.payments.map((p) => {
-                        const directCash = Number(p.amount || 0);
-                        const advAdjusted = Number(p.advanceUsed || 0);
-
-                        return (
-                          <tr key={p.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                            <td style={{ padding: '10px 14px', fontFamily: 'monospace', fontSize: '12px' }}>
+              {record.payments.length === 0 ? (
+                <div className="p-5">
+                  <EmptyState
+                    icon="credit_card"
+                    title={t('income.noPaymentsYet', 'No payments have been recorded yet.')}
+                  />
+                </div>
+              ) : (
+                <>
+                  {/* Mobile Payment Cards (< md) */}
+                  <div className="md:hidden divide-y divide-hairline-border">
+                    {record.payments.map((p) => {
+                      const directCash = Number(p.amount || 0);
+                      const advAdjusted = Number(p.advanceUsed || 0);
+                      return (
+                        <div key={p.id} className="p-3.5 flex flex-col gap-2 bg-light-surface">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-[12px] text-light-on-surface-variant">
                               {new Date(p.paymentDate).toLocaleDateString()}
-                            </td>
-                            <td style={{ padding: '10px 14px' }}>
-                              <div style={{ fontWeight: 600, color: 'var(--text-heading)' }}>
-                                {p.paymentMethodName}
-                              </div>
-                              {p.notes && (
-                                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{p.notes}</div>
-                              )}
-                            </td>
-                            <td style={{ padding: '10px 10px', textAlign: 'center' }}>
-                              <span className="badge badge-info" style={{ fontSize: '11px', padding: '2px 6px' }}>
-                                {p.allocation}
+                            </span>
+                            <StageBadge variant="blue" size="sm">
+                              {p.allocation}
+                            </StageBadge>
+                          </div>
+                          <div className="font-semibold text-body-sm text-light-on-surface">
+                            {p.paymentMethodName}
+                          </div>
+                          {p.notes && (
+                            <div className="text-[11px] text-light-on-surface-variant">
+                              {p.notes}
+                            </div>
+                          )}
+                          <div className="flex justify-between text-body-sm font-mono pt-1 border-t border-hairline-border">
+                            <span>
+                              {t('income.colDirectPayment', 'Payment Amount')}:{' '}
+                              <strong className="text-light-on-surface">${directCash.toFixed(2)}</strong>
+                            </span>
+                            {advAdjusted > 0 && (
+                              <span className="text-light-primary font-bold">
+                                +{t('income.colAdvanceAdjusted', 'Adv')}: ${advAdjusted.toFixed(2)}
                               </span>
-                            </td>
-                            <td style={{ padding: '10px 14px', textAlign: 'right', fontFamily: 'monospace' }}>
-                              ${directCash.toFixed(2)}
-                            </td>
-                            <td
-                              style={{
-                                padding: '10px 14px',
-                                textAlign: 'right',
-                                fontFamily: 'monospace',
-                                color: advAdjusted > 0 ? 'var(--primary-600)' : 'var(--text-muted)',
-                              }}
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Desktop Payments Table (>= md) */}
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full border-collapse text-left text-body-sm">
+                      <thead>
+                        <tr className="bg-slate-well border-b border-hairline-border">
+                          <th className="px-3.5 py-2.5 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                            {t('income.colDate', 'Date')}
+                          </th>
+                          <th className="px-3.5 py-2.5 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                            {t('income.colMethod', 'Method')}
+                          </th>
+                          <th className="px-2.5 py-2.5 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center">
+                            {t('income.colAllocation', 'Allocation')}
+                          </th>
+                          <th className="px-3.5 py-2.5 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right">
+                            {t('income.colDirectPayment', 'Payment Amount')}
+                          </th>
+                          <th className="px-3.5 py-2.5 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right">
+                            {t('income.colAdvanceAdjusted', 'Advance Adjusted')}
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-hairline-border">
+                        {record.payments.map((p) => {
+                          const directCash = Number(p.amount || 0);
+                          const advAdjusted = Number(p.advanceUsed || 0);
+
+                          return (
+                            <tr
+                              key={p.id}
+                              className="hover:bg-slate-well/40 transition-colors duration-state-change"
                             >
-                              {advAdjusted > 0 ? (
-                                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '3px' }}>
-                                  <span style={{ fontWeight: 700 }}>${advAdjusted.toFixed(2)}</span>
-                                  {p.advanceUsages && p.advanceUsages.length > 0 ? (
-                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', fontSize: '11px', color: 'var(--text-muted)' }}>
-                                      {p.advanceUsages.map((u) => {
-                                        const dt = u.advancePayment?.paymentDate
-                                          ? new Date(u.advancePayment.paymentDate).toLocaleDateString(
-                                              isSpanish ? 'es-MX' : 'en-US',
-                                              { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' },
-                                            )
-                                          : '';
-                                        return (
-                                          <span key={u.id}>
-                                            {dt ? `${dt}: ` : ''}${`$${Number(u.amountUsed).toFixed(2)}`}
-                                          </span>
-                                        );
-                                      })}
-                                    </div>
-                                  ) : p.advancePayment?.paymentDate ? (
-                                    <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                                      {new Date(p.advancePayment.paymentDate).toLocaleDateString(
-                                        isSpanish ? 'es-MX' : 'en-US',
-                                        { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' },
-                                      )}
-                                    </span>
-                                  ) : null}
+                              <td className="px-3.5 py-2.5 font-mono text-[12px] text-light-on-surface-variant">
+                                {new Date(p.paymentDate).toLocaleDateString()}
+                              </td>
+                              <td className="px-3.5 py-2.5">
+                                <div className="font-semibold text-light-on-surface">
+                                  {p.paymentMethodName}
                                 </div>
-                              ) : (
-                                '—'
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+                                {p.notes && (
+                                  <div className="text-[11px] text-light-on-surface-variant">
+                                    {p.notes}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="px-2.5 py-2.5 text-center">
+                                <StageBadge variant="blue" size="sm">
+                                  {p.allocation}
+                                </StageBadge>
+                              </td>
+                              <td className="px-3.5 py-2.5 text-right font-mono text-light-on-surface">
+                                ${directCash.toFixed(2)}
+                              </td>
+                              <td
+                                className={`px-3.5 py-2.5 text-right font-mono ${
+                                  advAdjusted > 0
+                                    ? 'text-light-primary'
+                                    : 'text-light-on-surface-variant'
+                                }`}
+                              >
+                                {advAdjusted > 0 ? (
+                                  <div className="flex flex-col items-end gap-0.5">
+                                    <span className="font-bold">${advAdjusted.toFixed(2)}</span>
+                                    {p.advanceUsages && p.advanceUsages.length > 0 ? (
+                                      <div className="flex flex-col gap-0.5 text-[11px] text-light-on-surface-variant">
+                                        {p.advanceUsages.map((u) => {
+                                          const dt = u.advancePayment?.paymentDate
+                                            ? new Date(
+                                                u.advancePayment.paymentDate,
+                                              ).toLocaleDateString(
+                                                isSpanish ? 'es-MX' : 'en-US',
+                                                {
+                                                  day: 'numeric',
+                                                  month: 'short',
+                                                  year: 'numeric',
+                                                  timeZone: 'UTC',
+                                                },
+                                              )
+                                            : '';
+                                          return (
+                                            <span key={u.id}>
+                                              {dt ? `${dt}: ` : ''}${`$${Number(u.amountUsed).toFixed(2)}`}
+                                            </span>
+                                          );
+                                        })}
+                                      </div>
+                                    ) : p.advancePayment?.paymentDate ? (
+                                      <span className="text-[11px] text-light-on-surface-variant">
+                                        {new Date(
+                                          p.advancePayment.paymentDate,
+                                        ).toLocaleDateString(
+                                          isSpanish ? 'es-MX' : 'en-US',
+                                          {
+                                            day: 'numeric',
+                                            month: 'short',
+                                            year: 'numeric',
+                                            timeZone: 'UTC',
+                                          },
+                                        )}
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                ) : (
+                                  '—'
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </BentoCard>
           </div>
         </>
       )}
 
       {/* MODAL: ADD SERVICE (With SearchableSelect) */}
-      {showAddServiceModal && (
-        <div className="modal-backdrop">
-          <div className="modal-content" style={{ maxWidth: '480px', width: '95%' }}>
-            <div className="modal-header">
-              <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>
-                {t('income.addService', 'Add Service')}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowAddServiceModal(false)}
-                className="btn-icon"
-                style={{ border: 'none', background: 'none', cursor: 'pointer' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleAddServiceSubmit}>
-              <div
-                className="modal-body"
-                style={{ display: 'flex', flexDirection: 'column', gap: '14px', padding: '16px 20px' }}
-              >
-                <div>
-                  <label
-                    style={{
-                      display: 'block',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      color: 'var(--text-muted)',
-                      marginBottom: '4px',
-                      textTransform: 'uppercase',
-                    }}
-                  >
-                    {t('income.colService', 'Service')}
-                  </label>
-                  <SearchableSelect
-                    options={serviceOptions}
-                    value={serviceForm.serviceId}
-                    onChange={(sid) => {
-                      const found = availableServices.find((s) => s.id === sid);
-                      setServiceForm((prev) => ({
-                        ...prev,
-                        serviceId: sid,
-                        unitPrice: found ? Number(found.price || 0) : prev.unitPrice,
-                      }));
-                    }}
-                    placeholder={isSpanish ? 'Seleccione un servicio...' : 'Select a service...'}
-                  />
-                </div>
-
-                <div className="rg-2" style={{ gap: '12px' }}>
-                  <div>
-                    <label
-                      style={{
-                        display: 'block',
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        color: 'var(--text-muted)',
-                        marginBottom: '4px',
-                        textTransform: 'uppercase',
-                      }}
-                    >
-                      {t('income.colQuantity', 'Qty')}
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      className="input"
-                      value={serviceForm.quantity}
-                      onChange={(e) =>
-                        setServiceForm((prev) => ({
-                          ...prev,
-                          quantity: Math.max(1, parseInt(e.target.value) || 1),
-                        }))
-                      }
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label
-                      style={{
-                        display: 'block',
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        color: 'var(--text-muted)',
-                        marginBottom: '4px',
-                        textTransform: 'uppercase',
-                      }}
-                    >
-                      {t('income.colAmount', 'Price ($)')}
-                    </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      className="input"
-                      value={serviceForm.unitPrice}
-                      onChange={(e) =>
-                        setServiceForm((prev) => ({ ...prev, unitPrice: parseFloat(e.target.value) || 0 }))
-                      }
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label
-                    style={{
-                      display: 'block',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      color: 'var(--text-muted)',
-                      marginBottom: '4px',
-                      textTransform: 'uppercase',
-                    }}
-                  >
-                    {t('income.colDiscount', 'Discount (%)')}
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    className="input"
-                    value={serviceForm.discountValue}
-                    onChange={(e) =>
-                      setServiceForm((prev) => ({
-                        ...prev,
-                        discountValue: Math.min(100, Math.max(0, parseFloat(e.target.value) || 0)),
-                      }))
-                    }
-                  />
-                </div>
-              </div>
-
-              <div
-                className="modal-footer"
-                style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', padding: '12px 20px' }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setShowAddServiceModal(false)}
-                  className="btn btn-secondary btn-sm"
-                >
-                  {isSpanish ? 'Cancelar' : 'Cancel'}
-                </button>
-                <button type="submit" disabled={submittingService} className="btn btn-primary btn-sm">
-                  {submittingService
-                    ? isSpanish
-                      ? 'Guardando...'
-                      : 'Saving...'
-                    : t('income.addService', 'Add Service')}
-                </button>
-              </div>
-            </form>
+      <ModalShell
+        isOpen={showAddServiceModal}
+        onClose={() => setShowAddServiceModal(false)}
+        title={t('income.addService', 'Add Service')}
+        icon={<AppIcon name="medical_services" size="md" />}
+        iconVariant="blue"
+        size="md"
+        disableClose={submittingService}
+        footer={
+          <div className="flex items-center justify-end gap-2.5 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => setShowAddServiceModal(false)}
+              className="ui-btn-secondary flex-1 sm:flex-initial"
+              disabled={submittingService}
+            >
+              {isSpanish ? 'Cancelar' : 'Cancel'}
+            </button>
+            <button
+              type="submit"
+              form="add-service-income-form"
+              disabled={submittingService}
+              className="ui-btn-primary flex-1 sm:flex-initial"
+            >
+              {submittingService
+                ? isSpanish
+                  ? 'Guardando...'
+                  : 'Saving...'
+                : t('income.addService', 'Add Service')}
+            </button>
           </div>
-        </div>
-      )}
+        }
+      >
+        <form
+          id="add-service-income-form"
+          onSubmit={handleAddServiceSubmit}
+          className="flex flex-col gap-3.5"
+        >
+          <div>
+            <label className="block font-label text-label-md font-semibold text-light-on-surface-variant mb-1 uppercase">
+              {t('income.colService', 'Service')}
+            </label>
+            <SearchableSelect
+              options={serviceOptions}
+              value={serviceForm.serviceId}
+              onChange={(sid) => {
+                const found = availableServices.find((s) => s.id === sid);
+                setServiceForm((prev) => ({
+                  ...prev,
+                  serviceId: sid,
+                  unitPrice: found ? Number(found.price || 0) : prev.unitPrice,
+                }));
+              }}
+              placeholder={isSpanish ? 'Seleccione un servicio...' : 'Select a service...'}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-label text-label-md font-semibold text-light-on-surface-variant mb-1 uppercase">
+                {t('income.colQuantity', 'Qty')}
+              </label>
+              <input
+                type="number"
+                min="1"
+                className="ui-input"
+                value={serviceForm.quantity}
+                onChange={(e) =>
+                  setServiceForm((prev) => ({
+                    ...prev,
+                    quantity: Math.max(1, parseInt(e.target.value) || 1),
+                  }))
+                }
+                required
+              />
+            </div>
+            <div>
+              <label className="block font-label text-label-md font-semibold text-light-on-surface-variant mb-1 uppercase">
+                {t('income.colAmount', 'Price ($)')}
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                className="ui-input"
+                value={serviceForm.unitPrice}
+                onChange={(e) =>
+                  setServiceForm((prev) => ({
+                    ...prev,
+                    unitPrice: parseFloat(e.target.value) || 0,
+                  }))
+                }
+                required
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-label text-label-md font-semibold text-light-on-surface-variant mb-1 uppercase">
+              {t('income.colDiscount', 'Discount (%)')}
+            </label>
+            <input
+              type="number"
+              min="0"
+              max="100"
+              className="ui-input"
+              value={serviceForm.discountValue}
+              onChange={(e) =>
+                setServiceForm((prev) => ({
+                  ...prev,
+                  discountValue: Math.min(100, Math.max(0, parseFloat(e.target.value) || 0)),
+                }))
+              }
+            />
+          </div>
+        </form>
+      </ModalShell>
 
       {/* MODAL: EDIT SERVICE */}
-      {editingServiceLine && (
-        <div className="modal-backdrop">
-          <div className="modal-content" style={{ maxWidth: '480px', width: '95%' }}>
-            <div className="modal-header">
-              <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>
-                {t('income.editService', 'Edit Service')}: {editingServiceLine.serviceName}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setEditingServiceLine(null)}
-                className="btn-icon"
-                style={{ border: 'none', background: 'none', cursor: 'pointer' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleEditServiceSubmit}>
-              <div
-                className="modal-body"
-                style={{ display: 'flex', flexDirection: 'column', gap: '14px', padding: '16px 20px' }}
-              >
-                <div className="rg-2" style={{ gap: '12px' }}>
-                  <div>
-                    <label
-                      style={{
-                        display: 'block',
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        color: 'var(--text-muted)',
-                        marginBottom: '4px',
-                        textTransform: 'uppercase',
-                      }}
-                    >
-                      {t('income.colQuantity', 'Qty')}
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      className="input"
-                      value={editServiceForm.quantity}
-                      onChange={(e) =>
-                        setEditServiceForm((prev) => ({
-                          ...prev,
-                          quantity: Math.max(1, parseInt(e.target.value) || 1),
-                        }))
-                      }
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label
-                      style={{
-                        display: 'block',
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        color: 'var(--text-muted)',
-                        marginBottom: '4px',
-                        textTransform: 'uppercase',
-                      }}
-                    >
-                      {t('income.colAmount', 'Price ($)')}
-                    </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      className="input"
-                      value={editServiceForm.unitPrice}
-                      onChange={(e) =>
-                        setEditServiceForm((prev) => ({ ...prev, unitPrice: parseFloat(e.target.value) || 0 }))
-                      }
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label
-                    style={{
-                      display: 'block',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      color: 'var(--text-muted)',
-                      marginBottom: '4px',
-                      textTransform: 'uppercase',
-                    }}
-                  >
-                    {t('income.colDiscount', 'Discount (%)')}
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    className="input"
-                    value={editServiceForm.discountValue}
-                    onChange={(e) =>
-                      setEditServiceForm((prev) => ({
-                        ...prev,
-                        discountValue: Math.min(100, Math.max(0, parseFloat(e.target.value) || 0)),
-                      }))
-                    }
-                  />
-                </div>
-              </div>
-
-              <div
-                className="modal-footer"
-                style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', padding: '12px 20px' }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setEditingServiceLine(null)}
-                  className="btn btn-secondary btn-sm"
-                >
-                  {isSpanish ? 'Cancelar' : 'Cancel'}
-                </button>
-                <button type="submit" disabled={submittingService} className="btn btn-primary btn-sm">
-                  {submittingService
-                    ? isSpanish
-                      ? 'Actualizando...'
-                      : 'Updating...'
-                    : isSpanish
-                    ? 'Guardar Cambios'
-                    : 'Save Changes'}
-                </button>
-              </div>
-            </form>
+      <ModalShell
+        isOpen={Boolean(editingServiceLine)}
+        onClose={() => setEditingServiceLine(null)}
+        title={
+          editingServiceLine
+            ? `${t('income.editService', 'Edit Service')}: ${editingServiceLine.serviceName}`
+            : ''
+        }
+        icon={<AppIcon name="edit" size="md" />}
+        iconVariant="blue"
+        size="md"
+        disableClose={submittingService}
+        footer={
+          <div className="flex items-center justify-end gap-2.5 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => setEditingServiceLine(null)}
+              className="ui-btn-secondary flex-1 sm:flex-initial"
+              disabled={submittingService}
+            >
+              {isSpanish ? 'Cancelar' : 'Cancel'}
+            </button>
+            <button
+              type="submit"
+              form="edit-service-income-form"
+              disabled={submittingService}
+              className="ui-btn-primary flex-1 sm:flex-initial"
+            >
+              {submittingService
+                ? isSpanish
+                  ? 'Actualizando...'
+                  : 'Updating...'
+                : isSpanish
+                ? 'Guardar Cambios'
+                : 'Save Changes'}
+            </button>
           </div>
-        </div>
-      )}
+        }
+      >
+        <form
+          id="edit-service-income-form"
+          onSubmit={handleEditServiceSubmit}
+          className="flex flex-col gap-3.5"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-label text-label-md font-semibold text-light-on-surface-variant mb-1 uppercase">
+                {t('income.colQuantity', 'Qty')}
+              </label>
+              <input
+                type="number"
+                min="1"
+                className="ui-input"
+                value={editServiceForm.quantity}
+                onChange={(e) =>
+                  setEditServiceForm((prev) => ({
+                    ...prev,
+                    quantity: Math.max(1, parseInt(e.target.value) || 1),
+                  }))
+                }
+                required
+              />
+            </div>
+            <div>
+              <label className="block font-label text-label-md font-semibold text-light-on-surface-variant mb-1 uppercase">
+                {t('income.colAmount', 'Price ($)')}
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                className="ui-input"
+                value={editServiceForm.unitPrice}
+                onChange={(e) =>
+                  setEditServiceForm((prev) => ({
+                    ...prev,
+                    unitPrice: parseFloat(e.target.value) || 0,
+                  }))
+                }
+                required
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-label text-label-md font-semibold text-light-on-surface-variant mb-1 uppercase">
+              {t('income.colDiscount', 'Discount (%)')}
+            </label>
+            <input
+              type="number"
+              min="0"
+              max="100"
+              className="ui-input"
+              value={editServiceForm.discountValue}
+              onChange={(e) =>
+                setEditServiceForm((prev) => ({
+                  ...prev,
+                  discountValue: Math.min(100, Math.max(0, parseFloat(e.target.value) || 0)),
+                }))
+              }
+            />
+          </div>
+        </form>
+      </ModalShell>
 
       {/* MODAL: ADD PRODUCT (With SearchableSelect) */}
-      {showAddProductModal && (
-        <div className="modal-backdrop">
-          <div className="modal-content" style={{ maxWidth: '480px', width: '95%' }}>
-            <div className="modal-header">
-              <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>
-                {t('income.addProduct', 'Add Product')}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowAddProductModal(false)}
-                className="btn-icon"
-                style={{ border: 'none', background: 'none', cursor: 'pointer' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleAddProductSubmit}>
-              <div
-                className="modal-body"
-                style={{ display: 'flex', flexDirection: 'column', gap: '14px', padding: '16px 20px' }}
-              >
-                <div>
-                  <label
-                    style={{
-                      display: 'block',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      color: 'var(--text-muted)',
-                      marginBottom: '4px',
-                      textTransform: 'uppercase',
-                    }}
-                  >
-                    {t('income.colProduct', 'Inventory Product')}
-                  </label>
-                  <SearchableSelect
-                    options={productOptions}
-                    value={productForm.inventoryItemId}
-                    onChange={(pid) => {
-                      const found = availableProducts.find((p) => p.id === pid);
-                      setProductForm((prev) => ({
-                        ...prev,
-                        inventoryItemId: pid,
-                        unitPrice: found ? Number(found.unitPrice || 0) : prev.unitPrice,
-                        quantity: found && prev.quantity > found.quantity ? Math.max(1, found.quantity) : prev.quantity,
-                      }));
-                    }}
-                    placeholder={isSpanish ? 'Seleccione un producto...' : 'Select a product...'}
-                  />
-
-                  {/* Current Available Stock & Min Stock Level Indicator */}
-                  {selectedProduct && (
-                    <div
-                      style={{
-                        marginTop: '8px',
-                        padding: '8px 12px',
-                        borderRadius: '8px',
-                        backgroundColor:
-                          selectedProduct.quantity <= (selectedProduct.minQuantity ?? 5)
-                            ? 'var(--badge-warning-bg, #fef3c7)'
-                            : 'var(--badge-info-bg, #eff6ff)',
-                        border: `1px solid ${
-                          selectedProduct.quantity <= (selectedProduct.minQuantity ?? 5)
-                            ? 'var(--badge-warning-text, #f59e0b)'
-                            : 'var(--primary-color, #3b82f6)'
-                        }`,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        fontSize: '12px',
-                        gap: '8px',
-                        flexWrap: 'wrap',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <Package size={15} style={{ flexShrink: 0 }} />
-                        <span>
-                          <strong>{t('income.currentStock', 'Current Stock')}:</strong>{' '}
-                          <span style={{ fontWeight: 700 }}>
-                            {selectedProduct.quantity} {selectedProduct.unit || (isSpanish ? 'unidades' : 'units')}
-                          </span>
-                        </span>
-                      </div>
-                      <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                        <span>
-                          <strong>{t('income.minStockThreshold', 'Min. Level')}:</strong>{' '}
-                          {selectedProduct.minQuantity ?? 5}
-                        </span>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <div className="rg-2" style={{ gap: '12px' }}>
-                  <div>
-                    <label
-                      style={{
-                        display: 'block',
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        color: 'var(--text-muted)',
-                        marginBottom: '4px',
-                        textTransform: 'uppercase',
-                      }}
-                    >
-                      {t('income.colQuantity', 'Qty')}
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      max={selectedProduct ? selectedProduct.quantity : undefined}
-                      className="input"
-                      value={productForm.quantity}
-                      onChange={(e) => {
-                        const val = parseInt(e.target.value) || 0;
-                        const maxStock = selectedProduct ? selectedProduct.quantity : undefined;
-                        if (maxStock !== undefined && val > maxStock) {
-                          setProductForm((prev) => ({ ...prev, quantity: maxStock }));
-                          setErrorAlertData({
-                            title: t('income.stockValidationTitle', 'Stock Validation Error'),
-                            message: isSpanish
-                              ? `No puedes agregar una cantidad (${val}) mayor al stock disponible (${maxStock}).`
-                              : `You cannot add a quantity (${val}) greater than available stock (${maxStock}).`,
-                            details: [
-                              { label: t('income.productLabel', 'Product'), value: selectedProduct.name },
-                              { label: t('income.currentStock', 'Current Stock'), value: maxStock },
-                              { label: isSpanish ? 'Cantidad solicitada' : 'Requested Quantity', value: val },
-                            ],
-                          });
-                          return;
-                        }
-                        setProductForm((prev) => ({
-                          ...prev,
-                          quantity: Math.max(1, val),
-                        }));
-                      }}
-                      required
-                    />
-                    {selectedProduct && (
-                      <div
-                        style={{
-                          marginTop: '4px',
-                          fontSize: '11px',
-                          color:
-                            productForm.quantity >= selectedProduct.quantity
-                              ? 'var(--danger-color, #dc2626)'
-                              : 'var(--text-muted)',
-                          fontWeight: productForm.quantity >= selectedProduct.quantity ? 600 : 400,
-                        }}
-                      >
-                        {t('income.maxAllowedQty', 'Max allowed')}: {selectedProduct.quantity}
-                      </div>
-                    )}
-                  </div>
-                  <div>
-                    <label
-                      style={{
-                        display: 'block',
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        color: 'var(--text-muted)',
-                        marginBottom: '4px',
-                        textTransform: 'uppercase',
-                      }}
-                    >
-                      {t('income.colAmount', 'Unit Price ($)')}
-                    </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      className="input"
-                      value={productForm.unitPrice}
-                      onChange={(e) =>
-                        setProductForm((prev) => ({ ...prev, unitPrice: parseFloat(e.target.value) || 0 }))
-                      }
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: '8px',
-                    backgroundColor: 'var(--badge-warning-bg)',
-                    color: 'var(--badge-warning-text)',
-                    fontSize: '12px',
-                  }}
-                >
-                  {isSpanish
-                    ? 'Aviso: Al agregar este producto, el stock en inventario se reducirá automáticamente.'
-                    : 'Notice: Adding this product will immediately decrement Clinic Inventory stock.'}
-                </div>
-              </div>
-
-              <div
-                className="modal-footer"
-                style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', padding: '12px 20px' }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setShowAddProductModal(false)}
-                  className="btn btn-secondary btn-sm"
-                >
-                  {isSpanish ? 'Cancelar' : 'Cancel'}
-                </button>
-                <button type="submit" disabled={submittingProduct} className="btn btn-primary btn-sm">
-                  {submittingProduct
-                    ? isSpanish
-                      ? 'Guardando...'
-                      : 'Saving...'
-                    : t('income.addProduct', 'Add Product')}
-                </button>
-              </div>
-            </form>
+      <ModalShell
+        isOpen={showAddProductModal}
+        onClose={() => setShowAddProductModal(false)}
+        title={t('income.addProduct', 'Add Product')}
+        icon={<AppIcon name="inventory_2" size="md" />}
+        iconVariant="emerald"
+        size="md"
+        disableClose={submittingProduct}
+        footer={
+          <div className="flex items-center justify-end gap-2.5 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => setShowAddProductModal(false)}
+              className="ui-btn-secondary flex-1 sm:flex-initial"
+              disabled={submittingProduct}
+            >
+              {isSpanish ? 'Cancelar' : 'Cancel'}
+            </button>
+            <button
+              type="submit"
+              form="add-product-income-form"
+              disabled={submittingProduct}
+              className="ui-btn-primary flex-1 sm:flex-initial"
+            >
+              {submittingProduct
+                ? isSpanish
+                  ? 'Guardando...'
+                  : 'Saving...'
+                : t('income.addProduct', 'Add Product')}
+            </button>
           </div>
-        </div>
-      )}
+        }
+      >
+        <form
+          id="add-product-income-form"
+          onSubmit={handleAddProductSubmit}
+          className="flex flex-col gap-3.5"
+        >
+          <div>
+            <label className="block font-label text-label-md font-semibold text-light-on-surface-variant mb-1 uppercase">
+              {t('income.colProduct', 'Inventory Product')}
+            </label>
+            <SearchableSelect
+              options={productOptions}
+              value={productForm.inventoryItemId}
+              onChange={(pid) => {
+                const found = availableProducts.find((p) => p.id === pid);
+                setProductForm((prev) => ({
+                  ...prev,
+                  inventoryItemId: pid,
+                  unitPrice: found ? Number(found.unitPrice || 0) : prev.unitPrice,
+                  quantity:
+                    found && prev.quantity > found.quantity
+                      ? Math.max(1, found.quantity)
+                      : prev.quantity,
+                }));
+              }}
+              placeholder={isSpanish ? 'Seleccione un producto...' : 'Select a product...'}
+            />
+
+            {/* Current Available Stock & Min Stock Level Indicator */}
+            {selectedProduct && (
+              <div
+                className={`mt-2 px-3 py-2 rounded-md border flex items-center justify-between text-[12px] gap-2 flex-wrap ${
+                  selectedProduct.quantity <= (selectedProduct.minQuantity ?? 5)
+                    ? 'bg-stage-amber-bg border-stage-amber-border text-stage-amber-text'
+                    : 'bg-stage-blue-bg border-stage-blue-border text-stage-blue-text'
+                }`}
+              >
+                <div className="flex items-center gap-1.5">
+                  <AppIcon name="inventory_2" size="xs" className="shrink-0" />
+                  <span>
+                    <strong>{t('income.currentStock', 'Current Stock')}:</strong>{' '}
+                    <span className="font-bold">
+                      {selectedProduct.quantity}{' '}
+                      {selectedProduct.unit || (isSpanish ? 'unidades' : 'units')}
+                    </span>
+                  </span>
+                </div>
+                <div className="text-[11px]">
+                  <span>
+                    <strong>{t('income.minStockThreshold', 'Min. Level')}:</strong>{' '}
+                    {selectedProduct.minQuantity ?? 5}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-label text-label-md font-semibold text-light-on-surface-variant mb-1 uppercase">
+                {t('income.colQuantity', 'Qty')}
+              </label>
+              <input
+                type="number"
+                min="1"
+                max={selectedProduct ? selectedProduct.quantity : undefined}
+                className="ui-input"
+                value={productForm.quantity}
+                onChange={(e) => {
+                  const val = parseInt(e.target.value) || 0;
+                  const maxStock = selectedProduct ? selectedProduct.quantity : undefined;
+                  if (maxStock !== undefined && val > maxStock) {
+                    setProductForm((prev) => ({ ...prev, quantity: maxStock }));
+                    setErrorAlertData({
+                      title: t('income.stockValidationTitle', 'Stock Validation Error'),
+                      message: isSpanish
+                        ? `No puedes agregar una cantidad (${val}) mayor al stock disponible (${maxStock}).`
+                        : `You cannot add a quantity (${val}) greater than available stock (${maxStock}).`,
+                      details: [
+                        { label: t('income.productLabel', 'Product'), value: selectedProduct.name },
+                        { label: t('income.currentStock', 'Current Stock'), value: maxStock },
+                        {
+                          label: isSpanish ? 'Cantidad solicitada' : 'Requested Quantity',
+                          value: val,
+                        },
+                      ],
+                    });
+                    return;
+                  }
+                  setProductForm((prev) => ({
+                    ...prev,
+                    quantity: Math.max(1, val),
+                  }));
+                }}
+                required
+              />
+              {selectedProduct && (
+                <div
+                  className={`mt-1 text-[11px] ${
+                    productForm.quantity >= selectedProduct.quantity
+                      ? 'text-stage-rose-text font-semibold'
+                      : 'text-light-on-surface-variant'
+                  }`}
+                >
+                  {t('income.maxAllowedQty', 'Max allowed')}: {selectedProduct.quantity}
+                </div>
+              )}
+            </div>
+            <div>
+              <label className="block font-label text-label-md font-semibold text-light-on-surface-variant mb-1 uppercase">
+                {t('income.colAmount', 'Unit Price ($)')}
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                className="ui-input"
+                value={productForm.unitPrice}
+                onChange={(e) =>
+                  setProductForm((prev) => ({
+                    ...prev,
+                    unitPrice: parseFloat(e.target.value) || 0,
+                  }))
+                }
+                required
+              />
+            </div>
+          </div>
+
+          <AlertBanner
+            variant="warning"
+            message={
+              isSpanish
+                ? 'Aviso: Al agregar este producto, el stock en inventario se reducirá automáticamente.'
+                : 'Notice: Adding this product will immediately decrement Clinic Inventory stock.'
+            }
+          />
+        </form>
+      </ModalShell>
 
       {/* MODAL: EDIT PRODUCT QUANTITY */}
-      {editingProductLine && (
-        <div className="modal-backdrop">
-          <div className="modal-content" style={{ maxWidth: '440px', width: '95%' }}>
-            <div className="modal-header">
-              <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>
-                {t('income.editProduct', 'Edit Product Quantity')}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setEditingProductLine(null)}
-                className="btn-icon"
-                style={{ border: 'none', background: 'none', cursor: 'pointer' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleEditProductSubmit}>
-              <div
-                className="modal-body"
-                style={{ display: 'flex', flexDirection: 'column', gap: '14px', padding: '16px 20px' }}
-              >
-                <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-heading)' }}>
-                  {editingProductLine.productName}
-                </div>
-                <div>
-                  <label
-                    style={{
-                      display: 'block',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      color: 'var(--text-muted)',
-                      marginBottom: '4px',
-                      textTransform: 'uppercase',
-                    }}
-                  >
-                    {t('income.colQuantity', 'Qty')}
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    className="input"
-                    value={editProductForm.quantity}
-                    onChange={(e) =>
-                      setEditProductForm({
-                        quantity: Math.max(1, parseInt(e.target.value) || 1),
-                      })
-                    }
-                    required
-                  />
-                </div>
-                <div
-                  style={{
-                    padding: '8px 12px',
-                    borderRadius: '6px',
-                    backgroundColor: 'var(--bg-secondary)',
-                    fontSize: '12px',
-                    color: 'var(--text-muted)',
-                  }}
-                >
-                  {isSpanish
-                    ? 'El stock en inventario se ajustará automáticamente según el cambio de cantidad.'
-                    : 'Inventory stock will automatically be adjusted based on the quantity change.'}
-                </div>
-              </div>
-
-              <div
-                className="modal-footer"
-                style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', padding: '12px 20px' }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setEditingProductLine(null)}
-                  className="btn btn-secondary btn-sm"
-                >
-                  {isSpanish ? 'Cancelar' : 'Cancel'}
-                </button>
-                <button type="submit" disabled={submittingProduct} className="btn btn-primary btn-sm">
-                  {submittingProduct
-                    ? isSpanish
-                      ? 'Actualizando...'
-                      : 'Updating...'
-                    : isSpanish
-                    ? 'Guardar Cambios'
-                    : 'Save Changes'}
-                </button>
-              </div>
-            </form>
+      <ModalShell
+        isOpen={Boolean(editingProductLine)}
+        onClose={() => setEditingProductLine(null)}
+        title={t('income.editProduct', 'Edit Product Quantity')}
+        icon={<AppIcon name="edit" size="md" />}
+        iconVariant="blue"
+        size="sm"
+        disableClose={submittingProduct}
+        footer={
+          <div className="flex items-center justify-end gap-2.5 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => setEditingProductLine(null)}
+              className="ui-btn-secondary flex-1 sm:flex-initial"
+              disabled={submittingProduct}
+            >
+              {isSpanish ? 'Cancelar' : 'Cancel'}
+            </button>
+            <button
+              type="submit"
+              form="edit-product-income-form"
+              disabled={submittingProduct}
+              className="ui-btn-primary flex-1 sm:flex-initial"
+            >
+              {submittingProduct
+                ? isSpanish
+                  ? 'Actualizando...'
+                  : 'Updating...'
+                : isSpanish
+                ? 'Guardar Cambios'
+                : 'Save Changes'}
+            </button>
           </div>
-        </div>
-      )}
+        }
+      >
+        {editingProductLine && (
+          <form
+            id="edit-product-income-form"
+            onSubmit={handleEditProductSubmit}
+            className="flex flex-col gap-3.5"
+          >
+            <div className="font-body text-body-sm font-semibold text-light-on-surface">
+              {editingProductLine.productName}
+            </div>
+            <div>
+              <label className="block font-label text-label-md font-semibold text-light-on-surface-variant mb-1 uppercase">
+                {t('income.colQuantity', 'Qty')}
+              </label>
+              <input
+                type="number"
+                min="1"
+                className="ui-input"
+                value={editProductForm.quantity}
+                onChange={(e) =>
+                  setEditProductForm({
+                    quantity: Math.max(1, parseInt(e.target.value) || 1),
+                  })
+                }
+                required
+              />
+            </div>
+            <div className="px-3 py-2 rounded-md bg-light-surface-container-low border border-hairline-border text-[12px] text-light-on-surface-variant">
+              {isSpanish
+                ? 'El stock en inventario se ajustará automáticamente según el cambio de cantidad.'
+                : 'Inventory stock will automatically be adjusted based on the quantity change.'}
+            </div>
+          </form>
+        )}
+      </ModalShell>
 
       {/* MODAL: CONFIRM SERVICE COMPLETION (Irreversible Alert) */}
-      {confirmCompleteServiceLine && (
-        <div className="modal-backdrop">
-          <div className="modal-content" style={{ maxWidth: '440px', width: '95%' }}>
-            <div className="modal-header">
-              <h3
-                style={{
-                  margin: 0,
-                  fontSize: '16px',
-                  fontWeight: 700,
-                  color: 'var(--emerald-600)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                }}
-              >
-                <CheckCircle size={18} />
-                <span>{t('income.confirmCompleteTitle', 'Complete Service')}</span>
-              </h3>
-              <button
-                type="button"
-                onClick={() => setConfirmCompleteServiceLine(null)}
-                className="btn-icon"
-                style={{ border: 'none', background: 'none', cursor: 'pointer' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <div className="modal-body" style={{ padding: '16px 20px' }}>
-              <div
-                style={{
-                  padding: '10px 14px',
-                  borderRadius: '8px',
-                  backgroundColor: 'var(--badge-warning-bg)',
-                  color: 'var(--badge-warning-text)',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  marginBottom: '12px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                }}
-              >
-                <AlertTriangle size={16} style={{ flexShrink: 0 }} />
-                <span>
-                  {t(
-                    'income.confirmCompleteDesc',
-                    'Are you sure you want to mark this service as completed? Once marked as completed, this action cannot be reverted.'
-                  )}
-                </span>
-              </div>
-              <div
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: '6px',
-                  backgroundColor: 'var(--bg-secondary)',
-                  fontSize: '13px',
-                }}
-              >
-                <div style={{ fontWeight: 700, color: 'var(--text-heading)' }}>
-                  {confirmCompleteServiceLine.serviceName}
-                </div>
-                <div style={{ color: 'var(--text-muted)', fontSize: '12px', marginTop: '2px' }}>
-                  Qty: {confirmCompleteServiceLine.quantity} • Total: ${Number(confirmCompleteServiceLine.lineTotal).toFixed(2)}
-                </div>
-              </div>
-            </div>
-            <div
-              className="modal-footer"
-              style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', padding: '12px 20px' }}
+      <ModalShell
+        isOpen={Boolean(confirmCompleteServiceLine)}
+        onClose={() => setConfirmCompleteServiceLine(null)}
+        title={t('income.confirmCompleteTitle', 'Complete Service')}
+        icon={<AppIcon name="check_circle" size="md" />}
+        iconVariant="emerald"
+        size="sm"
+        disableClose={Boolean(togglingLineId)}
+        footer={
+          <div className="flex items-center justify-end gap-2.5 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => setConfirmCompleteServiceLine(null)}
+              className="ui-btn-secondary flex-1 sm:flex-initial"
+              disabled={Boolean(togglingLineId)}
             >
-              <button
-                type="button"
-                onClick={() => setConfirmCompleteServiceLine(null)}
-                className="btn btn-secondary btn-sm"
-              >
-                {isSpanish ? 'Cancelar' : 'Cancel'}
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmCompleteService}
-                disabled={togglingLineId === confirmCompleteServiceLine.id}
-                className="btn btn-primary btn-sm"
-                style={{ backgroundColor: 'var(--emerald-600)' }}
-              >
-                {togglingLineId === confirmCompleteServiceLine.id
-                  ? isSpanish
-                    ? 'Completando...'
-                    : 'Completing...'
-                  : isSpanish
-                  ? 'Confirmar Completar'
-                  : 'Confirm Complete'}
-              </button>
+              {isSpanish ? 'Cancelar' : 'Cancel'}
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmCompleteService}
+              disabled={
+                !confirmCompleteServiceLine ||
+                togglingLineId === confirmCompleteServiceLine.id
+              }
+              className="ui-btn-primary !bg-success flex-1 sm:flex-initial"
+            >
+              {confirmCompleteServiceLine && togglingLineId === confirmCompleteServiceLine.id
+                ? isSpanish
+                  ? 'Completando...'
+                  : 'Completing...'
+                : isSpanish
+                ? 'Confirmar Completar'
+                : 'Confirm Complete'}
+            </button>
+          </div>
+        }
+      >
+        {confirmCompleteServiceLine && (
+          <div className="flex flex-col gap-3">
+            <AlertBanner
+              variant="warning"
+              message={t(
+                'income.confirmCompleteDesc',
+                'Are you sure you want to mark this service as completed? Once marked as completed, this action cannot be reverted.',
+              )}
+            />
+            <div className="p-3 rounded-md bg-light-surface-container-low border border-hairline-border text-body-sm">
+              <div className="font-bold text-light-on-surface">
+                {confirmCompleteServiceLine.serviceName}
+              </div>
+              <div className="text-light-on-surface-variant text-[12px] mt-0.5 font-mono">
+                Qty: {confirmCompleteServiceLine.quantity} • Total: $
+                {Number(confirmCompleteServiceLine.lineTotal).toFixed(2)}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </ModalShell>
 
       {/* MODAL: RECORD PAYMENT (With Multi-Advance Selector & SearchableSelect) */}
-      {showPaymentModal && (
-        <div className="modal-backdrop">
-          <div
-            className="modal-content"
-            style={{
-              maxWidth: '600px',
-              width: '95%',
-              maxHeight: '92vh',
-              display: 'flex',
-              flexDirection: 'column',
-            }}
-          >
-            <div className="modal-header" style={{ flexShrink: 0 }}>
-              <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>
-                {t('income.recordPayment', 'Record Payment')}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowPaymentModal(false)}
-                className="btn-icon"
-                style={{ border: 'none', background: 'none', cursor: 'pointer' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form
-              onSubmit={handlePaymentSubmit}
-              style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}
+      <ModalShell
+        isOpen={showPaymentModal}
+        onClose={() => setShowPaymentModal(false)}
+        title={t('income.recordPayment', 'Record Payment')}
+        icon={<AppIcon name="credit_card" size="md" />}
+        iconVariant="emerald"
+        size="lg"
+        disableClose={submittingPayment}
+        footer={
+          <div className="flex items-center justify-end gap-2.5 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => setShowPaymentModal(false)}
+              className="ui-btn-secondary flex-1 sm:flex-initial"
+              disabled={submittingPayment}
             >
-              <div
-                className="modal-body"
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '14px',
-                  padding: '16px 20px',
-                  overflowY: 'auto',
-                  flex: 1,
-                }}
-              >
-                <div className="rg-2" style={{ gap: '12px' }}>
-                  <div>
-                    <label
-                      style={{
-                        display: 'block',
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        color: 'var(--text-muted)',
-                        marginBottom: '4px',
-                        textTransform: 'uppercase',
-                      }}
-                    >
-                      {t('income.paymentDate', 'Payment Date')}
-                    </label>
-                    <input
-                      type="date"
-                      className="input"
-                      value={paymentForm.paymentDate}
-                      onChange={(e) => setPaymentForm((prev) => ({ ...prev, paymentDate: e.target.value }))}
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label
-                      style={{
-                        display: 'block',
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        color: 'var(--text-muted)',
-                        marginBottom: '4px',
-                        textTransform: 'uppercase',
-                      }}
-                    >
-                      {t('income.paymentMethod', 'Payment Method')}{' '}
-                      {Number(paymentForm.amount || 0) > 0 ? '*' : ''}
-                    </label>
-                    <SearchableSelect
-                      options={paymentMethodOptions}
-                      value={paymentForm.paymentMethodId}
-                      onChange={(mid) => setPaymentForm((prev) => ({ ...prev, paymentMethodId: mid }))}
-                      placeholder={isSpanish ? 'Seleccionar método...' : 'Select method...'}
-                    />
-                    {Number(paymentForm.amount || 0) === 0 && totalAdvanceUsed > 0 && (
-                      <div style={{ fontSize: '11px', color: '#10b981', marginTop: '4px', fontWeight: 600 }}>
-                        {t('income.paymentMethodOptionalForAdvance')}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Scoped Multi-Advance Payment Selector */}
-                <AdvancePaymentSelector
-                  advances={advancePayments}
-                  incomeType={isInventoryIncome ? 'INVENTORY' : 'APPOINTMENT'}
-                  doctorName={record?.doctor?.name}
-                  billRemainingDue={Math.max(0, Number(record?.balanceDue || 0))}
-                  selections={advanceSelections}
-                  onChange={(nextSelections) => {
-                    setAdvanceSelections(nextSelections);
-                    const nextTotalAdv =
-                      Math.round(
-                        Object.values(nextSelections).reduce((s, v) => s + Number(v || 0), 0) * 100,
-                      ) / 100;
-                    const remBalance = Math.max(0, Number(record?.balanceDue || 0));
-                    setPaymentForm((prev) => ({
-                      ...prev,
-                      amount: Math.max(0, Number((remBalance - nextTotalAdv).toFixed(2))),
-                    }));
-                  }}
-                  loading={loadingAdvances}
-                />
-
-                {/* Allocation */}
-                {!isInventoryIncome && (
-                <div>
-                  <label
-                    style={{
-                      display: 'block',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      color: 'var(--text-muted)',
-                      marginBottom: '6px',
-                      textTransform: 'uppercase',
-                    }}
-                  >
-                    {t('income.paymentAllocation', 'Payment Allocation')}
-                  </label>
-                  <div className="rg-3" style={{ gap: '8px' }}>
-                    {[
-                      { id: 'BOTH', label: t('income.allocBoth', 'Both') },
-                      { id: 'SERVICES', label: t('income.allocServices', 'Services Only') },
-                      { id: 'PRODUCTS', label: t('income.allocProducts', 'Products Only') },
-                    ].map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setPaymentForm((prev) => ({ ...prev, allocation: opt.id as any }))}
-                        className={`btn btn-sm ${paymentForm.allocation === opt.id ? 'btn-primary' : 'btn-secondary'}`}
-                        style={{ justifyContent: 'center', fontSize: '12px', padding: '6px 4px' }}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                )}
-
-                {/* Payment Amount */}
-                <div>
-                  <label
-                    style={{
-                      display: 'block',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      color: 'var(--text-muted)',
-                      marginBottom: '4px',
-                      textTransform: 'uppercase',
-                    }}
-                  >
-                    {t('income.paymentAmount', 'Payment Amount ($)')}
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    className="input"
-                    style={{ fontFamily: 'monospace', fontWeight: 700 }}
-                    value={paymentForm.amount}
-                    onChange={(e) =>
-                      setPaymentForm((prev) => ({ ...prev, amount: parseFloat(e.target.value) || 0 }))
-                    }
-                    required
-                  />
-                </div>
-
-                {/* Notes */}
-                <div>
-                  <label
-                    style={{
-                      display: 'block',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      color: 'var(--text-muted)',
-                      marginBottom: '4px',
-                      textTransform: 'uppercase',
-                    }}
-                  >
-                    {t('income.notes', 'Notes / Remarks')}
-                  </label>
-                  <input
-                    type="text"
-                    className="input"
-                    value={paymentForm.notes}
-                    onChange={(e) => setPaymentForm((prev) => ({ ...prev, notes: e.target.value }))}
-                    placeholder={isSpanish ? 'ej. Pago con tarjeta' : 'e.g. Card payment'}
-                  />
-                </div>
-              </div>
-
-              <div
-                className="modal-footer"
-                style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', padding: '12px 20px' }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setShowPaymentModal(false)}
-                  className="btn btn-secondary btn-sm"
-                >
-                  {isSpanish ? 'Cancelar' : 'Cancel'}
-                </button>
-                <button
-                  type="submit"
-                  disabled={submittingPayment}
-                  className="btn btn-primary btn-sm"
-                  style={{ backgroundColor: 'var(--emerald-600)' }}
-                >
-                  {submittingPayment
-                    ? isSpanish
-                      ? 'Registrando...'
-                      : 'Processing...'
-                    : t('income.recordPayment', 'Record Payment')}
-                </button>
-              </div>
-            </form>
+              {isSpanish ? 'Cancelar' : 'Cancel'}
+            </button>
+            <button
+              type="submit"
+              form="record-payment-income-form"
+              disabled={submittingPayment}
+              className="ui-btn-primary !bg-success flex-1 sm:flex-initial"
+            >
+              {submittingPayment
+                ? isSpanish
+                  ? 'Registrando...'
+                  : 'Processing...'
+                : t('income.recordPayment', 'Record Payment')}
+            </button>
           </div>
-        </div>
-      )}
+        }
+      >
+        <form
+          id="record-payment-income-form"
+          onSubmit={handlePaymentSubmit}
+          className="flex flex-col gap-3.5"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-label text-label-md font-semibold text-light-on-surface-variant mb-1 uppercase">
+                {t('income.paymentDate', 'Payment Date')}
+              </label>
+              <input
+                type="date"
+                className="ui-input"
+                value={paymentForm.paymentDate}
+                onChange={(e) =>
+                  setPaymentForm((prev) => ({ ...prev, paymentDate: e.target.value }))
+                }
+                required
+              />
+            </div>
+            <div>
+              <label className="block font-label text-label-md font-semibold text-light-on-surface-variant mb-1 uppercase">
+                {t('income.paymentMethod', 'Payment Method')}{' '}
+                {Number(paymentForm.amount || 0) > 0 ? '*' : ''}
+              </label>
+              <SearchableSelect
+                options={paymentMethodOptions}
+                value={paymentForm.paymentMethodId}
+                onChange={(mid) =>
+                  setPaymentForm((prev) => ({ ...prev, paymentMethodId: mid }))
+                }
+                placeholder={isSpanish ? 'Seleccionar método...' : 'Select method...'}
+              />
+              {Number(paymentForm.amount || 0) === 0 && totalAdvanceUsed > 0 && (
+                <div className="text-[11px] text-stage-emerald-text mt-1 font-semibold">
+                  {t('income.paymentMethodOptionalForAdvance')}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Scoped Multi-Advance Payment Selector */}
+          <AdvancePaymentSelector
+            advances={advancePayments}
+            incomeType={isInventoryIncome ? 'INVENTORY' : 'APPOINTMENT'}
+            doctorName={record?.doctor?.name}
+            billRemainingDue={Math.max(0, Number(record?.balanceDue || 0))}
+            selections={advanceSelections}
+            onChange={(nextSelections) => {
+              setAdvanceSelections(nextSelections);
+              const nextTotalAdv =
+                Math.round(
+                  Object.values(nextSelections).reduce((s, v) => s + Number(v || 0), 0) * 100,
+                ) / 100;
+              const remBalance = Math.max(0, Number(record?.balanceDue || 0));
+              setPaymentForm((prev) => ({
+                ...prev,
+                amount: Math.max(0, Number((remBalance - nextTotalAdv).toFixed(2))),
+              }));
+            }}
+            loading={loadingAdvances}
+          />
+
+          {/* Allocation */}
+          {!isInventoryIncome && (
+            <div>
+              <label className="block font-label text-label-md font-semibold text-light-on-surface-variant mb-1.5 uppercase">
+                {t('income.paymentAllocation', 'Payment Allocation')}
+              </label>
+              <SegmentedTabs<'BOTH' | 'SERVICES' | 'PRODUCTS'>
+                fullWidth
+                ariaLabel={t('income.paymentAllocation', 'Payment Allocation')}
+                value={paymentForm.allocation}
+                onChange={(alloc) =>
+                  setPaymentForm((prev) => ({ ...prev, allocation: alloc }))
+                }
+                items={[
+                  { key: 'BOTH', label: t('income.allocBoth', 'Both') },
+                  { key: 'SERVICES', label: t('income.allocServices', 'Services Only') },
+                  { key: 'PRODUCTS', label: t('income.allocProducts', 'Products Only') },
+                ]}
+              />
+            </div>
+          )}
+
+          {/* Payment Amount */}
+          <div>
+            <label className="block font-label text-label-md font-semibold text-light-on-surface-variant mb-1 uppercase">
+              {t('income.paymentAmount', 'Payment Amount ($)')}
+            </label>
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              className="ui-input !font-mono !font-bold"
+              value={paymentForm.amount}
+              onChange={(e) =>
+                setPaymentForm((prev) => ({
+                  ...prev,
+                  amount: parseFloat(e.target.value) || 0,
+                }))
+              }
+              required
+            />
+          </div>
+
+          {/* Notes */}
+          <div>
+            <label className="block font-label text-label-md font-semibold text-light-on-surface-variant mb-1 uppercase">
+              {t('income.notes', 'Notes / Remarks')}
+            </label>
+            <input
+              type="text"
+              className="ui-input"
+              value={paymentForm.notes}
+              onChange={(e) =>
+                setPaymentForm((prev) => ({ ...prev, notes: e.target.value }))
+              }
+              placeholder={isSpanish ? 'ej. Pago con tarjeta' : 'e.g. Card payment'}
+            />
+          </div>
+        </form>
+      </ModalShell>
 
       {/* CONFIRM MODAL: DELETE SERVICE */}
       <DeleteConfirmationModal
@@ -3308,7 +2826,10 @@ export const AppointmentIncomePage: React.FC = () => {
             ? `${deletingServiceLine.serviceName} ($${Number(deletingServiceLine.lineTotal).toFixed(2)})`
             : undefined
         }
-        message={t('income.deleteServiceConfirm', 'Are you sure you want to delete this service line?')}
+        message={t(
+          'income.deleteServiceConfirm',
+          'Are you sure you want to delete this service line?',
+        )}
         confirmText={isSpanish ? 'Eliminar' : 'Delete'}
       />
 
@@ -3331,353 +2852,209 @@ export const AppointmentIncomePage: React.FC = () => {
       />
 
       {/* CONFIRM MODAL: END APPOINTMENT */}
-      {showEndModal && (
-        <div className="modal-backdrop">
-          <div className="modal-content" style={{ maxWidth: '480px', width: '95%' }}>
-            <div className="modal-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <h3
-                style={{
-                  margin: 0,
-                  fontSize: '16px',
-                  fontWeight: 700,
-                  color: 'var(--emerald-600)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                }}
-              >
-                <CheckCircle size={18} />
-                <span>{t('income.endAppointment', 'End Appointment')}</span>
-              </h3>
-              <button
-                type="button"
-                onClick={() => !endingAppointment && setShowEndModal(false)}
-                className="btn-icon"
-                style={{ border: 'none', background: 'none', cursor: 'pointer' }}
-                disabled={endingAppointment}
-                aria-label={t('income.closeAlert', 'Close')}
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <div className="modal-body" style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              {/* Appointment & Balance Summary */}
-              <div
-                style={{
-                  padding: '12px 14px',
-                  borderRadius: '8px',
-                  backgroundColor: 'var(--bg-secondary)',
-                  border: '1px solid var(--border-color)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '4px',
-                  fontSize: '13px',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                  <span style={{ fontWeight: 700, color: 'var(--text-heading)' }}>{patientFullName}</span>
-                  <span
-                    style={{
-                      fontSize: '11px',
-                      fontWeight: 700,
-                      padding: '2px 8px',
-                      borderRadius: '6px',
-                      backgroundColor: 'rgba(13, 148, 136, 0.1)',
-                      color: 'var(--primary-700, #0f766e)',
-                    }}
-                  >
-                    #{record.appointment?.appointmentNumber || ''}
-                  </span>
-                </div>
-                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                  {record.doctor.name} • {record.serviceLines.filter((l) => l.isCompleted).length} / {record.serviceLines.length}{' '}
-                  {isSpanish ? 'servicios completados' : 'services completed'}
-                </div>
-                {balDue > 0 && (
-                  <div style={{ fontSize: '12px', fontWeight: 700, color: '#b45309', marginTop: '4px' }}>
-                    {t('income.remainingBalanceDue', 'Remaining Balance Due')}: ${balDue.toFixed(2)}
-                  </div>
-                )}
-              </div>
-
-              {/* Uncompleted services notice if applicable */}
-              {variance && variance.pendingServicesCount > 0 && (
-                <div
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: '8px',
-                    backgroundColor: 'rgba(245, 158, 11, 0.1)',
-                    border: '1px solid rgba(245, 158, 11, 0.35)',
-                    color: '#92400e',
-                    fontSize: '12.5px',
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: '8px',
-                    lineHeight: 1.45,
-                  }}
-                >
-                  <AlertTriangle size={16} style={{ color: '#d97706', flexShrink: 0, marginTop: '2px' }} />
-                  <span>
-                    {t(
-                      'appointments.uncompletedServicesWarning',
-                      '{{count}} planned service(s) are still pending completion and will not be billed once ended.',
-                      { count: variance.pendingServicesCount },
-                    )}
-                  </span>
-                </div>
-              )}
-
-              {/* Explicit Consequences Warning */}
-              <div
-                style={{
-                  padding: '12px 14px',
-                  borderRadius: '8px',
-                  backgroundColor: 'rgba(239, 68, 68, 0.08)',
-                  border: '1px solid rgba(239, 68, 68, 0.25)',
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: '10px',
-                }}
-              >
-                <ShieldAlert size={18} style={{ color: '#dc2626', flexShrink: 0, marginTop: '2px' }} />
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                  <span style={{ fontSize: '13px', fontWeight: 700, color: '#b91c1c' }}>
-                    {t('income.endAppointmentConsequencesTitle', 'Important: Finalize Appointment Warning')}
-                  </span>
-                  <span style={{ fontSize: '12.5px', color: 'var(--text-body)', lineHeight: 1.5 }}>
-                    {t(
-                      'income.endAppointmentConsequencesDesc',
-                      'Once this appointment is marked as Completed, no further actions can be performed—you will not be able to reopen it or add, edit, complete, or delete services and products. Only collecting the remaining balance payment will be allowed.',
-                    )}
-                  </span>
-                </div>
-              </div>
-            </div>
-            <div
-              className="modal-footer"
-              style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', padding: '12px 20px', flexWrap: 'wrap' }}
+      <ModalShell
+        isOpen={showEndModal}
+        onClose={() => !endingAppointment && setShowEndModal(false)}
+        title={t('income.endAppointment', 'End Appointment')}
+        icon={<AppIcon name="check_circle" size="md" />}
+        iconVariant="emerald"
+        size="md"
+        disableClose={endingAppointment}
+        footer={
+          <div className="flex items-center justify-end gap-2.5 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => setShowEndModal(false)}
+              className="ui-btn-secondary flex-1 sm:flex-initial"
+              disabled={endingAppointment}
             >
-              <button
-                type="button"
-                onClick={() => setShowEndModal(false)}
-                className="btn btn-secondary btn-sm"
-                disabled={endingAppointment}
-                style={{ minHeight: '40px' }}
-              >
-                {t('income.keepInProgress', 'Keep In Progress')}
-              </button>
-              <button
-                type="button"
-                onClick={handleEndAppointment}
-                disabled={endingAppointment}
-                className="btn btn-primary btn-sm"
-                style={{
-                  backgroundColor: 'var(--emerald-600)',
-                  minHeight: '40px',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                }}
-              >
-                <CheckCircle size={15} />
-                <span>
-                  {endingAppointment
-                    ? t('income.endingAppointment', 'Ending appointment...')
-                    : t('income.confirmEndAppointment', 'Confirm & End Appointment')}
-                </span>
-              </button>
-            </div>
+              {t('income.keepInProgress', 'Keep In Progress')}
+            </button>
+            <button
+              type="button"
+              onClick={handleEndAppointment}
+              disabled={endingAppointment}
+              className="ui-btn-primary !bg-success flex-1 sm:flex-initial"
+            >
+              <AppIcon name="check_circle" size="sm" />
+              <span>
+                {endingAppointment
+                  ? t('income.endingAppointment', 'Ending appointment...')
+                  : t('income.confirmEndAppointment', 'Confirm & End Appointment')}
+              </span>
+            </button>
           </div>
+        }
+      >
+        <div className="flex flex-col gap-3.5">
+          {/* Appointment & Balance Summary */}
+          <div className="p-3 rounded-lg bg-light-surface-container-low border border-hairline-border flex flex-col gap-1 text-body-sm">
+            <div className="flex justify-between items-center gap-2 flex-wrap">
+              <span className="font-bold text-light-on-surface">{patientFullName}</span>
+              <StageBadge variant="slate" size="sm" mono>
+                #{record.appointment?.appointmentNumber || ''}
+              </StageBadge>
+            </div>
+            <div className="text-[12px] text-light-on-surface-variant">
+              {record.doctor.name} • {record.serviceLines.filter((l) => l.isCompleted).length} /{' '}
+              {record.serviceLines.length}{' '}
+              {isSpanish ? 'servicios completados' : 'services completed'}
+            </div>
+            {balDue > 0 && (
+              <div className="text-[12px] font-bold text-stage-amber-text mt-1">
+                {t('income.remainingBalanceDue', 'Remaining Balance Due')}: ${balDue.toFixed(2)}
+              </div>
+            )}
+          </div>
+
+          {variance && variance.pendingServicesCount > 0 && (
+            <AlertBanner
+              variant="warning"
+              message={t(
+                'appointments.uncompletedServicesWarning',
+                '{{count}} planned service(s) are still pending completion and will not be billed once ended.',
+                { count: variance.pendingServicesCount },
+              )}
+            />
+          )}
+
+          <AlertBanner
+            variant="danger"
+            title={t('income.endAppointmentConsequencesTitle', 'Important: Finalize Appointment Warning')}
+            message={t(
+              'income.endAppointmentConsequencesDesc',
+              'Once this appointment is marked as Completed, no further actions can be performed—you will not be able to reopen it or add, edit, complete, or delete services and products. Only collecting the remaining balance payment will be allowed.',
+            )}
+          />
         </div>
-      )}
+      </ModalShell>
 
       {/* POPUP: MINIMUM STOCK ALERT MODAL */}
-      {stockAlertData && (
-        <div className="modal-backdrop" style={{ zIndex: 1100 }}>
-          <div className="modal-content" style={{ maxWidth: '460px', width: '95%' }}>
-            <div className="modal-header" style={{ borderBottom: '1px solid var(--border-color, #e5e7eb)' }}>
-              <h3
-                style={{
-                  margin: 0,
-                  fontSize: '16px',
-                  fontWeight: 700,
-                  color: stockAlertData.isOutOfStock ? 'var(--danger-color, #dc2626)' : 'var(--badge-warning-text, #d97706)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                }}
-              >
-                <AlertTriangle size={20} />
-                <span>
-                  {stockAlertData.isOutOfStock
-                    ? t('income.outOfStockTitle', 'Product Out of Stock')
-                    : t('income.minStockAlertTitle', 'Low Stock Alert')}
-                </span>
-              </h3>
-              <button
-                type="button"
-                onClick={() => setStockAlertData(null)}
-                className="btn-icon"
-                style={{ border: 'none', background: 'none', cursor: 'pointer' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <div className="modal-body" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <p style={{ fontSize: '13px', color: 'var(--text-color)', margin: 0, lineHeight: 1.5 }}>
-                {stockAlertData.isOutOfStock
-                  ? t('income.outOfStockMsg', 'Adding this product has completely exhausted available inventory stock (0 remaining).')
-                  : t('income.minStockAlertMsg', 'Adding this product reduced inventory to or below the configured minimum quantity threshold. Please plan a restock purchase order.')}
-              </p>
+      <ModalShell
+        isOpen={Boolean(stockAlertData)}
+        onClose={() => setStockAlertData(null)}
+        title={
+          stockAlertData?.isOutOfStock
+            ? t('income.outOfStockTitle', 'Product Out of Stock')
+            : t('income.minStockAlertTitle', 'Low Stock Alert')
+        }
+        icon={<AppIcon name="warning" size="md" />}
+        iconVariant={stockAlertData?.isOutOfStock ? 'rose' : 'amber'}
+        size="sm"
+        zIndex={1100}
+        footer={
+          <button
+            type="button"
+            onClick={() => setStockAlertData(null)}
+            className={`${
+              stockAlertData?.isOutOfStock ? 'ui-btn-danger' : 'ui-btn-primary'
+            } w-full sm:w-auto min-w-[100px]`}
+          >
+            {t('income.alertUnderstood', 'Understood')}
+          </button>
+        }
+      >
+        {stockAlertData && (
+          <div className="flex flex-col gap-3.5">
+            <p className="font-body text-body-sm text-light-on-surface m-0 leading-relaxed">
+              {stockAlertData.isOutOfStock
+                ? t(
+                    'income.outOfStockMsg',
+                    'Adding this product has completely exhausted available inventory stock (0 remaining).',
+                  )
+                : t(
+                    'income.minStockAlertMsg',
+                    'Adding this product reduced inventory to or below the configured minimum quantity threshold. Please plan a restock purchase order.',
+                  )}
+            </p>
 
-              <div
-                style={{
-                  backgroundColor: 'var(--bg-secondary, #f9fafb)',
-                  border: '1px solid var(--border-color, #e5e7eb)',
-                  borderRadius: '8px',
-                  padding: '12px 14px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '8px',
-                  fontSize: '12px',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color, #f3f4f6)', paddingBottom: '6px' }}>
-                  <span style={{ color: 'var(--text-muted)' }}>{t('income.productLabel', 'Product')}:</span>
-                  <span style={{ fontWeight: 600 }}>{stockAlertData.productName}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color, #f3f4f6)', paddingBottom: '6px' }}>
-                  <span style={{ color: 'var(--text-muted)' }}>{t('income.quantityAddedLabel', 'Quantity Added')}:</span>
-                  <span style={{ fontWeight: 600 }}>{stockAlertData.quantityAdded}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color, #f3f4f6)', paddingBottom: '6px' }}>
-                  <span style={{ color: 'var(--text-muted)' }}>{t('income.remainingStockLabel', 'Remaining Stock')}:</span>
-                  <span
-                    style={{
-                      fontWeight: 700,
-                      color: stockAlertData.isOutOfStock ? 'var(--danger-color, #dc2626)' : 'var(--badge-warning-text, #d97706)',
-                    }}
-                  >
-                    {stockAlertData.remainingStock}
-                  </span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--text-muted)' }}>{t('income.configuredMinStockLabel', 'Configured Min. Stock')}:</span>
-                  <span style={{ fontWeight: 600 }}>{stockAlertData.minQuantity}</span>
-                </div>
+            <div className="rounded-lg bg-light-surface-container-low border border-hairline-border p-3 flex flex-col gap-2 text-[12px]">
+              <div className="flex justify-between border-b border-hairline-border pb-1.5">
+                <span className="text-light-on-surface-variant">
+                  {t('income.productLabel', 'Product')}:
+                </span>
+                <span className="font-semibold text-light-on-surface">
+                  {stockAlertData.productName}
+                </span>
+              </div>
+              <div className="flex justify-between border-b border-hairline-border pb-1.5">
+                <span className="text-light-on-surface-variant">
+                  {t('income.quantityAddedLabel', 'Quantity Added')}:
+                </span>
+                <span className="font-semibold text-light-on-surface">
+                  {stockAlertData.quantityAdded}
+                </span>
+              </div>
+              <div className="flex justify-between border-b border-hairline-border pb-1.5">
+                <span className="text-light-on-surface-variant">
+                  {t('income.remainingStockLabel', 'Remaining Stock')}:
+                </span>
+                <span
+                  className={`font-bold ${
+                    stockAlertData.isOutOfStock
+                      ? 'text-stage-rose-text'
+                      : 'text-stage-amber-text'
+                  }`}
+                >
+                  {stockAlertData.remainingStock}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-light-on-surface-variant">
+                  {t('income.configuredMinStockLabel', 'Configured Min. Stock')}:
+                </span>
+                <span className="font-semibold text-light-on-surface">
+                  {stockAlertData.minQuantity}
+                </span>
               </div>
             </div>
-            <div
-              className="modal-footer"
-              style={{ display: 'flex', justifyContent: 'flex-end', padding: '12px 20px', borderTop: '1px solid var(--border-color, #e5e7eb)' }}
-            >
-              <button
-                type="button"
-                onClick={() => setStockAlertData(null)}
-                className="btn btn-primary btn-sm"
-                style={{
-                  minHeight: '40px',
-                  minWidth: '100px',
-                  backgroundColor: stockAlertData.isOutOfStock ? 'var(--danger-color, #dc2626)' : undefined,
-                }}
-              >
-                {t('income.alertUnderstood', 'Understood')}
-              </button>
-            </div>
           </div>
-        </div>
-      )}
+        )}
+      </ModalShell>
 
       {/* POPUP: ERROR ALERT MODAL */}
-      {errorAlertData && (
-        <div className="modal-backdrop" style={{ zIndex: 1100 }}>
-          <div className="modal-content" style={{ maxWidth: '460px', width: '95%' }}>
-            <div className="modal-header" style={{ borderBottom: '1px solid var(--border-color, #e5e7eb)' }}>
-              <h3
-                style={{
-                  margin: 0,
-                  fontSize: '16px',
-                  fontWeight: 700,
-                  color: 'var(--danger-color, #dc2626)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                }}
-              >
-                <AlertCircle size={20} />
-                <span>{errorAlertData.title}</span>
-              </h3>
-              <button
-                type="button"
-                onClick={() => setErrorAlertData(null)}
-                className="btn-icon"
-                style={{ border: 'none', background: 'none', cursor: 'pointer' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <div className="modal-body" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div
-                style={{
-                  padding: '12px 14px',
-                  borderRadius: '8px',
-                  backgroundColor: '#fee2e2',
-                  border: '1px solid #fca5a5',
-                  color: '#991b1b',
-                  fontSize: '13px',
-                  lineHeight: 1.5,
-                }}
-              >
-                {errorAlertData.message}
-              </div>
+      <ModalShell
+        isOpen={Boolean(errorAlertData)}
+        onClose={() => setErrorAlertData(null)}
+        title={errorAlertData?.title || ''}
+        icon={<AppIcon name="error" size="md" />}
+        iconVariant="rose"
+        size="sm"
+        zIndex={1100}
+        footer={
+          <button
+            type="button"
+            onClick={() => setErrorAlertData(null)}
+            className="ui-btn-secondary w-full sm:w-auto min-w-[100px]"
+          >
+            {t('income.closeAlert', 'Close')}
+          </button>
+        }
+      >
+        {errorAlertData && (
+          <div className="flex flex-col gap-3.5">
+            <AlertBanner variant="danger" message={errorAlertData.message} />
 
-              {errorAlertData.details && errorAlertData.details.length > 0 && (
-                <div
-                  style={{
-                    backgroundColor: 'var(--bg-secondary, #f9fafb)',
-                    border: '1px solid var(--border-color, #e5e7eb)',
-                    borderRadius: '8px',
-                    padding: '12px 14px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '8px',
-                    fontSize: '12px',
-                  }}
-                >
-                  {errorAlertData.details.map((item, idx) => (
-                    <div
-                      key={idx}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        borderBottom:
-                          idx < errorAlertData.details!.length - 1 ? '1px solid var(--border-color, #f3f4f6)' : 'none',
-                        paddingBottom: idx < errorAlertData.details!.length - 1 ? '6px' : '0',
-                      }}
-                    >
-                      <span style={{ color: 'var(--text-muted)' }}>{item.label}:</span>
-                      <span style={{ fontWeight: 600 }}>{item.value}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-            <div
-              className="modal-footer"
-              style={{ display: 'flex', justifyContent: 'flex-end', padding: '12px 20px', borderTop: '1px solid var(--border-color, #e5e7eb)' }}
-            >
-              <button
-                type="button"
-                onClick={() => setErrorAlertData(null)}
-                className="btn btn-secondary btn-sm"
-                style={{ minHeight: '40px', minWidth: '100px' }}
-              >
-                {t('income.closeAlert', 'Close')}
-              </button>
-            </div>
+            {errorAlertData.details && errorAlertData.details.length > 0 && (
+              <div className="rounded-lg bg-light-surface-container-low border border-hairline-border p-3 flex flex-col gap-2 text-[12px]">
+                {errorAlertData.details.map((item, idx) => (
+                  <div
+                    key={idx}
+                    className={`flex justify-between ${
+                      idx < errorAlertData.details!.length - 1
+                        ? 'border-b border-hairline-border pb-1.5'
+                        : ''
+                    }`}
+                  >
+                    <span className="text-light-on-surface-variant">{item.label}:</span>
+                    <span className="font-semibold text-light-on-surface">{item.value}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        )}
+      </ModalShell>
     </div>
   );
 };

@@ -7,22 +7,13 @@ import { Pagination } from '../common/Pagination';
 import { Tooltip } from '../common/Tooltip';
 import { formatDate, getTodayDateString } from '../../core/utils/dateUtils';
 import {
-  X,
-  Calendar,
-  FileText,
-  UserCheck,
-  ShieldCheck,
-  History,
-  Search,
-  RefreshCw,
-  Copy,
-  Check,
-  User,
-  Clock,
-  AlertCircle,
-  FilePlus,
-  ArrowRight,
-} from 'lucide-react';
+  ModalShell,
+  SegmentedTabs,
+  StageBadge,
+  AlertBanner,
+  EmptyState,
+  AppIcon,
+} from '../ui';
 
 export interface PatientOptionItem {
   id: string;
@@ -92,20 +83,7 @@ export const AddPatientNoteModal: React.FC<AddPatientNoteModalProps> = ({
   const [notesTotalPages, setNotesTotalPages] = useState<number>(1);
   const [copiedNoteId, setCopiedNoteId] = useState<string | null>(null);
 
-  // Mobile viewport tracking
-  const [isMobileScreen, setIsMobileScreen] = useState<boolean>(() => {
-    return typeof window !== 'undefined' ? window.innerWidth < 768 : false;
-  });
   const [activeMobileTab, setActiveMobileTab] = useState<'form' | 'history'>('form');
-
-  // Track window resize for responsive layout
-  useEffect(() => {
-    const handleResize = () => {
-      setIsMobileScreen(window.innerWidth < 768);
-    };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
 
   // Fetch patient notes history
   const fetchNotes = useCallback(
@@ -137,7 +115,7 @@ export const AddPatientNoteModal: React.FC<AddPatientNoteModalProps> = ({
         setLoadingNotes(false);
       }
     },
-    []
+    [],
   );
 
   // Fetch notes when patientId, page, or limit changes
@@ -180,7 +158,6 @@ export const AddPatientNoteModal: React.FC<AddPatientNoteModalProps> = ({
       setActiveMobileTab('form');
       setCopiedNoteId(null);
 
-      // If patient list is provided, use it; otherwise fetch active patients if empty
       if (patientsList && patientsList.length > 0) {
         setAllPatients(patientsList);
       } else if (allPatients.length === 0) {
@@ -205,13 +182,11 @@ export const AddPatientNoteModal: React.FC<AddPatientNoteModalProps> = ({
     }
   }, [isOpen, initialPatientId]);
 
-  // Selected patient details
   const selectedPatient = useMemo(() => {
     if (!patientId) return null;
     return allPatients.find((p) => p.id === patientId) || null;
   }, [allPatients, patientId]);
 
-  // Build options for patient select: "Patient Name - +52..."
   const patientSelectOptions: SearchableSelectOption[] = useMemo(() => {
     return allPatients.map((p) => {
       const parts = [p.firstName, p.fatherLastName, p.motherLastName].filter(Boolean);
@@ -229,12 +204,9 @@ export const AddPatientNoteModal: React.FC<AddPatientNoteModalProps> = ({
     });
   }, [allPatients]);
 
-  // Handle Copy / Reference Note into Editor
   const handleCopyNote = (item: PatientNoteItem) => {
     const formattedDate = formatDate(item.noteDate);
-    const quoteHeader = item.topic
-      ? `[${formattedDate} - ${item.topic}]`
-      : `[${formattedDate}]`;
+    const quoteHeader = item.topic ? `[${formattedDate} - ${item.topic}]` : `[${formattedDate}]`;
     const snippet = `${quoteHeader}\n${item.note}`;
 
     setNote((prev) => {
@@ -248,10 +220,7 @@ export const AddPatientNoteModal: React.FC<AddPatientNoteModalProps> = ({
     }, 2000);
 
     success(t('clinicPatients.addNoteModal.copiedToNote', 'Note text copied to editor'));
-
-    if (isMobileScreen) {
-      setActiveMobileTab('form');
-    }
+    setActiveMobileTab('form');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -283,7 +252,7 @@ export const AddPatientNoteModal: React.FC<AddPatientNoteModalProps> = ({
       });
 
       success(
-        t('clinicPatients.addNoteModal.createSuccess', 'Clinical note created successfully.')
+        t('clinicPatients.addNoteModal.createSuccess', 'Clinical note created successfully.'),
       );
       onSuccess();
       onClose();
@@ -297,1063 +266,444 @@ export const AddPatientNoteModal: React.FC<AddPatientNoteModalProps> = ({
     }
   };
 
-  if (!isOpen) return null;
-
   return (
-    <div
-      className="modal-backdrop"
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 1060,
-        backgroundColor: 'rgba(15, 23, 42, 0.65)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: isMobileScreen ? '10px' : '16px',
-      }}
-      onClick={onClose}
+    <ModalShell
+      isOpen={isOpen}
+      onClose={onClose}
+      title={t('clinicPatients.addNoteModal.title', 'Add Note')}
+      subtitle={t(
+        'clinicPatients.addNoteModal.subtitle',
+        'Record clinical observations, visit details, or treatment notes.',
+      )}
+      icon={<AppIcon name="description" size="md" />}
+      iconVariant="blue"
+      headerBadge={
+        selectedPatient ? (
+          <StageBadge variant="blue" size="sm">
+            <span>#{selectedPatient.recordNumber}</span>
+            <span>·</span>
+            <span>
+              {selectedPatient.firstName} {selectedPatient.fatherLastName || ''}
+            </span>
+          </StageBadge>
+        ) : undefined
+      }
+      size="4xl"
+      zIndex={1060}
+      disableClose={isSubmitting}
+      bodyClassName="!p-0 !overflow-hidden flex flex-col"
     >
-      <div
-        className="add-note-modal-dialog"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Modal Header */}
+      {/* Mobile Segmented Switcher (< md) */}
+      <div className="md:hidden px-3 py-2 border-b border-hairline-border bg-light-surface-container-low shrink-0">
+        <SegmentedTabs<'form' | 'history'>
+          fullWidth
+          value={activeMobileTab}
+          onChange={setActiveMobileTab}
+          items={[
+            {
+              key: 'form',
+              label: t('clinicPatients.addNoteModal.tabForm', 'New Note'),
+              icon: <AppIcon name="edit_note" size="sm" />,
+            },
+            {
+              key: 'history',
+              label: t('clinicPatients.addNoteModal.tabHistory', 'Existing Notes'),
+              icon: <AppIcon name="history" size="sm" />,
+              count: notesTotal > 0 ? notesTotal : undefined,
+              countVariant: 'violet',
+            },
+          ]}
+        />
+      </div>
+
+      {/* Main Split Body */}
+      <div className="flex flex-col md:flex-row flex-1 min-h-0 overflow-hidden">
+        {/* LEFT PANE: CREATE NOTE FORM */}
         <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '16px 20px',
-            borderBottom: '1px solid var(--border-color)',
-            backgroundColor: 'var(--bg-card, #ffffff)',
-            flexShrink: 0,
-            gap: '12px',
-          }}
+          className={`${
+            activeMobileTab === 'form' ? 'flex' : 'hidden md:flex'
+          } w-full md:w-[52%] md:border-r border-hairline-border flex-col min-h-0 overflow-y-auto bento-thin-scroll bg-light-surface`}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
-            <div
-              style={{
-                width: '38px',
-                height: '38px',
-                borderRadius: '10px',
-                backgroundColor: 'rgba(14, 165, 233, 0.12)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--primary-600, #0284c7)',
-                flexShrink: 0,
-              }}
-            >
-              <FileText size={20} />
-            </div>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <h2
-                  style={{
-                    fontSize: '17px',
-                    fontWeight: 800,
-                    margin: 0,
-                    color: 'var(--text-heading, #0f172a)',
-                    lineHeight: '1.2',
-                  }}
-                >
-                  {t('clinicPatients.addNoteModal.title', 'Add Note')}
-                </h2>
-                {selectedPatient && (
-                  <span
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      padding: '2px 8px',
-                      borderRadius: '6px',
-                      backgroundColor: 'rgba(2, 132, 199, 0.08)',
-                      border: '1px solid rgba(2, 132, 199, 0.2)',
-                      fontSize: '11px',
-                      fontWeight: 600,
-                      color: 'var(--primary-700, #0369a1)',
-                      whiteSpace: 'nowrap',
+          <form onSubmit={handleSubmit} className="flex flex-col flex-1 justify-between">
+            <div className="p-4 sm:p-6 flex flex-col gap-4">
+              {/* Top Row: Patient & Note Date */}
+              <div className="grid grid-cols-1 sm:grid-cols-[1.2fr_0.8fr] gap-3.5">
+                <div>
+                  <label className="block text-label-md font-semibold text-light-on-surface mb-1.5">
+                    {t('clinicPatients.addNoteModal.patient', 'Patient')}{' '}
+                    <span className="text-red-500">*</span>
+                  </label>
+                  <SearchableSelect
+                    options={patientSelectOptions}
+                    value={patientId}
+                    onChange={(val) => {
+                      setPatientId(val);
+                      setNotesPage(1);
+                      setNotesSearch('');
+                      if (validationErrors.patientId) {
+                        setValidationErrors((prev) => ({ ...prev, patientId: '' }));
+                      }
                     }}
-                  >
-                    <span>#{selectedPatient.recordNumber}</span>
-                    <span>•</span>
-                    <span>{selectedPatient.firstName} {selectedPatient.fatherLastName || ''}</span>
-                  </span>
-                )}
-              </div>
-              <span
-                style={{
-                  fontSize: '12px',
-                  color: 'var(--text-muted, #64748b)',
-                  display: 'block',
-                  marginTop: '2px',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }}
-              >
-                {t(
-                  'clinicPatients.addNoteModal.subtitle',
-                  'Record clinical observations, visit details, or treatment notes.'
-                )}
-              </span>
-            </div>
-          </div>
-
-          <Tooltip content={t('common.close', 'Close')}>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={onClose}
-              style={{
-                width: '34px',
-                height: '34px',
-                padding: 0,
-                borderRadius: '8px',
-                flexShrink: 0,
-              }}
-              aria-label={t('common.close', 'Close')}
-            >
-              <X size={18} />
-            </button>
-          </Tooltip>
-        </div>
-
-        {/* Mobile Segmented Switcher (< 768px) */}
-        {isMobileScreen && (
-          <div
-            style={{
-              display: 'flex',
-              borderBottom: '1px solid var(--border-color)',
-              backgroundColor: 'var(--bg-muted, #f8fafc)',
-              padding: '6px 10px',
-              gap: '8px',
-              flexShrink: 0,
-            }}
-          >
-            <button
-              type="button"
-              onClick={() => setActiveMobileTab('form')}
-              style={{
-                flex: 1,
-                padding: '8px 12px',
-                borderRadius: '8px',
-                border: 'none',
-                fontSize: '13px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '6px',
-                backgroundColor:
-                  activeMobileTab === 'form' ? 'var(--card-bg, #ffffff)' : 'transparent',
-                color:
-                  activeMobileTab === 'form'
-                    ? 'var(--primary-600, #0284c7)'
-                    : 'var(--text-muted, #64748b)',
-                boxShadow:
-                  activeMobileTab === 'form' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
-                transition: 'all 0.15s ease',
-              }}
-            >
-              <FileText size={15} />
-              <span>{t('clinicPatients.addNoteModal.tabForm', 'New Note')}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveMobileTab('history')}
-              style={{
-                flex: 1,
-                padding: '8px 12px',
-                borderRadius: '8px',
-                border: 'none',
-                fontSize: '13px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '6px',
-                backgroundColor:
-                  activeMobileTab === 'history' ? 'var(--card-bg, #ffffff)' : 'transparent',
-                color:
-                  activeMobileTab === 'history'
-                    ? 'var(--primary-600, #0284c7)'
-                    : 'var(--text-muted, #64748b)',
-                boxShadow:
-                  activeMobileTab === 'history' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
-                transition: 'all 0.15s ease',
-              }}
-            >
-              <History size={15} />
-              <span>{t('clinicPatients.addNoteModal.tabHistory', 'Existing Notes')}</span>
-              {notesTotal > 0 && (
-                <span
-                  style={{
-                    padding: '1px 6px',
-                    borderRadius: '999px',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    backgroundColor: 'rgba(2, 132, 199, 0.15)',
-                    color: 'var(--primary-700, #0369a1)',
-                  }}
-                >
-                  {notesTotal}
-                </span>
-              )}
-            </button>
-          </div>
-        )}
-
-        {/* Modal Main Split Body */}
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'row',
-            flex: 1,
-            minHeight: 0,
-            overflow: 'hidden',
-          }}
-        >
-          {/* ════════════ LEFT PANE: CREATE NOTE FORM ════════════ */}
-          {(!isMobileScreen || activeMobileTab === 'form') && (
-            <div
-              style={{
-                width: isMobileScreen ? '100%' : '52%',
-                borderRight: isMobileScreen ? 'none' : '1px solid var(--border-color)',
-                display: 'flex',
-                flexDirection: 'column',
-                minHeight: 0,
-                overflowY: 'auto',
-                backgroundColor: 'var(--card-bg, #ffffff)',
-              }}
-            >
-              <form
-                onSubmit={handleSubmit}
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  flex: 1,
-                  justifyContent: 'space-between',
-                }}
-              >
-                <div
-                  style={{
-                    padding: '20px 24px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '16px',
-                  }}
-                >
-                  {/* Top Row: Patient & Note Date */}
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: isMobileScreen ? '1fr' : '1.2fr 0.8fr',
-                      gap: '14px',
-                    }}
-                  >
-                    {/* Patient Field */}
-                    <div>
-                      <label
-                        className="form-label"
-                        style={{
-                          fontSize: '13px',
-                          fontWeight: 700,
-                          marginBottom: '6px',
-                          display: 'block',
-                          color: 'var(--text-heading, #1e293b)',
-                        }}
-                      >
-                        {t('clinicPatients.addNoteModal.patient', 'Patient')}{' '}
-                        <span style={{ color: '#ef4444' }}>*</span>
-                      </label>
-                      <SearchableSelect
-                        options={patientSelectOptions}
-                        value={patientId}
-                        onChange={(val) => {
-                          setPatientId(val);
-                          setNotesPage(1);
-                          setNotesSearch('');
-                          if (validationErrors.patientId) {
-                            setValidationErrors((prev) => ({ ...prev, patientId: '' }));
-                          }
-                        }}
-                        placeholder={
-                          loadingPatients
-                            ? t('common.loading', 'Loading...')
-                            : t('clinicPatients.addNoteModal.patientPlaceholder', 'Select patient...')
-                        }
-                        searchPlaceholder={t(
-                          'clinicPatients.searchPlaceholder',
-                          'Search by patient name, record #, phone...'
-                        )}
-                      />
-                      {validationErrors.patientId && (
-                        <span
-                          style={{
-                            fontSize: '11px',
-                            color: '#ef4444',
-                            marginTop: '4px',
-                            display: 'block',
-                            fontWeight: 600,
-                          }}
-                        >
-                          {validationErrors.patientId}
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Note Date Field */}
-                    <div>
-                      <label
-                        className="form-label"
-                        style={{
-                          fontSize: '13px',
-                          fontWeight: 700,
-                          marginBottom: '6px',
-                          display: 'block',
-                          color: 'var(--text-heading, #1e293b)',
-                        }}
-                      >
-                        {t('clinicPatients.addNoteModal.noteDate', 'Note Date')}{' '}
-                        <span style={{ color: '#ef4444' }}>*</span>
-                      </label>
-                      <div style={{ position: 'relative' }}>
-                        <input
-                          type="date"
-                          className={`input ${validationErrors.noteDate ? 'is-invalid' : ''}`}
-                          value={noteDate}
-                          onChange={(e) => {
-                            setNoteDate(e.target.value);
-                            if (validationErrors.noteDate) {
-                              setValidationErrors((prev) => ({ ...prev, noteDate: '' }));
-                            }
-                          }}
-                          style={{
-                            width: '100%',
-                            height: '40px',
-                            fontSize: '13px',
-                            paddingLeft: '12px',
-                          }}
-                        />
-                      </div>
-                      {validationErrors.noteDate && (
-                        <span
-                          style={{
-                            fontSize: '11px',
-                            color: '#ef4444',
-                            marginTop: '2px',
-                            display: 'block',
-                            fontWeight: 600,
-                          }}
-                        >
-                          {validationErrors.noteDate}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Topic Field */}
-                  <div>
-                    <label
-                      className="form-label"
-                      style={{
-                        fontSize: '13px',
-                        fontWeight: 700,
-                        marginBottom: '6px',
-                        display: 'block',
-                        color: 'var(--text-heading, #1e293b)',
-                      }}
-                    >
-                      {t('clinicPatients.addNoteModal.topic', 'Topic')}
-                    </label>
-                    <input
-                      type="text"
-                      className="input"
-                      placeholder={t(
-                        'clinicPatients.addNoteModal.topicPlaceholder',
-                        'Enter topic or subject...'
-                      )}
-                      value={topic}
-                      onChange={(e) => setTopic(e.target.value)}
-                      maxLength={255}
-                      style={{
-                        width: '100%',
-                        height: '40px',
-                        fontSize: '13px',
-                        borderColor: topic ? 'var(--primary-400, #38bdf8)' : undefined,
-                      }}
-                    />
-                    <span
-                      style={{
-                        fontSize: '11px',
-                        color: 'var(--text-muted, #64748b)',
-                        marginTop: '4px',
-                        display: 'block',
-                      }}
-                    >
-                      {t(
-                        'clinicPatients.addNoteModal.topicHelp',
-                        'Optional: Add a topic or subject for this note to help categorize it.'
-                      )}
-                    </span>
-                  </div>
-
-                  {/* Note Field */}
-                  <div>
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        marginBottom: '6px',
-                      }}
-                    >
-                      <label
-                        className="form-label"
-                        style={{
-                          fontSize: '13px',
-                          fontWeight: 700,
-                          margin: 0,
-                          color: 'var(--text-heading, #1e293b)',
-                        }}
-                      >
-                        {t('clinicPatients.addNoteModal.note', 'Note')}{' '}
-                        <span style={{ color: '#ef4444' }}>*</span>
-                      </label>
-                      {isMobileScreen && notesTotal > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setActiveMobileTab('history')}
-                          style={{
-                            background: 'none',
-                            border: 'none',
-                            color: 'var(--primary-600, #0284c7)',
-                            fontSize: '11px',
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            padding: 0,
-                          }}
-                        >
-                          <History size={12} />
-                          <span>
-                            {t('clinicPatients.addNoteModal.tabHistory', 'Existing Notes')} ({notesTotal})
-                          </span>
-                        </button>
-                      )}
-                    </div>
-                    <div style={{ position: 'relative' }}>
-                      <textarea
-                        className={`input ${validationErrors.note ? 'is-invalid' : ''}`}
-                        placeholder={t(
-                          'clinicPatients.addNoteModal.notePlaceholder',
-                          'Enter a note about this patient...'
-                        )}
-                        value={note}
-                        onChange={(e) => {
-                          setNote(e.target.value);
-                          if (validationErrors.note) {
-                            setValidationErrors((prev) => ({ ...prev, note: '' }));
-                          }
-                        }}
-                        rows={isMobileScreen ? 4 : 5}
-                        style={{
-                          width: '100%',
-                          minHeight: isMobileScreen ? '100px' : '130px',
-                          fontSize: '13px',
-                          padding: '10px 12px',
-                          lineHeight: '1.5',
-                          resize: 'vertical',
-                          borderColor: validationErrors.note ? '#ef4444' : undefined,
-                        }}
-                      />
-                      {validationErrors.note && (
-                        <div
-                          style={{
-                            position: 'absolute',
-                            right: '12px',
-                            bottom: '12px',
-                            backgroundColor: '#ffffff',
-                            border: '1px solid #1e293b',
-                            padding: '4px 8px',
-                            borderRadius: '4px',
-                            fontSize: '11px',
-                            fontWeight: 600,
-                            color: '#0f172a',
-                            boxShadow: '0 2px 6px rgba(0,0,0,0.15)',
-                            pointerEvents: 'none',
-                          }}
-                        >
-                          {validationErrors.note}
-                        </div>
-                      )}
-                    </div>
-                    <span
-                      style={{
-                        fontSize: '11px',
-                        color: 'var(--text-muted, #64748b)',
-                        marginTop: '4px',
-                        display: 'block',
-                      }}
-                    >
-                      {t(
-                        'clinicPatients.addNoteModal.noteHelp',
-                        "Add detailed notes about the patient's visit, treatment, or any other relevant information."
-                      )}
-                    </span>
-                  </div>
-
-                  {/* Audit notice banner */}
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      padding: '10px 14px',
-                      borderRadius: '8px',
-                      backgroundColor: 'rgba(14, 165, 233, 0.06)',
-                      border: '1px solid rgba(14, 165, 233, 0.2)',
-                      fontSize: '12px',
-                      color: 'var(--primary-700, #0369a1)',
-                    }}
-                  >
-                    <ShieldCheck size={16} style={{ flexShrink: 0 }} />
-                    <span>
-                      {t(
-                        'clinicPatients.addNoteModal.auditNotice',
-                        'Each note records the creator and timestamp for audit purposes.'
-                      )}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Left Pane Form Footer */}
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'flex-end',
-                    gap: '12px',
-                    padding: '16px 24px',
-                    borderTop: '1px solid var(--border-color)',
-                    backgroundColor: 'var(--bg-muted, #f8fafc)',
-                    flexShrink: 0,
-                  }}
-                >
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={onClose}
-                    disabled={isSubmitting}
-                    style={{ fontSize: '13px', minHeight: '40px', padding: '0 18px' }}
-                  >
-                    {t('clinicPatients.addNoteModal.cancelBtn', 'Cancel')}
-                  </button>
-                  <button
-                    type="submit"
-                    className="btn btn-primary"
-                    disabled={isSubmitting}
-                    style={{
-                      fontSize: '13px',
-                      fontWeight: 600,
-                      minHeight: '40px',
-                      padding: '0 20px',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                    }}
-                  >
-                    {isSubmitting ? (
-                      <>
-                        <span
-                          className="spinner-border spinner-border-sm"
-                          role="status"
-                          aria-hidden="true"
-                          style={{
-                            width: '14px',
-                            height: '14px',
-                            border: '2px solid currentColor',
-                            borderRightColor: 'transparent',
-                            borderRadius: '50%',
-                            display: 'inline-block',
-                            animation: 'spin 0.75s linear infinite',
-                          }}
-                        />
-                        <span>{t('clinicPatients.addNoteModal.savingBtn', 'Saving...')}</span>
-                      </>
-                    ) : (
-                      <>
-                        <FileText size={15} />
-                        <span>{t('clinicPatients.addNoteModal.saveBtn', 'Save Note')}</span>
-                      </>
+                    placeholder={
+                      loadingPatients
+                        ? t('common.loading', 'Loading...')
+                        : t('clinicPatients.addNoteModal.patientPlaceholder', 'Select patient...')
+                    }
+                    searchPlaceholder={t(
+                      'clinicPatients.searchPlaceholder',
+                      'Search by patient name, record #, phone...',
                     )}
-                  </button>
-                </div>
-              </form>
-            </div>
-          )}
-
-          {/* ════════════ RIGHT PANE: PATIENT EXISTING NOTES ════════════ */}
-          {(!isMobileScreen || activeMobileTab === 'history') && (
-            <div
-              style={{
-                width: isMobileScreen ? '100%' : '48%',
-                display: 'flex',
-                flexDirection: 'column',
-                minHeight: 0,
-                backgroundColor: 'var(--bg-muted, #f8fafc)',
-                overflow: 'hidden',
-              }}
-            >
-              {/* History Pane Header */}
-              <div
-                style={{
-                  padding: '14px 18px',
-                  borderBottom: '1px solid var(--border-color)',
-                  backgroundColor: 'var(--card-bg, #ffffff)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '10px',
-                  flexShrink: 0,
-                }}
-              >
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '8px',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <History size={16} style={{ color: 'var(--indigo-600, #6366f1)' }} />
-                    <h3
-                      style={{
-                        fontSize: '14px',
-                        fontWeight: 700,
-                        margin: 0,
-                        color: 'var(--text-heading, #0f172a)',
-                      }}
-                    >
-                      {t('clinicPatients.addNoteModal.historyTitle', 'Clinical Notes History')}
-                    </h3>
-                    {patientId && (
-                      <span
-                        style={{
-                          fontSize: '11px',
-                          fontWeight: 700,
-                          padding: '1px 7px',
-                          borderRadius: '999px',
-                          backgroundColor: 'rgba(99, 102, 241, 0.1)',
-                          color: 'var(--indigo-600, #6366f1)',
-                        }}
-                      >
-                        {t('clinicPatients.addNoteModal.notesCount', {
-                          count: notesTotal,
-                          defaultValue: `${notesTotal} notes`,
-                        })}
-                      </span>
-                    )}
-                  </div>
-
-                  {patientId && (
-                    <Tooltip content={t('clinicPatients.addNoteModal.refreshNotes', 'Refresh notes')}>
-                      <button
-                        type="button"
-                        className="btn btn-ghost"
-                        onClick={() => fetchNotes(patientId, notesPage, notesLimit, notesSearch)}
-                        aria-label={t('clinicPatients.addNoteModal.refreshNotes', 'Refresh notes')}
-                        style={{
-                          width: '28px',
-                          height: '28px',
-                          padding: 0,
-                          borderRadius: '6px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}
-                      >
-                        <RefreshCw size={13} className={loadingNotes ? 'animate-spin' : ''} />
-                      </button>
-                    </Tooltip>
+                  />
+                  {validationErrors.patientId && (
+                    <span className="block text-label-sm text-red-500 mt-1 font-medium">
+                      {validationErrors.patientId}
+                    </span>
                   )}
                 </div>
 
-                {/* History Search Bar */}
-                {patientId && (
-                  <div style={{ position: 'relative' }}>
-                    <Search
-                      size={14}
-                      style={{
-                        position: 'absolute',
-                        left: '10px',
-                        top: '50%',
-                        transform: 'translateY(-50%)',
-                        color: 'var(--text-muted, #94a3b8)',
-                        pointerEvents: 'none',
-                      }}
-                    />
-                    <input
-                      type="text"
-                      className="input"
-                      placeholder={t(
-                        'clinicPatients.addNoteModal.searchNotesPlaceholder',
-                        'Search past notes by topic or content...'
-                      )}
-                      value={notesSearch}
-                      onChange={(e) => handleSearchChange(e.target.value)}
-                      style={{
-                        width: '100%',
-                        height: '32px',
-                        fontSize: '12px',
-                        paddingLeft: '32px',
-                        paddingRight: notesSearch ? '28px' : '10px',
-                        backgroundColor: 'var(--card-bg, #ffffff)',
-                      }}
-                    />
-                    {notesSearch && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setNotesSearch('');
-                          setNotesPage(1);
-                          fetchNotes(patientId, 1, notesLimit, '');
-                        }}
-                        style={{
-                          position: 'absolute',
-                          right: '6px',
-                          top: '50%',
-                          transform: 'translateY(-50%)',
-                          background: 'none',
-                          border: 'none',
-                          padding: '4px',
-                          cursor: 'pointer',
-                          color: 'var(--text-muted, #94a3b8)',
-                        }}
-                      >
-                        <X size={12} />
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* History Cards Scrollable Area */}
-              <div
-                style={{
-                  padding: '16px',
-                  overflowY: 'auto',
-                  flex: 1,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '12px',
-                }}
-              >
-                {!patientId ? (
-                  /* State 1: No patient selected */
-                  <div
-                    style={{
-                      padding: '36px 16px',
-                      textAlign: 'center',
-                      backgroundColor: 'var(--card-bg, #ffffff)',
-                      borderRadius: '12px',
-                      border: '1px dashed var(--border-color)',
-                      margin: 'auto 0',
-                    }}
-                  >
-                    <UserCheck
-                      size={32}
-                      style={{
-                        margin: '0 auto 10px',
-                        color: 'var(--text-muted, #94a3b8)',
-                        opacity: 0.7,
-                      }}
-                    />
-                    <p
-                      style={{
-                        fontSize: '13px',
-                        fontWeight: 600,
-                        margin: '0 0 4px',
-                        color: 'var(--text-heading, #1e293b)',
-                      }}
-                    >
-                      {t(
-                        'clinicPatients.addNoteModal.noPatientSelected',
-                        'Select a patient above to view their previous clinical notes.'
-                      )}
-                    </p>
-                    <span style={{ fontSize: '12px', color: 'var(--text-muted, #64748b)' }}>
-                      {t(
-                        'clinicPatients.addNoteModal.patientPlaceholder',
-                        'Select patient from the list on the left.'
-                      )}
-                    </span>
-                  </div>
-                ) : loadingNotes ? (
-                  /* State 2: Loading */
-                  <div style={{ padding: '48px 0', textAlign: 'center', margin: 'auto 0' }}>
-                    <RefreshCw
-                      size={24}
-                      className="animate-spin"
-                      style={{
-                        margin: '0 auto 10px',
-                        color: 'var(--primary-600, #0284c7)',
-                      }}
-                    />
-                    <p style={{ fontSize: '13px', color: 'var(--text-muted, #64748b)', margin: 0 }}>
-                      {t('clinicPatients.addNoteModal.loadingNotes', 'Loading patient notes...')}
-                    </p>
-                  </div>
-                ) : existingNotes.length === 0 ? (
-                  /* State 3: Empty (0 notes recorded) */
-                  <div
-                    style={{
-                      padding: '36px 20px',
-                      textAlign: 'center',
-                      backgroundColor: 'var(--card-bg, #ffffff)',
-                      borderRadius: '12px',
-                      border: '1px dashed var(--border-color)',
-                      margin: 'auto 0',
-                    }}
-                  >
-                    <FileText
-                      size={32}
-                      style={{
-                        margin: '0 auto 10px',
-                        color: 'var(--indigo-600, #6366f1)',
-                        opacity: 0.8,
-                      }}
-                    />
-                    <h4
-                      style={{
-                        fontSize: '14px',
-                        fontWeight: 700,
-                        margin: '0 0 6px',
-                        color: 'var(--text-heading, #0f172a)',
-                      }}
-                    >
-                      {notesSearch
-                        ? t(
-                            'clinicPatients.addNoteModal.noSearchMatch',
-                            'No notes match your search.'
-                          )
-                        : t(
-                            'clinicPatients.addNoteModal.noNotesFound',
-                            'No previous clinical notes recorded for this patient.'
-                          )}
-                    </h4>
-                    <p
-                      style={{
-                        fontSize: '12px',
-                        color: 'var(--text-muted, #64748b)',
-                        margin: 0,
-                      }}
-                    >
-                      {notesSearch
-                        ? t('common.tryAnotherSearch', 'Try a different keyword or clear search.')
-                        : t(
-                            'clinicPatients.addNoteModal.noNotesHelp',
-                            "This will be the first note added to this patient's record."
-                          )}
-                    </p>
-                  </div>
-                ) : (
-                  /* State 4: List of Note Cards */
-                  existingNotes.map((item) => {
-                    const isCopied = copiedNoteId === item.id;
-                    return (
-                      <div
-                        key={item.id}
-                        className="add-note-card-item"
-                      >
-                        {/* Note Card Header */}
-                        <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'flex-start',
-                            justifyContent: 'space-between',
-                            gap: '8px',
-                          }}
-                        >
-                          <div
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '6px',
-                              flexWrap: 'wrap',
-                            }}
-                          >
-                            {/* Date Badge */}
-                            <span
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                padding: '3px 8px',
-                                borderRadius: '6px',
-                                backgroundColor: 'rgba(2, 132, 199, 0.1)',
-                                color: 'var(--primary-700, #0369a1)',
-                                fontSize: '11px',
-                                fontWeight: 700,
-                              }}
-                            >
-                              <Calendar size={12} />
-                              <span>{formatDate(item.noteDate)}</span>
-                            </span>
-
-                            {/* Topic Tag if present */}
-                            {item.topic && (
-                              <span
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '4px',
-                                  padding: '3px 8px',
-                                  borderRadius: '6px',
-                                  backgroundColor: 'rgba(99, 102, 241, 0.1)',
-                                  color: 'var(--indigo-600, #6366f1)',
-                                  fontSize: '11px',
-                                  fontWeight: 600,
-                                }}
-                              >
-                                {item.topic}
-                              </span>
-                            )}
-                          </div>
-
-                          {/* Quick Reference / Copy Action Button */}
-                          <button
-                            type="button"
-                            className="btn btn-ghost"
-                            onClick={() => handleCopyNote(item)}
-                            aria-label={t(
-                              'clinicPatients.addNoteModal.copyToNote',
-                              'Copy to Note'
-                            )}
-                            style={{
-                              padding: '4px 8px',
-                              height: '26px',
-                              fontSize: '11px',
-                              fontWeight: 600,
-                              borderRadius: '6px',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              color: isCopied ? '#16a34a' : 'var(--primary-600, #0284c7)',
-                              backgroundColor: isCopied
-                                ? 'rgba(22, 163, 74, 0.08)'
-                                : 'rgba(2, 132, 199, 0.06)',
-                              flexShrink: 0,
-                            }}
-                          >
-                            {isCopied ? <Check size={12} /> : <Copy size={12} />}
-                            <span>
-                              {isCopied
-                                ? t('common.copied', 'Copied')
-                                : t('clinicPatients.addNoteModal.copyToNote', 'Copy to Note')}
-                            </span>
-                          </button>
-                        </div>
-
-                        {/* Note Card Body */}
-                        <div
-                          style={{
-                            fontSize: '13px',
-                            lineHeight: '1.5',
-                            color: 'var(--text-main, #1e293b)',
-                            whiteSpace: 'pre-wrap',
-                            wordBreak: 'break-word',
-                            backgroundColor: 'var(--bg-muted, #f8fafc)',
-                            padding: '10px 12px',
-                            borderRadius: '8px',
-                            border: '1px solid rgba(226, 232, 240, 0.7)',
-                          }}
-                        >
-                          {item.note}
-                        </div>
-
-                        {/* Note Card Footer: Author & Timestamp */}
-                        <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            fontSize: '11px',
-                            color: 'var(--text-muted, #64748b)',
-                            flexWrap: 'wrap',
-                            gap: '6px',
-                            marginTop: '-2px',
-                          }}
-                        >
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                            }}
-                          >
-                            <User size={12} />
-                            <span>
-                              {item.createdBy?.name ||
-                                t('clinicPatients.clinicalHistoryModal.createdBy', 'Doctor')}
-                            </span>
-                          </span>
-
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                            }}
-                          >
-                            <Clock size={12} />
-                            <span>
-                              {t('clinicPatients.addNoteModal.createdOn', 'Created on')}{' '}
-                              {formatDate(item.createdAt)}
-                            </span>
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-
-              {/* History Pane Footer: Rule 11 Table Pagination */}
-              {notesTotal > 0 && (
-                <div
-                  style={{
-                    padding: '8px 14px',
-                    borderTop: '1px solid var(--border-color)',
-                    backgroundColor: 'var(--card-bg, #ffffff)',
-                    flexShrink: 0,
-                  }}
-                >
-                  <Pagination
-                    currentPage={notesPage}
-                    totalPages={notesTotalPages}
-                    totalItems={notesTotal}
-                    pageSize={notesLimit}
-                    pageSizeOptions={[5, 10, 25]}
-                    onPageChange={(p) => setNotesPage(p)}
-                    onPageSizeChange={(sz) => {
-                      setNotesLimit(sz);
-                      setNotesPage(1);
+                <div>
+                  <label className="block text-label-md font-semibold text-light-on-surface mb-1.5">
+                    {t('clinicPatients.addNoteModal.noteDate', 'Note Date')}{' '}
+                    <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="date"
+                    className={`ui-input !min-h-[40px] ${
+                      validationErrors.noteDate ? '!border-red-500' : ''
+                    }`}
+                    value={noteDate}
+                    onChange={(e) => {
+                      setNoteDate(e.target.value);
+                      if (validationErrors.noteDate) {
+                        setValidationErrors((prev) => ({ ...prev, noteDate: '' }));
+                      }
                     }}
                   />
+                  {validationErrors.noteDate && (
+                    <span className="block text-label-sm text-red-500 mt-1 font-medium">
+                      {validationErrors.noteDate}
+                    </span>
+                  )}
                 </div>
+              </div>
+
+              {/* Topic Field */}
+              <div>
+                <label className="block text-label-md font-semibold text-light-on-surface mb-1.5">
+                  {t('clinicPatients.addNoteModal.topic', 'Topic')}
+                </label>
+                <input
+                  type="text"
+                  className="ui-input !min-h-[40px]"
+                  placeholder={t(
+                    'clinicPatients.addNoteModal.topicPlaceholder',
+                    'Enter topic or subject...',
+                  )}
+                  value={topic}
+                  onChange={(e) => setTopic(e.target.value)}
+                  maxLength={255}
+                />
+                <span className="block text-label-sm text-light-on-surface-variant mt-1">
+                  {t(
+                    'clinicPatients.addNoteModal.topicHelp',
+                    'Optional: Add a topic or subject for this note to help categorize it.',
+                  )}
+                </span>
+              </div>
+
+              {/* Note Field */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-label-md font-semibold text-light-on-surface m-0">
+                    {t('clinicPatients.addNoteModal.note', 'Note')}{' '}
+                    <span className="text-red-500">*</span>
+                  </label>
+                  {notesTotal > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveMobileTab('history')}
+                      className="md:hidden inline-flex items-center gap-1 text-label-sm font-semibold text-medical-blue cursor-pointer bg-transparent border-0 p-0"
+                    >
+                      <AppIcon name="history" size="xs" />
+                      <span>
+                        {t('clinicPatients.addNoteModal.tabHistory', 'Existing Notes')} ({notesTotal})
+                      </span>
+                    </button>
+                  )}
+                </div>
+                <textarea
+                  className={`ui-textarea min-h-[110px] sm:min-h-[135px] ${
+                    validationErrors.note ? '!border-red-500' : ''
+                  }`}
+                  placeholder={t(
+                    'clinicPatients.addNoteModal.notePlaceholder',
+                    'Enter a note about this patient...',
+                  )}
+                  value={note}
+                  onChange={(e) => {
+                    setNote(e.target.value);
+                    if (validationErrors.note) {
+                      setValidationErrors((prev) => ({ ...prev, note: '' }));
+                    }
+                  }}
+                  rows={5}
+                />
+                {validationErrors.note && (
+                  <span className="block text-label-sm text-red-500 mt-1 font-medium">
+                    {validationErrors.note}
+                  </span>
+                )}
+                <span className="block text-label-sm text-light-on-surface-variant mt-1">
+                  {t(
+                    'clinicPatients.addNoteModal.noteHelp',
+                    "Add detailed notes about the patient's visit, treatment, or any other relevant information.",
+                  )}
+                </span>
+              </div>
+
+              <AlertBanner
+                variant="info"
+                message={t(
+                  'clinicPatients.addNoteModal.auditNotice',
+                  'Each note records the creator and timestamp for audit purposes.',
+                )}
+              />
+            </div>
+
+            {/* Left Pane Footer */}
+            <div className="px-4 sm:px-6 py-3.5 border-t border-hairline-border bg-light-surface-container-low flex items-center justify-end gap-3 shrink-0">
+              <button
+                type="button"
+                className="ui-btn-secondary !min-h-[42px]"
+                onClick={onClose}
+                disabled={isSubmitting}
+              >
+                {t('clinicPatients.addNoteModal.cancelBtn', 'Cancel')}
+              </button>
+              <button
+                type="submit"
+                className="ui-btn-primary !min-h-[42px]"
+                disabled={isSubmitting}
+              >
+                {isSubmitting ? (
+                  <>
+                    <AppIcon name="progress_activity" size="sm" className="animate-spin" />
+                    <span>{t('clinicPatients.addNoteModal.savingBtn', 'Saving...')}</span>
+                  </>
+                ) : (
+                  <>
+                    <AppIcon name="save" size="sm" />
+                    <span>{t('clinicPatients.addNoteModal.saveBtn', 'Save Note')}</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
+        </div>
+
+        {/* RIGHT PANE: PATIENT EXISTING NOTES */}
+        <div
+          className={`${
+            activeMobileTab === 'history' ? 'flex' : 'hidden md:flex'
+          } w-full md:w-[48%] flex-col min-h-0 bg-light-surface-container-low overflow-hidden`}
+        >
+          {/* History Pane Header */}
+          <div className="px-4 py-3.5 border-b border-hairline-border bg-light-surface flex flex-col gap-2.5 shrink-0">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <AppIcon name="history" size="sm" className="text-violet-600" />
+                <h3 className="text-body-md font-bold m-0 text-light-on-surface">
+                  {t('clinicPatients.addNoteModal.historyTitle', 'Clinical Notes History')}
+                </h3>
+                {patientId && (
+                  <StageBadge variant="violet" size="sm">
+                    {t('clinicPatients.addNoteModal.notesCount', {
+                      count: notesTotal,
+                      defaultValue: `${notesTotal} notes`,
+                    })}
+                  </StageBadge>
+                )}
+              </div>
+
+              {patientId && (
+                <Tooltip content={t('clinicPatients.addNoteModal.refreshNotes', 'Refresh notes')}>
+                  <button
+                    type="button"
+                    className="ui-btn-icon !w-8 !h-8"
+                    onClick={() => fetchNotes(patientId, notesPage, notesLimit, notesSearch)}
+                    aria-label={t('clinicPatients.addNoteModal.refreshNotes', 'Refresh notes')}
+                  >
+                    <AppIcon
+                      name="refresh"
+                      size="xs"
+                      className={loadingNotes ? 'animate-spin' : ''}
+                    />
+                  </button>
+                </Tooltip>
               )}
+            </div>
+
+            {patientId && (
+              <div className="relative">
+                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-light-on-surface-variant flex items-center">
+                  <AppIcon name="search" size="xs" />
+                </span>
+                <input
+                  type="text"
+                  className="ui-input !pl-8 !min-h-[38px] !text-body-sm"
+                  placeholder={t(
+                    'clinicPatients.addNoteModal.searchNotesPlaceholder',
+                    'Search past notes by topic or content...',
+                  )}
+                  value={notesSearch}
+                  onChange={(e) => handleSearchChange(e.target.value)}
+                />
+                {notesSearch && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNotesSearch('');
+                      setNotesPage(1);
+                      fetchNotes(patientId, 1, notesLimit, '');
+                    }}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-light-on-surface-variant hover:text-light-on-surface cursor-pointer bg-transparent border-0"
+                    aria-label={t('common.clear', 'Clear')}
+                  >
+                    <AppIcon name="close" size="xs" />
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* History Cards Scrollable Area */}
+          <div className="p-4 overflow-y-auto flex-1 bento-thin-scroll flex flex-col gap-3">
+            {!patientId ? (
+              <EmptyState
+                icon={<AppIcon name="person_search" size="lg" />}
+                title={t(
+                  'clinicPatients.addNoteModal.noPatientSelected',
+                  'Select a patient above to view their previous clinical notes.',
+                )}
+                description={t(
+                  'clinicPatients.addNoteModal.patientPlaceholder',
+                  'Select patient from the list on the left.',
+                )}
+              />
+            ) : loadingNotes ? (
+              <div className="py-12 flex flex-col items-center justify-center gap-2 text-light-on-surface-variant m-auto">
+                <AppIcon name="progress_activity" size="lg" className="animate-spin text-medical-blue" />
+                <p className="text-body-sm m-0">
+                  {t('clinicPatients.addNoteModal.loadingNotes', 'Loading patient notes...')}
+                </p>
+              </div>
+            ) : existingNotes.length === 0 ? (
+              <EmptyState
+                icon={<AppIcon name="description" size="lg" />}
+                title={
+                  notesSearch
+                    ? t('clinicPatients.addNoteModal.noSearchMatch', 'No notes match your search.')
+                    : t(
+                        'clinicPatients.addNoteModal.noNotesFound',
+                        'No previous clinical notes recorded for this patient.',
+                      )
+                }
+                description={
+                  notesSearch
+                    ? t('common.tryAnotherSearch', 'Try a different keyword or clear search.')
+                    : t(
+                        'clinicPatients.addNoteModal.noNotesHelp',
+                        "This will be the first note added to this patient's record.",
+                      )
+                }
+              />
+            ) : (
+              existingNotes.map((item) => {
+                const isCopied = copiedNoteId === item.id;
+                return (
+                  <div
+                    key={item.id}
+                    className="bg-light-surface border border-hairline-border rounded-xl p-3.5 shadow-xs flex flex-col gap-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <StageBadge variant="blue" size="sm">
+                          <AppIcon name="calendar_today" size="xs" />
+                          <span>{formatDate(item.noteDate)}</span>
+                        </StageBadge>
+
+                        {item.topic && (
+                          <StageBadge variant="violet" size="sm">
+                            <span>{item.topic}</span>
+                          </StageBadge>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleCopyNote(item)}
+                        aria-label={t('clinicPatients.addNoteModal.copyToNote', 'Copy to Note')}
+                        className={`inline-flex items-center gap-1 px-2.5 min-h-[30px] rounded-lg text-label-sm font-semibold shrink-0 transition-colors cursor-pointer border ${
+                          isCopied
+                            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-sky-500/10 border-sky-500/20 text-sky-700 dark:text-sky-300 hover:bg-sky-500/15'
+                        }`}
+                      >
+                        <AppIcon name={isCopied ? 'check' : 'content_copy'} size="xs" />
+                        <span>
+                          {isCopied
+                            ? t('common.copied', 'Copied')
+                            : t('clinicPatients.addNoteModal.copyToNote', 'Copy to Note')}
+                        </span>
+                      </button>
+                    </div>
+
+                    <div className="text-body-sm leading-relaxed text-light-on-surface whitespace-pre-wrap break-words bg-light-surface-container-low px-3 py-2 rounded-lg border border-hairline-border">
+                      {item.note}
+                    </div>
+
+                    <div className="flex items-center justify-between flex-wrap gap-1.5 text-label-sm text-light-on-surface-variant">
+                      <span className="inline-flex items-center gap-1">
+                        <AppIcon name="person" size="xs" />
+                        <span>
+                          {item.createdBy?.name ||
+                            t('clinicPatients.clinicalHistoryModal.createdBy', 'Doctor')}
+                        </span>
+                      </span>
+
+                      <span className="inline-flex items-center gap-1 tabular-nums">
+                        <AppIcon name="schedule" size="xs" />
+                        <span>
+                          {t('clinicPatients.addNoteModal.createdOn', 'Created on')}{' '}
+                          {formatDate(item.createdAt)}
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* History Pane Footer: Rule 11 Pagination */}
+          {notesTotal > 0 && (
+            <div className="px-3.5 py-2 border-t border-hairline-border bg-light-surface shrink-0">
+              <Pagination
+                currentPage={notesPage}
+                totalPages={notesTotalPages}
+                totalItems={notesTotal}
+                pageSize={notesLimit}
+                pageSizeOptions={[5, 10, 25, 50]}
+                onPageChange={(p) => setNotesPage(p)}
+                onPageSizeChange={(sz) => {
+                  setNotesLimit(sz);
+                  setNotesPage(1);
+                }}
+              />
             </div>
           )}
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

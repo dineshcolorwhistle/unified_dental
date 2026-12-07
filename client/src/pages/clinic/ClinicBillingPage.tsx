@@ -1,70 +1,35 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Receipt, Clock } from 'lucide-react';
+import { AppIcon, BentoCard, IconWell, PageHeader, StageBadge } from '../../components/ui';
 
 export const ClinicBillingPage: React.FC = () => {
   const { t } = useTranslation();
 
   return (
-    <div>
-      <div style={{ marginBottom: '24px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
-          <div
-            style={{
-              width: '36px',
-              height: '36px',
-              borderRadius: '10px',
-              backgroundColor: 'var(--badge-primary-bg)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: 'var(--primary-600)',
-            }}
-          >
-            <Receipt size={20} />
-          </div>
-          <h1 style={{ fontSize: '24px', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
-            {t('modulePage.clinicBillingTitle')}
-          </h1>
-        </div>
-        <p style={{ fontSize: '14px', color: 'var(--text-muted)', margin: 0 }}>
-          {t('modulePage.clinicBillingDesc')}
-        </p>
-      </div>
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        title={t('modulePage.clinicBillingTitle')}
+        subtitle={t('modulePage.clinicBillingDesc')}
+        leadingIcon={<IconWell icon="receipt_long" variant="blue" size="lg" />}
+        elevated
+      />
 
-      <div
-        className="card"
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: '60px 24px',
-          textAlign: 'center',
-        }}
-      >
-        <div
-          style={{
-            width: '56px',
-            height: '56px',
-            borderRadius: '14px',
-            backgroundColor: 'var(--badge-warning-bg)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: 'var(--amber-500)',
-            marginBottom: '16px',
-          }}
-        >
-          <Clock size={28} />
-        </div>
-        <h2 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-heading)', margin: '0 0 6px' }}>
+      <BentoCard padding="lg" className="flex flex-col items-center justify-center text-center gap-3.5 py-14 px-6">
+        <IconWell icon="schedule" variant="amber" size="lg" iconSize="xl" />
+        <StageBadge variant="blue" size="sm" className="uppercase tracking-wider font-semibold">
+          {t('dashboard.clinicComingSoon.badge')}
+        </StageBadge>
+        <h2 className="font-headline text-headline-md text-light-on-surface">
           {t('modulePage.comingSoonTitle')}
         </h2>
-        <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: 0, maxWidth: '420px' }}>
+        <p className="font-body text-body-md text-light-on-surface-variant max-w-md leading-relaxed">
           {t('modulePage.comingSoonDesc')}
         </p>
-      </div>
+        <div className="inline-flex items-center gap-1.5 text-label-md text-light-on-surface-variant mt-1">
+          <AppIcon name="info" size="sm" className="text-light-primary" />
+          <span>{t('dashboard.clinicComingSoon.title')}</span>
+        </div>
+      </BentoCard>
     </div>
   );
 };
