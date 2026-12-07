@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { Search, ChevronDown, Check, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { AppIcon } from '../ui/AppIcon';
+import { StageBadge, type StageVariant } from '../ui/StageBadge';
 
 export interface MultiSelectOption {
   value: string;
@@ -114,12 +115,18 @@ export const MultiSearchableSelect: React.FC<MultiSearchableSelectProps> = ({
     onChange(values.filter((v) => v !== val));
   };
 
+  const getProfessionVariant = (profession?: string): StageVariant => {
+    if (profession === 'Doctor') return 'blue';
+    if (profession === 'Tenant Admin') return 'amber';
+    if (profession === 'Lab Admin') return 'emerald';
+    return 'slate';
+  };
+
   return (
     <div
-      className={`searchable-select-wrapper ${isOpen ? 'is-open' : ''} ${className}`}
+      className={`relative ${className}`.trim()}
       style={{
         ...style,
-        position: 'relative',
         zIndex: isOpen ? 1000 : undefined,
       }}
       ref={wrapperRef}
@@ -127,53 +134,26 @@ export const MultiSearchableSelect: React.FC<MultiSearchableSelectProps> = ({
       {/* Trigger */}
       <button
         type="button"
-        className={`searchable-select-trigger ${isOpen ? 'open' : ''}`}
         onClick={() => !disabled && setIsOpen(!isOpen)}
         disabled={disabled}
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          width: '100%',
-          minHeight: '40px',
-          padding: '6px 12px',
-          borderRadius: '8px',
-          border: '1px solid var(--border-color)',
-          backgroundColor: 'var(--bg-input, var(--bg-card))',
-          color: 'var(--text-main)',
-          fontSize: '13px',
-          cursor: disabled ? 'not-allowed' : 'pointer',
-          textAlign: 'left',
-          transition: 'all 0.15s ease',
-          outline: 'none',
-        }}
+        className={`w-full min-h-[40px] px-3 py-1.5 rounded-md border bg-bento-input text-light-on-surface text-body-sm text-left flex items-center justify-between gap-2 transition-all duration-state-change focus:outline-none ${
+          isOpen
+            ? 'border-light-primary ring-2 ring-light-primary/20'
+            : 'border-hairline-border hover:border-light-primary/40'
+        } ${disabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
       >
-        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px', flex: 1, minWidth: 0, paddingRight: '8px' }}>
+        <div className="flex items-center flex-wrap gap-1.5 flex-1 min-w-0">
           {selectedOptions.length === 0 ? (
-            <span style={{ color: 'var(--text-muted)' }}>
+            <span className="text-light-on-surface-variant">
               {placeholder || t('reminders.selectUsersPlaceholder', 'Select users to assign')}
             </span>
           ) : (
             selectedOptions.map((opt) => (
               <span
                 key={opt.value}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  backgroundColor: 'var(--badge-primary-bg, #f0fdfa)',
-                  color: 'var(--primary-700, #0f766e)',
-                  border: '1px solid var(--primary-200, #99f6e4)',
-                  padding: '2px 8px',
-                  borderRadius: '6px',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  maxWidth: '100%',
-                }}
+                className="inline-flex items-center gap-1 bg-light-primary-container text-light-on-primary-container border border-stage-blue-border px-2 py-0.5 rounded-sm font-label text-label-md font-semibold max-w-full"
               >
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {opt.label}
-                </span>
+                <span className="truncate">{opt.label}</span>
                 <span
                   role="button"
                   tabIndex={0}
@@ -184,101 +164,57 @@ export const MultiSearchableSelect: React.FC<MultiSearchableSelectProps> = ({
                       removeValue(opt.value, e as any);
                     }
                   }}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    cursor: 'pointer',
-                    opacity: 0.7,
-                    borderRadius: '50%',
-                  }}
+                  className="inline-flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 p-0.5 cursor-pointer"
                 >
-                  <X size={13} />
+                  <AppIcon name="close" size="xs" />
                 </span>
               </span>
             ))
           )}
         </div>
-        <ChevronDown
-          size={16}
-          style={{
-            color: 'var(--text-muted)',
-            flexShrink: 0,
-            transform: isOpen ? 'rotate(180deg)' : 'none',
-            transition: 'transform 0.15s ease',
-          }}
+        <AppIcon
+          name="expand_more"
+          size="md"
+          className={`text-light-on-surface-variant shrink-0 transition-transform duration-state-change ${
+            isOpen ? 'rotate-180' : ''
+          }`}
         />
       </button>
 
       {/* Dropdown Menu */}
       {isOpen && (
         <div
-          style={{
-            position: 'absolute',
-            left: 0,
-            right: 0,
-            [dropUp ? 'bottom' : 'top']: 'calc(100% + 4px)',
-            backgroundColor: 'var(--bg-card)',
-            border: '1px solid var(--border-color)',
-            borderRadius: '10px',
-            boxShadow: '0 10px 25px rgba(0, 0, 0, 0.15)',
-            zIndex: 1050,
-            overflow: 'hidden',
-            maxHeight: '280px',
-            display: 'flex',
-            flexDirection: 'column',
-          }}
+          className={`absolute left-0 right-0 ${
+            dropUp ? 'bottom-[calc(100%+6px)]' : 'top-[calc(100%+6px)]'
+          } bg-bento-dropdown border border-hairline-border rounded-xl shadow-bento-lg z-[1050] overflow-hidden max-h-[280px] flex flex-col`}
         >
           {/* Search Box */}
-          <div
-            style={{
-              padding: '8px 10px',
-              borderBottom: '1px solid var(--border-color)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              backgroundColor: 'var(--bg-surface, var(--bg-card))',
-            }}
-          >
-            <Search size={14} style={{ color: 'var(--text-muted)' }} />
+          <div className="px-2.5 py-2 border-b border-hairline-border bg-light-surface-container-low flex items-center gap-2">
+            <AppIcon name="search" size="sm" className="text-light-on-surface-variant shrink-0" />
             <input
               ref={searchInputRef}
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={searchPlaceholder || t('common.search', 'Search...')}
-              style={{
-                width: '100%',
-                border: 'none',
-                outline: 'none',
-                background: 'transparent',
-                fontSize: '13px',
-                color: 'var(--text-main)',
-                fontFamily: 'inherit',
-              }}
               onClick={(e) => e.stopPropagation()}
+              className="w-full bg-transparent border-0 outline-none focus:ring-0 p-0 text-body-sm text-light-on-surface placeholder:text-light-on-surface-variant"
             />
             {search && (
               <button
                 type="button"
                 onClick={() => setSearch('')}
-                style={{
-                  border: 'none',
-                  background: 'none',
-                  cursor: 'pointer',
-                  color: 'var(--text-muted)',
-                  display: 'flex',
-                }}
+                className="text-light-on-surface-variant hover:text-light-on-surface flex items-center"
               >
-                <X size={14} />
+                <AppIcon name="close" size="xs" />
               </button>
             )}
           </div>
 
           {/* Options List */}
-          <div style={{ overflowY: 'auto', maxHeight: '230px', padding: '4px' }}>
+          <div className="overflow-y-auto max-h-[230px] p-1.5 space-y-0.5">
             {filteredOptions.length === 0 ? (
-              <div style={{ padding: '16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px' }}>
+              <div className="py-4 px-3 text-center text-light-on-surface-variant text-label-md">
                 {t('common.noOptionsFound', 'No options found')}
               </div>
             ) : (
@@ -288,83 +224,35 @@ export const MultiSearchableSelect: React.FC<MultiSearchableSelectProps> = ({
                   <div
                     key={opt.value}
                     onClick={(e) => toggleOption(opt.value, e)}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '8px 10px',
-                      borderRadius: '6px',
-                      cursor: 'pointer',
-                      fontSize: '13px',
-                      backgroundColor: isSelected ? 'var(--bg-surface-hover, rgba(15, 118, 110, 0.08))' : 'transparent',
-                      transition: 'background-color 0.12s ease',
-                      gap: '8px',
-                    }}
-                    onMouseEnter={(e) => {
-                      if (!isSelected) {
-                        e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover, rgba(0, 0, 0, 0.04))';
-                      }
-                    }}
-                    onMouseLeave={(e) => {
-                      if (!isSelected) {
-                        e.currentTarget.style.backgroundColor = 'transparent';
-                      }
-                    }}
+                    className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-md cursor-pointer text-body-sm transition-colors duration-state-change ${
+                      isSelected
+                        ? 'bg-light-primary-container text-light-on-primary-container'
+                        : 'text-light-on-surface hover:bg-slate-well'
+                    }`}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-                      {/* Checkbox indicator */}
-                      <div
-                        style={{
-                          width: '16px',
-                          height: '16px',
-                          borderRadius: '4px',
-                          border: isSelected ? 'none' : '1px solid var(--border-color)',
-                          backgroundColor: isSelected ? 'var(--primary-600, #0d9488)' : 'transparent',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          color: '#fff',
-                          flexShrink: 0,
-                        }}
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className={`w-4 h-4 rounded-sm flex items-center justify-center shrink-0 border ${
+                          isSelected
+                            ? 'bg-light-primary border-light-primary text-white'
+                            : 'border-hairline-border bg-bento-input'
+                        }`}
                       >
-                        {isSelected && <Check size={12} strokeWidth={3} />}
-                      </div>
-
-                      <div style={{ minWidth: 0 }}>
-                        <span style={{ fontWeight: isSelected ? 600 : 500, color: 'var(--text-main)' }}>
-                          {opt.label}
-                        </span>
-                      </div>
+                        {isSelected && <AppIcon name="check" size="xs" />}
+                      </span>
+                      <span className={`truncate ${isSelected ? 'font-semibold' : 'font-medium'}`}>
+                        {opt.label}
+                      </span>
                     </div>
 
                     {opt.profession && (
-                      <span
-                        style={{
-                          fontSize: '11px',
-                          fontWeight: 600,
-                          padding: '2px 6px',
-                          borderRadius: '4px',
-                          backgroundColor:
-                            opt.profession === 'Doctor'
-                              ? 'var(--badge-primary-bg, #f0fdfa)'
-                              : opt.profession === 'Tenant Admin'
-                              ? 'var(--badge-warning-bg, #fef3c7)'
-                              : opt.profession === 'Lab Admin'
-                              ? 'var(--badge-success-bg, #dcfce7)'
-                              : 'var(--badge-gray-bg, #f1f5f9)',
-                          color:
-                            opt.profession === 'Doctor'
-                              ? 'var(--primary-700, #0f766e)'
-                              : opt.profession === 'Tenant Admin'
-                              ? 'var(--amber-700, #b45309)'
-                              : opt.profession === 'Lab Admin'
-                              ? 'var(--emerald-700, #15803d)'
-                              : 'var(--text-muted, #64748b)',
-                          flexShrink: 0,
-                        }}
+                      <StageBadge
+                        variant={getProfessionVariant(opt.profession)}
+                        size="sm"
+                        bordered={false}
                       >
                         {opt.profession}
-                      </span>
+                      </StageBadge>
                     )}
                   </div>
                 );

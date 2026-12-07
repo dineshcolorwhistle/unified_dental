@@ -1,48 +1,48 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { ToothIcon } from '../common/ToothIcon';
-import { NavLink, useLocation } from 'react-router-dom';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import {
+  LayoutGrid,
+  ClipboardList,
+  Bell,
+  DollarSign,
+  Package,
+  Receipt,
+  Building2,
+  Users,
+  Stethoscope,
+  Sparkles,
+  Workflow,
+  Layers,
+  GitBranch,
+  Settings,
+  CreditCard,
+  MessageSquare,
+  LifeBuoy,
+  Compass,
+  FileSpreadsheet,
+  CalendarCheck,
+  Clock,
+  User,
+  UserRound,
+  Award,
+  Wrench,
+  List,
+  QrCode,
+  ShieldCheck,
+  BadgeCheck,
+  ChevronLeft,
+  ChevronRight,
+  LogOut,
+  X,
+  FlaskConical,
+} from 'lucide-react';
 import { useAuth } from '../../core/context/AuthContext';
 import { useModule } from '../../core/context/ModuleContext';
 import { useNotifications } from '../../core/context/NotificationContext';
 import { reminderService } from '../../services/reminderService';
-import {
-  LayoutDashboard,
-  Building2,
-  CreditCard,
-  Bell,
-  Package,
-  Receipt,
-  PanelLeftClose,
-  PanelLeftOpen,
-  X,
-  Shield,
-  LogOut,
-  ChevronDown,
-  Sparkles,
-  DollarSign,
-  ClipboardList,
-  Clock,
-  QrCode,
-  LifeBuoy,
-  Compass,
-  // Lab module icons
-  FlaskConical,
-  Users,
-  Shapes,
-  Workflow,
-  Layers,
-  MessageSquare,
-  FileSpreadsheet,
-  // Clinic module icons
-  Stethoscope,
-  CalendarCheck,
-  UserRound,
-  Sliders,
-  Award,
-  Wrench,
-} from 'lucide-react';
+import { ToothIcon } from '../common/ToothIcon';
 
 interface SidebarProps {
   activeModuleMode: 'PLATFORM' | 'CLINIC' | 'LAB';
@@ -71,48 +71,16 @@ export const SidebarPortalTooltip: React.FC<SidebarPortalTooltipProps> = ({
 
   return createPortal(
     <div
+      className="fixed -translate-y-1/2 bg-slate-900 dark:bg-[#141C2F] text-white px-3.5 py-2 rounded-md text-label-md font-semibold whitespace-nowrap pointer-events-none shadow-bento-lg border border-slate-700/70 z-[9999999] flex flex-col gap-0.5"
       style={{
-        position: 'fixed',
         top: `${targetRect.top + targetRect.height / 2}px`,
         left: `${targetRect.right + 12}px`,
-        transform: 'translateY(-50%)',
-        backgroundColor: '#0f172a',
-        color: '#f8fafc',
-        padding: '8px 14px',
-        borderRadius: '8px',
-        fontSize: '12px',
-        fontWeight: 600,
-        letterSpacing: '0.01em',
-        whiteSpace: 'nowrap',
-        pointerEvents: 'none',
-        boxShadow: '0 10px 25px -3px rgba(0, 0, 0, 0.5), 0 4px 10px -2px rgba(0, 0, 0, 0.3)',
-        border: '1px solid rgba(255, 255, 255, 0.16)',
-        zIndex: 9999999,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '2px',
-        animation: 'fadeIn 0.12s ease-out',
       }}
     >
-      {/* Left arrow pointer */}
-      <div
-        style={{
-          position: 'absolute',
-          left: '-5px',
-          top: '50%',
-          transform: 'translateY(-50%) rotate(45deg)',
-          width: '8px',
-          height: '8px',
-          backgroundColor: '#0f172a',
-          borderLeft: '1px solid rgba(255, 255, 255, 0.16)',
-          borderBottom: '1px solid rgba(255, 255, 255, 0.16)',
-        }}
-      />
-      <div style={{ fontWeight: 700, color: '#ffffff', whiteSpace: 'nowrap' }}>{title}</div>
+      <div className="absolute -left-1 top-1/2 -translate-y-1/2 rotate-45 w-2 h-2 bg-slate-900 dark:bg-[#141C2F] border-l border-b border-slate-700/70" />
+      <div className="font-headline font-bold text-white whitespace-nowrap">{title}</div>
       {subtitle && (
-        <div style={{ fontSize: '11px', color: '#06b6d4', marginTop: '1px', fontWeight: 600, whiteSpace: 'nowrap' }}>
-          {subtitle}
-        </div>
+        <div className="text-[11px] text-sky-400 font-semibold whitespace-nowrap">{subtitle}</div>
       )}
       {badge}
     </div>,
@@ -159,62 +127,68 @@ const SidebarNavItem: React.FC<SidebarNavItemProps> = ({
   const showBadge = typeof badgeCount === 'number' && badgeCount > 0;
 
   return (
-    <div
-      className="nav-item-wrapper"
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
-    >
+    <div onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave}>
       <NavLink
         to={to}
         end={end}
-        className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
         aria-label={label}
+        className={({ isActive }) =>
+          isCollapsed
+            ? `relative flex items-center justify-center w-10 h-10 mx-auto rounded-[10px] transition-all duration-state-change ease-state-change ${
+                isActive
+                  ? 'bg-light-primary text-white shadow-[0_4px_12px_-2px_rgba(37,99,235,0.4)]'
+                  : 'text-[#64748B] dark:text-[#94A3B8] hover:bg-slate-well hover:text-light-on-surface'
+              }`
+            : `group flex items-center justify-between gap-2.5 min-h-[38px] px-3 py-2 rounded-[10px] font-body text-[13.5px] leading-5 tracking-[-0.005em] transition-all duration-state-change ease-state-change ${
+                isActive
+                  ? 'bg-light-primary text-white font-semibold shadow-[0_4px_12px_-2px_rgba(37,99,235,0.35)]'
+                  : 'text-[#475569] dark:text-[#94A3B8] hover:bg-slate-well hover:text-light-on-surface font-medium'
+              }`
+        }
       >
-        <span className="nav-link-icon" style={{ position: 'relative' }}>
-          {icon}
-          {isCollapsed && showBadge && (
-            <span
-              style={{
-                position: 'absolute',
-                top: '-3px',
-                right: '-4px',
-                width: '8px',
-                height: '8px',
-                borderRadius: '50%',
-                backgroundColor: badgeUrgent ? '#ef4444' : '#0d9488',
-                border: '1.5px solid var(--bg-sidebar, #0f172a)',
-              }}
-            />
-          )}
-        </span>
-        {!isCollapsed && (
-          <span
-            className="nav-link-text"
-            style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flex: 1, gap: '6px' }}
-          >
-            <span>{label}</span>
-            {showBadge && (
+        {({ isActive }) => (
+          <>
+            <span className="flex items-center gap-3 min-w-0">
               <span
-                style={{
-                  fontSize: '10px',
-                  fontWeight: 800,
-                  padding: '1px 6px',
-                  borderRadius: '9999px',
-                  backgroundColor: badgeUrgent ? '#ef4444' : 'rgba(20, 184, 166, 0.2)',
-                  color: badgeUrgent ? '#ffffff' : '#2dd4bf',
-                  lineHeight: 1.3,
-                  minWidth: '18px',
-                  textAlign: 'center',
-                }}
+                className={`relative flex items-center justify-center shrink-0 transition-colors ${
+                  isActive
+                    ? 'text-white'
+                    : 'text-[#64748B] dark:text-[#64748B] group-hover:text-light-on-surface'
+                }`}
+              >
+                {icon}
+                {isCollapsed && showBadge && (
+                  <span
+                    className={`absolute -top-0.5 -right-1 w-2 h-2 rounded-full border border-bento-sidebar ${
+                      badgeUrgent ? 'bg-light-error' : 'bg-light-primary'
+                    }`}
+                  />
+                )}
+              </span>
+              {!isCollapsed && <span className="truncate">{label}</span>}
+            </span>
+
+            {!isCollapsed && showBadge && (
+              <span
+                className={`px-2 py-0.5 rounded-full font-mono text-[11px] font-semibold leading-none tabular-nums shrink-0 ${
+                  isActive
+                    ? 'bg-white/20 text-white'
+                    : badgeUrgent
+                    ? 'bg-stage-rose-bg text-stage-rose-text'
+                    : 'bg-stage-blue-bg text-stage-blue-text'
+                }`}
               >
                 {badgeCount > 99 ? '99+' : badgeCount}
               </span>
             )}
-          </span>
+
+            {!isCollapsed && !showBadge && isActive && (
+              <span className="w-1.5 h-1.5 rounded-full bg-white shrink-0" />
+            )}
+          </>
         )}
       </NavLink>
 
-      {/* Render Portal Tooltip when collapsed & hovered */}
       {isCollapsed && (
         <SidebarPortalTooltip
           visible={isHovered}
@@ -223,6 +197,72 @@ const SidebarNavItem: React.FC<SidebarNavItemProps> = ({
           subtitle={subtitle}
         />
       )}
+    </div>
+  );
+};
+
+interface SidebarSubLinkProps {
+  to: string;
+  end?: boolean;
+  icon: React.ReactNode;
+  label: string;
+  forceActive?: boolean;
+}
+
+const SidebarSubLink: React.FC<SidebarSubLinkProps> = ({
+  to,
+  end = false,
+  icon,
+  label,
+  forceActive = false,
+}) => (
+  <NavLink
+    to={to}
+    end={end}
+    className={({ isActive }) => {
+      const active = isActive || forceActive;
+      return `group flex items-center gap-2.5 min-h-[34px] px-3 py-1.5 rounded-[8px] font-body text-[13px] transition-colors duration-state-change ${
+        active
+          ? 'bg-light-primary-container text-light-on-primary-container font-semibold'
+          : 'text-[#475569] dark:text-[#94A3B8] hover:bg-slate-well hover:text-light-on-surface font-medium'
+      }`;
+    }}
+  >
+    {({ isActive }) => {
+      const active = isActive || forceActive;
+      return (
+        <>
+          <span
+            className={`flex items-center justify-center shrink-0 transition-colors ${
+              active
+                ? 'text-light-primary'
+                : 'text-[#64748B] dark:text-[#64748B] group-hover:text-light-on-surface'
+            }`}
+          >
+            {icon}
+          </span>
+          <span className="truncate">{label}</span>
+        </>
+      );
+    }}
+  </NavLink>
+);
+
+const SidebarSectionLabel: React.FC<{ label: string; isCollapsed: boolean; bordered?: boolean }> = ({
+  label,
+  isCollapsed,
+  bordered = false,
+}) => {
+  if (isCollapsed) {
+    return <div className="my-2 border-t border-hairline-border" />;
+  }
+  return (
+    <div
+      className={`px-3 pb-1.5 font-label text-[11px] font-semibold uppercase tracking-[0.07em] text-[#94A3B8] dark:text-[#64748B] select-none ${
+        bordered ? 'pt-3 mt-2 border-t border-hairline-border/70' : 'pt-1.5'
+      }`}
+    >
+      {label}
     </div>
   );
 };
@@ -237,18 +277,6 @@ function formatTitleCase(str: string): string {
     .join(' ');
 }
 
-function getBrandInitials(name: string): string {
-  if (!name) return 'UD';
-  const words = name.replace(/[-_]+/g, ' ').trim().split(/\s+/).filter(Boolean);
-  if (words.length >= 2) {
-    return (words[0].charAt(0) + words[1].charAt(0)).toUpperCase();
-  }
-  if (words.length === 1 && words[0].length >= 2) {
-    return words[0].substring(0, 2).toUpperCase();
-  }
-  return (words[0]?.charAt(0) || 'U').toUpperCase();
-}
-
 export const Sidebar: React.FC<SidebarProps> = ({
   activeModuleMode,
   isMobileOpen = false,
@@ -258,8 +286,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const { t } = useTranslation();
   const location = useLocation();
+  const navigate = useNavigate();
   const { user, isTenantAdmin, isLabAdmin, isClinicAdmin, isClinicDoctor, logout } = useAuth();
-  const { isClinicEnabled, isLabEnabled, clinicType, hasClinicFeature } = useModule();
+  const {
+    isClinicEnabled,
+    isLabEnabled,
+    canSwitchModules,
+    setActiveModuleMode,
+    clinicType,
+    hasClinicFeature,
+  } = useModule();
   const { reminderSyncTick } = useNotifications();
   const [reminderBadgeCount, setReminderBadgeCount] = useState(0);
   const [hasOverdueReminders, setHasOverdueReminders] = useState(false);
@@ -302,7 +338,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const isUserCollapsed = isCollapsedProp !== undefined ? isCollapsedProp : internalCollapsed;
 
-  // Responsive mobile screen detection
   const [isMobileScreen, setIsMobileScreen] = useState<boolean>(() => {
     return typeof window !== 'undefined' ? window.innerWidth <= 1024 : false;
   });
@@ -315,15 +350,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  // When on mobile screen or mobile drawer is open, sidebar should NEVER be rendered in collapsed state
   const isCollapsed = isMobileScreen || isMobileOpen ? false : isUserCollapsed;
 
-  // Floating portal tooltip state for collapsed buttons
   const [brandHover, setBrandHover] = useState<{ isHovered: boolean; rect: DOMRect | null }>({
     isHovered: false,
     rect: null,
   });
-  const [userHover, setUserHover] = useState<{ isHovered: boolean; rect: DOMRect | null }>({
+  const [moduleHover, setModuleHover] = useState<{ isHovered: boolean; rect: DOMRect | null }>({
+    isHovered: false,
+    rect: null,
+  });
+  const [scopeHover, setScopeHover] = useState<{ isHovered: boolean; rect: DOMRect | null }>({
     isHovered: false,
     rect: null,
   });
@@ -344,30 +381,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
       }),
   );
 
-  // Determine active section from initial route, default to 'core' on page load
-  const getInitialActiveGroup = (): 'core' | 'lab' | 'clinic' | null => {
-    const p = location.pathname;
-    if (p.startsWith('/lab')) return 'lab';
-    if (p.startsWith('/clinic')) return 'clinic';
-    return 'core';
-  };
-
-  // Single-expand accordion state: only ONE menu group can be expanded at a time
-  const [expandedGroup, setExpandedGroup] = useState<'core' | 'lab' | 'clinic' | null>(getInitialActiveGroup);
-
-  // Submenu states for Users inside Dental Lab & Dental Clinic
+  // Submenu states (Users, Clinic Users, Appointments, Dental Config)
   const [isLabUsersOpen, setIsLabUsersOpen] = useState<boolean>(() => {
     return location.pathname.startsWith('/lab/users') || location.pathname.startsWith('/lab/staff');
   });
-
   const [isClinicUsersOpen, setIsClinicUsersOpen] = useState<boolean>(() => {
-    return location.pathname.startsWith('/clinic/users') || location.pathname.startsWith('/clinic/staff');
+    return (
+      location.pathname.startsWith('/clinic/users') || location.pathname.startsWith('/clinic/staff')
+    );
   });
-
   const [isClinicAppointmentsOpen, setIsClinicAppointmentsOpen] = useState<boolean>(() => {
     return location.pathname.startsWith('/clinic/appointments');
   });
-
   const [isDentalConfigOpen, setIsDentalConfigOpen] = useState<boolean>(() => {
     return (
       location.pathname.startsWith('/clinic/configurations') ||
@@ -380,63 +405,89 @@ export const Sidebar: React.FC<SidebarProps> = ({
     onCloseMobileRef.current = onCloseMobile;
   }, [onCloseMobile]);
 
-  // Automatically keep accordion in sync with the currently active / selected menu route
   const prevPathRef = React.useRef(location.pathname);
   useEffect(() => {
     const p = location.pathname;
-    if (p.startsWith('/lab')) {
-      setExpandedGroup('lab');
-      if (p.startsWith('/lab/users') || p.startsWith('/lab/staff')) {
-        setIsLabUsersOpen(true);
-      }
-    } else if (p.startsWith('/clinic')) {
-      setExpandedGroup('clinic');
-      if (p.startsWith('/clinic/users') || p.startsWith('/clinic/staff')) {
-        setIsClinicUsersOpen(true);
-      }
-      if (p.startsWith('/clinic/appointments')) {
-        setIsClinicAppointmentsOpen(true);
-      }
-      if (p.startsWith('/clinic/configurations') || p.startsWith('/clinic/payment-methods')) {
-        setIsDentalConfigOpen(true);
-      }
-    } else {
-      // Core Operations: '/', '/branches', '/finance', '/reminders', '/inventory', '/expenses'
-      setExpandedGroup('core');
+    if (p.startsWith('/lab/users') || p.startsWith('/lab/staff')) {
+      setIsLabUsersOpen(true);
+    }
+    if (p.startsWith('/clinic/users') || p.startsWith('/clinic/staff')) {
+      setIsClinicUsersOpen(true);
+    }
+    if (p.startsWith('/clinic/appointments')) {
+      setIsClinicAppointmentsOpen(true);
+    }
+    if (p.startsWith('/clinic/configurations') || p.startsWith('/clinic/payment-methods')) {
+      setIsDentalConfigOpen(true);
     }
 
-    // Automatically close mobile drawer only upon actual route change
     if (prevPathRef.current !== p) {
       prevPathRef.current = p;
       onCloseMobileRef.current?.();
     }
   }, [location.pathname]);
 
-  const toggleCollapse = onToggleCollapseProp || (() => {
-    setInternalCollapsed((prev) => {
-      const next = !prev;
-      localStorage.setItem('ud_sidebar_collapsed', String(next));
-      return next;
+  const toggleCollapse =
+    onToggleCollapseProp ||
+    (() => {
+      setInternalCollapsed((prev) => {
+        const next = !prev;
+        localStorage.setItem('ud_sidebar_collapsed', String(next));
+        return next;
+      });
     });
-  });
 
-  const handleGroupToggle = (groupKey: 'core' | 'lab' | 'clinic') => {
-    setExpandedGroup((prev) => (prev === groupKey ? null : groupKey));
+  const handleModuleSwitch = (mode: 'CLINIC' | 'LAB') => {
+    setActiveModuleMode(mode);
+    navigate('/');
   };
-
-  const userInitial = user?.name ? user.name.charAt(0).toUpperCase() : 'U';
-  const roleName = user?.roles?.[0] || (user?.isTenantAdmin ? t('roles.tenantAdmin', 'Tenant Admin') : user?.isSuperAdmin ? 'Super Admin' : 'User');
 
   const rawBrandName = isTenantContext ? user!.activeTenant!.name : 'Unified Dental';
   const brandName = formatTitleCase(rawBrandName);
   const tenantLogoUrl = isTenantContext ? (user?.activeTenant?.settings as any)?.logoUrl : null;
-  const brandInitials = isTenantContext ? getBrandInitials(rawBrandName) : '🦷';
 
-  const isCoreActive = ['/', '/branches', '/finance', '/reminders', '/inventory', '/expenses'].includes(
-    location.pathname,
-  );
-  const isLabActive = location.pathname.startsWith('/lab');
-  const isClinicActive = location.pathname.startsWith('/clinic');
+  const brandSubtitle = useMemo(() => {
+    if (!isTenantContext) return t('nav.platformAdmin', 'PLATFORM ADMIN');
+    if (isTenantAdmin) return t('nav.tenantAdminRole', 'TENANT ADMIN');
+    if (activeModuleMode === 'LAB') return t('header.labModule', 'DENTAL LAB CORE');
+    return t('header.clinicModule', 'DENTAL CLINIC');
+  }, [isTenantContext, isTenantAdmin, activeModuleMode, t]);
+
+  const activeBranchMeta = useMemo(() => {
+    if (!isTenantContext) {
+      return {
+        label: t('nav.globalScope', 'Global Scope'),
+        badge: t('nav.platformScopeBadge', 'Platform'),
+      };
+    }
+    const allBranches = user?.availableBranches || [];
+    const scopedBranches = allBranches.filter((b) => {
+      if (activeModuleMode === 'PLATFORM') return true;
+      return (b.moduleKey || 'CLINIC').toUpperCase() === activeModuleMode;
+    });
+    const isAll = !user?.activeBranchId || user.activeBranchId === 'all';
+    const currentBranch = isAll
+      ? null
+      : scopedBranches.find((b) => b.id === user?.activeBranchId) ||
+        allBranches.find((b) => b.id === user?.activeBranchId);
+
+    if (currentBranch) {
+      return {
+        label: currentBranch.name,
+        badge: currentBranch.code || 'BR',
+      };
+    }
+    return {
+      label: t('header.allBranches', 'All Branches'),
+      badge:
+        scopedBranches.length > 0
+          ? `${scopedBranches.length} ${t('common.active', 'Active')}`
+          : t('header.allBranchesBadge', 'ALL'),
+    };
+  }, [isTenantContext, user?.availableBranches, user?.activeBranchId, activeModuleMode, t]);
+
+  const showSidebarModuleSwitcher =
+    isTenantContext && canSwitchModules && !isClinicDoctor && isClinicEnabled && isLabEnabled;
 
   const isLabUsersActive =
     location.pathname.startsWith('/lab/users') || location.pathname.startsWith('/lab/staff');
@@ -447,1048 +498,960 @@ export const Sidebar: React.FC<SidebarProps> = ({
     location.pathname.startsWith('/clinic/configurations') ||
     location.pathname.startsWith('/clinic/payment-methods');
 
+  const iconProps = { size: 18, strokeWidth: 1.75 };
+
   return (
     <>
+      {/* Mobile Slide-Over Backdrop */}
       {isMobileOpen && (
         <div
-          className="sidebar-mobile-overlay"
+          className="fixed inset-0 bg-slate-950/60 backdrop-blur-[2px] z-[999] lg:hidden"
           onClick={onCloseMobile}
           aria-hidden="true"
         />
       )}
-      <aside className={`app-sidebar ${isCollapsed ? 'collapsed' : ''} ${isMobileOpen ? 'mobile-open' : ''}`}>
-        {/* Brand & Collapse Header */}
-        <div className="sidebar-brand">
-        {!isCollapsed ? (
-          <>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, overflow: 'hidden' }}>
-              <div
-                style={{
-                  width: '36px',
-                  height: '36px',
-                  borderRadius: '9px',
-                  background: tenantLogoUrl ? 'var(--bg-surface)' : 'linear-gradient(135deg, #0f766e, #0d9488)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: isTenantContext ? '13px' : '18px',
-                  flexShrink: 0,
-                  color: '#ffffff',
-                  fontWeight: 800,
-                  letterSpacing: '0.04em',
-                  boxShadow: '0 2px 6px rgba(15, 118, 110, 0.35)',
-                  border: tenantLogoUrl ? '1px solid var(--border-color)' : 'none',
-                  overflow: 'hidden',
-                }}
+
+      {/* Fixed Floating Bento Sidebar */}
+      <aside
+        className={`bg-bento-sidebar rounded-xl border border-hairline-border shadow-bento flex flex-col justify-between transition-all duration-surface-enter ease-surface-enter shrink-0 overflow-hidden ${
+          isMobileOpen
+            ? 'fixed inset-y-3 left-3 z-[1000] w-[272px] max-w-[calc(100vw-24px)] flex p-4'
+            : `hidden lg:flex lg:h-full ${isCollapsed ? 'lg:w-[76px] p-3' : 'lg:w-[256px] p-4'}`
+        }`}
+      >
+        {/* Top Fixed Brand + Module Switcher + Internally Scrollable Nav */}
+        <div className="flex flex-col gap-3 min-h-0 flex-1">
+          {/* Brand Header */}
+          {!isCollapsed ? (
+            <div className="flex items-center justify-between gap-2 px-1 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 overflow-hidden ${
+                    tenantLogoUrl
+                      ? 'bg-light-surface border border-stage-blue-border shadow-bento'
+                      : 'bg-light-primary text-white shadow-[0_2px_8px_rgba(37,99,235,0.28)]'
+                  }`}
+                >
+                  {tenantLogoUrl ? (
+                    <img
+                      src={tenantLogoUrl}
+                      alt={brandName}
+                      className="w-full h-full object-contain p-1"
+                    />
+                  ) : (
+                    <ToothIcon size={18} strokeWidth={1.9} />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <div
+                    className="font-headline text-[15px] font-bold tracking-[-0.015em] text-light-on-surface leading-tight truncate"
+                    title={brandName}
+                  >
+                    {brandName}
+                  </div>
+                  <div className="font-label text-[10.5px] font-semibold text-[#64748B] dark:text-[#94A3B8] uppercase tracking-[0.07em] leading-tight mt-0.5 truncate">
+                    {brandSubtitle}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1 shrink-0">
+                {isMobileOpen && onCloseMobile && (
+                  <button
+                    type="button"
+                    onClick={onCloseMobile}
+                    aria-label={t('common.close', 'Close')}
+                    className="lg:hidden w-8 h-8 rounded-md bg-transparent text-[#64748B] dark:text-[#94A3B8] hover:bg-slate-well hover:text-light-on-surface flex items-center justify-center transition-colors"
+                  >
+                    <X size={18} strokeWidth={1.8} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={toggleCollapse}
+                  title={t('nav.collapseSidebar', 'Collapse Sidebar')}
+                  aria-label={t('nav.collapseSidebar', 'Collapse Sidebar')}
+                  className="hidden lg:flex w-7 h-7 rounded-md bg-transparent text-[#64748B] dark:text-[#94A3B8] hover:bg-slate-well hover:text-light-on-surface items-center justify-center transition-colors"
+                >
+                  <ChevronLeft size={16} strokeWidth={1.8} />
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div
+              className="flex justify-center shrink-0"
+              onMouseEnter={(e) =>
+                setBrandHover({ isHovered: true, rect: e.currentTarget.getBoundingClientRect() })
+              }
+              onMouseLeave={() => setBrandHover({ isHovered: false, rect: null })}
+            >
+              <button
+                type="button"
+                onClick={toggleCollapse}
+                aria-label={t('nav.expandSidebar', 'Expand Sidebar')}
+                className="group relative w-10 h-10 rounded-full bg-light-primary text-white shadow-bento flex items-center justify-center overflow-hidden"
               >
                 {tenantLogoUrl ? (
                   <img
                     src={tenantLogoUrl}
                     alt={brandName}
-                    style={{ width: '100%', height: '100%', objectFit: 'contain', padding: '2px' }}
+                    className="w-full h-full object-contain p-1 bg-light-surface group-hover:opacity-20 transition-opacity"
                   />
                 ) : (
-                  brandInitials
-                )}
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-                <span
-                  style={{
-                    fontSize: '15px',
-                    fontWeight: 800,
-                    letterSpacing: '-0.02em',
-                    color: '#ffffff',
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                  }}
-                  title={brandName}
-                >
-                  {brandName}
-                </span>
-                {!isTenantContext && (
-                  <span
-                    style={{
-                      fontSize: '10px',
-                      color: '#06b6d4',
-                      fontWeight: 700,
-                      letterSpacing: '0.05em',
-                      textTransform: 'uppercase',
-                    }}
-                  >
-                    {t('nav.platformAdmin')}
+                  <span className="group-hover:opacity-0 transition-opacity flex items-center justify-center">
+                    <ToothIcon size={18} strokeWidth={1.9} />
                   </span>
                 )}
-                {isTenantContext && activeModuleMode === 'CLINIC' && (
-                  <div
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      fontSize: '10.5px',
-                      fontWeight: 700,
-                      color: '#2dd4bf',
-                      backgroundColor: 'rgba(45, 212, 191, 0.12)',
-                      border: '1px solid rgba(45, 212, 191, 0.25)',
-                      borderRadius: '5px',
-                      padding: '1px 6px',
-                      marginTop: '3px',
-                      width: 'fit-content',
-                      letterSpacing: '0.02em',
-                      lineHeight: '1.3',
-                    }}
-                    title={t('header.clinicModule')}
-                  >
-                    <Stethoscope size={11} style={{ flexShrink: 0 }} />
-                    <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {t('header.clinicModule')}
-                    </span>
-                  </div>
-                )}
-                {isTenantContext && activeModuleMode === 'LAB' && (
-                  <div
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      fontSize: '10.5px',
-                      fontWeight: 700,
-                      color: '#38bdf8',
-                      backgroundColor: 'rgba(56, 189, 248, 0.12)',
-                      border: '1px solid rgba(56, 189, 248, 0.25)',
-                      borderRadius: '5px',
-                      padding: '1px 6px',
-                      marginTop: '3px',
-                      width: 'fit-content',
-                      letterSpacing: '0.02em',
-                      lineHeight: '1.3',
-                    }}
-                    title={t('header.labModule')}
-                  >
-                    <FlaskConical size={11} style={{ flexShrink: 0 }} />
-                    <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {t('header.labModule')}
-                    </span>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              {onCloseMobile && (
-                <button
-                  type="button"
-                  onClick={onCloseMobile}
-                  className="sidebar-mobile-close-btn"
-                  title="Close navigation"
-                  aria-label="Close navigation"
-                >
-                  <X size={18} />
-                </button>
-              )}
-              <button
-                onClick={toggleCollapse}
-                className="sidebar-collapse-btn"
-                title={t('nav.collapseSidebar')}
-                aria-label={t('nav.collapseSidebar')}
-              >
-                <PanelLeftClose size={16} />
+                <span className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-light-primary text-white">
+                  <ChevronRight size={18} strokeWidth={2} />
+                </span>
               </button>
-            </div>
-          </>
-        ) : (
-          <div
-            className="sidebar-collapsed-brand"
-            onMouseEnter={(e) => {
-              setBrandHover({ isHovered: true, rect: e.currentTarget.getBoundingClientRect() });
-            }}
-            onMouseLeave={() => {
-              setBrandHover({ isHovered: false, rect: null });
-            }}
-          >
-            <button
-              onClick={toggleCollapse}
-              className="sidebar-expand-btn-top"
-              aria-label={t('nav.expandSidebar')}
-            >
-              {tenantLogoUrl ? (
-                <img
-                  src={tenantLogoUrl}
-                  alt={brandName}
-                  style={{ width: '24px', height: '24px', objectFit: 'contain' }}
-                />
-              ) : (
-                <span className="brand-logo-icon">{brandInitials}</span>
-              )}
-              <span className="expand-overlay-icon">
-                <PanelLeftOpen size={16} />
-              </span>
-            </button>
-            {isCollapsed && (
               <SidebarPortalTooltip
                 visible={brandHover.isHovered}
                 targetRect={brandHover.rect}
                 title={brandName}
-                subtitle={
-                  isTenantContext
-                    ? activeModuleMode === 'CLINIC'
-                      ? t('header.clinicModule')
-                      : t('header.labModule')
-                    : t('nav.platformAdmin')
-                }
+                subtitle={brandSubtitle}
               />
-            )}
-          </div>
-        )}
-      </div>
+            </div>
+          )}
 
-      {/* Navigation Links */}
-      <nav
-        className="sidebar-nav"
-        onClick={(e) => {
-          if ((e.target as HTMLElement).closest('a')) {
-            onCloseMobileRef.current?.();
-          }
-        }}
-      >
-        {/* ───── 1. Flat Menu for Platform Super Admin ───── */}
-        {isPlatformAdmin ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', padding: '4px 0' }}>
-            <SidebarNavItem
-              to="/"
-              end
-              icon={<LayoutDashboard size={17} />}
-              label={t('nav.dashboard')}
-              category={t('nav.platformAdmin', 'Platform Admin')}
-              isCollapsed={isCollapsed}
-            />
-            <SidebarNavItem
-              to="/tenants"
-              icon={<Building2 size={17} />}
-              label={t('nav.tenants')}
-              category={t('nav.platformAdmin', 'Platform Admin')}
-              isCollapsed={isCollapsed}
-            />
-            <SidebarNavItem
-              to="/modules"
-              icon={<Layers size={17} />}
-              label={t('nav.modules')}
-              category={t('nav.platformAdmin', 'Platform Admin')}
-              isCollapsed={isCollapsed}
-            />
-            <SidebarNavItem
-              to="/plans"
-              icon={<CreditCard size={17} />}
-              label={t('nav.subscriptionPlans')}
-              category={t('nav.platformAdmin', 'Platform Admin')}
-              isCollapsed={isCollapsed}
-            />
-            <SidebarNavItem
-              to="/qr-inquiries"
-              icon={<QrCode size={17} />}
-              label={t('nav.qrInquiries', 'QR Inquiries')}
-              category={t('nav.platformAdmin', 'Platform Admin')}
-              isCollapsed={isCollapsed}
-            />
-            <SidebarNavItem
-              to="/support-portal"
-              icon={<LifeBuoy size={17} />}
-              label={t('nav.supportPortal', 'Support Portal')}
-              category={t('nav.platformAdmin', 'Platform Admin')}
-              isCollapsed={isCollapsed}
-            />
-            <SidebarNavItem
-              to="/onboarding"
-              icon={<Compass size={17} />}
-              label={t('nav.onboardingGuide', 'Onboarding Instructions')}
-              category={t('nav.platformAdmin', 'Platform Admin')}
-              isCollapsed={isCollapsed}
-            />
-          </div>
-        ) : isLabTechnician ? (
-          /* ───── 2. Flat Menu for Lab Technician (Finalized) ───── */
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', padding: '4px 0' }}>
-            <SidebarNavItem
-              to="/"
-              end
-              icon={<LayoutDashboard size={17} />}
-              label={t('nav.dashboard')}
-              isCollapsed={isCollapsed}
-            />
-
-            <SidebarNavItem
-              to="/lab/work-orders/my"
-              icon={<ClipboardList size={17} />}
-              label={t('nav.myWorkorder')}
-              isCollapsed={isCollapsed}
-            />
-
-            <SidebarNavItem
-              to="/lab/work-orders/requested"
-              icon={<Clock size={17} />}
-              label={t('nav.requestedOrder')}
-              isCollapsed={isCollapsed}
-            />
-
-            <SidebarNavItem
-              to="/reminders"
-              icon={<Bell size={17} />}
-              label={t('nav.reminder')}
-              badgeCount={reminderBadgeCount}
-              badgeUrgent={hasOverdueReminders}
-              isCollapsed={isCollapsed}
-            />
-
-            <SidebarNavItem
-              to="/lab/onboarding"
-              icon={<Compass size={17} />}
-              label={t('nav.onboardingGuide', 'Onboarding Instructions')}
-              isCollapsed={isCollapsed}
-            />
-          </div>
-        ) : (isTenantAdmin || isLabAdmin) && activeModuleMode === 'LAB' && isLabEnabled ? (
-          /* ───── 3. Collapsible Accordion Menu for Tenant Admin & Lab Admin (Lab Module) ───── */
-          <>
-            {/* Group 1: Core Operations */}
-            <div className="nav-accordion-group">
-              {!isCollapsed ? (
+          {/* Tenant Admin Exclusive Sidebar Module Switcher */}
+          {showSidebarModuleSwitcher &&
+            (!isCollapsed ? (
+              <div className="p-1 rounded-lg bg-slate-well border border-hairline-border grid grid-cols-2 gap-1 shrink-0">
                 <button
                   type="button"
-                  className={`nav-accordion-header ${expandedGroup === 'core' ? 'is-open' : ''} ${
-                    isCoreActive ? 'has-active-child' : ''
+                  onClick={() => handleModuleSwitch('CLINIC')}
+                  className={`min-h-[34px] px-2 py-1.5 rounded-md flex items-center justify-center gap-1.5 font-label text-label-md transition-all duration-state-change ${
+                    activeModuleMode === 'CLINIC'
+                      ? 'bg-light-surface text-light-primary shadow-bento border border-hairline-border font-semibold'
+                      : 'bg-transparent text-light-on-surface-variant hover:text-light-on-surface font-medium'
                   }`}
-                  onClick={() => handleGroupToggle('core')}
-                  aria-expanded={expandedGroup === 'core'}
                 >
-                  <div className="nav-accordion-header-left">
-                    <Sparkles size={14} style={{ opacity: 0.85, color: '#38bdf8' }} />
-                    <span>{t('nav.coreOperations')}</span>
-                  </div>
-                  <div className="nav-accordion-header-right">
-                    <span className={`accordion-chevron ${expandedGroup === 'core' ? 'is-open' : ''}`}>
-                      <ChevronDown size={14} />
-                    </span>
-                  </div>
+                  <Stethoscope size={14} strokeWidth={1.85} />
+                  <span className="truncate">{t('nav.clinicShort', 'Clinic')}</span>
                 </button>
-              ) : (
-                <div className="nav-section-divider" />
-              )}
-
+                <button
+                  type="button"
+                  onClick={() => handleModuleSwitch('LAB')}
+                  className={`min-h-[34px] px-2 py-1.5 rounded-md flex items-center justify-center gap-1.5 font-label text-label-md transition-all duration-state-change ${
+                    activeModuleMode === 'LAB'
+                      ? 'bg-light-surface text-light-primary shadow-bento border border-hairline-border font-semibold'
+                      : 'bg-transparent text-light-on-surface-variant hover:text-light-on-surface font-medium'
+                  }`}
+                >
+                  <FlaskConical size={14} strokeWidth={1.85} />
+                  <span className="truncate">{t('nav.dentalLabShort', 'Dental Lab')}</span>
+                </button>
+              </div>
+            ) : (
               <div
-                className={`nav-accordion-content has-tree-line ${
-                  isCollapsed || expandedGroup === 'core' ? 'is-expanded' : 'is-collapsed'
-                }`}
+                className="flex justify-center shrink-0"
+                onMouseEnter={(e) =>
+                  setModuleHover({ isHovered: true, rect: e.currentTarget.getBoundingClientRect() })
+                }
+                onMouseLeave={() => setModuleHover({ isHovered: false, rect: null })}
               >
+                <button
+                  type="button"
+                  onClick={() => handleModuleSwitch(activeModuleMode === 'CLINIC' ? 'LAB' : 'CLINIC')}
+                  aria-label={t('header.switchModule', 'Switch Module')}
+                  className="w-10 h-10 rounded-[10px] bg-light-primary-container border border-stage-blue-border text-light-on-primary-container flex items-center justify-center hover:opacity-90 transition-opacity"
+                >
+                  {activeModuleMode === 'CLINIC' ? (
+                    <Stethoscope size={18} strokeWidth={1.8} />
+                  ) : (
+                    <FlaskConical size={18} strokeWidth={1.8} />
+                  )}
+                </button>
+                <SidebarPortalTooltip
+                  visible={moduleHover.isHovered}
+                  targetRect={moduleHover.rect}
+                  title={
+                    activeModuleMode === 'CLINIC'
+                      ? t('header.clinicModule', 'Dental Clinic')
+                      : t('header.labModule', 'Dental Laboratory')
+                  }
+                  subtitle={t('header.switchModule', 'Click to switch module')}
+                />
+              </div>
+            ))}
+
+          {/* Vertically Scrollable Navigation List */}
+          <nav
+            aria-label={brandSubtitle}
+            className="flex-1 min-h-0 overflow-y-auto bento-thin-scroll space-y-1 pr-1"
+            onClick={(e) => {
+              if ((e.target as HTMLElement).closest('a')) {
+                onCloseMobileRef.current?.();
+              }
+            }}
+          >
+            {/* 1. Platform Super Admin */}
+            {isPlatformAdmin ? (
+              <div className="space-y-0.5">
+                <SidebarSectionLabel
+                  label={t('nav.platformGroup', 'PLATFORM')}
+                  isCollapsed={isCollapsed}
+                />
                 <SidebarNavItem
                   to="/"
                   end
-                  icon={<LayoutDashboard size={17} />}
+                  icon={<LayoutGrid {...iconProps} />}
                   label={t('nav.dashboard')}
+                  category={t('nav.platformAdmin', 'Platform Admin')}
                   isCollapsed={isCollapsed}
                 />
-
-                {isTenantAdmin && (
-                  <SidebarNavItem
-                    to="/branches"
-                    icon={<Building2 size={17} />}
-                    label={t('nav.branches')}
-                    isCollapsed={isCollapsed}
-                  />
-                )}
-
                 <SidebarNavItem
-                  to="/finance"
-                  icon={<CreditCard size={17} />}
-                  label={t('nav.finance')}
+                  to="/tenants"
+                  icon={<Building2 {...iconProps} />}
+                  label={t('nav.tenants')}
+                  category={t('nav.platformAdmin', 'Platform Admin')}
                   isCollapsed={isCollapsed}
                 />
-
+                <SidebarNavItem
+                  to="/modules"
+                  icon={<Layers {...iconProps} />}
+                  label={t('nav.modules')}
+                  category={t('nav.platformAdmin', 'Platform Admin')}
+                  isCollapsed={isCollapsed}
+                />
+                <SidebarNavItem
+                  to="/plans"
+                  icon={<CreditCard {...iconProps} />}
+                  label={t('nav.subscriptionPlans')}
+                  category={t('nav.platformAdmin', 'Platform Admin')}
+                  isCollapsed={isCollapsed}
+                />
+                <SidebarNavItem
+                  to="/qr-inquiries"
+                  icon={<QrCode {...iconProps} />}
+                  label={t('nav.qrInquiries', 'QR Inquiries')}
+                  category={t('nav.platformAdmin', 'Platform Admin')}
+                  isCollapsed={isCollapsed}
+                />
+                <SidebarNavItem
+                  to="/support-portal"
+                  icon={<LifeBuoy {...iconProps} />}
+                  label={t('nav.supportPortal', 'Support Portal')}
+                  category={t('nav.platformAdmin', 'Platform Admin')}
+                  isCollapsed={isCollapsed}
+                />
+                <SidebarNavItem
+                  to="/onboarding"
+                  icon={<Compass {...iconProps} />}
+                  label={t('nav.onboardingGuide', 'Onboarding Instructions')}
+                  category={t('nav.platformAdmin', 'Platform Admin')}
+                  isCollapsed={isCollapsed}
+                />
+              </div>
+            ) : isLabTechnician ? (
+              /* 2. Lab Technician */
+              <div className="space-y-0.5">
+                <SidebarSectionLabel
+                  label={t('nav.operationsGroup', 'OPERATIONS')}
+                  isCollapsed={isCollapsed}
+                />
+                <SidebarNavItem
+                  to="/"
+                  end
+                  icon={<LayoutGrid {...iconProps} />}
+                  label={t('nav.dashboard')}
+                  category={t('header.labModule')}
+                  isCollapsed={isCollapsed}
+                />
+                <SidebarNavItem
+                  to="/lab/work-orders/my"
+                  icon={<ClipboardList {...iconProps} />}
+                  label={t('nav.myWorkorder')}
+                  category={t('header.labModule')}
+                  isCollapsed={isCollapsed}
+                />
+                <SidebarNavItem
+                  to="/lab/work-orders/requested"
+                  icon={<Clock {...iconProps} />}
+                  label={t('nav.requestedOrder')}
+                  category={t('header.labModule')}
+                  isCollapsed={isCollapsed}
+                />
                 <SidebarNavItem
                   to="/reminders"
-                  icon={<Bell size={17} />}
+                  icon={<Bell {...iconProps} />}
                   label={t('nav.reminder')}
+                  category={t('header.labModule')}
                   badgeCount={reminderBadgeCount}
                   badgeUrgent={hasOverdueReminders}
                   isCollapsed={isCollapsed}
                 />
-
-                <SidebarNavItem
-                  to="/inventory"
-                  icon={<Package size={17} />}
-                  label={t('nav.inventory')}
-                  isCollapsed={isCollapsed}
-                />
-
-                <SidebarNavItem
-                  to="/expenses"
-                  icon={<Receipt size={17} />}
-                  label={t('nav.expenses')}
-                  isCollapsed={isCollapsed}
-                />
-              </div>
-            </div>
-
-            {/* Group 2: Dental Lab */}
-            <div className="nav-accordion-group">
-              {!isCollapsed ? (
-                <button
-                  type="button"
-                  className={`nav-accordion-header ${expandedGroup === 'lab' ? 'is-open' : ''} ${
-                    isLabActive ? 'has-active-child' : ''
-                  }`}
-                  onClick={() => handleGroupToggle('lab')}
-                  aria-expanded={expandedGroup === 'lab'}
-                >
-                  <div className="nav-accordion-header-left">
-                    <FlaskConical size={14} style={{ opacity: 0.85, color: '#2dd4bf' }} />
-                    <span>{t('nav.dentalLab')}</span>
-                  </div>
-                  <div className="nav-accordion-header-right">
-                    <span className={`accordion-chevron ${expandedGroup === 'lab' ? 'is-open' : ''}`}>
-                      <ChevronDown size={14} />
-                    </span>
-                  </div>
-                </button>
-              ) : (
-                <div className="nav-section-divider" />
-              )}
-
-              <div
-                className={`nav-accordion-content has-tree-line ${
-                  isCollapsed || expandedGroup === 'lab' ? 'is-expanded' : 'is-collapsed'
-                }`}
-              >
-                {/* Nested Users Sub-menu (Tree-Line Indented) */}
-                {!isCollapsed ? (
-                  <div className="nav-sub-group">
-                    <button
-                      type="button"
-                      className={`nav-sub-header ${isLabUsersActive ? 'has-active' : ''}`}
-                      onClick={() => setIsLabUsersOpen((prev) => !prev)}
-                      aria-expanded={isLabUsersOpen}
-                    >
-                      <div className="nav-sub-header-title">
-                        <span className="nav-link-icon">
-                          <Users size={17} />
-                        </span>
-                        <span className="nav-link-text">{t('nav.labUsers')}</span>
-                      </div>
-                      <span className={`accordion-chevron ${isLabUsersOpen ? 'is-open' : ''}`}>
-                        <ChevronDown size={13} />
-                      </span>
-                    </button>
-
-                    <div className={`nav-sub-list ${isLabUsersOpen ? 'is-expanded' : 'is-collapsed'}`}>
-                      {isTenantAdmin && (
-                        <NavLink
-                          to="/lab/users/admin"
-                          className={({ isActive }) => `nav-sub-link ${isActive ? 'active' : ''}`}
-                        >
-                          <span>{t('nav.labAdmin')}</span>
-                        </NavLink>
-                      )}
-                      <NavLink
-                        to="/lab/users/technicians"
-                        className={({ isActive }) => `nav-sub-link ${isActive ? 'active' : ''}`}
-                      >
-                        <span>{t('nav.technician')}</span>
-                      </NavLink>
-                      <NavLink
-                        to="/lab/users/doctors"
-                        className={({ isActive }) => `nav-sub-link ${isActive ? 'active' : ''}`}
-                      >
-                        <span>{t('nav.doctors')}</span>
-                      </NavLink>
-                    </div>
-                  </div>
-                ) : (
-                  <>
-                    {isTenantAdmin && (
-                      <SidebarNavItem
-                        to="/lab/users/admin"
-                        icon={<Users size={17} />}
-                        label={t('nav.labAdmin')}
-                        isCollapsed={isCollapsed}
-                      />
-                    )}
-                    <SidebarNavItem
-                      to="/lab/users/technicians"
-                      icon={<Users size={17} />}
-                      label={t('nav.technician')}
-                      isCollapsed={isCollapsed}
-                    />
-                    <SidebarNavItem
-                      to="/lab/users/doctors"
-                      icon={<Users size={17} />}
-                      label={t('nav.doctors')}
-                      isCollapsed={isCollapsed}
-                    />
-                  </>
-                )}
-
-                <SidebarNavItem
-                  to="/lab/clinics"
-                  icon={<Building2 size={17} />}
-                  label={t('nav.clinics')}
-                  category={t('header.labModule')}
-                  isCollapsed={isCollapsed}
-                />
-
-                <SidebarNavItem
-                  to="/lab/odontogram"
-                  icon={<ToothIcon size={17} />}
-                  label={t('nav.odontogram')}
-                  category={t('header.labModule')}
-                  isCollapsed={isCollapsed}
-                />
-
-                <SidebarNavItem
-                  to="/lab/work-orders"
-                  icon={<ClipboardList size={17} />}
-                  label={t('nav.labWorkOrdersMenu')}
-                  isCollapsed={isCollapsed}
-                />
-
-                <SidebarNavItem
-                  to="/lab/prosthesis-types"
-                  icon={<Shapes size={17} />}
-                  label={t('nav.prosthesisType')}
-                  isCollapsed={isCollapsed}
-                />
-
-                <SidebarNavItem
-                  to="/lab/processes"
-                  icon={<Workflow size={17} />}
-                  label={t('nav.process')}
-                  isCollapsed={isCollapsed}
-                />
-
-                <SidebarNavItem
-                  to="/lab/process-areas"
-                  icon={<Layers size={17} />}
-                  label={t('nav.processAreas')}
-                  isCollapsed={isCollapsed}
-                />
-
-                {isLabAdmin && (
-                  <SidebarNavItem
-                    to="/lab/bulk-upload"
-                    icon={<FileSpreadsheet size={17} />}
-                    label={t('nav.bulkUpload', 'Bulk Upload')}
-                    isCollapsed={isCollapsed}
-                  />
-                )}
-
-                <SidebarNavItem
-                  to="/lab/payment-methods"
-                  icon={<CreditCard size={17} />}
-                  label={t('nav.paymentMethods', 'Payment Methods')}
-                  isCollapsed={isCollapsed}
-                />
-
-                <SidebarNavItem
-                  to="/lab/whatsapp-templates"
-                  icon={<MessageSquare size={17} />}
-                  label={t('nav.whatsappTemplate')}
-                  isCollapsed={isCollapsed}
-                />
-
-                <SidebarNavItem
-                  to="/lab/support"
-                  icon={<LifeBuoy size={17} />}
-                  label={t('nav.supportPortal', 'Support Portal')}
-                  isCollapsed={isCollapsed}
-                />
-
                 <SidebarNavItem
                   to="/lab/onboarding"
-                  icon={<Compass size={17} />}
+                  icon={<Compass {...iconProps} />}
                   label={t('nav.onboardingGuide', 'Onboarding Instructions')}
+                  category={t('header.labModule')}
                   isCollapsed={isCollapsed}
                 />
               </div>
-            </div>
-          </>
-        ) : activeModuleMode === 'CLINIC' && isClinicEnabled ? (
-          /* ───── 4. Clinic Mode (Preserved until finalized later) ───── */
-          <>
-            <div className="nav-accordion-group">
-              {!isCollapsed ? (
-                <button
-                  type="button"
-                  className={`nav-accordion-header ${expandedGroup === 'core' ? 'is-open' : ''} ${
-                    isCoreActive ? 'has-active-child' : ''
-                  }`}
-                  onClick={() => handleGroupToggle('core')}
-                  aria-expanded={expandedGroup === 'core'}
-                >
-                  <div className="nav-accordion-header-left">
-                    <Sparkles size={14} style={{ opacity: 0.85, color: '#38bdf8' }} />
-                    <span>{t('nav.coreOperations')}</span>
-                  </div>
-                  <div className="nav-accordion-header-right">
-                    <span className={`accordion-chevron ${expandedGroup === 'core' ? 'is-open' : ''}`}>
-                      <ChevronDown size={14} />
-                    </span>
-                  </div>
-                </button>
-              ) : (
-                <div className="nav-section-divider" />
-              )}
-
-              <div
-                className={`nav-accordion-content has-tree-line ${
-                  isCollapsed || expandedGroup === 'core' ? 'is-expanded' : 'is-collapsed'
-                }`}
-              >
-                <SidebarNavItem
-                  to="/"
-                  end
-                  icon={<LayoutDashboard size={17} />}
-                  label={t('nav.dashboard')}
-                  isCollapsed={isCollapsed}
-                />
-
-                {isTenantAdmin && (
-                  <SidebarNavItem
-                    to="/branches"
-                    icon={<Building2 size={17} />}
-                    label={t('nav.branches')}
+            ) : (isTenantAdmin || isLabAdmin) && activeModuleMode === 'LAB' && isLabEnabled ? (
+              /* 3. Tenant Admin & Lab Admin (LAB Module — All Sections Always Visible) */
+              <>
+                <div className="space-y-0.5">
+                  <SidebarSectionLabel
+                    label={t('nav.coreOperations')}
                     isCollapsed={isCollapsed}
                   />
-                )}
-
-                {(isTenantAdmin || isClinicAdmin) && hasClinicFeature('finance') && (
+                  <SidebarNavItem
+                    to="/"
+                    end
+                    icon={<LayoutGrid {...iconProps} />}
+                    label={t('nav.dashboard')}
+                    category={t('nav.coreOperations')}
+                    isCollapsed={isCollapsed}
+                  />
+                  {isTenantAdmin && (
+                    <SidebarNavItem
+                      to="/branches"
+                      icon={<GitBranch {...iconProps} />}
+                      label={t('nav.branches')}
+                      category={t('nav.coreOperations')}
+                      isCollapsed={isCollapsed}
+                    />
+                  )}
                   <SidebarNavItem
                     to="/finance"
-                    icon={<CreditCard size={17} />}
+                    icon={<DollarSign {...iconProps} />}
                     label={t('nav.finance')}
+                    category={t('nav.coreOperations')}
                     isCollapsed={isCollapsed}
                   />
-                )}
-
-                {hasClinicFeature('reminders') && (
                   <SidebarNavItem
                     to="/reminders"
-                    icon={<Bell size={17} />}
+                    icon={<Bell {...iconProps} />}
                     label={t('nav.reminder')}
+                    category={t('nav.coreOperations')}
                     badgeCount={reminderBadgeCount}
                     badgeUrgent={hasOverdueReminders}
                     isCollapsed={isCollapsed}
                   />
-                )}
-
-                {!isClinicDoctor && hasClinicFeature('inventory') && (
                   <SidebarNavItem
                     to="/inventory"
-                    icon={<Package size={17} />}
+                    icon={<Package {...iconProps} />}
                     label={t('nav.inventory')}
+                    category={t('nav.coreOperations')}
                     isCollapsed={isCollapsed}
                   />
-                )}
-
-                {!isClinicDoctor && hasClinicFeature('expenses') && (
                   <SidebarNavItem
                     to="/expenses"
-                    icon={<Receipt size={17} />}
+                    icon={<Receipt {...iconProps} />}
                     label={t('nav.expenses')}
+                    category={t('nav.coreOperations')}
                     isCollapsed={isCollapsed}
                   />
-                )}
-              </div>
-            </div>
+                </div>
 
-            {(isClinicDoctor
-              ? hasClinicFeature('appointments')
-              : (hasClinicFeature('clinic_users') ||
-                hasClinicFeature('patients') ||
-                hasClinicFeature('appointments') ||
-                hasClinicFeature('income') ||
-                hasClinicFeature('dental_configuration'))) && (
-              <div className="nav-accordion-group">
-                {!isCollapsed ? (
-                  <button
-                    type="button"
-                    className={`nav-accordion-header ${expandedGroup === 'clinic' ? 'is-open' : ''} ${
-                      isClinicActive ? 'has-active-child' : ''
-                    }`}
-                    onClick={() => handleGroupToggle('clinic')}
-                    aria-expanded={expandedGroup === 'clinic'}
-                  >
-                    <div className="nav-accordion-header-left">
-                      <Stethoscope size={14} style={{ opacity: 0.85, color: '#38bdf8' }} />
-                      <span>{clinicType?.name || t('nav.dentalClinic')}</span>
-                    </div>
-                    <div className="nav-accordion-header-right">
-                      <span className={`accordion-chevron ${expandedGroup === 'clinic' ? 'is-open' : ''}`}>
-                        <ChevronDown size={14} />
-                      </span>
-                    </div>
-                  </button>
-                ) : (
-                  <div className="nav-section-divider" />
-                )}
-
-                <div
-                  className={`nav-accordion-content has-tree-line ${
-                    isCollapsed || expandedGroup === 'clinic' ? 'is-expanded' : 'is-collapsed'
-                  }`}
-                >
-                  {!isClinicDoctor && hasClinicFeature('clinic_users') && (!isCollapsed ? (
-                    <div className="nav-sub-group">
+                <div className="space-y-0.5">
+                  <SidebarSectionLabel
+                    label={t('nav.dentalLab')}
+                    isCollapsed={isCollapsed}
+                    bordered
+                  />
+                  {!isCollapsed ? (
+                    <div className="space-y-0.5">
                       <button
                         type="button"
-                        className={`nav-sub-header ${isClinicUsersActive ? 'has-active' : ''}`}
-                        onClick={() => setIsClinicUsersOpen((prev) => !prev)}
-                        aria-expanded={isClinicUsersOpen}
+                        onClick={() => setIsLabUsersOpen((prev) => !prev)}
+                        aria-expanded={isLabUsersOpen}
+                        className={`w-full flex items-center justify-between gap-2.5 min-h-[38px] px-3 py-2 rounded-[10px] font-body text-[13.5px] leading-5 bg-transparent transition-colors ${
+                          isLabUsersActive
+                            ? 'text-light-on-surface font-semibold bg-slate-well/60'
+                            : 'text-[#475569] dark:text-[#94A3B8] hover:bg-slate-well hover:text-light-on-surface font-medium'
+                        }`}
                       >
-                        <div className="nav-sub-header-title">
-                          <span className="nav-link-icon">
-                            <Users size={17} />
-                          </span>
-                          <span className="nav-link-text">{t('nav.clinicUsers')}</span>
-                        </div>
-                        <span className={`accordion-chevron ${isClinicUsersOpen ? 'is-open' : ''}`}>
-                          <ChevronDown size={13} />
+                        <span className="flex items-center gap-3 min-w-0">
+                          <Users
+                            {...iconProps}
+                            className="text-[#64748B] dark:text-[#64748B] shrink-0"
+                          />
+                          <span className="truncate">{t('nav.labUsers')}</span>
                         </span>
+                        <ChevronRight
+                          size={14}
+                          strokeWidth={1.8}
+                          className={`text-[#94A3B8] shrink-0 transition-transform duration-state-change ${
+                            isLabUsersOpen ? 'rotate-90' : ''
+                          }`}
+                        />
                       </button>
 
-                      <div className={`nav-sub-list ${isClinicUsersOpen ? 'is-expanded' : 'is-collapsed'}`}>
-                        {isTenantAdmin && (
-                          <NavLink
-                            to="/clinic/users/admin"
-                            className={({ isActive }) => `nav-sub-link ${isActive ? 'active' : ''}`}
-                          >
-                            <span>{t('nav.clinicAdmin')}</span>
-                          </NavLink>
-                        )}
-                        <NavLink
-                          to="/clinic/users/staff"
-                          className={({ isActive }) => `nav-sub-link ${isActive ? 'active' : ''}`}
-                        >
-                          <span>{t('nav.clinicStaff')}</span>
-                        </NavLink>
-                        <NavLink
-                          to="/clinic/users/doctors"
-                          className={({ isActive }) => `nav-sub-link ${isActive ? 'active' : ''}`}
-                        >
-                          <span>{t('nav.clinicDoctors')}</span>
-                        </NavLink>
-                      </div>
+                      {isLabUsersOpen && (
+                        <div className="ml-[21px] pl-3.5 border-l border-hairline-border space-y-0.5 mt-0.5">
+                          {isTenantAdmin && (
+                            <SidebarSubLink
+                              to="/lab/users/admin"
+                              icon={<ShieldCheck size={15} strokeWidth={1.75} />}
+                              label={t('nav.labAdmin')}
+                            />
+                          )}
+                          <SidebarSubLink
+                            to="/lab/users/technicians"
+                            icon={<User size={15} strokeWidth={1.75} />}
+                            label={t('nav.technician')}
+                          />
+                          <SidebarSubLink
+                            to="/lab/users/doctors"
+                            icon={<Stethoscope size={15} strokeWidth={1.75} />}
+                            label={t('nav.doctors')}
+                          />
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <>
                       {isTenantAdmin && (
                         <SidebarNavItem
-                          to="/clinic/users/admin"
-                          icon={<Users size={17} />}
-                          label={t('nav.clinicAdmin')}
+                          to="/lab/users/admin"
+                          icon={<ShieldCheck {...iconProps} />}
+                          label={t('nav.labAdmin')}
+                          category={t('header.labModule')}
                           isCollapsed={isCollapsed}
                         />
                       )}
                       <SidebarNavItem
-                        to="/clinic/users/staff"
-                        icon={<Users size={17} />}
-                        label={t('nav.clinicStaff')}
+                        to="/lab/users/technicians"
+                        icon={<Wrench {...iconProps} />}
+                        label={t('nav.technician')}
+                        category={t('header.labModule')}
                         isCollapsed={isCollapsed}
                       />
                       <SidebarNavItem
-                        to="/clinic/users/doctors"
-                        icon={<Users size={17} />}
-                        label={t('nav.clinicDoctors')}
+                        to="/lab/users/doctors"
+                        icon={<Stethoscope {...iconProps} />}
+                        label={t('nav.doctors')}
+                        category={t('header.labModule')}
                         isCollapsed={isCollapsed}
                       />
                     </>
-                  ))}
+                  )}
 
-                  {!isClinicDoctor && hasClinicFeature('patients') && (
+                  <SidebarNavItem
+                    to="/lab/clinics"
+                    icon={<Building2 {...iconProps} />}
+                    label={t('nav.clinics')}
+                    category={t('header.labModule')}
+                    isCollapsed={isCollapsed}
+                  />
+                  <SidebarNavItem
+                    to="/lab/odontogram"
+                    icon={<ToothIcon size={18} strokeWidth={1.75} />}
+                    label={t('nav.odontogram')}
+                    category={t('header.labModule')}
+                    isCollapsed={isCollapsed}
+                  />
+                  <SidebarNavItem
+                    to="/lab/work-orders"
+                    icon={<ClipboardList {...iconProps} />}
+                    label={t('nav.labWorkOrdersMenu')}
+                    category={t('header.labModule')}
+                    isCollapsed={isCollapsed}
+                  />
+                  <SidebarNavItem
+                    to="/lab/prosthesis-types"
+                    icon={<Sparkles {...iconProps} />}
+                    label={t('nav.prosthesisType')}
+                    category={t('header.labModule')}
+                    isCollapsed={isCollapsed}
+                  />
+                  <SidebarNavItem
+                    to="/lab/processes"
+                    icon={<Workflow {...iconProps} />}
+                    label={t('nav.process')}
+                    category={t('header.labModule')}
+                    isCollapsed={isCollapsed}
+                  />
+                  <SidebarNavItem
+                    to="/lab/process-areas"
+                    icon={<Layers {...iconProps} />}
+                    label={t('nav.processAreas')}
+                    category={t('header.labModule')}
+                    isCollapsed={isCollapsed}
+                  />
+                  {isLabAdmin && (
                     <SidebarNavItem
-                      to="/clinic/patients"
-                      icon={<UserRound size={17} />}
-                      label={t('nav.patient')}
+                      to="/lab/bulk-upload"
+                      icon={<FileSpreadsheet {...iconProps} />}
+                      label={t('nav.bulkUpload', 'Bulk Upload')}
+                      category={t('header.labModule')}
                       isCollapsed={isCollapsed}
                     />
                   )}
-
-                  {hasClinicFeature('appointments') && (!isCollapsed ? (
-                    <div className="nav-sub-group">
-                      <button
-                        type="button"
-                        className={`nav-sub-header ${isClinicAppointmentsActive ? 'has-active' : ''}`}
-                        onClick={() => setIsClinicAppointmentsOpen((prev) => !prev)}
-                        aria-expanded={isClinicAppointmentsOpen}
-                      >
-                        <div className="nav-sub-header-title">
-                          <span className="nav-link-icon">
-                            <CalendarCheck size={17} />
-                          </span>
-                          <span className="nav-link-text">{t('nav.appointment', 'Appointments')}</span>
-                        </div>
-                        <span className={`accordion-chevron ${isClinicAppointmentsOpen ? 'is-open' : ''}`}>
-                          <ChevronDown size={13} />
-                        </span>
-                      </button>
-
-                      <div className={`nav-sub-list ${isClinicAppointmentsOpen ? 'is-expanded' : 'is-collapsed'}`}>
-                        <NavLink
-                          to="/clinic/appointments"
-                          end
-                          className={({ isActive }) => `nav-sub-link ${isActive ? 'active' : ''}`}
-                        >
-                          <span>{t('nav.appointmentList', 'List')}</span>
-                        </NavLink>
-                        <NavLink
-                          to="/clinic/appointments/working-hours"
-                          className={({ isActive }) => `nav-sub-link ${isActive ? 'active' : ''}`}
-                        >
-                          <span>{t('nav.workingHours', 'Working Hours')}</span>
-                        </NavLink>
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      <SidebarNavItem
-                        to="/clinic/appointments"
-                        end
-                        icon={<CalendarCheck size={17} />}
-                        label={t('nav.appointmentList', 'Appointments List')}
-                        isCollapsed={isCollapsed}
-                      />
-                      <SidebarNavItem
-                        to="/clinic/appointments/working-hours"
-                        icon={<Clock size={17} />}
-                        label={t('nav.workingHours', 'Working Hours')}
-                        isCollapsed={isCollapsed}
-                      />
-                    </>
-                  ))}
-
-                  {!isClinicDoctor && hasClinicFeature('income') && (
-                    <SidebarNavItem
-                      to="/clinic/income"
-                      icon={<DollarSign size={17} />}
-                      label={t('nav.income')}
-                      isCollapsed={isCollapsed}
-                    />
-                  )}
-
-                  {/* Dental Configuration Submenu */}
-                  {!isClinicDoctor && hasClinicFeature('dental_configuration') && (!isCollapsed ? (
-                    <div className="nav-sub-group">
-                      <button
-                        type="button"
-                        className={`nav-sub-header ${isDentalConfigActive ? 'has-active' : ''}`}
-                        onClick={() => setIsDentalConfigOpen((prev) => !prev)}
-                        aria-expanded={isDentalConfigOpen}
-                      >
-                        <div className="nav-sub-header-title">
-                          <span className="nav-link-icon">
-                            <Sliders size={17} />
-                          </span>
-                          <span className="nav-link-text">{t('nav.dentalConfiguration', 'Dental Configuration')}</span>
-                        </div>
-                        <span className={`accordion-chevron ${isDentalConfigOpen ? 'is-open' : ''}`}>
-                          <ChevronDown size={13} />
-                        </span>
-                      </button>
-
-                      <div className={`nav-sub-list ${isDentalConfigOpen ? 'is-expanded' : 'is-collapsed'}`}>
-                        <NavLink
-                          to="/clinic/configurations/specializations"
-                          className={({ isActive }) => `nav-sub-link ${isActive ? 'active' : ''}`}
-                        >
-                          <span>{t('nav.specialization', 'Specialization')}</span>
-                        </NavLink>
-                        <NavLink
-                          to="/clinic/configurations/services"
-                          className={({ isActive }) => `nav-sub-link ${isActive ? 'active' : ''}`}
-                        >
-                          <span>{t('nav.services', 'Services')}</span>
-                        </NavLink>
-                        <NavLink
-                          to="/clinic/configurations/payment-methods"
-                          className={({ isActive }) =>
-                            `nav-sub-link ${isActive || location.pathname === '/clinic/payment-methods' ? 'active' : ''}`
-                          }
-                        >
-                          <span>{t('nav.paymentMethods', 'Payment Methods')}</span>
-                        </NavLink>
-                        <NavLink
-                          to="/clinic/configurations/whatsapp-templates"
-                          className={({ isActive }) => `nav-sub-link ${isActive ? 'active' : ''}`}
-                        >
-                          <span>{t('nav.whatsappTemplate', 'WhatsApp Template')}</span>
-                        </NavLink>
-                        <NavLink
-                          to="/clinic/configurations/odontogram-settings"
-                          className={({ isActive }) => `nav-sub-link ${isActive ? 'active' : ''}`}
-                        >
-                          <span>{t('nav.odontogramSettings', 'Odontogram Settings')}</span>
-                        </NavLink>
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      <SidebarNavItem
-                        to="/clinic/configurations/specializations"
-                        icon={<Award size={17} />}
-                        label={t('nav.specialization', 'Specialization')}
-                        isCollapsed={isCollapsed}
-                      />
-                      <SidebarNavItem
-                        to="/clinic/configurations/services"
-                        icon={<Wrench size={17} />}
-                        label={t('nav.services', 'Services')}
-                        isCollapsed={isCollapsed}
-                      />
-                      <SidebarNavItem
-                        to="/clinic/configurations/payment-methods"
-                        icon={<CreditCard size={17} />}
-                        label={t('nav.paymentMethods', 'Payment Methods')}
-                        isCollapsed={isCollapsed}
-                      />
-                      <SidebarNavItem
-                        to="/clinic/configurations/whatsapp-templates"
-                        icon={<MessageSquare size={17} />}
-                        label={t('nav.whatsappTemplate', 'WhatsApp Template')}
-                        isCollapsed={isCollapsed}
-                      />
-                      <SidebarNavItem
-                        to="/clinic/configurations/odontogram-settings"
-                        icon={<ToothIcon size={17} />}
-                        label={t('nav.odontogramSettings', 'Odontogram Settings')}
-                        isCollapsed={isCollapsed}
-                      />
-                    </>
-                  ))}
+                  <SidebarNavItem
+                    to="/lab/payment-methods"
+                    icon={<CreditCard {...iconProps} />}
+                    label={t('nav.paymentMethods', 'Payment Methods')}
+                    category={t('header.labModule')}
+                    isCollapsed={isCollapsed}
+                  />
+                  <SidebarNavItem
+                    to="/lab/whatsapp-templates"
+                    icon={<MessageSquare {...iconProps} />}
+                    label={t('nav.whatsappTemplate')}
+                    category={t('header.labModule')}
+                    isCollapsed={isCollapsed}
+                  />
+                  <SidebarNavItem
+                    to="/lab/support"
+                    icon={<LifeBuoy {...iconProps} />}
+                    label={t('nav.supportPortal', 'Support Portal')}
+                    category={t('header.labModule')}
+                    isCollapsed={isCollapsed}
+                  />
+                  <SidebarNavItem
+                    to="/lab/onboarding"
+                    icon={<Compass {...iconProps} />}
+                    label={t('nav.onboardingGuide', 'Onboarding Instructions')}
+                    category={t('header.labModule')}
+                    isCollapsed={isCollapsed}
+                  />
                 </div>
-              </div>
-            )}
-          </>
-        ) : (
-          /* ───── 5. Fallback Standard Menus for other authenticated users ───── */
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', padding: '4px 0' }}>
-            <SidebarNavItem
-              to="/"
-              end
-              icon={<LayoutDashboard size={17} />}
-              label={t('nav.dashboard')}
-              isCollapsed={isCollapsed}
-            />
-            {isTenantContext && (activeModuleMode !== 'CLINIC' || hasClinicFeature('reminders')) && (
-              <SidebarNavItem
-                to="/reminders"
-                icon={<Bell size={17} />}
-                label={t('nav.reminder')}
-                badgeCount={reminderBadgeCount}
-                badgeUrgent={hasOverdueReminders}
-                isCollapsed={isCollapsed}
-              />
-            )}
-            <SidebarNavItem
-              to="/onboarding"
-              icon={<Compass size={17} />}
-              label={t('nav.onboardingGuide', 'Onboarding Instructions')}
-              isCollapsed={isCollapsed}
-            />
-          </div>
-        )}
-      </nav>
+              </>
+            ) : activeModuleMode === 'CLINIC' && isClinicEnabled ? (
+              /* 4. Dental Clinic Module (All Sections Always Visible + Configurable Menu Gating) */
+              <>
+                <div className="space-y-0.5">
+                  <SidebarSectionLabel
+                    label={t('nav.coreOperations')}
+                    isCollapsed={isCollapsed}
+                  />
+                  <SidebarNavItem
+                    to="/"
+                    end
+                    icon={<LayoutGrid {...iconProps} />}
+                    label={t('nav.dashboard')}
+                    category={t('nav.coreOperations')}
+                    isCollapsed={isCollapsed}
+                  />
+                  {isTenantAdmin && (
+                    <SidebarNavItem
+                      to="/branches"
+                      icon={<GitBranch {...iconProps} />}
+                      label={t('nav.branches')}
+                      category={t('nav.coreOperations')}
+                      isCollapsed={isCollapsed}
+                    />
+                  )}
+                  {(isTenantAdmin || isClinicAdmin) && hasClinicFeature('finance') && (
+                    <SidebarNavItem
+                      to="/finance"
+                      icon={<DollarSign {...iconProps} />}
+                      label={t('nav.finance')}
+                      category={t('nav.coreOperations')}
+                      isCollapsed={isCollapsed}
+                    />
+                  )}
+                  {hasClinicFeature('reminders') && (
+                    <SidebarNavItem
+                      to="/reminders"
+                      icon={<Bell {...iconProps} />}
+                      label={t('nav.reminder')}
+                      category={t('nav.coreOperations')}
+                      badgeCount={reminderBadgeCount}
+                      badgeUrgent={hasOverdueReminders}
+                      isCollapsed={isCollapsed}
+                    />
+                  )}
+                  {!isClinicDoctor && hasClinicFeature('inventory') && (
+                    <SidebarNavItem
+                      to="/inventory"
+                      icon={<Package {...iconProps} />}
+                      label={t('nav.inventory')}
+                      category={t('nav.coreOperations')}
+                      isCollapsed={isCollapsed}
+                    />
+                  )}
+                  {!isClinicDoctor && hasClinicFeature('expenses') && (
+                    <SidebarNavItem
+                      to="/expenses"
+                      icon={<Receipt {...iconProps} />}
+                      label={t('nav.expenses')}
+                      category={t('nav.coreOperations')}
+                      isCollapsed={isCollapsed}
+                    />
+                  )}
+                </div>
 
-      {/* Sidebar Footer: User Login Profile & Logout Action */}
-      <div className="sidebar-footer">
-        {!isCollapsed ? (
-          <div className="sidebar-user-card">
-            <div className="sidebar-user-avatar">
-              {userInitial}
-            </div>
-            <div className="sidebar-user-info">
-              <div className="sidebar-user-name" title={user?.name}>
-                {user?.name || 'Administrator'}
-              </div>
-              <div className="sidebar-user-email" title={user?.email}>
-                {user?.email || 'admin@example.com'}
-              </div>
-              <div className="sidebar-user-role-badge">
-                <Shield size={10} style={{ color: '#2dd4bf' }} />
-                <span>{roleName}</span>
-              </div>
-            </div>
-            <button
-              onClick={logout}
-              className="sidebar-logout-btn"
-              title={t('nav.logout')}
-              aria-label={t('nav.logout')}
-            >
-              <LogOut size={16} />
-            </button>
-          </div>
-        ) : (
-          <div className="sidebar-collapsed-footer-container">
-            <div
-              className="sidebar-collapsed-user-wrapper"
-              onMouseEnter={(e) => {
-                setUserHover({ isHovered: true, rect: e.currentTarget.getBoundingClientRect() });
-              }}
-              onMouseLeave={() => {
-                setUserHover({ isHovered: false, rect: null });
-              }}
-            >
-              <div className="sidebar-user-avatar-collapsed" onClick={toggleCollapse}>
-                {userInitial}
-              </div>
-              {isCollapsed && (
-                <SidebarPortalTooltip
-                  visible={userHover.isHovered}
-                  targetRect={userHover.rect}
-                  title={user?.name || 'Administrator'}
-                  subtitle={user?.email}
-                  badge={
-                    <div
-                      style={{
-                        fontSize: '10px',
-                        color: '#2dd4bf',
-                        fontWeight: 600,
-                        marginTop: '4px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        textTransform: 'uppercase',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      <Shield size={10} /> {roleName}
-                    </div>
-                  }
+                {(isClinicDoctor
+                  ? hasClinicFeature('appointments')
+                  : hasClinicFeature('clinic_users') ||
+                    hasClinicFeature('patients') ||
+                    hasClinicFeature('appointments') ||
+                    hasClinicFeature('income') ||
+                    hasClinicFeature('dental_configuration')) && (
+                  <div className="space-y-0.5">
+                    <SidebarSectionLabel
+                      label={clinicType?.name || t('nav.dentalClinic')}
+                      isCollapsed={isCollapsed}
+                      bordered
+                    />
+
+                    {!isClinicDoctor &&
+                      hasClinicFeature('clinic_users') &&
+                      (!isCollapsed ? (
+                        <div className="space-y-0.5">
+                          <button
+                            type="button"
+                            onClick={() => setIsClinicUsersOpen((prev) => !prev)}
+                            aria-expanded={isClinicUsersOpen}
+                            className={`w-full flex items-center justify-between gap-2.5 min-h-[38px] px-3 py-2 rounded-[10px] font-body text-[13.5px] leading-5 bg-transparent transition-colors ${
+                              isClinicUsersActive
+                                ? 'text-light-on-surface font-semibold bg-slate-well/60'
+                                : 'text-[#475569] dark:text-[#94A3B8] hover:bg-slate-well hover:text-light-on-surface font-medium'
+                            }`}
+                          >
+                            <span className="flex items-center gap-3 min-w-0">
+                              <Users
+                                {...iconProps}
+                                className="text-[#64748B] dark:text-[#64748B] shrink-0"
+                              />
+                              <span className="truncate">{t('nav.clinicUsers')}</span>
+                            </span>
+                            <ChevronRight
+                              size={14}
+                              strokeWidth={1.8}
+                              className={`text-[#94A3B8] shrink-0 transition-transform duration-state-change ${
+                                isClinicUsersOpen ? 'rotate-90' : ''
+                              }`}
+                            />
+                          </button>
+
+                          {isClinicUsersOpen && (
+                            <div className="ml-[21px] pl-3.5 border-l border-hairline-border space-y-0.5 mt-0.5">
+                              {isTenantAdmin && (
+                                <SidebarSubLink
+                                  to="/clinic/users/admin"
+                                  icon={<ShieldCheck size={15} strokeWidth={1.75} />}
+                                  label={t('nav.clinicAdmin')}
+                                />
+                              )}
+                              <SidebarSubLink
+                                to="/clinic/users/staff"
+                                icon={<User size={15} strokeWidth={1.75} />}
+                                label={t('nav.clinicStaff')}
+                              />
+                              <SidebarSubLink
+                                to="/clinic/users/doctors"
+                                icon={<Stethoscope size={15} strokeWidth={1.75} />}
+                                label={t('nav.clinicDoctors')}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <>
+                          {isTenantAdmin && (
+                            <SidebarNavItem
+                              to="/clinic/users/admin"
+                              icon={<ShieldCheck {...iconProps} />}
+                              label={t('nav.clinicAdmin')}
+                              isCollapsed={isCollapsed}
+                            />
+                          )}
+                          <SidebarNavItem
+                            to="/clinic/users/staff"
+                            icon={<BadgeCheck {...iconProps} />}
+                            label={t('nav.clinicStaff')}
+                            isCollapsed={isCollapsed}
+                          />
+                          <SidebarNavItem
+                            to="/clinic/users/doctors"
+                            icon={<Stethoscope {...iconProps} />}
+                            label={t('nav.clinicDoctors')}
+                            isCollapsed={isCollapsed}
+                          />
+                        </>
+                      ))}
+
+                    {!isClinicDoctor && hasClinicFeature('patients') && (
+                      <SidebarNavItem
+                        to="/clinic/patients"
+                        icon={<UserRound {...iconProps} />}
+                        label={t('nav.patient')}
+                        isCollapsed={isCollapsed}
+                      />
+                    )}
+
+                    {hasClinicFeature('appointments') &&
+                      (!isCollapsed ? (
+                        <div className="space-y-0.5">
+                          <button
+                            type="button"
+                            onClick={() => setIsClinicAppointmentsOpen((prev) => !prev)}
+                            aria-expanded={isClinicAppointmentsOpen}
+                            className={`w-full flex items-center justify-between gap-2.5 min-h-[38px] px-3 py-2 rounded-[10px] font-body text-[13.5px] leading-5 bg-transparent transition-colors ${
+                              isClinicAppointmentsActive
+                                ? 'text-light-on-surface font-semibold bg-slate-well/60'
+                                : 'text-[#475569] dark:text-[#94A3B8] hover:bg-slate-well hover:text-light-on-surface font-medium'
+                            }`}
+                          >
+                            <span className="flex items-center gap-3 min-w-0">
+                              <CalendarCheck
+                                {...iconProps}
+                                className="text-[#64748B] dark:text-[#64748B] shrink-0"
+                              />
+                              <span className="truncate">
+                                {t('nav.appointment', 'Appointments')}
+                              </span>
+                            </span>
+                            <ChevronRight
+                              size={14}
+                              strokeWidth={1.8}
+                              className={`text-[#94A3B8] shrink-0 transition-transform duration-state-change ${
+                                isClinicAppointmentsOpen ? 'rotate-90' : ''
+                              }`}
+                            />
+                          </button>
+
+                          {isClinicAppointmentsOpen && (
+                            <div className="ml-[21px] pl-3.5 border-l border-hairline-border space-y-0.5 mt-0.5">
+                              <SidebarSubLink
+                                to="/clinic/appointments"
+                                end
+                                icon={<List size={15} strokeWidth={1.75} />}
+                                label={t('nav.appointmentList', 'List')}
+                              />
+                              <SidebarSubLink
+                                to="/clinic/appointments/working-hours"
+                                icon={<Clock size={15} strokeWidth={1.75} />}
+                                label={t('nav.workingHours', 'Working Hours')}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <>
+                          <SidebarNavItem
+                            to="/clinic/appointments"
+                            end
+                            icon={<CalendarCheck {...iconProps} />}
+                            label={t('nav.appointmentList', 'Appointments List')}
+                            isCollapsed={isCollapsed}
+                          />
+                          <SidebarNavItem
+                            to="/clinic/appointments/working-hours"
+                            icon={<Clock {...iconProps} />}
+                            label={t('nav.workingHours', 'Working Hours')}
+                            isCollapsed={isCollapsed}
+                          />
+                        </>
+                      ))}
+
+                    {!isClinicDoctor && hasClinicFeature('income') && (
+                      <SidebarNavItem
+                        to="/clinic/income"
+                        icon={<DollarSign {...iconProps} />}
+                        label={t('nav.income')}
+                        isCollapsed={isCollapsed}
+                      />
+                    )}
+
+                    {!isClinicDoctor &&
+                      hasClinicFeature('dental_configuration') &&
+                      (!isCollapsed ? (
+                        <div className="space-y-0.5">
+                          <button
+                            type="button"
+                            onClick={() => setIsDentalConfigOpen((prev) => !prev)}
+                            aria-expanded={isDentalConfigOpen}
+                            className={`w-full flex items-center justify-between gap-2.5 min-h-[38px] px-3 py-2 rounded-[10px] font-body text-[13.5px] leading-5 bg-transparent transition-colors ${
+                              isDentalConfigActive
+                                ? 'text-light-on-surface font-semibold bg-slate-well/60'
+                                : 'text-[#475569] dark:text-[#94A3B8] hover:bg-slate-well hover:text-light-on-surface font-medium'
+                            }`}
+                          >
+                            <span className="flex items-center gap-3 min-w-0">
+                              <Settings
+                                {...iconProps}
+                                className="text-[#64748B] dark:text-[#64748B] shrink-0"
+                              />
+                              <span className="truncate">
+                                {t('nav.dentalConfiguration', 'Dental Configuration')}
+                              </span>
+                            </span>
+                            <ChevronRight
+                              size={14}
+                              strokeWidth={1.8}
+                              className={`text-[#94A3B8] shrink-0 transition-transform duration-state-change ${
+                                isDentalConfigOpen ? 'rotate-90' : ''
+                              }`}
+                            />
+                          </button>
+
+                          {isDentalConfigOpen && (
+                            <div className="ml-[21px] pl-3.5 border-l border-hairline-border space-y-0.5 mt-0.5">
+                              <SidebarSubLink
+                                to="/clinic/configurations/specializations"
+                                icon={<Award size={15} strokeWidth={1.75} />}
+                                label={t('nav.specialization', 'Specialization')}
+                              />
+                              <SidebarSubLink
+                                to="/clinic/configurations/services"
+                                icon={<Wrench size={15} strokeWidth={1.75} />}
+                                label={t('nav.services', 'Services')}
+                              />
+                              <SidebarSubLink
+                                to="/clinic/configurations/payment-methods"
+                                forceActive={location.pathname === '/clinic/payment-methods'}
+                                icon={<CreditCard size={15} strokeWidth={1.75} />}
+                                label={t('nav.paymentMethods', 'Payment Methods')}
+                              />
+                              <SidebarSubLink
+                                to="/clinic/configurations/whatsapp-templates"
+                                icon={<MessageSquare size={15} strokeWidth={1.75} />}
+                                label={t('nav.whatsappTemplate', 'WhatsApp Template')}
+                              />
+                              <SidebarSubLink
+                                to="/clinic/configurations/odontogram-settings"
+                                icon={<ToothIcon size={15} strokeWidth={1.75} />}
+                                label={t('nav.odontogramSettings', 'Odontogram Settings')}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <>
+                          <SidebarNavItem
+                            to="/clinic/configurations/specializations"
+                            icon={<Award {...iconProps} />}
+                            label={t('nav.specialization', 'Specialization')}
+                            isCollapsed={isCollapsed}
+                          />
+                          <SidebarNavItem
+                            to="/clinic/configurations/services"
+                            icon={<Wrench {...iconProps} />}
+                            label={t('nav.services', 'Services')}
+                            isCollapsed={isCollapsed}
+                          />
+                          <SidebarNavItem
+                            to="/clinic/configurations/payment-methods"
+                            icon={<CreditCard {...iconProps} />}
+                            label={t('nav.paymentMethods', 'Payment Methods')}
+                            isCollapsed={isCollapsed}
+                          />
+                          <SidebarNavItem
+                            to="/clinic/configurations/whatsapp-templates"
+                            icon={<MessageSquare {...iconProps} />}
+                            label={t('nav.whatsappTemplate', 'WhatsApp Template')}
+                            isCollapsed={isCollapsed}
+                          />
+                          <SidebarNavItem
+                            to="/clinic/configurations/odontogram-settings"
+                            icon={<ToothIcon size={18} strokeWidth={1.75} />}
+                            label={t('nav.odontogramSettings', 'Odontogram Settings')}
+                            isCollapsed={isCollapsed}
+                          />
+                        </>
+                      ))}
+                  </div>
+                )}
+              </>
+            ) : (
+              /* 5. Fallback Standard Menus */
+              <div className="space-y-0.5">
+                <SidebarNavItem
+                  to="/"
+                  end
+                  icon={<LayoutGrid {...iconProps} />}
+                  label={t('nav.dashboard')}
+                  isCollapsed={isCollapsed}
                 />
-              )}
-            </div>
+                {isTenantContext &&
+                  (activeModuleMode !== 'CLINIC' || hasClinicFeature('reminders')) && (
+                    <SidebarNavItem
+                      to="/reminders"
+                      icon={<Bell {...iconProps} />}
+                      label={t('nav.reminder')}
+                      badgeCount={reminderBadgeCount}
+                      badgeUrgent={hasOverdueReminders}
+                      isCollapsed={isCollapsed}
+                    />
+                  )}
+                <SidebarNavItem
+                  to="/onboarding"
+                  icon={<Compass {...iconProps} />}
+                  label={t('nav.onboardingGuide', 'Onboarding Instructions')}
+                  isCollapsed={isCollapsed}
+                />
+              </div>
+            )}
+          </nav>
+        </div>
 
-            <button
-              onClick={logout}
-              className="sidebar-collapsed-logout-btn"
-              aria-label={t('nav.logout')}
-              onMouseEnter={(e) => {
-                setLogoutHover({ isHovered: true, rect: e.currentTarget.getBoundingClientRect() });
-              }}
-              onMouseLeave={() => {
-                setLogoutHover({ isHovered: false, rect: null });
-              }}
-            >
-              <LogOut size={16} />
-              {isCollapsed && (
+        {/* Bottom Footer: Active Scope/Branch Pill & Clean Transparent Logout */}
+        <div className="pt-3 border-t border-hairline-border space-y-2 shrink-0">
+          {!isCollapsed ? (
+            <>
+              <div className="inline-flex w-full items-center justify-between gap-2 px-3 py-2 rounded-full bg-light-primary-container border border-stage-blue-border">
+                <span className="flex items-center gap-2 min-w-0">
+                  <span className="w-2 h-2 rounded-full bg-light-primary shrink-0" />
+                  <span
+                    className="font-label text-label-md font-semibold text-light-on-primary-container truncate"
+                    title={activeBranchMeta.label}
+                  >
+                    {activeBranchMeta.label}
+                  </span>
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-light-surface text-light-primary font-mono text-[11px] font-semibold tabular-nums shrink-0">
+                  {activeBranchMeta.badge}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={logout}
+                className="w-full flex items-center justify-center gap-2 min-h-[38px] px-3 py-2 rounded-[10px] bg-transparent text-light-error hover:bg-light-error-container font-label text-label-md font-semibold transition-colors duration-state-change"
+              >
+                <LogOut size={16} strokeWidth={1.85} />
+                <span>{t('nav.logout', 'Logout')}</span>
+              </button>
+            </>
+          ) : (
+            <div className="flex flex-col items-center gap-2">
+              <div
+                onMouseEnter={(e) =>
+                  setScopeHover({ isHovered: true, rect: e.currentTarget.getBoundingClientRect() })
+                }
+                onMouseLeave={() => setScopeHover({ isHovered: false, rect: null })}
+                className="w-10 h-10 rounded-full bg-light-primary-container border border-stage-blue-border text-light-on-primary-container flex items-center justify-center"
+              >
+                <span className="w-2.5 h-2.5 rounded-full bg-light-primary" />
+                <SidebarPortalTooltip
+                  visible={scopeHover.isHovered}
+                  targetRect={scopeHover.rect}
+                  title={activeBranchMeta.label}
+                  subtitle={activeBranchMeta.badge}
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={logout}
+                aria-label={t('nav.logout', 'Logout')}
+                onMouseEnter={(e) =>
+                  setLogoutHover({ isHovered: true, rect: e.currentTarget.getBoundingClientRect() })
+                }
+                onMouseLeave={() => setLogoutHover({ isHovered: false, rect: null })}
+                className="w-10 h-10 rounded-[10px] bg-transparent text-light-error hover:bg-light-error-container flex items-center justify-center transition-colors"
+              >
+                <LogOut size={18} strokeWidth={1.85} />
                 <SidebarPortalTooltip
                   visible={logoutHover.isHovered}
                   targetRect={logoutHover.rect}
-                  title={t('nav.logout')}
+                  title={t('nav.logout', 'Logout')}
                   subtitle={t('nav.exitApp', 'Sign Out')}
                 />
-              )}
-            </button>
-          </div>
-        )}
-      </div>
-    </aside>
+              </button>
+            </div>
+          )}
+        </div>
+      </aside>
     </>
   );
 };

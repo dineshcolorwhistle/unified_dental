@@ -1,8 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useAuth } from '../../core/context/AuthContext';
 import { useModule } from '../../core/context/ModuleContext';
-import { Building2, ChevronDown, Check, Layers } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { AppIcon } from '../ui/AppIcon';
 
 export const BranchSwitcher: React.FC = () => {
   const { user, switchBranch, isTenantAdmin } = useAuth();
@@ -17,11 +17,17 @@ export const BranchSwitcher: React.FC = () => {
         setOpen(false);
       }
     };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
   }, []);
 
-  // Top bar branch selection only shows for Tenant Admin user role, not other roles
   if (!isTenantAdmin || !user || !user.activeTenant) {
     return null;
   }
@@ -36,155 +42,117 @@ export const BranchSwitcher: React.FC = () => {
   const activeBranch = isAllSelected ? null : branches.find((b) => b.id === user.activeBranchId);
 
   return (
-    <div style={{ position: 'relative' }} ref={dropdownRef}>
+    <div className="relative" ref={dropdownRef}>
       <button
-        onClick={() => setOpen(!open)}
-        className="btn btn-secondary btn-sm branch-switcher-btn"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '8px',
-          padding: '6px 14px',
-          borderRadius: '8px',
-          fontWeight: 600,
-          border: '1px solid var(--border-color)',
-          backgroundColor: 'var(--bg-surface)',
-          color: 'var(--text-main)',
-          transition: 'all 0.15s ease',
-        }}
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
         aria-label={t('header.activeBranch')}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        className="inline-flex items-center gap-2 min-h-[36px] px-3 py-1.5 rounded-full border border-hairline-border bg-light-surface text-light-on-surface hover:bg-slate-well font-label text-label-md font-semibold transition-colors duration-state-change"
       >
-        {isAllSelected ? (
-          <Layers size={16} style={{ color: 'var(--primary-600)' }} />
-        ) : (
-          <Building2 size={16} style={{ color: 'var(--primary-600)' }} />
-        )}
-        <span className="branch-switcher-name" style={{ maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '13px' }}>
-          {isAllSelected ? t('header.allBranches') : activeBranch?.name || t('header.selectBranch')}
+        <AppIcon
+          name={isAllSelected ? 'layers' : 'apartment'}
+          size="sm"
+          className="text-light-primary"
+        />
+        <span className="hidden md:inline max-w-[140px] truncate">
+          {isAllSelected
+            ? t('header.allBranches')
+            : activeBranch?.name || t('header.selectBranch')}
         </span>
-        <span
-          className={`header-branch-badge ${isAllSelected ? 'badge badge-info' : 'badge badge-primary'}`}
-          style={{ fontSize: '10px', padding: '1px 6px', letterSpacing: '0.04em' }}
-        >
+        <span className="px-1.5 py-0.5 rounded-full bg-light-primary-container text-light-on-primary-container font-mono text-[10px] font-semibold">
           {isAllSelected ? t('header.allBranchesBadge') : activeBranch?.code || 'BR'}
         </span>
-        <ChevronDown size={14} style={{ color: 'var(--text-subtle)', marginLeft: '2px' }} />
+        <AppIcon
+          name="expand_more"
+          size="xs"
+          className={`text-light-on-surface-variant transition-transform duration-state-change ${
+            open ? 'rotate-180' : ''
+          }`}
+        />
       </button>
 
       {open && (
         <div
-          className="branch-switcher-dropdown"
-          style={{
-            position: 'absolute',
-            top: '115%',
-            right: 0,
-            width: '260px',
-            maxWidth: 'calc(100vw - 24px)',
-            backgroundColor: 'var(--bg-dropdown)',
-            borderRadius: '10px',
-            boxShadow: 'var(--shadow-lg)',
-            border: '1px solid var(--border-color)',
-            padding: '6px',
-            zIndex: 1100,
-            animation: 'fadeIn 0.15s ease-out',
-          }}
+          role="listbox"
+          className="absolute top-[calc(100%+8px)] right-0 w-64 max-w-[calc(100vw-24px)] bg-bento-dropdown rounded-xl border border-hairline-border shadow-bento-lg p-1.5 z-[1100]"
         >
-          <div style={{ padding: '6px 10px', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
+          <div className="px-2.5 py-1.5 font-label text-[10px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
             {t('header.activeBranch')}
           </div>
 
-          {/* All Branches Option (Default) */}
           <button
+            type="button"
+            role="option"
+            aria-selected={isAllSelected}
             onClick={() => {
               switchBranch('all');
               setOpen(false);
             }}
-            style={{
-              width: '100%',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              padding: '8px 10px',
-              borderRadius: '6px',
-              backgroundColor: isAllSelected ? 'var(--bg-surface-hover)' : 'transparent',
-              color: isAllSelected ? 'var(--primary-600)' : 'var(--text-main)',
-              fontSize: '13px',
-              fontWeight: isAllSelected ? 700 : 500,
-              textAlign: 'left',
-              border: 'none',
-              cursor: 'pointer',
-              transition: 'background-color 0.15s ease',
-              marginBottom: '4px',
-            }}
-            onMouseEnter={(e) => {
-              if (!isAllSelected) e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
-            }}
-            onMouseLeave={(e) => {
-              if (!isAllSelected) e.currentTarget.style.backgroundColor = 'transparent';
-            }}
+            className={`w-full flex items-center justify-between gap-2 min-h-[40px] px-2.5 py-2 rounded-md text-left transition-colors mb-1 ${
+              isAllSelected
+                ? 'bg-light-primary-container text-light-on-primary-container font-semibold'
+                : 'text-light-on-surface hover:bg-slate-well font-medium'
+            }`}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Layers size={16} style={{ color: isAllSelected ? 'var(--primary-600)' : 'var(--text-subtle)' }} />
-              <div>
-                <div style={{ color: isAllSelected ? 'var(--primary-600)' : 'var(--text-main)' }}>
-                  {t('header.allBranches')}
-                </div>
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+            <span className="flex items-center gap-2 min-w-0">
+              <AppIcon
+                name="layers"
+                size="md"
+                className={isAllSelected ? 'text-light-primary' : 'text-light-on-surface-variant'}
+              />
+              <span className="min-w-0">
+                <span className="block text-body-sm truncate">{t('header.allBranches')}</span>
+                <span className="block text-[11px] text-light-on-surface-variant truncate">
                   {t('dashboard.allBranchesSelected')}
-                </div>
-              </div>
-            </div>
-            {isAllSelected && <Check size={14} style={{ color: 'var(--primary-600)', flexShrink: 0 }} />}
+                </span>
+              </span>
+            </span>
+            {isAllSelected && <AppIcon name="check" size="sm" className="text-light-primary" />}
           </button>
 
-          {branches.length > 0 && <div style={{ height: '1px', backgroundColor: 'var(--border-subtle)', margin: '4px 0' }} />}
+          {branches.length > 0 && <div className="my-1 border-t border-hairline-border" />}
 
-          {/* Individual Branches */}
-          {branches.map((b) => {
-            const isActive = !isAllSelected && b.id === activeBranch?.id;
-            return (
-              <button
-                key={b.id}
-                onClick={() => {
-                  switchBranch(b.id);
-                  setOpen(false);
-                }}
-                style={{
-                  width: '100%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '8px 10px',
-                  borderRadius: '6px',
-                  backgroundColor: isActive ? 'var(--bg-surface-hover)' : 'transparent',
-                  color: isActive ? 'var(--primary-600)' : 'var(--text-main)',
-                  fontSize: '13px',
-                  fontWeight: isActive ? 700 : 400,
-                  textAlign: 'left',
-                  border: 'none',
-                  cursor: 'pointer',
-                  transition: 'background-color 0.15s ease',
-                }}
-                onMouseEnter={(e) => {
-                  if (!isActive) e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
-                }}
-                onMouseLeave={(e) => {
-                  if (!isActive) e.currentTarget.style.backgroundColor = 'transparent';
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-                  <Building2 size={16} style={{ color: isActive ? 'var(--primary-600)' : 'var(--text-subtle)', flexShrink: 0 }} />
-                  <div style={{ minWidth: 0, overflow: 'hidden' }}>
-                    <div style={{ color: isActive ? 'var(--primary-600)' : 'var(--text-main)', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
-                      {b.name}
-                    </div>
-                    {b.code && <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{b.code}</div>}
-                  </div>
-                </div>
-                {isActive && <Check size={14} style={{ color: 'var(--primary-600)', flexShrink: 0 }} />}
-              </button>
-            );
-          })}
+          <div className="max-h-60 overflow-y-auto space-y-0.5">
+            {branches.map((b) => {
+              const isActive = !isAllSelected && b.id === activeBranch?.id;
+              return (
+                <button
+                  key={b.id}
+                  type="button"
+                  role="option"
+                  aria-selected={isActive}
+                  onClick={() => {
+                    switchBranch(b.id);
+                    setOpen(false);
+                  }}
+                  className={`w-full flex items-center justify-between gap-2 min-h-[38px] px-2.5 py-1.5 rounded-md text-left transition-colors ${
+                    isActive
+                      ? 'bg-light-primary-container text-light-on-primary-container font-semibold'
+                      : 'text-light-on-surface hover:bg-slate-well'
+                  }`}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <AppIcon
+                      name="apartment"
+                      size="md"
+                      className={isActive ? 'text-light-primary' : 'text-light-on-surface-variant'}
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-body-sm truncate">{b.name}</span>
+                      {b.code && (
+                        <span className="block font-mono text-[10px] text-light-on-surface-variant">
+                          {b.code}
+                        </span>
+                      )}
+                    </span>
+                  </span>
+                  {isActive && <AppIcon name="check" size="sm" className="text-light-primary" />}
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>

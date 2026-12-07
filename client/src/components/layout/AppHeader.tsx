@@ -1,7 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../core/context/AuthContext';
-import { useModule } from '../../core/context/ModuleContext';
 import { useTranslation } from 'react-i18next';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { NotificationDropdown } from './NotificationDropdown';
@@ -9,34 +8,31 @@ import { ThemeSwitcher } from './ThemeSwitcher';
 import { BranchSwitcher } from './BranchSwitcher';
 import { HeaderLiveClock } from './HeaderLiveClock';
 import { getPlatformRootUrl } from '../../core/utils/tenantContext';
-import {
-  LogOut,
-  Shield,
-  Stethoscope,
-  FlaskConical,
-  ChevronDown,
-  ArrowLeft,
-  Settings,
-  Menu,
-} from 'lucide-react';
+import { AppIcon } from '../ui/AppIcon';
 
 interface AppHeaderProps {
-  activeModuleMode: 'PLATFORM' | 'CLINIC' | 'LAB';
-  onModuleModeChange: (mode: 'PLATFORM' | 'CLINIC' | 'LAB') => void;
+  activeModuleMode?: 'PLATFORM' | 'CLINIC' | 'LAB';
+  onModuleModeChange?: (mode: 'PLATFORM' | 'CLINIC' | 'LAB') => void;
   onToggleSidebar?: () => void;
   onToggleMobileSidebar?: () => void;
   isSidebarCollapsed?: boolean;
 }
 
+function getUserInitials(name?: string): string {
+  if (!name) return 'U';
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    return `${words[0].charAt(0)}${words[1].charAt(0)}`.toUpperCase();
+  }
+  return words[0].slice(0, 2).toUpperCase();
+}
+
 export const AppHeader: React.FC<AppHeaderProps> = ({
-  activeModuleMode,
-  onModuleModeChange,
   onToggleSidebar,
   onToggleMobileSidebar,
   isSidebarCollapsed = false,
 }) => {
-  const { user, logout, isTenantAdmin, isClinicDoctor } = useAuth();
-  const { canSwitchModules, isClinicEnabled, isLabEnabled } = useModule();
+  const { user, logout, isTenantAdmin } = useAuth();
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [profileOpen, setProfileOpen] = useState(false);
@@ -44,320 +40,161 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
 
   const handleToggle = onToggleSidebar || onToggleMobileSidebar;
 
-  const handleModuleSwitch = (mode: 'PLATFORM' | 'CLINIC' | 'LAB') => {
-    onModuleModeChange(mode);
-    navigate('/');
-  };
-
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (profileRef.current && !profileRef.current.contains(event.target as Node)) {
         setProfileOpen(false);
       }
     };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setProfileOpen(false);
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
   }, []);
 
   const tenant = user?.activeTenant;
+  const roleLabel =
+    user?.roles?.[0] ||
+    (user?.isTenantAdmin
+      ? t('roles.tenantAdmin', 'Tenant Admin')
+      : user?.isSuperAdmin
+      ? t('header.platformAdmin', 'Platform Admin')
+      : t('roles.user', 'User'));
 
   return (
-    <header className="app-header">
-      {/* Header Left: Unified Sidebar / Navigation Toggle */}
-      <div className="header-left">
+    <header className="sticky lg:static top-2.5 sm:top-3 z-40 bg-light-surface rounded-xl border border-hairline-border shadow-bento px-3 sm:px-4 lg:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4 shrink-0 transition-colors duration-state-change">
+      {/* Header Left: Mobile Drawer Trigger, Live Status Clock, Super Admin Impersonation */}
+      <div className="flex items-center gap-2.5 sm:gap-3 flex-1 min-w-0">
         {handleToggle && (
           <button
             type="button"
-            className="header-sidebar-toggle-btn header-mobile-menu-btn"
             onClick={handleToggle}
-            title={isSidebarCollapsed ? t('nav.expandSidebar', 'Expand sidebar navigation') : t('nav.collapseSidebar', 'Toggle navigation menu')}
+            title={
+              isSidebarCollapsed
+                ? t('nav.expandSidebar', 'Expand sidebar navigation')
+                : t('nav.collapseSidebar', 'Toggle navigation menu')
+            }
             aria-label="Toggle navigation menu"
+            className="lg:hidden w-10 h-10 rounded-md border border-hairline-border bg-light-surface text-light-on-surface hover:bg-slate-well flex items-center justify-center shrink-0 transition-colors"
           >
-            <Menu size={20} />
+            <AppIcon name="menu" size="xl" />
           </button>
         )}
 
-        {user?.isSuperAdmin && !tenant && (
-          <div className="header-platform-badge header-platform-admin-badge" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Shield size={18} style={{ color: 'var(--primary-600)' }} />
-            <span style={{ fontWeight: 700, fontSize: '14px', color: 'var(--text-main)' }}>Platform Super Admin</span>
-          </div>
-        )}
+        <HeaderLiveClock />
 
         {user?.isSuperAdmin && tenant && (
-          <div className="header-impersonation-wrap" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <div
-              className="header-impersonation-badge"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '4px 10px',
-                borderRadius: '8px',
-                backgroundColor: 'var(--badge-warning-bg)',
-                color: 'var(--badge-warning-text)',
-                fontSize: '12px',
-                fontWeight: 700,
-                border: '1px solid var(--border-color)',
-              }}
-            >
-              <Shield size={14} />
-              <span className="header-impersonation-text">{t('tenants.superAdminImpersonating', { tenant: tenant.name })}</span>
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-stage-amber-bg border border-stage-amber-border text-stage-amber-text font-label text-label-md font-semibold min-w-0">
+              <AppIcon name="shield" size="sm" />
+              <span className="truncate max-w-[140px] sm:max-w-xs">
+                {t('tenants.superAdminImpersonating', { tenant: tenant.name })}
+              </span>
             </div>
-
             <button
+              type="button"
               onClick={() => {
                 window.location.href = getPlatformRootUrl('tenants');
               }}
-              className="btn btn-secondary btn-sm header-impersonation-exit"
-              style={{
-                fontSize: '11.5px',
-                padding: '4px 10px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                borderRadius: '8px',
-                color: 'var(--text-main)',
-              }}
               title={t('tenants.exitImpersonation')}
+              className="inline-flex items-center gap-1.5 min-h-[34px] px-2.5 py-1 rounded-md border border-hairline-border bg-light-surface text-light-on-surface hover:bg-slate-well font-label text-label-md font-medium shrink-0 transition-colors"
             >
-              <ArrowLeft size={13} />
-              <span className="header-exit-btn-text">{t('tenants.exitImpersonation')}</span>
+              <AppIcon name="arrow_back" size="sm" />
+              <span className="hidden md:inline">{t('tenants.exitImpersonation')}</span>
             </button>
           </div>
         )}
       </div>
 
-      {/* Header Right: Module Selector, Branch, Language Switcher, Theme Switcher, Notifications, Profile */}
-      <div className="header-right">
-        {/* Module Mode Selector / Badge */}
-        {user?.isSuperAdmin && !tenant ? (
-          <div
-            className="header-role-badge header-platform-badge"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '6px 12px',
-              backgroundColor: 'var(--bg-surface)',
-              borderRadius: '8px',
-              border: '1px solid var(--border-color)',
-              fontSize: '12px',
-              fontWeight: 700,
-              color: 'var(--primary-600)',
-            }}
-          >
-            <Shield size={14} /> <span className="header-role-badge-text">{t('header.platformAdmin')}</span>
-          </div>
-        ) : canSwitchModules && !isClinicDoctor ? (
-          /* Tenant Admin with Multiple Modules: Render Interactive Switcher Tabs */
-          <div
-            className="header-module-tabs"
-            style={{
-              display: 'flex',
-              backgroundColor: 'var(--bg-surface-hover)',
-              padding: '3px',
-              borderRadius: '8px',
-              gap: '2px',
-              border: '1px solid var(--border-color)',
-            }}
-          >
-            {isClinicEnabled && (
-              <button
-                onClick={() => handleModuleSwitch('CLINIC')}
-                className={`header-module-tab ${activeModuleMode === 'CLINIC' ? 'active' : ''}`}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  padding: '4px 10px',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  borderRadius: '6px',
-                  border: 'none',
-                  cursor: 'pointer',
-                  backgroundColor: activeModuleMode === 'CLINIC' ? 'var(--bg-surface)' : 'transparent',
-                  color: activeModuleMode === 'CLINIC' ? 'var(--primary-600)' : 'var(--text-muted)',
-                  boxShadow: activeModuleMode === 'CLINIC' ? 'var(--shadow-sm)' : 'none',
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                <Stethoscope size={13} /> <span className="header-module-label">{t('header.clinicModule')}</span>
-              </button>
-            )}
-
-            {isLabEnabled && (
-              <button
-                onClick={() => handleModuleSwitch('LAB')}
-                className={`header-module-tab ${activeModuleMode === 'LAB' ? 'active' : ''}`}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  padding: '4px 10px',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  borderRadius: '6px',
-                  border: 'none',
-                  cursor: 'pointer',
-                  backgroundColor: activeModuleMode === 'LAB' ? 'var(--bg-surface)' : 'transparent',
-                  color: activeModuleMode === 'LAB' ? 'var(--primary-600)' : 'var(--text-muted)',
-                  boxShadow: activeModuleMode === 'LAB' ? 'var(--shadow-sm)' : 'none',
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                <FlaskConical size={13} /> <span className="header-module-label">{t('header.labModule')}</span>
-              </button>
-            )}
-          </div>
-        ) : null}
-
-        {/* Branch Switcher (Tenant Admin only) */}
+      {/* Header Right: Branch Switcher (Tenant Admin), Language, Theme, Notifications, Profile */}
+      <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
         {tenant && isTenantAdmin && <BranchSwitcher />}
 
-        {/* Live Date & Time Clock (Web / Desktop only) */}
-        <HeaderLiveClock />
-
-        {/* Language Switcher */}
         <LanguageSwitcher />
 
-        {/* Theme Switcher */}
         <ThemeSwitcher />
 
-        {/* Notifications */}
         <NotificationDropdown />
 
-        {/* User Profile Dropdown */}
-        <div style={{ position: 'relative' }} ref={profileRef}>
+        {/* User Profile Pill & Dropdown */}
+        <div className="relative" ref={profileRef}>
           <button
-            onClick={() => setProfileOpen(!profileOpen)}
-            className="header-profile-btn"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '5px 10px',
-              borderRadius: '8px',
-              border: '1px solid var(--border-color)',
-              backgroundColor: 'var(--bg-surface)',
-              cursor: 'pointer',
-              transition: 'all 0.15s ease',
-            }}
+            type="button"
+            onClick={() => setProfileOpen((prev) => !prev)}
+            aria-expanded={profileOpen}
+            aria-haspopup="menu"
+            className="inline-flex items-center gap-2.5 pl-1.5 sm:pl-3 pr-1.5 py-1 min-h-[40px] rounded-full border border-hairline-border bg-light-surface hover:bg-slate-well transition-colors duration-state-change"
           >
-            <div
-              style={{
-                width: '28px',
-                height: '28px',
-                borderRadius: '50%',
-                backgroundColor: 'var(--primary-700)',
-                color: '#ffffff',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontWeight: 700,
-                fontSize: '12px',
-              }}
-            >
-              {user?.name.charAt(0).toUpperCase()}
-            </div>
-            <div className="header-user-details" style={{ textAlign: 'left', maxWidth: '120px' }}>
-              <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            <span className="hidden sm:flex flex-col items-end text-right min-w-0 max-w-[160px]">
+              <span className="font-label text-label-md font-semibold text-light-on-surface leading-none truncate w-full">
                 {user?.name}
-              </div>
-              <div style={{ fontSize: '11px', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {user?.roles?.[0] || (user?.isTenantAdmin ? t('roles.tenantAdmin', 'Tenant Admin') : user?.isSuperAdmin ? 'Super Admin' : 'User')}
-              </div>
-            </div>
-            <ChevronDown size={14} className="header-profile-chevron" style={{ color: 'var(--text-subtle)' }} />
+              </span>
+              <span className="font-label text-[11px] font-medium text-light-primary leading-tight mt-0.5 truncate w-full">
+                {roleLabel}
+              </span>
+            </span>
+            <span className="w-8 h-8 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center font-headline text-label-md font-bold shrink-0">
+              {getUserInitials(user?.name)}
+            </span>
+            <AppIcon
+              name="expand_more"
+              size="sm"
+              className={`hidden sm:inline-block text-light-on-surface-variant transition-transform duration-state-change ${
+                profileOpen ? 'rotate-180' : ''
+              }`}
+            />
           </button>
 
           {profileOpen && (
             <div
-              className="header-profile-dropdown"
-              style={{
-                position: 'absolute',
-                top: '110%',
-                right: 0,
-                width: '220px',
-                maxWidth: 'calc(100vw - 20px)',
-                backgroundColor: 'var(--bg-dropdown)',
-                borderRadius: '10px',
-                boxShadow: 'var(--shadow-lg)',
-                border: '1px solid var(--border-color)',
-                padding: '6px',
-                zIndex: 1100,
-                animation: 'fadeIn 0.15s ease-out',
-              }}
+              role="menu"
+              className="absolute top-[calc(100%+8px)] right-0 w-56 max-w-[calc(100vw-24px)] bg-bento-dropdown rounded-xl border border-hairline-border shadow-bento-lg p-1.5 z-[1100]"
             >
-              <div style={{ padding: '8px 10px', borderBottom: '1px solid var(--border-subtle)', overflow: 'hidden' }}>
-                <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{user?.name}</div>
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={user?.email}>{user?.email}</div>
+              <div className="px-3 py-2.5 border-b border-hairline-border">
+                <div className="font-label text-body-sm font-semibold text-light-on-surface truncate">
+                  {user?.name}
+                </div>
+                <div
+                  className="font-body text-[11px] text-light-on-surface-variant truncate mt-0.5"
+                  title={user?.email}
+                >
+                  {user?.email}
+                </div>
               </div>
+
               {tenant && (
-                <>
-                  <div style={{ padding: '4px 0' }}>
-                    <button
-                      onClick={() => {
-                        navigate('/settings');
-                        setProfileOpen(false);
-                      }}
-                      style={{
-                        width: '100%',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        padding: '8px 10px',
-                        borderRadius: '6px',
-                        backgroundColor: 'transparent',
-                        color: 'var(--text-main)',
-                        fontSize: '13px',
-                        fontWeight: 500,
-                        border: 'none',
-                        cursor: 'pointer',
-                        transition: 'background-color 0.15s ease, color 0.15s ease',
-                        textAlign: 'left',
-                      }}
-                      onMouseEnter={(e) => {
-                        e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
-                      }}
-                      onMouseLeave={(e) => {
-                        e.currentTarget.style.backgroundColor = 'transparent';
-                      }}
-                    >
-                      <Settings size={15} style={{ color: 'var(--text-muted)' }} />
-                      <span>{t('nav.settings', 'Settings')}</span>
-                    </button>
-                  </div>
-                  <div style={{ height: '1px', backgroundColor: 'var(--border-subtle)', margin: '2px 0' }} />
-                </>
+                <div className="py-1 border-b border-hairline-border">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      navigate('/settings');
+                      setProfileOpen(false);
+                    }}
+                    className="w-full flex items-center gap-2.5 min-h-[38px] px-3 py-2 rounded-md text-light-on-surface hover:bg-slate-well font-label text-body-sm font-medium text-left transition-colors"
+                  >
+                    <AppIcon name="settings" size="md" className="text-light-on-surface-variant" />
+                    <span>{t('nav.settings', 'Settings')}</span>
+                  </button>
+                </div>
               )}
-              <button
-                onClick={logout}
-                style={{
-                  width: '100%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  padding: '8px 10px',
-                  borderRadius: '6px',
-                  backgroundColor: 'transparent',
-                  color: 'var(--rose-500)',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  border: 'none',
-                  cursor: 'pointer',
-                  marginTop: '4px',
-                  transition: 'background-color 0.15s ease',
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.backgroundColor = 'var(--badge-danger-bg)';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.backgroundColor = 'transparent';
-                }}
-              >
-                <LogOut size={14} /> {t('nav.logout')}
-              </button>
+
+              <div className="pt-1">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={logout}
+                  className="w-full flex items-center gap-2.5 min-h-[38px] px-3 py-2 rounded-md text-light-error hover:bg-light-error-container font-label text-body-sm font-semibold text-left transition-colors"
+                >
+                  <AppIcon name="logout" size="md" />
+                  <span>{t('nav.logout')}</span>
+                </button>
+              </div>
             </div>
           )}
         </div>

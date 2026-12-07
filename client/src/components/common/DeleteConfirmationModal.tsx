@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, Loader2, ShieldAlert, X } from 'lucide-react';
 import { getApiErrorMessage, isDeleteRestrictionError } from '../../core/utils/apiError';
+import { ModalShell } from '../ui/ModalShell';
+import { AlertBanner } from '../ui/AlertBanner';
+import { StageBadge } from '../ui/StageBadge';
+import { AppIcon } from '../ui/AppIcon';
 
 export interface DeleteDependencyItem {
   label: string;
@@ -62,10 +65,6 @@ export const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = (
     }
   }, [isOpen, entityName]);
 
-  if (!isOpen) {
-    return null;
-  }
-
   const isBusy = externalLoading || internalLoading;
   const effectiveBlocked = Boolean(isBlocked || apiError);
   const effectiveBlockedTitle =
@@ -113,276 +112,116 @@ export const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = (
     }
   };
 
-  const handleBackdropClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (e.target === e.currentTarget && !isBusy) {
-      onClose();
-    }
-  };
-
   return (
-    <div
-      className="modal-backdrop"
-      style={{ zIndex }}
-      onClick={handleBackdropClick}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="delete-confirmation-modal-title"
-    >
-      <div
-        className="modal-dialog delete-confirm-modal-dialog"
-        style={{ maxWidth: '480px', width: '100%' }}
-      >
-        <div className="modal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
-            <div
-              style={{
-                width: '40px',
-                height: '40px',
-                borderRadius: '10px',
-                backgroundColor: effectiveBlocked
-                  ? 'var(--badge-warning-bg)'
-                  : 'var(--badge-danger-bg)',
-                color: effectiveBlocked ? 'var(--amber-600)' : 'var(--rose-600)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-              }}
-            >
-              {effectiveBlocked ? <ShieldAlert size={20} /> : <AlertTriangle size={20} />}
-            </div>
-            <h3
-              id="delete-confirmation-modal-title"
-              style={{
-                margin: 0,
-                fontSize: '17px',
-                fontWeight: 800,
-                color: 'var(--text-heading)',
-                lineHeight: 1.3,
-                wordBreak: 'break-word',
-              }}
-            >
-              {effectiveBlocked
-                ? effectiveBlockedTitle
-                : title || t('common.deleteModal.confirmTitle', 'Confirm Deletion')}
-            </h3>
-          </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isBusy}
-            aria-label={t('common.close', 'Close')}
-            style={{
-              width: '36px',
-              height: '36px',
-              minWidth: '36px',
-              borderRadius: '8px',
-              border: 'none',
-              background: 'transparent',
-              color: 'var(--text-muted)',
-              cursor: isBusy ? 'not-allowed' : 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-          >
-            <X size={18} />
+    <ModalShell
+      isOpen={isOpen}
+      onClose={onClose}
+      disableClose={isBusy}
+      size="sm"
+      zIndex={zIndex}
+      icon={effectiveBlocked ? 'gpp_maybe' : 'warning'}
+      iconVariant={effectiveBlocked ? 'amber' : 'rose'}
+      title={
+        effectiveBlocked
+          ? effectiveBlockedTitle
+          : title || t('common.deleteModal.confirmTitle', 'Confirm Deletion')
+      }
+      bodyClassName="space-y-3.5"
+      footer={
+        effectiveBlocked ? (
+          <button type="button" className="ui-btn-secondary w-full sm:w-auto" onClick={onClose}>
+            {closeText || t('common.deleteModal.close', 'Close')}
           </button>
-        </div>
-
-        <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          {entityName && (
-            <div
-              style={{
-                padding: '10px 14px',
-                borderRadius: '8px',
-                backgroundColor: 'var(--bg-surface-muted)',
-                border: '1px solid var(--border-color)',
-                fontSize: '13.5px',
-                fontWeight: 700,
-                color: 'var(--text-heading)',
-                wordBreak: 'break-word',
-              }}
-            >
-              {entityName}
-            </div>
-          )}
-
-          {effectiveBlocked ? (
-            <>
-              <div
-                style={{
-                  padding: '12px 14px',
-                  borderRadius: '10px',
-                  backgroundColor: 'var(--badge-warning-bg)',
-                  border: '1px solid rgba(245, 158, 11, 0.35)',
-                  color: 'var(--badge-warning-text)',
-                  fontSize: '13.5px',
-                  lineHeight: 1.55,
-                  wordBreak: 'break-word',
-                }}
-              >
-                {effectiveBlockedMessage}
-              </div>
-
-              {visibleDependencies.length > 0 && (
-                <div
-                  style={{
-                    padding: '12px 14px',
-                    borderRadius: '10px',
-                    backgroundColor: 'var(--bg-surface-muted)',
-                    border: '1px solid var(--border-color)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '8px',
-                  }}
-                >
-                  <div
-                    style={{
-                      fontSize: '12px',
-                      fontWeight: 700,
-                      textTransform: 'uppercase',
-                      letterSpacing: '0.04em',
-                      color: 'var(--text-muted)',
-                    }}
-                  >
-                    {t('common.deleteModal.dependenciesLabel', 'Associated Records')}
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                    {visibleDependencies.map((dep, idx) => (
-                      <div key={idx} style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                        <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: '8px',
-                            fontSize: '13px',
-                            fontWeight: 600,
-                            color: 'var(--text-heading)',
-                          }}
-                        >
-                          <span>{dep.label}</span>
-                          {typeof dep.count === 'number' && (
-                            <span
-                              className="badge badge-warning"
-                              style={{ fontSize: '11.5px', fontWeight: 700 }}
-                            >
-                              {dep.count}
-                            </span>
-                          )}
-                        </div>
-                        {dep.items && dep.items.length > 0 && (
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                            {dep.items.map((itemLabel, itemIdx) => (
-                              <span
-                                key={itemIdx}
-                                style={{
-                                  fontSize: '11.5px',
-                                  padding: '2px 8px',
-                                  borderRadius: '6px',
-                                  backgroundColor: 'var(--bg-card)',
-                                  border: '1px solid var(--border-color)',
-                                  color: 'var(--text-main)',
-                                }}
-                              >
-                                {itemLabel}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {effectiveBlockedHint && (
-                <p
-                  style={{
-                    margin: 0,
-                    fontSize: '12.5px',
-                    color: 'var(--text-muted)',
-                    lineHeight: 1.5,
-                  }}
-                >
-                  {effectiveBlockedHint}
-                </p>
-              )}
-            </>
-          ) : (
-            <>
-              <p
-                style={{
-                  margin: 0,
-                  fontSize: '14px',
-                  color: 'var(--text-main)',
-                  lineHeight: 1.55,
-                  wordBreak: 'break-word',
-                }}
-              >
-                {message ||
-                  t(
-                    'common.deleteModal.defaultConfirmMessage',
-                    'Are you sure you want to delete this record? This action cannot be undone.',
-                  )}
-              </p>
-
-              {warning && (
-                <div
-                  style={{
-                    padding: '10px 14px',
-                    borderRadius: '8px',
-                    backgroundColor: 'var(--badge-danger-bg)',
-                    border: '1px solid rgba(244, 63, 94, 0.3)',
-                    color: 'var(--badge-danger-text)',
-                    fontSize: '12.5px',
-                    lineHeight: 1.5,
-                  }}
-                >
-                  {warning}
-                </div>
-              )}
-            </>
-          )}
-        </div>
-
-        <div className="modal-footer delete-confirm-modal-footer">
-          {effectiveBlocked ? (
+        ) : (
+          <>
             <button
               type="button"
-              className="btn btn-secondary delete-confirm-btn"
+              className="ui-btn-secondary w-full sm:w-auto"
               onClick={onClose}
+              disabled={isBusy}
             >
-              {closeText || t('common.deleteModal.close', 'Close')}
+              {cancelText || t('common.deleteModal.cancel', 'Cancel')}
             </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                className="btn btn-secondary delete-confirm-btn"
-                onClick={onClose}
-                disabled={isBusy}
-              >
-                {cancelText || t('common.deleteModal.cancel', 'Cancel')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger delete-confirm-btn"
-                onClick={handleConfirmClick}
-                disabled={isBusy}
-              >
-                {isBusy && <Loader2 size={15} className="animate-spin" />}
+            <button
+              type="button"
+              className="ui-btn-danger w-full sm:w-auto"
+              onClick={handleConfirmClick}
+              disabled={isBusy}
+            >
+              {isBusy && <AppIcon name="progress_activity" size="sm" className="animate-spin" />}
+              <span>
                 {isBusy
                   ? t('common.deleteModal.deleting', 'Deleting...')
                   : confirmText || t('common.deleteModal.delete', 'Delete')}
-              </button>
-            </>
-          )}
+              </span>
+            </button>
+          </>
+        )
+      }
+    >
+      {entityName && (
+        <div className="px-3.5 py-2.5 rounded-md bg-stage-slate-bg border border-hairline-border font-headline text-body-sm font-semibold text-light-on-surface break-words">
+          {entityName}
         </div>
-      </div>
-    </div>
+      )}
+
+      {effectiveBlocked ? (
+        <>
+          <AlertBanner variant="amber" message={effectiveBlockedMessage} />
+
+          {visibleDependencies.length > 0 && (
+            <div className="p-3.5 rounded-lg bg-stage-slate-bg border border-hairline-border space-y-2.5">
+              <div className="font-label text-[11px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                {t('common.deleteModal.dependenciesLabel', 'Associated Records')}
+              </div>
+              <div className="space-y-2">
+                {visibleDependencies.map((dep, idx) => (
+                  <div key={idx} className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-body-sm font-semibold text-light-on-surface">
+                      <span>{dep.label}</span>
+                      {typeof dep.count === 'number' && (
+                        <StageBadge variant="amber" size="sm" mono>
+                          {dep.count}
+                        </StageBadge>
+                      )}
+                    </div>
+                    {dep.items && dep.items.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {dep.items.map((itemLabel, itemIdx) => (
+                          <span
+                            key={itemIdx}
+                            className="text-[11.5px] px-2 py-0.5 rounded-sm bg-light-surface border border-hairline-border text-light-on-surface"
+                          >
+                            {itemLabel}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {effectiveBlockedHint && (
+            <p className="font-body text-body-sm text-light-on-surface-variant leading-relaxed">
+              {effectiveBlockedHint}
+            </p>
+          )}
+        </>
+      ) : (
+        <>
+          <p className="font-body text-body-md text-light-on-surface leading-relaxed break-words">
+            {message ||
+              t(
+                'common.deleteModal.defaultConfirmMessage',
+                'Are you sure you want to delete this record? This action cannot be undone.',
+              )}
+          </p>
+
+          {warning && <AlertBanner variant="rose" message={warning} />}
+        </>
+      )}
+    </ModalShell>
   );
 };

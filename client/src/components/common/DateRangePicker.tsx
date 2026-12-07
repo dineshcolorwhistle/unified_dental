@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Calendar as CalendarIcon, ChevronDown, Check } from 'lucide-react';
 import { formatDate } from '../../core/utils/dateUtils';
+import { AppIcon } from '../ui/AppIcon';
 
 export interface DateRange {
   startDate: string; // YYYY-MM-DD (or empty string for all)
@@ -242,75 +242,45 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
   }, [value.startDate, value.endDate, isSpanish, locale]);
 
   return (
-    <div ref={containerRef} style={{ position: 'relative', display: 'inline-block', ...style }} className={className}>
+    <div ref={containerRef} style={style} className={`relative inline-block ${className}`.trim()}>
       {/* Trigger Button */}
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '8px',
-          height: '38px',
-          padding: '0 12px',
-          borderRadius: '8px',
-          border: isOpen ? '1px solid var(--primary-600)' : '1px solid var(--border-color)',
-          backgroundColor: 'var(--bg-input)',
-          color: 'var(--text-main)',
-          fontSize: '13px',
-          fontWeight: 500,
-          cursor: 'pointer',
-          boxShadow: isOpen ? '0 0 0 3px rgba(37, 99, 235, 0.12)' : 'none',
-          transition: 'all 0.15s ease',
-        }}
+        className={`inline-flex items-center justify-between gap-2 min-h-[40px] px-3 py-1.5 rounded-md border bg-bento-input text-light-on-surface font-label text-body-sm transition-all duration-state-change ${
+          isOpen
+            ? 'border-light-primary ring-2 ring-light-primary/20'
+            : 'border-hairline-border hover:border-light-primary/40'
+        }`}
       >
-        <span style={{ display: 'flex', alignItems: 'center', gap: '8px', overflow: 'hidden' }}>
-          <CalendarIcon size={15} style={{ color: 'var(--primary-600)', flexShrink: 0 }} />
-          <span style={{ whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden', fontWeight: !value.startDate && !value.endDate ? 700 : 500 }}>
+        <span className="flex items-center gap-2 overflow-hidden">
+          <AppIcon name="calendar_today" size="sm" className="text-light-primary shrink-0" />
+          <span
+            className={`truncate ${
+              !value.startDate && !value.endDate ? 'font-semibold font-mono' : 'font-medium'
+            }`}
+          >
             {formattedDisplay}
           </span>
         </span>
-        <ChevronDown size={14} style={{ color: 'var(--text-muted)', flexShrink: 0, marginLeft: '2px' }} />
+        <AppIcon
+          name="expand_more"
+          size="sm"
+          className={`text-light-on-surface-variant shrink-0 transition-transform duration-state-change ${
+            isOpen ? 'rotate-180' : ''
+          }`}
+        />
       </button>
 
-      {/* Compact Popover Dropdown */}
+      {/* Popover Dropdown */}
       {isOpen && (
         <div
-          className="date-picker-dropdown"
-          style={{
-            position: 'absolute',
-            top: 'calc(100% + 6px)',
-            ...(computedAlign === 'right' ? { right: 0, left: 'auto' } : { left: 0, right: 'auto' }),
-            zIndex: 1050,
-            width: '230px',
-            backgroundColor: 'var(--bg-card)',
-            border: '1px solid var(--border-color)',
-            borderRadius: '12px',
-            boxShadow: '0 12px 32px rgba(0, 0, 0, 0.18)',
-            padding: '8px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '2px',
-          }}
+          className={`absolute top-[calc(100%+8px)] ${
+            computedAlign === 'right' ? 'right-0' : 'left-0'
+          } z-[1050] w-[240px] max-w-[calc(100vw-24px)] bg-bento-dropdown border border-hairline-border rounded-xl shadow-bento-lg p-2 flex flex-col gap-1`}
         >
-          {/* Caret pointing up */}
-          <div
-            style={{
-              position: 'absolute',
-              top: '-5px',
-              ...(computedAlign === 'right' ? { right: '18px' } : { left: '18px' }),
-              width: '10px',
-              height: '10px',
-              backgroundColor: 'var(--bg-card)',
-              borderLeft: '1px solid var(--border-color)',
-              borderTop: '1px solid var(--border-color)',
-              transform: 'rotate(45deg)',
-            }}
-          />
-
           {/* Preset Buttons */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', maxHeight: '280px', overflowY: 'auto' }}>
+          <div className="flex flex-col gap-0.5 max-h-[280px] overflow-y-auto">
             {presets.map((preset) => {
               const isActive = activePreset === preset.key;
               return (
@@ -318,35 +288,14 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
                   key={preset.key}
                   type="button"
                   onClick={() => handleSelectPreset(preset.key)}
-                  style={{
-                    width: '100%',
-                    padding: '7px 12px',
-                    borderRadius: '7px',
-                    border: 'none',
-                    backgroundColor: isActive ? 'var(--primary-600)' : 'transparent',
-                    color: isActive ? '#ffffff' : 'var(--text-main)',
-                    fontWeight: isActive ? 700 : 500,
-                    fontSize: '12.5px',
-                    textAlign: 'left',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    transition: 'all 0.12s ease',
-                  }}
-                  onMouseEnter={(e) => {
-                    if (!isActive) {
-                      e.currentTarget.style.backgroundColor = 'var(--bg-surface)';
-                    }
-                  }}
-                  onMouseLeave={(e) => {
-                    if (!isActive) {
-                      e.currentTarget.style.backgroundColor = 'transparent';
-                    }
-                  }}
+                  className={`w-full px-3 py-1.5 rounded-md font-label text-body-sm text-left flex items-center justify-between gap-2 transition-colors duration-state-change ${
+                    isActive
+                      ? 'bg-light-primary text-light-on-primary font-semibold shadow-bento'
+                      : 'text-light-on-surface hover:bg-slate-well font-medium'
+                  }`}
                 >
                   <span>{preset.label}</span>
-                  {isActive && <Check size={14} style={{ color: '#ffffff' }} />}
+                  {isActive && <AppIcon name="check" size="sm" />}
                 </button>
               );
             })}
@@ -354,52 +303,33 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
 
           {/* Custom Range Expansion */}
           {activePreset === 'customRange' && (
-            <div
-              style={{
-                padding: '8px 4px 4px',
-                borderTop: '1px solid var(--border-color)',
-                marginTop: '4px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '6px',
-              }}
-            >
+            <div className="pt-2.5 mt-1 border-t border-hairline-border flex flex-col gap-2 px-1 pb-1">
               <div>
-                <label style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', display: 'block', marginBottom: '2px' }}>
+                <label className="block font-label text-[11px] font-semibold text-light-on-surface-variant mb-1">
                   {isSpanish ? 'Desde:' : 'From:'}
                 </label>
                 <input
                   type="date"
-                  className="input"
+                  className="ui-input !min-h-[34px] text-label-md px-2.5 py-1"
                   value={customStartDate}
                   onChange={(e) => setCustomStartDate(e.target.value)}
-                  style={{ width: '100%', height: '32px', fontSize: '12px', padding: '4px 8px' }}
                 />
               </div>
               <div>
-                <label style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', display: 'block', marginBottom: '2px' }}>
+                <label className="block font-label text-[11px] font-semibold text-light-on-surface-variant mb-1">
                   {isSpanish ? 'Hasta:' : 'To:'}
                 </label>
                 <input
                   type="date"
-                  className="input"
+                  className="ui-input !min-h-[34px] text-label-md px-2.5 py-1"
                   value={customEndDate}
                   onChange={(e) => setCustomEndDate(e.target.value)}
-                  style={{ width: '100%', height: '32px', fontSize: '12px', padding: '4px 8px' }}
                 />
               </div>
               <button
                 type="button"
                 onClick={handleApplyCustomRange}
-                className="btn btn-primary btn-sm"
-                style={{
-                  width: '100%',
-                  height: '30px',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  justifyContent: 'center',
-                  marginTop: '2px',
-                }}
+                className="ui-btn-primary !min-h-[34px] w-full text-label-md mt-0.5"
               >
                 {isSpanish ? 'Aplicar' : 'Apply'}
               </button>

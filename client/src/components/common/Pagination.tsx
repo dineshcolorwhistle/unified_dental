@@ -1,11 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  ChevronLeft,
-  ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
-} from 'lucide-react';
+import { AppIcon } from '../ui/AppIcon';
 
 export interface PaginationProps {
   currentPage: number;
@@ -28,12 +23,12 @@ export const Pagination: React.FC<PaginationProps> = ({
 }) => {
   const { t } = useTranslation();
 
+  // Rule 11: Never hide behind totalPages > 1; only hide when there are 0 items
   if (totalItems === 0) return null;
 
   const startItem = (currentPage - 1) * pageSize + 1;
   const endItem = Math.min(currentPage * pageSize, totalItems);
 
-  // Generate page numbers with smart ellipsis
   const getPageNumbers = () => {
     const pages: (number | string)[] = [];
     const maxVisiblePages = 5;
@@ -42,14 +37,12 @@ export const Pagination: React.FC<PaginationProps> = ({
       for (let i = 1; i <= totalPages; i++) {
         pages.push(i);
       }
+    } else if (currentPage <= 3) {
+      pages.push(1, 2, 3, 4, '...', totalPages);
+    } else if (currentPage >= totalPages - 2) {
+      pages.push(1, '...', totalPages - 3, totalPages - 2, totalPages - 1, totalPages);
     } else {
-      if (currentPage <= 3) {
-        pages.push(1, 2, 3, 4, '...', totalPages);
-      } else if (currentPage >= totalPages - 2) {
-        pages.push(1, '...', totalPages - 3, totalPages - 2, totalPages - 1, totalPages);
-      } else {
-        pages.push(1, '...', currentPage - 1, currentPage, currentPage + 1, '...', totalPages);
-      }
+      pages.push(1, '...', currentPage - 1, currentPage, currentPage + 1, '...', totalPages);
     }
     return pages;
   };
@@ -57,25 +50,9 @@ export const Pagination: React.FC<PaginationProps> = ({
   const pageNumbers = getPageNumbers();
 
   return (
-    <div
-      className="pagination-container"
-      style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        padding: '12px 20px',
-        width: '100%',
-        boxSizing: 'border-box',
-        borderTop: '1px solid var(--border-color)',
-        backgroundColor: 'var(--bg-card)',
-        borderRadius: '0 0 12px 12px',
-        flexWrap: 'wrap',
-        gap: '16px',
-        fontSize: '13px',
-      }}
-    >
-      {/* Left: Range Info */}
-      <div style={{ color: 'var(--text-muted)' }}>
+    <div className="px-4 py-3 border-t border-hairline-border bg-light-surface-container-low rounded-b-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3 w-full">
+      {/* Range Info */}
+      <div className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
         {t('common.paginationShowing', {
           from: startItem,
           to: endItem,
@@ -84,26 +61,16 @@ export const Pagination: React.FC<PaginationProps> = ({
         })}
       </div>
 
-      {/* Right: Page Size & Page Navigation */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
-        {/* Rows per page selector */}
+      {/* Rows per page + Page Controls */}
+      <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3 sm:gap-4">
         {onPageSizeChange && (
-          <div className="pagination-rows-per-page" style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)' }}>
+          <label className="inline-flex items-center gap-2 font-label text-label-md text-light-on-surface-variant">
             <span>{t('common.rowsPerPage', 'Rows per page')}:</span>
             <select
               value={pageSize}
               onChange={(e) => onPageSizeChange(Number(e.target.value))}
-              style={{
-                padding: '4px 8px',
-                borderRadius: '6px',
-                border: '1px solid var(--border-color)',
-                backgroundColor: 'var(--bg-input)',
-                color: 'var(--text-main)',
-                fontSize: '12px',
-                fontWeight: 600,
-                cursor: 'pointer',
-                outline: 'none',
-              }}
+              aria-label={t('common.rowsPerPage', 'Rows per page')}
+              className="ui-select !min-h-[34px] py-1 pl-2.5 pr-7 font-mono text-label-md font-semibold bg-light-surface"
             >
               {pageSizeOptions.map((opt) => (
                 <option key={opt} value={opt}>
@@ -111,113 +78,63 @@ export const Pagination: React.FC<PaginationProps> = ({
                 </option>
               ))}
             </select>
-          </div>
+          </label>
         )}
 
-        {/* Page navigation buttons */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-          {/* First Page */}
+        <div className="inline-flex items-center gap-1">
           <button
-            className="pagination-nav-btn"
+            type="button"
             onClick={() => onPageChange(1)}
             disabled={currentPage <= 1}
             title={t('common.firstPage', 'First Page')}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              width: '32px',
-              height: '32px',
-              borderRadius: '6px',
-              border: '1px solid var(--border-color)',
-              backgroundColor: 'var(--bg-surface)',
-              color: currentPage <= 1 ? 'var(--text-subtle)' : 'var(--text-main)',
-              cursor: currentPage <= 1 ? 'not-allowed' : 'pointer',
-              opacity: currentPage <= 1 ? 0.5 : 1,
-              transition: 'all 0.15s ease',
-            }}
+            aria-label={t('common.firstPage', 'First Page')}
+            className="w-8 h-8 rounded-md border border-hairline-border bg-light-surface text-light-on-surface-variant hover:bg-slate-well hover:text-light-on-surface inline-flex items-center justify-center transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
           >
-            <ChevronsLeft size={15} />
+            <AppIcon name="first_page" size="md" />
           </button>
 
-          {/* Previous Page */}
           <button
-            className="pagination-nav-btn"
+            type="button"
             onClick={() => onPageChange(currentPage - 1)}
             disabled={currentPage <= 1}
             title={t('common.prevPage', 'Previous Page')}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              width: '32px',
-              height: '32px',
-              borderRadius: '6px',
-              border: '1px solid var(--border-color)',
-              backgroundColor: 'var(--bg-surface)',
-              color: currentPage <= 1 ? 'var(--text-subtle)' : 'var(--text-main)',
-              cursor: currentPage <= 1 ? 'not-allowed' : 'pointer',
-              opacity: currentPage <= 1 ? 0.5 : 1,
-              transition: 'all 0.15s ease',
-            }}
+            aria-label={t('common.prevPage', 'Previous Page')}
+            className="px-2.5 h-8 rounded-md border border-hairline-border bg-light-surface text-light-on-surface-variant hover:bg-slate-well hover:text-light-on-surface inline-flex items-center justify-center gap-1 font-label text-label-md transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
           >
-            <ChevronLeft size={15} />
+            <AppIcon name="chevron_left" size="md" />
           </button>
 
-          {/* Mobile Current Page Indicator */}
-          <span
-            className="pagination-page-indicator-mobile"
-            style={{
-              fontSize: '12.5px',
-              fontWeight: 700,
-              color: 'var(--text-main)',
-              padding: '0 8px',
-            }}
-          >
+          {/* Mobile Page Counter */}
+          <span className="sm:hidden px-2 font-mono text-label-md font-semibold text-light-on-surface tabular-nums">
             {currentPage} / {totalPages}
           </span>
 
           {/* Desktop Page Number Buttons */}
-          <div className="pagination-pages-desktop" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+          <div className="hidden sm:inline-flex items-center gap-1">
             {pageNumbers.map((p, idx) => {
               if (p === '...') {
                 return (
                   <span
                     key={`ellipsis-${idx}`}
-                    style={{
-                      padding: '0 6px',
-                      color: 'var(--text-subtle)',
-                      userSelect: 'none',
-                    }}
+                    className="px-1.5 text-light-on-surface-variant font-mono text-label-md select-none"
                   >
                     ...
                   </span>
                 );
               }
-
               const pageNum = p as number;
               const isActive = pageNum === currentPage;
-
               return (
                 <button
                   key={pageNum}
+                  type="button"
                   onClick={() => onPageChange(pageNum)}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    minWidth: '32px',
-                    height: '32px',
-                    padding: '0 6px',
-                    borderRadius: '6px',
-                    border: isActive ? '1px solid var(--primary-600)' : '1px solid var(--border-color)',
-                    backgroundColor: isActive ? 'var(--primary-600)' : 'var(--bg-surface)',
-                    color: isActive ? '#ffffff' : 'var(--text-main)',
-                    fontWeight: isActive ? 700 : 500,
-                    fontSize: '12px',
-                    cursor: 'pointer',
-                    transition: 'all 0.15s ease',
-                  }}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`min-w-[32px] h-8 px-2 rounded-md font-mono text-label-md tabular-nums inline-flex items-center justify-center transition-colors ${
+                    isActive
+                      ? 'bg-light-primary text-light-on-primary font-semibold shadow-bento'
+                      : 'border border-hairline-border bg-light-surface text-light-on-surface-variant hover:bg-slate-well hover:text-light-on-surface font-medium'
+                  }`}
                 >
                   {pageNum}
                 </button>
@@ -225,52 +142,26 @@ export const Pagination: React.FC<PaginationProps> = ({
             })}
           </div>
 
-          {/* Next Page */}
           <button
-            className="pagination-nav-btn"
+            type="button"
             onClick={() => onPageChange(currentPage + 1)}
             disabled={currentPage >= totalPages}
             title={t('common.nextPage', 'Next Page')}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              width: '32px',
-              height: '32px',
-              borderRadius: '6px',
-              border: '1px solid var(--border-color)',
-              backgroundColor: 'var(--bg-surface)',
-              color: currentPage >= totalPages ? 'var(--text-subtle)' : 'var(--text-main)',
-              cursor: currentPage >= totalPages ? 'not-allowed' : 'pointer',
-              opacity: currentPage >= totalPages ? 0.5 : 1,
-              transition: 'all 0.15s ease',
-            }}
+            aria-label={t('common.nextPage', 'Next Page')}
+            className="px-2.5 h-8 rounded-md border border-hairline-border bg-light-surface text-light-on-surface-variant hover:bg-slate-well hover:text-light-on-surface inline-flex items-center justify-center gap-1 font-label text-label-md transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
           >
-            <ChevronRight size={15} />
+            <AppIcon name="chevron_right" size="md" />
           </button>
 
-          {/* Last Page */}
           <button
-            className="pagination-nav-btn"
+            type="button"
             onClick={() => onPageChange(totalPages)}
             disabled={currentPage >= totalPages}
             title={t('common.lastPage', 'Last Page')}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              width: '32px',
-              height: '32px',
-              borderRadius: '6px',
-              border: '1px solid var(--border-color)',
-              backgroundColor: 'var(--bg-surface)',
-              color: currentPage >= totalPages ? 'var(--text-subtle)' : 'var(--text-main)',
-              cursor: currentPage >= totalPages ? 'not-allowed' : 'pointer',
-              opacity: currentPage >= totalPages ? 0.5 : 1,
-              transition: 'all 0.15s ease',
-            }}
+            aria-label={t('common.lastPage', 'Last Page')}
+            className="w-8 h-8 rounded-md border border-hairline-border bg-light-surface text-light-on-surface-variant hover:bg-slate-well hover:text-light-on-surface inline-flex items-center justify-center transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
           >
-            <ChevronsRight size={15} />
+            <AppIcon name="last_page" size="md" />
           </button>
         </div>
       </div>

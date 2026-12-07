@@ -1,6 +1,7 @@
 import React from 'react';
-import { ShieldCheck, Wrench, Stethoscope, User } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { AppIcon } from '../ui/AppIcon';
+import { StageBadge, type StageVariant } from '../ui/StageBadge';
 
 export type UserRoleType = 'admin' | 'technician' | 'doctor' | 'tenant_admin' | 'super_admin' | string;
 
@@ -32,78 +33,43 @@ export const UserRoleBadge: React.FC<UserRoleBadgeProps> = ({
   const isDoctor = normalizedRole.includes('doc');
   const isTechnician = !isAdmin && !isDoctor && (normalizedRole.includes('tech') || Boolean(role));
 
-  let icon = <User size={size === 'sm' ? 11 : 13} />;
+  let iconName = 'person';
   let label = t('roles.user', 'User');
-  let bg = 'rgba(100, 116, 139, 0.1)';
-  let color = '#475569';
-  let border = 'rgba(100, 116, 139, 0.25)';
+  let variant: StageVariant = 'slate';
 
   if (isAdmin) {
-    icon = <ShieldCheck size={size === 'sm' ? 11 : 13} />;
+    iconName = 'verified_user';
     label = normalizedRole.includes('tenant')
       ? t('roles.tenantAdmin', 'Tenant Admin')
       : t('roles.labAdmin', 'Lab Admin');
-    bg = 'rgba(79, 70, 229, 0.1)';
-    color = '#4338ca';
-    border = 'rgba(79, 70, 229, 0.25)';
+    variant = 'violet';
   } else if (isDoctor) {
-    icon = <Stethoscope size={size === 'sm' ? 11 : 13} />;
+    iconName = 'stethoscope';
     label = t('roles.doctor', 'Doctor');
-    bg = 'rgba(13, 148, 136, 0.1)';
-    color = '#0f766e';
-    border = 'rgba(13, 148, 136, 0.25)';
+    variant = 'emerald';
   } else if (isTechnician) {
-    icon = <Wrench size={size === 'sm' ? 11 : 13} />;
+    iconName = 'engineering';
     label = t('roles.technician', 'Technician');
-    bg = 'rgba(2, 132, 199, 0.1)';
-    color = '#0284c7';
-    border = 'rgba(2, 132, 199, 0.25)';
+    variant = 'blue';
   }
 
   return (
     <div
-      className={`user-role-badge-container ${className}`}
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: '6px',
-        ...style,
-      }}
+      className={`inline-flex items-center gap-1.5 flex-wrap ${className}`.trim()}
+      style={style}
     >
-      {name && (
-        <span style={{ fontWeight: 600, color: 'var(--text-heading, #1e293b)' }}>
-          {name}
-        </span>
-      )}
+      {name && <span className="font-semibold text-light-on-surface">{name}</span>}
       {subtext && (
-        <span style={{ fontSize: '11px', color: 'var(--text-muted, #64748b)' }}>
-          ({subtext})
-        </span>
+        <span className="text-[11px] text-light-on-surface-variant">({subtext})</span>
       )}
       {showBadge && (
-        <span
-          className="user-role-badge-pill"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '3px',
-            fontSize: size === 'sm' ? '10px' : '11px',
-            fontWeight: 700,
-            padding: size === 'sm' ? '1px 6px' : '2px 8px',
-            borderRadius: '4px',
-            backgroundColor: bg,
-            color: color,
-            border: `1px solid ${border}`,
-            lineHeight: 1.3,
-            letterSpacing: '0.02em',
-            flexShrink: 0,
-          }}
-        >
-          {showIcon && icon}
-          <span>{label}</span>
-        </span>
+        <StageBadge variant={variant} size={size}>
+          <span className="inline-flex items-center gap-1">
+            {showIcon && <AppIcon name={iconName} size="xs" />}
+            <span>{label}</span>
+          </span>
+        </StageBadge>
       )}
     </div>
   );
 };
-

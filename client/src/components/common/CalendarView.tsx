@@ -1,13 +1,10 @@
 import React, { useState, useMemo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  Calendar as CalendarIcon,
-  ChevronLeft,
-  ChevronRight,
-  List,
-  Search,
-  Filter,
-} from 'lucide-react';
+import { AppIcon } from '../ui/AppIcon';
+import { IconWell } from '../ui/StageBadge';
+import { BentoCard } from '../ui/BentoCard';
+import { SegmentedTabs } from '../ui/SegmentedTabs';
+import { EmptyState } from '../ui/AlertBanner';
 
 // ─── TYPES ───────────────────────────────────────────────────
 export interface CalendarEvent {
@@ -251,297 +248,184 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         onEventClick(ev);
       }}
       style={{
-        padding: '3px 6px',
-        borderRadius: '5px',
-        fontSize: '11px',
-        fontWeight: 600,
-        cursor: 'pointer',
-        backgroundColor: ev.badgeBg || 'var(--badge-primary-bg)',
-        color: ev.badgeColor || 'var(--primary-700)',
-        whiteSpace: 'nowrap',
-        overflow: 'hidden',
-        textOverflow: 'ellipsis',
-        display: 'flex',
-        alignItems: 'center',
-        gap: '4px',
-        transition: 'opacity 0.15s ease',
-        lineHeight: 1.3,
+        backgroundColor: ev.badgeBg || 'var(--ui-primary-container)',
+        color: ev.badgeColor || 'var(--ui-on-primary-container)',
       }}
-      onMouseEnter={(e) => {
-        (e.currentTarget as HTMLElement).style.opacity = '0.8';
-      }}
-      onMouseLeave={(e) => {
-        (e.currentTarget as HTMLElement).style.opacity = '1';
-      }}
+      className="px-2 py-1 rounded-sm text-[11px] font-semibold cursor-pointer truncate flex items-center gap-1.5 hover:opacity-85 transition-opacity leading-tight"
     >
       {ev.priorityColor && (
         <span
-          style={{
-            width: '6px',
-            height: '6px',
-            borderRadius: '50%',
-            backgroundColor: ev.priorityColor,
-            flexShrink: 0,
-          }}
+          className="w-1.5 h-1.5 rounded-full shrink-0"
+          style={{ backgroundColor: ev.priorityColor }}
         />
       )}
-      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-        {ev.title}
-      </span>
+      <span className="truncate">{ev.title}</span>
     </div>
   );
 
   // ─── RENDER MONTH VIEW ───────────────────────────────────
   const renderMonthView = () => (
-    <div className="table-responsive" style={{ border: '1px solid var(--border-color)', borderRadius: '0 0 12px 12px' }}>
-      <div style={{ minWidth: '680px' }}>
-        {/* Day name header row */}
-        <div
-          style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(7, 1fr)',
-          backgroundColor: 'var(--table-th-bg, var(--bg-surface))',
-          borderBottom: '1px solid var(--border-color)',
-        }}
-      >
-        {dayNames.map((name) => (
-          <div
-            key={name}
-            style={{
-              padding: '10px 8px',
-              fontSize: '11px',
-              fontWeight: 700,
-              textTransform: 'uppercase',
-              color: 'var(--text-muted)',
-              textAlign: 'center',
-              letterSpacing: '0.04em',
-            }}
-          >
-            {name}
-          </div>
-        ))}
-      </div>
-
-      {/* Calendar grid */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(7, 1fr)',
-        }}
-      >
-        {monthGrid.map((cell, idx) => {
-          const isToday = isSameDay(cell.date, today);
-          const dayEvents = eventsByDate[cell.dateKey] || [];
-          const visibleEvents = dayEvents.slice(0, MAX_VISIBLE_EVENTS);
-          const overflowCount = dayEvents.length - MAX_VISIBLE_EVENTS;
-          const isExpanded = expandedDay === cell.dateKey;
-
-          return (
-            <div
-              key={idx}
-              onClick={() => {
-                if (dayEvents.length > MAX_VISIBLE_EVENTS) {
-                  setExpandedDay(isExpanded ? null : cell.dateKey);
-                }
-              }}
-              style={{
-                minHeight: '115px',
-                padding: '6px 8px',
-                borderRight: (idx + 1) % 7 !== 0 ? '1px solid var(--border-color)' : undefined,
-                borderBottom: idx < 35 ? '1px solid var(--border-color)' : undefined,
-                backgroundColor: isToday
-                  ? 'rgba(37, 99, 235, 0.04)'
-                  : !cell.isCurrentMonth
-                  ? 'var(--bg-surface-muted, var(--bg-app))'
-                  : 'var(--bg-card)',
-                cursor: dayEvents.length > MAX_VISIBLE_EVENTS ? 'pointer' : 'default',
-                transition: 'background-color 0.15s ease',
-              }}
-            >
-              {/* Day number */}
+    <BentoCard padding="none" className="overflow-hidden">
+      <div className="overflow-x-auto">
+        <div className="min-w-[680px]">
+          <div className="grid grid-cols-7 bg-light-surface-container-low border-b border-hairline-border">
+            {dayNames.map((name) => (
               <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'flex-start',
-                  marginBottom: '4px',
-                }}
+                key={name}
+                className="py-2.5 px-2 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-center"
               >
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    width: isToday ? '28px' : 'auto',
-                    height: isToday ? '28px' : 'auto',
-                    borderRadius: isToday ? '50%' : undefined,
-                    backgroundColor: isToday ? '#2563eb' : undefined,
-                    color: isToday
-                      ? '#ffffff'
-                      : cell.isCurrentMonth
-                      ? 'var(--text-heading)'
-                      : 'var(--text-muted)',
-                    fontSize: '13px',
-                    fontWeight: isToday ? 800 : cell.isCurrentMonth ? 600 : 400,
+                {name}
+              </div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-7">
+            {monthGrid.map((cell, idx) => {
+              const isToday = isSameDay(cell.date, today);
+              const dayEvents = eventsByDate[cell.dateKey] || [];
+              const visibleEvents = dayEvents.slice(0, MAX_VISIBLE_EVENTS);
+              const overflowCount = dayEvents.length - MAX_VISIBLE_EVENTS;
+              const isExpanded = expandedDay === cell.dateKey;
+
+              return (
+                <div
+                  key={idx}
+                  onClick={() => {
+                    if (dayEvents.length > MAX_VISIBLE_EVENTS) {
+                      setExpandedDay(isExpanded ? null : cell.dateKey);
+                    }
                   }}
+                  className={`min-h-[115px] p-2 transition-colors ${
+                    (idx + 1) % 7 !== 0 ? 'border-r border-hairline-border' : ''
+                  } ${idx < 35 ? 'border-b border-hairline-border' : ''} ${
+                    isToday
+                      ? 'bg-stage-blue-bg'
+                      : !cell.isCurrentMonth
+                      ? 'bg-light-surface-container-low/60'
+                      : 'bg-light-surface'
+                  } ${dayEvents.length > MAX_VISIBLE_EVENTS ? 'cursor-pointer' : ''}`}
                 >
-                  {cell.date.getDate()}
-                </span>
-              </div>
-
-              {/* Events */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                {(isExpanded ? dayEvents : visibleEvents).map(renderEventPill)}
-
-                {!isExpanded && overflowCount > 0 && (
-                  <div
-                    style={{
-                      fontSize: '10px',
-                      fontWeight: 700,
-                      color: 'var(--primary-600)',
-                      padding: '2px 4px',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {t('calendar.moreEvents', { count: overflowCount, defaultValue: `+${overflowCount} more` })}
+                  <div className="flex justify-start mb-1.5">
+                    <span
+                      className={`inline-flex items-center justify-center font-mono text-body-sm tabular-nums ${
+                        isToday
+                          ? 'w-7 h-7 rounded-full bg-light-primary text-light-on-primary font-bold'
+                          : cell.isCurrentMonth
+                          ? 'font-semibold text-light-on-surface'
+                          : 'text-light-on-surface-variant/60'
+                      }`}
+                    >
+                      {cell.date.getDate()}
+                    </span>
                   </div>
-                )}
-              </div>
-            </div>
-          );
-        })}
+
+                  <div className="flex flex-col gap-1">
+                    {(isExpanded ? dayEvents : visibleEvents).map(renderEventPill)}
+
+                    {!isExpanded && overflowCount > 0 && (
+                      <div className="text-[11px] font-semibold text-light-primary px-1 py-0.5 cursor-pointer">
+                        {t('calendar.moreEvents', {
+                          count: overflowCount,
+                          defaultValue: `+${overflowCount} more`,
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
       </div>
-      </div>
-    </div>
+    </BentoCard>
   );
 
   // ─── RENDER WEEK VIEW ────────────────────────────────────
   const renderWeekView = () => (
-    <div className="table-responsive" style={{ border: '1px solid var(--border-color)', borderRadius: '0 0 12px 12px' }}>
-      <div style={{ minWidth: '680px' }}>
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(7, 1fr)',
-          backgroundColor: 'var(--table-th-bg, var(--bg-surface))',
-          borderBottom: '1px solid var(--border-color)',
-        }}
-      >
-        {weekDates.map((d, i) => {
-          const isToday = isSameDay(d, today);
-          return (
-            <div
-              key={i}
-              style={{
-                padding: '10px 8px',
-                textAlign: 'center',
-                borderRight: i < 6 ? '1px solid var(--border-color)' : undefined,
-              }}
-            >
-              <div
-                style={{
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  textTransform: 'uppercase',
-                  color: 'var(--text-muted)',
-                  letterSpacing: '0.04em',
-                  marginBottom: '4px',
-                }}
-              >
-                {dayNames[d.getDay()]}
-              </div>
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  width: isToday ? '30px' : 'auto',
-                  height: isToday ? '30px' : 'auto',
-                  borderRadius: isToday ? '50%' : undefined,
-                  backgroundColor: isToday ? '#2563eb' : undefined,
-                  color: isToday ? '#fff' : 'var(--text-heading)',
-                  fontSize: '14px',
-                  fontWeight: isToday ? 800 : 600,
-                }}
-              >
-                {d.getDate()}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)' }}>
-        {weekDates.map((d, i) => {
-          const dateKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-          const dayEvents = eventsByDate[dateKey] || [];
-          return (
-            <div
-              key={i}
-              style={{
-                minHeight: '300px',
-                padding: '8px',
-                borderRight: i < 6 ? '1px solid var(--border-color)' : undefined,
-                backgroundColor: isSameDay(d, today) ? 'rgba(37, 99, 235, 0.04)' : 'var(--bg-card)',
-              }}
-            >
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                {dayEvents.map(renderEventPill)}
-                {dayEvents.length === 0 && (
-                  <div style={{ fontSize: '11px', color: 'var(--text-subtle, var(--text-muted))', textAlign: 'center', paddingTop: '20px' }}>
-                    —
+    <BentoCard padding="none" className="overflow-hidden">
+      <div className="overflow-x-auto">
+        <div className="min-w-[680px]">
+          <div className="grid grid-cols-7 bg-light-surface-container-low border-b border-hairline-border">
+            {weekDates.map((d, i) => {
+              const isToday = isSameDay(d, today);
+              return (
+                <div
+                  key={i}
+                  className={`py-2.5 px-2 text-center ${
+                    i < 6 ? 'border-r border-hairline-border' : ''
+                  }`}
+                >
+                  <div className="font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider mb-1">
+                    {dayNames[d.getDay()]}
                   </div>
-                )}
-              </div>
-            </div>
-          );
-        })}
+                  <span
+                    className={`inline-flex items-center justify-center font-mono text-body-md tabular-nums ${
+                      isToday
+                        ? 'w-8 h-8 rounded-full bg-light-primary text-light-on-primary font-bold'
+                        : 'font-semibold text-light-on-surface'
+                    }`}
+                  >
+                    {d.getDate()}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="grid grid-cols-7">
+            {weekDates.map((d, i) => {
+              const dateKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(
+                2,
+                '0',
+              )}-${String(d.getDate()).padStart(2, '0')}`;
+              const dayEvents = eventsByDate[dateKey] || [];
+              return (
+                <div
+                  key={i}
+                  className={`min-h-[300px] p-2 ${
+                    i < 6 ? 'border-r border-hairline-border' : ''
+                  } ${isSameDay(d, today) ? 'bg-stage-blue-bg' : 'bg-light-surface'}`}
+                >
+                  <div className="flex flex-col gap-1.5">
+                    {dayEvents.map(renderEventPill)}
+                    {dayEvents.length === 0 && (
+                      <div className="text-[11px] text-light-on-surface-variant/60 text-center pt-5">
+                        —
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
       </div>
-      </div>
-    </div>
+    </BentoCard>
   );
 
   // ─── RENDER DAY VIEW ─────────────────────────────────────
   const renderDayView = () => {
-    const dateKey = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, '0')}-${String(currentDate.getDate()).padStart(2, '0')}`;
+    const dateKey = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(
+      2,
+      '0',
+    )}-${String(currentDate.getDate()).padStart(2, '0')}`;
     const dayEvents = eventsByDate[dateKey] || [];
     const isToday = isSameDay(currentDate, today);
 
     return (
-      <div
-        className="card"
-        style={{ padding: 0, overflow: 'hidden' }}
-      >
-        {/* Day header */}
+      <BentoCard padding="none" className="overflow-hidden">
         <div
-          style={{
-            padding: '16px 20px',
-            borderBottom: '1px solid var(--border-color)',
-            backgroundColor: isToday ? 'rgba(37, 99, 235, 0.04)' : 'var(--bg-card)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '12px',
-          }}
+          className={`px-5 py-4 border-b border-hairline-border flex items-center gap-3 ${
+            isToday ? 'bg-stage-blue-bg' : 'bg-light-surface-container-low'
+          }`}
         >
           {isToday && (
-            <span
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                width: '36px',
-                height: '36px',
-                borderRadius: '50%',
-                backgroundColor: '#2563eb',
-                color: '#fff',
-                fontSize: '16px',
-                fontWeight: 800,
-              }}
-            >
+            <span className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-primary text-light-on-primary font-mono text-body-md font-bold shrink-0">
               {currentDate.getDate()}
             </span>
           )}
           <div>
-            <div style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text-heading)' }}>
+            <div className="font-headline text-title-md text-light-on-surface capitalize">
               {currentDate.toLocaleDateString(locale === 'es' ? 'es-MX' : 'en-US', {
                 weekday: 'long',
                 month: 'long',
@@ -549,63 +433,41 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 year: 'numeric',
               })}
             </div>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-              {dayEvents.length} {dayEvents.length === 1
+            <div className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
+              {dayEvents.length}{' '}
+              {dayEvents.length === 1
                 ? t('calendar.event', 'event')
                 : t('calendar.events', 'events')}
             </div>
           </div>
         </div>
 
-        {/* Events list */}
-        <div style={{ padding: '16px 20px' }}>
+        <div className="p-4 sm:p-5">
           {dayEvents.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-muted)', fontSize: '13px' }}>
-              {t('calendar.noEventsForDay', 'No events scheduled for this day.')}
-            </div>
+            <EmptyState
+              icon="event_busy"
+              title={t('calendar.noEventsForDay', 'No events scheduled for this day.')}
+            />
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <div className="flex flex-col gap-2">
               {dayEvents.map((ev) => (
                 <div
                   key={ev.id}
                   onClick={() => onEventClick(ev)}
-                  style={{
-                    padding: '12px 16px',
-                    borderRadius: '10px',
-                    border: '1px solid var(--border-color)',
-                    backgroundColor: 'var(--bg-surface)',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '12px',
-                    transition: 'all 0.15s ease',
-                  }}
-                  onMouseEnter={(e) => {
-                    (e.currentTarget as HTMLElement).style.borderColor = 'var(--primary-400)';
-                    (e.currentTarget as HTMLElement).style.boxShadow = '0 2px 8px rgba(0,0,0,0.06)';
-                  }}
-                  onMouseLeave={(e) => {
-                    (e.currentTarget as HTMLElement).style.borderColor = 'var(--border-color)';
-                    (e.currentTarget as HTMLElement).style.boxShadow = 'none';
-                  }}
+                  className="px-4 py-3 rounded-lg border border-hairline-border bg-stage-slate-bg hover:border-light-primary/50 hover:bg-slate-well cursor-pointer flex items-center gap-3 transition-all duration-state-change"
                 >
                   {ev.priorityColor && (
                     <span
-                      style={{
-                        width: '10px',
-                        height: '10px',
-                        borderRadius: '50%',
-                        backgroundColor: ev.priorityColor,
-                        flexShrink: 0,
-                      }}
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: ev.priorityColor }}
                     />
                   )}
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-heading)' }}>
+                  <div className="flex-1 min-w-0">
+                    <div className="font-body text-body-md font-semibold text-light-on-surface">
                       {ev.title}
                     </div>
                     {ev.subtitle && (
-                      <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                      <div className="font-body text-body-sm text-light-on-surface-variant mt-0.5">
                         {ev.subtitle}
                       </div>
                     )}
@@ -613,15 +475,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   {ev.badgeLabel && (
                     <span
                       style={{
-                        fontSize: '10px',
-                        fontWeight: 700,
-                        padding: '3px 8px',
-                        borderRadius: '6px',
-                        backgroundColor: ev.badgeBg || 'var(--badge-primary-bg)',
-                        color: ev.badgeColor || 'var(--primary-700)',
-                        whiteSpace: 'nowrap',
-                        textTransform: 'uppercase',
+                        backgroundColor: ev.badgeBg || 'var(--ui-primary-container)',
+                        color: ev.badgeColor || 'var(--ui-on-primary-container)',
                       }}
+                      className="px-2.5 py-1 rounded-full font-label text-[11px] font-semibold uppercase whitespace-nowrap"
                     >
                       {ev.badgeLabel}
                     </span>
@@ -631,7 +488,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             </div>
           )}
         </div>
-      </div>
+      </BentoCard>
     );
   };
 
@@ -644,219 +501,103 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
   // ─── RENDER ──────────────────────────────────────────────
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      {/* ─── PAGE HEADER ───────────────────────────────────── */}
-      <div
-        className="card"
-        style={{
-          padding: '16px 20px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '12px',
-        }}
-      >
-        {/* Left: Icon + Title */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: '1 1 220px' }}>
-          <div
-            style={{
-              width: '36px',
-              height: '36px',
-              borderRadius: '10px',
-              backgroundColor: 'var(--badge-primary-bg)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: 'var(--primary-600)',
-              flexShrink: 0,
-            }}
-          >
-            {icon || <CalendarIcon size={20} />}
-          </div>
-          <div style={{ minWidth: 0 }}>
-            <h1 style={{ fontSize: 'clamp(17px, 2vw, 20px)', fontWeight: 800, color: 'var(--text-heading)', margin: 0 }}>
+    <div className="flex flex-col gap-4">
+      <BentoCard padding="sm" className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex items-center gap-3 min-w-0">
+          {icon ? (
+            <span className="w-9 h-9 rounded-md bg-stage-blue-bg text-stage-blue-text flex items-center justify-center shrink-0">
+              {icon}
+            </span>
+          ) : (
+            <IconWell icon="calendar_month" variant="blue" size="md" />
+          )}
+          <div className="min-w-0">
+            <h1 className="font-headline text-headline-md sm:text-headline-lg text-light-on-surface truncate">
               {title}
             </h1>
-            <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '2px 0 0' }}>
-              {subtitle}
-            </p>
+            <p className="font-body text-body-sm text-light-on-surface-variant">{subtitle}</p>
           </div>
         </div>
 
-        {/* Right: Navigation controls */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          {/* List View button */}
-          <button
-            type="button"
-            onClick={onListViewClick}
-            className="btn btn-secondary"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              fontSize: '13px',
-              fontWeight: 600,
-            }}
-          >
-            <List size={15} />
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button type="button" onClick={onListViewClick} className="ui-btn-secondary">
+            <AppIcon name="view_list" size="md" />
             <span>{t('calendar.listView', 'List View')}</span>
           </button>
 
-          {/* Today button */}
-          <button
-            type="button"
-            onClick={goToToday}
-            className="btn btn-secondary"
-            style={{ fontSize: '13px', fontWeight: 600, padding: '7px 14px' }}
-          >
-            {t('calendar.today', 'Today')}
+          <button type="button" onClick={goToToday} className="ui-btn-secondary">
+            <span>{t('calendar.today', 'Today')}</span>
           </button>
 
-          {/* Navigation arrows */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
+          <div className="inline-flex items-center gap-1">
             <button
               type="button"
               onClick={goPrev}
-              className="btn-icon"
-              style={{
-                width: '32px',
-                height: '32px',
-                borderRadius: '8px',
-                border: '1px solid var(--border-color)',
-                backgroundColor: 'var(--bg-card)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer',
-              }}
+              aria-label={t('common.prevPage', 'Previous')}
+              className="w-9 h-9 rounded-md border border-hairline-border bg-light-surface text-light-on-surface-variant hover:bg-slate-well hover:text-light-on-surface flex items-center justify-center transition-colors"
             >
-              <ChevronLeft size={16} />
+              <AppIcon name="chevron_left" size="md" />
             </button>
             <button
               type="button"
               onClick={goNext}
-              className="btn-icon"
-              style={{
-                width: '32px',
-                height: '32px',
-                borderRadius: '8px',
-                border: '1px solid var(--border-color)',
-                backgroundColor: 'var(--bg-card)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer',
-              }}
+              aria-label={t('common.nextPage', 'Next')}
+              className="w-9 h-9 rounded-md border border-hairline-border bg-light-surface text-light-on-surface-variant hover:bg-slate-well hover:text-light-on-surface flex items-center justify-center transition-colors"
             >
-              <ChevronRight size={16} />
+              <AppIcon name="chevron_right" size="md" />
             </button>
           </div>
 
-          {/* Month/Year label */}
-          <span
-            style={{
-              fontSize: '15px',
-              fontWeight: 700,
-              color: 'var(--text-heading)',
-              minWidth: '120px',
-              textAlign: 'center',
-              textTransform: 'capitalize',
-            }}
-          >
+          <span className="font-headline text-title-md text-light-on-surface min-w-[130px] text-center capitalize">
             {formatMonthYear(currentDate, locale)}
           </span>
 
-          {/* View mode toggles */}
-          <div
-            style={{
-              display: 'flex',
-              borderRadius: '8px',
-              border: '1px solid var(--border-color)',
-              overflow: 'hidden',
+          <SegmentedTabs
+            items={viewModes}
+            value={viewMode}
+            onChange={(mode) => {
+              setViewMode(mode);
+              setExpandedDay(null);
             }}
-          >
-            {viewModes.map((vm) => (
-              <button
-                key={vm.key}
-                type="button"
-                onClick={() => {
-                  setViewMode(vm.key);
-                  setExpandedDay(null);
-                }}
-                style={{
-                  padding: '8px 14px',
-                  minHeight: '36px',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  border: 'none',
-                  cursor: 'pointer',
-                  backgroundColor:
-                    viewMode === vm.key ? 'var(--primary-600)' : 'var(--bg-card)',
-                  color: viewMode === vm.key ? '#ffffff' : 'var(--text-muted)',
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                {vm.label}
-              </button>
-            ))}
-          </div>
+          />
         </div>
-      </div>
+      </BentoCard>
 
-      {/* ─── FILTER BAR ────────────────────────────────────── */}
-      <div className="filter-bar-fluid">
-        {/* Search */}
-        {onSearchChange && (
-          <div className="filter-search-fluid">
-            <Search
-              size={16}
-              style={{
-                position: 'absolute',
-                left: '12px',
-                top: '50%',
-                transform: 'translateY(-50%)',
-                color: 'var(--text-muted)',
-              }}
-            />
-            <input
-              type="text"
-              className="form-input"
-              placeholder={searchPlaceholder || t('calendar.searchPlaceholder', 'Search...')}
-              value={searchValue}
-              onChange={(e) => onSearchChange(e.target.value)}
-              style={{
-                paddingLeft: '36px',
-                backgroundColor: 'var(--bg-card)',
-                border: '1px solid var(--border-color)',
-                borderRadius: '8px',
-              }}
-            />
-          </div>
-        )}
+      {(onSearchChange || filterControls) && (
+        <BentoCard padding="sm" className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          {onSearchChange && (
+            <div className="relative flex-1 max-w-md">
+              <AppIcon
+                name="search"
+                size="lg"
+                className="text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              />
+              <input
+                type="search"
+                className="ui-input pl-10 pr-4"
+                placeholder={searchPlaceholder || t('calendar.searchPlaceholder', 'Search...')}
+                value={searchValue}
+                onChange={(e) => onSearchChange(e.target.value)}
+              />
+            </div>
+          )}
 
-        {/* Filter icon label */}
-        {filterControls && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <Filter size={15} style={{ color: 'var(--text-muted)' }} />
-            {filterControls}
-          </div>
-        )}
-      </div>
+          {filterControls && (
+            <div className="flex flex-wrap items-center gap-2.5">
+              <AppIcon name="filter_list" size="md" className="text-light-on-surface-variant" />
+              {filterControls}
+            </div>
+          )}
+        </BentoCard>
+      )}
 
-      {/* ─── CALENDAR BODY ─────────────────────────────────── */}
       {loading ? (
-        <div
-          className="card"
-          style={{
-            padding: '60px 20px',
-            textAlign: 'center',
-            color: 'var(--text-muted)',
-            fontSize: '14px',
-          }}
-        >
-          {t('common.loading', 'Loading...')}
-        </div>
+        <BentoCard padding="lg" className="py-14 text-center flex flex-col items-center gap-3">
+          <AppIcon name="progress_activity" size="xl" className="animate-spin text-light-primary" />
+          <span className="font-body text-body-sm text-light-on-surface-variant">
+            {t('common.loading', 'Loading...')}
+          </span>
+        </BentoCard>
       ) : (
         <>
           {viewMode === 'month' && renderMonthView()}

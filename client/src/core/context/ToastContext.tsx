@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useCallback } from 'react';
-import { CheckCircle2, AlertCircle, AlertTriangle, Info, X } from 'lucide-react';
+import { AppIcon } from '../../components/ui/AppIcon';
+import { STAGE_STYLES, type StageVariant } from '../../components/ui/StageBadge';
 
 export type ToastType = 'success' | 'error' | 'warning' | 'info';
 
@@ -26,6 +27,13 @@ interface ToastContextType {
   info: (message: string, title?: string) => void;
 }
 
+const TOAST_STYLE_MAP: Record<ToastType, { variant: StageVariant; icon: string; accentBorder: string }> = {
+  success: { variant: 'emerald', icon: 'check_circle', accentBorder: 'border-l-success' },
+  error: { variant: 'rose', icon: 'error', accentBorder: 'border-l-light-error' },
+  warning: { variant: 'amber', icon: 'warning', accentBorder: 'border-l-warning' },
+  info: { variant: 'blue', icon: 'info', accentBorder: 'border-l-light-primary' },
+};
+
 const ToastContext = createContext<ToastContextType | undefined>(undefined);
 
 export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -37,7 +45,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const showToast = useCallback(
     (item: Omit<ToastItem, 'id'>) => {
-      const id = `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
       const newToast: ToastItem = { ...item, id };
 
       setToasts((prev) => [...prev, newToast]);
@@ -61,90 +69,45 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     <ToastContext.Provider value={{ toast, showToast, removeToast, ...toast }}>
       {children}
 
-      {/* Toast Notification Container */}
+      {/* Toast Notification Stack */}
       <div
-        style={{
-          position: 'fixed',
-          top: '24px',
-          right: '24px',
-          zIndex: 9999,
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '12px',
-          maxWidth: '420px',
-          width: 'calc(100vw - 48px)',
-          pointerEvents: 'none',
-        }}
+        aria-live="polite"
+        className="fixed top-4 right-4 sm:top-6 sm:right-6 z-[9999] flex flex-col gap-3 max-w-[420px] w-[calc(100vw-32px)] sm:w-[calc(100vw-48px)] pointer-events-none"
       >
         {toasts.map((t) => {
-          let bgColor = 'var(--bg-card)';
-          let borderColor = 'var(--border-color)';
-          let iconColor = 'var(--primary-600)';
-          let IconComponent = Info;
-
-          if (t.type === 'success') {
-            borderColor = 'var(--emerald-500)';
-            iconColor = 'var(--emerald-500)';
-            IconComponent = CheckCircle2;
-          } else if (t.type === 'error') {
-            borderColor = 'var(--rose-500)';
-            iconColor = 'var(--rose-500)';
-            IconComponent = AlertCircle;
-          } else if (t.type === 'warning') {
-            borderColor = 'var(--amber-500)';
-            iconColor = 'var(--amber-500)';
-            IconComponent = AlertTriangle;
-          }
+          const config = TOAST_STYLE_MAP[t.type];
+          const tokens = STAGE_STYLES[config.variant];
 
           return (
             <div
               key={t.id}
-              style={{
-                pointerEvents: 'auto',
-                backgroundColor: bgColor,
-                color: 'var(--text-main)',
-                borderRadius: '12px',
-                padding: '16px',
-                boxShadow: 'var(--shadow-lg)',
-                border: `1px solid ${borderColor}`,
-                borderLeft: `5px solid ${iconColor}`,
-                display: 'flex',
-                alignItems: 'flex-start',
-                gap: '12px',
-                animation: 'slideInRight 0.25s ease-out forwards',
-              }}
+              role="status"
+              className={`pointer-events-auto bg-light-surface text-light-on-surface rounded-lg p-3.5 sm:p-4 shadow-bento-lg border border-hairline-border border-l-4 ${config.accentBorder} flex items-start gap-3 transition-all duration-surface-enter ease-surface-enter`}
             >
-              <div style={{ flexShrink: 0, marginTop: '2px', color: iconColor }}>
-                <IconComponent size={20} />
-              </div>
+              <span
+                className={`w-8 h-8 rounded-md ${tokens.bg} ${tokens.text} inline-flex items-center justify-center shrink-0 mt-0.5`}
+              >
+                <AppIcon name={config.icon} size="lg" />
+              </span>
 
-              <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="flex-1 min-w-0">
                 {t.title && (
-                  <div style={{ fontWeight: 700, fontSize: '14px', marginBottom: '2px', color: 'var(--text-heading)' }}>
+                  <div className="font-headline text-body-md font-semibold text-light-on-surface mb-0.5">
                     {t.title}
                   </div>
                 )}
-                <div style={{ fontSize: '13px', lineHeight: 1.45, color: 'var(--text-main)', wordBreak: 'break-word' }}>
+                <div className="font-body text-body-sm text-light-on-surface-variant leading-snug break-words">
                   {t.message}
                 </div>
               </div>
 
               <button
+                type="button"
                 onClick={() => removeToast(t.id)}
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  color: 'var(--text-muted)',
-                  cursor: 'pointer',
-                  padding: '2px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  borderRadius: '4px',
-                  flexShrink: 0,
-                }}
+                aria-label="Close notification"
+                className="w-8 h-8 rounded-md text-light-on-surface-variant hover:bg-slate-well hover:text-light-on-surface flex items-center justify-center shrink-0 transition-colors"
               >
-                <X size={16} />
+                <AppIcon name="close" size="md" />
               </button>
             </div>
           );

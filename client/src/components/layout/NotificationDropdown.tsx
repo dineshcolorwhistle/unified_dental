@@ -6,6 +6,7 @@ import { Bell, CheckCheck, Clock, Eye, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { formatTime } from '../../core/utils/dateUtils';
+import { AppIcon } from '../ui/AppIcon';
 import { Tooltip } from '../common/Tooltip';
 import { ViewWorkOrderModal } from '../lab/ViewWorkOrderModal';
 import { TechnicianWorkOrderDetailModal } from '../lab/TechnicianWorkOrderDetailModal';
@@ -426,42 +427,19 @@ export const NotificationDropdown: React.FC = () => {
   };
 
   return (
-    <div style={{ position: 'relative' }} ref={dropdownRef}>
+    <div className="relative" ref={dropdownRef}>
       <button
-        onClick={() => setOpen(!open)}
-        className="btn btn-secondary btn-sm header-notification-btn"
-        style={{
-          position: 'relative',
-          padding: '7px 10px',
-          borderRadius: '8px',
-          backgroundColor: 'var(--bg-surface)',
-          border: '1px solid var(--border-color)',
-          color: 'var(--text-main)',
-          transition: 'all 0.15s ease',
-        }}
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
         title={t('header.notifications')}
         aria-label={t('header.notifications')}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        className="relative w-9 h-9 rounded-full border border-hairline-border bg-light-surface text-light-on-surface-variant hover:bg-slate-well hover:text-light-on-surface flex items-center justify-center transition-colors duration-state-change shrink-0"
       >
-        <Bell size={17} style={{ color: 'var(--text-muted)' }} />
+        <AppIcon name="notifications" size="lg" />
         {unreadCount > 0 && (
-          <span
-            style={{
-              position: 'absolute',
-              top: '-4px',
-              right: '-4px',
-              backgroundColor: 'var(--rose-500)',
-              color: '#ffffff',
-              fontSize: '10px',
-              fontWeight: 700,
-              borderRadius: '9999px',
-              minWidth: '18px',
-              height: '18px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: '0 4px',
-            }}
-          >
+          <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-light-error text-light-on-error font-mono text-[10px] font-bold flex items-center justify-center tabular-nums leading-none border-2 border-light-surface">
             {unreadCount > 9 ? '9+' : unreadCount}
           </span>
         )}
@@ -469,231 +447,133 @@ export const NotificationDropdown: React.FC = () => {
 
       {open && (
         <div
-          className="notification-dropdown-menu"
-          style={{
-            position: 'absolute',
-            top: '110%',
-            right: 0,
-            width: '360px',
-            maxWidth: 'calc(100vw - 24px)',
-            backgroundColor: 'var(--bg-dropdown)',
-            borderRadius: '12px',
-            boxShadow: 'var(--shadow-xl)',
-            border: '1px solid var(--border-color)',
-            padding: '12px',
-            zIndex: 1100,
-            animation: 'fadeIn 0.15s ease-out',
-          }}
+          role="menu"
+          className="absolute top-[calc(100%+8px)] right-0 w-[360px] max-w-[calc(100vw-24px)] bg-bento-dropdown rounded-xl border border-hairline-border shadow-bento-lg p-3 z-[1100]"
         >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              paddingBottom: '10px',
-              borderBottom: '1px solid var(--border-subtle)',
-              marginBottom: '8px',
-            }}
-          >
-            <div style={{ fontWeight: 700, fontSize: '13px', color: 'var(--text-main)' }}>
-              {t('header.notifications')} ({unreadCount})
+          <div className="flex items-center justify-between gap-2 pb-2.5 mb-2 border-b border-hairline-border">
+            <div className="font-headline text-body-sm font-bold text-light-on-surface flex items-center gap-2">
+              <span>{t('header.notifications')}</span>
+              <span className="px-2 py-0.5 rounded-full bg-light-primary-container text-light-on-primary-container font-mono text-[11px] font-semibold tabular-nums">
+                {unreadCount}
+              </span>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div className="flex items-center gap-2">
               {readCount > 0 && (
                 <button
+                  type="button"
                   onClick={removeAllRead}
-                  style={{
-                    fontSize: '11px',
-                    color: 'var(--rose-500, #ef4444)',
-                    fontWeight: 600,
-                    background: 'none',
-                    border: 'none',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    cursor: 'pointer',
-                    padding: '2px 4px',
-                    borderRadius: '4px',
-                    transition: 'opacity 0.15s ease',
-                  }}
                   title={t('header.removeAllRead')}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-sm text-[11px] font-semibold text-light-error hover:bg-light-error-container transition-colors"
                 >
-                  <Trash2 size={12} /> {t('header.removeAllRead')}
+                  <AppIcon name="delete_sweep" size="xs" />
+                  <span>{t('header.removeAllRead')}</span>
                 </button>
               )}
               {unreadCount > 0 && (
                 <button
+                  type="button"
                   onClick={markAllAsRead}
-                  style={{
-                    fontSize: '11px',
-                    color: 'var(--primary-600)',
-                    fontWeight: 600,
-                    background: 'none',
-                    border: 'none',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    cursor: 'pointer',
-                  }}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-sm text-[11px] font-semibold text-light-primary hover:bg-light-primary-container transition-colors"
                 >
-                  <CheckCheck size={13} /> {t('header.markAllRead')}
+                  <AppIcon name="done_all" size="xs" />
+                  <span>{t('header.markAllRead')}</span>
                 </button>
               )}
             </div>
           </div>
 
-          <div style={{ maxHeight: '320px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <div className="max-h-80 overflow-y-auto flex flex-col gap-1.5 pr-0.5">
             {notifications.length === 0 ? (
-              <div style={{ padding: '20px', textAlign: 'center', color: 'var(--text-subtle)', fontSize: '13px' }}>
+              <div className="py-8 px-4 text-center font-body text-body-sm text-light-on-surface-variant">
                 {t('header.noNotifications')}
               </div>
             ) : (
-              notifications.map((n) => (
-                <div
-                  key={n.id}
-                  onClick={() => {
-                    if (isReminderNotification(n)) {
-                      handleViewReminder(n);
-                    } else if (!n.readAt) {
-                      markAsRead(n.id);
-                    }
-                  }}
-                  style={{
-                    padding: '9px 12px',
-                    borderRadius: '8px',
-                    backgroundColor: n.readAt ? 'var(--bg-surface)' : 'var(--badge-primary-bg)',
-                    border: '1px solid',
-                    borderColor: n.readAt ? 'var(--border-subtle)' : 'var(--primary-200)',
-                    borderLeft: n.readAt ? '3px solid transparent' : '3px solid var(--primary-600)',
-                    cursor: 'pointer',
-                    transition: 'background-color 0.15s ease',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '8px',
-                  }}
-                >
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    {(() => {
-                      const { displayTitle, displayBody } = formatLocalizedNotification(n);
-                      return (
-                        <>
-                          <div style={{ fontWeight: 700, fontSize: '12px', color: 'var(--text-heading)', marginBottom: '2px' }}>
-                            {displayTitle}
-                          </div>
-                          <div style={{ fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.4, marginBottom: '4px', wordBreak: 'break-word' }}>
-                            {displayBody}
-                          </div>
-                        </>
-                      );
-                    })()}
-                    <div style={{ fontSize: '10px', color: 'var(--text-subtle)' }}>
-                      {formatNotificationTimestamp(n.createdAt)}
+              notifications.map((n) => {
+                const { displayTitle, displayBody } = formatLocalizedNotification(n);
+                return (
+                  <div
+                    key={n.id}
+                    onClick={() => {
+                      if (isReminderNotification(n)) {
+                        handleViewReminder(n);
+                      } else if (!n.readAt) {
+                        markAsRead(n.id);
+                      }
+                    }}
+                    className={`p-2.5 rounded-lg border cursor-pointer flex items-center justify-between gap-2.5 transition-colors duration-state-change ${
+                      n.readAt
+                        ? 'bg-light-surface border-hairline-border hover:bg-slate-well'
+                        : 'bg-stage-blue-bg border-stage-blue-border border-l-4 border-l-light-primary'
+                    }`}
+                  >
+                    <div className="flex-1 min-w-0">
+                      <div className="font-label text-label-md font-bold text-light-on-surface mb-0.5 truncate">
+                        {displayTitle}
+                      </div>
+                      <div className="font-body text-[11.5px] text-light-on-surface-variant leading-snug mb-1 break-words">
+                        {displayBody}
+                      </div>
+                      <div className="font-mono text-[10px] text-light-on-surface-variant/80 tabular-nums">
+                        {formatNotificationTimestamp(n.createdAt)}
+                      </div>
+                    </div>
+
+                    <div
+                      className="shrink-0 flex items-center gap-1"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {isReminderNotification(n) && (
+                        <Tooltip content={t('reminders.actions.viewReminder', 'View Reminder')}>
+                          <button
+                            type="button"
+                            onClick={() => handleViewReminder(n)}
+                            aria-label={t('reminders.actions.viewReminder', 'View Reminder')}
+                            className="ui-action-well-blue !w-7 !h-7"
+                          >
+                            <AppIcon name="visibility" size="sm" />
+                          </button>
+                        </Tooltip>
+                      )}
+
+                      {isWorkOrderNotification(n) && (
+                        <Tooltip
+                          content={t('common.viewWorkOrder', { defaultValue: 'View Work Order' })}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => handleViewWorkOrder(n)}
+                            aria-label={t('common.viewWorkOrder', {
+                              defaultValue: 'View Work Order',
+                            })}
+                            className="ui-action-well-blue !w-7 !h-7"
+                          >
+                            <AppIcon name="visibility" size="sm" />
+                          </button>
+                        </Tooltip>
+                      )}
+
+                      <Tooltip content={t('header.removeNotification')}>
+                        <button
+                          type="button"
+                          onClick={(e) => handleRemove(e, n.id)}
+                          aria-label={t('header.removeNotification')}
+                          className="ui-action-well-rose !w-7 !h-7"
+                        >
+                          <AppIcon name="delete" size="sm" />
+                        </button>
+                      </Tooltip>
                     </div>
                   </div>
-
-                  <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: '4px' }} onClick={(e) => e.stopPropagation()}>
-                    {/* View Reminder Icon Button */}
-                    {isReminderNotification(n) && (
-                      <Tooltip content={t('reminders.actions.viewReminder', 'View Reminder')}>
-                        <button
-                          type="button"
-                          onClick={() => handleViewReminder(n)}
-                          aria-label={t('reminders.actions.viewReminder', 'View Reminder')}
-                          style={{
-                            background: 'transparent',
-                            border: 'none',
-                            color: 'var(--primary-600)',
-                            padding: '5px',
-                            borderRadius: '6px',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            transition: 'all 0.15s ease',
-                          }}
-                          onMouseEnter={(e) => {
-                            e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
-                          }}
-                          onMouseLeave={(e) => {
-                            e.currentTarget.style.backgroundColor = 'transparent';
-                          }}
-                        >
-                          <Eye size={15} />
-                        </button>
-                      </Tooltip>
-                    )}
-
-                    {/* View Work Order Icon Button */}
-                    {isWorkOrderNotification(n) && (
-                      <Tooltip content={t('common.viewWorkOrder', { defaultValue: 'View Work Order' })}>
-                        <button
-                          type="button"
-                          onClick={() => handleViewWorkOrder(n)}
-                          style={{
-                            background: 'transparent',
-                            border: 'none',
-                            color: 'var(--primary-600)',
-                            padding: '5px',
-                            borderRadius: '6px',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            transition: 'all 0.15s ease',
-                          }}
-                          onMouseEnter={(e) => {
-                            e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
-                          }}
-                          onMouseLeave={(e) => {
-                            e.currentTarget.style.backgroundColor = 'transparent';
-                          }}
-                        >
-                          <Eye size={15} />
-                        </button>
-                      </Tooltip>
-                    )}
-
-                    {/* Remove Notification Button */}
-                    <Tooltip content={t('header.removeNotification')}>
-                      <button
-                        type="button"
-                        onClick={(e) => handleRemove(e, n.id)}
-                        style={{
-                          background: 'transparent',
-                          border: 'none',
-                          color: 'var(--text-subtle)',
-                          padding: '5px',
-                          borderRadius: '6px',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          transition: 'all 0.15s ease',
-                        }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
-                          e.currentTarget.style.color = 'var(--rose-500, #ef4444)';
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.backgroundColor = 'transparent';
-                          e.currentTarget.style.color = 'var(--text-subtle)';
-                        }}
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </Tooltip>
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>
       )}
 
       {/* Respective Work Order Modal based on User Role */}
-      {selectedWorkOrderId && (
-        isTechnician ? (
+      {selectedWorkOrderId &&
+        (isTechnician ? (
           <TechnicianWorkOrderDetailModal
             workOrderId={selectedWorkOrderId}
             onClose={() => setSelectedWorkOrderId(null)}
@@ -704,8 +584,7 @@ export const NotificationDropdown: React.FC = () => {
             isOpen={Boolean(selectedWorkOrderId)}
             onClose={() => setSelectedWorkOrderId(null)}
           />
-        )
-      )}
+        ))}
     </div>
   );
 };

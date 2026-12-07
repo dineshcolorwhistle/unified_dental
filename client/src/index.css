@@ -1,3 +1,5 @@
+@tailwind base;
+
 :root {
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-heading: 'Outfit', 'Inter', sans-serif;
@@ -93,10 +95,125 @@
 
   /* Transition for theme switching */
   --theme-transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+
+  /* ─── Crisp Clinical Soft UI Design Tokens (Light Mode) ─── */
+  color-scheme: light;
+  --ui-bg-canvas: #F6F8FC;
+  --ui-bg-surface: #FFFFFF;
+  --ui-bg-sidebar: #FFFFFF;
+  --ui-bg-container-low: #F8FAFC;
+  --ui-bg-well: #F1F5F9;
+  --ui-bg-container-high: #E2E8F0;
+  --ui-bg-container-highest: #CBD5E1;
+  --ui-bg-input: #F8FAFC;
+  --ui-bg-dropdown: #FFFFFF;
+  --ui-border-hairline: #E5EAF4;
+  --ui-text-primary: #0F172A;
+  --ui-text-muted: #475569;
+
+  --ui-primary-rgb: 37 99 235;
+  --ui-primary-container: #EFF6FF;
+  --ui-on-primary-container: #1D4ED8;
+  --ui-secondary-rgb: 109 40 217;
+  --ui-secondary-container: #F5F3FF;
+  --ui-on-secondary-container: #5B21B6;
+  --ui-error-rgb: 220 38 38;
+  --ui-error-container: #FEF2F2;
+  --ui-on-error-container: #991B1B;
+
+  --ui-success: #047857;
+  --ui-on-success-container: #065F46;
+  --ui-warning: #B45309;
+  --ui-on-warning-container: #92400E;
+  --ui-info: #1D4ED8;
+  --ui-on-info-container: #1E40AF;
+
+  --ui-inverse-surface: #0F172A;
+  --ui-inverse-on-surface: #FFFFFF;
+  --ui-inverse-primary: #DBEAFE;
+
+  --ui-stage-blue-bg: #F4F7FE;
+  --ui-stage-blue-border: #DCE6FA;
+  --ui-stage-blue-text: #1D4ED8;
+  --ui-stage-amber-bg: #FFFBEB;
+  --ui-stage-amber-border: #FDE68A;
+  --ui-stage-amber-text: #B45309;
+  --ui-stage-violet-bg: #F5F3FF;
+  --ui-stage-violet-border: #DDD6FE;
+  --ui-stage-violet-text: #6D28D9;
+  --ui-stage-emerald-bg: #ECFDF5;
+  --ui-stage-emerald-border: #A7F3D0;
+  --ui-stage-emerald-text: #047857;
+  --ui-stage-rose-bg: #FEF2F2;
+  --ui-stage-rose-border: #FECACA;
+  --ui-stage-rose-text: #DC2626;
+  --ui-stage-slate-bg: #F8FAFC;
+  --ui-stage-slate-border: #E2E8F0;
+  --ui-stage-slate-text: #475569;
+
+  --ui-shadow-bento: 0 1px 2px 0 rgba(15, 23, 42, 0.04);
+  --ui-shadow-bento-lg: 0 12px 28px -6px rgba(15, 23, 42, 0.12), 0 4px 10px -4px rgba(15, 23, 42, 0.06);
 }
 
 /* Dark Theme Tokens */
 [data-theme="dark"], .dark {
+  /* ─── Crisp Clinical Soft UI Design Tokens (Dark Mode Reference) ─── */
+  color-scheme: dark;
+  --ui-bg-canvas: #091020;
+  --ui-bg-surface: #131B2E;
+  --ui-bg-sidebar: #10182B;
+  --ui-bg-container-low: #0A1123;
+  --ui-bg-well: #141C2F;
+  --ui-bg-container-high: #1E293B;
+  --ui-bg-container-highest: #334155;
+  --ui-bg-input: #0C1324;
+  --ui-bg-dropdown: #141C2F;
+  --ui-border-hairline: #1E2A42;
+  --ui-text-primary: #F1F5F9;
+  --ui-text-muted: #94A3B8;
+
+  --ui-primary-rgb: 36 100 236;
+  --ui-primary-container: rgba(37, 99, 235, 0.16);
+  --ui-on-primary-container: #60A5FA;
+  --ui-secondary-rgb: 139 92 246;
+  --ui-secondary-container: rgba(124, 58, 237, 0.16);
+  --ui-on-secondary-container: #A78BFA;
+  --ui-error-rgb: 239 68 68;
+  --ui-error-container: rgba(244, 63, 94, 0.16);
+  --ui-on-error-container: #FB7185;
+
+  --ui-success: #34D399;
+  --ui-on-success-container: #6EE7B7;
+  --ui-warning: #FBBF24;
+  --ui-on-warning-container: #FCD34D;
+  --ui-info: #60A5FA;
+  --ui-on-info-container: #93C5FD;
+
+  --ui-inverse-surface: #F1F5F9;
+  --ui-inverse-on-surface: #091020;
+  --ui-inverse-primary: #1D4ED8;
+
+  --ui-stage-blue-bg: rgba(37, 99, 235, 0.16);
+  --ui-stage-blue-border: rgba(59, 130, 246, 0.30);
+  --ui-stage-blue-text: #60A5FA;
+  --ui-stage-amber-bg: rgba(245, 158, 11, 0.14);
+  --ui-stage-amber-border: rgba(245, 158, 11, 0.30);
+  --ui-stage-amber-text: #FBBF24;
+  --ui-stage-violet-bg: rgba(124, 58, 237, 0.16);
+  --ui-stage-violet-border: rgba(139, 92, 246, 0.32);
+  --ui-stage-violet-text: #A78BFA;
+  --ui-stage-emerald-bg: rgba(16, 185, 129, 0.14);
+  --ui-stage-emerald-border: rgba(16, 185, 129, 0.28);
+  --ui-stage-emerald-text: #34D399;
+  --ui-stage-rose-bg: rgba(244, 63, 94, 0.16);
+  --ui-stage-rose-border: rgba(244, 63, 94, 0.30);
+  --ui-stage-rose-text: #FB7185;
+  --ui-stage-slate-bg: rgba(148, 163, 184, 0.10);
+  --ui-stage-slate-border: rgba(148, 163, 184, 0.20);
+  --ui-stage-slate-text: #CBD5E1;
+
+  --ui-shadow-bento: 0 1px 3px 0 rgba(0, 0, 0, 0.35);
+  --ui-shadow-bento-lg: 0 18px 36px -8px rgba(0, 0, 0, 0.60), 0 6px 14px -4px rgba(0, 0, 0, 0.40);
   --bg-app: #090d16;
   --bg-card: #111827;
   --bg-header: #0e1526;
@@ -157,7 +274,7 @@
 html {
   width: 100%;
   max-width: 100vw;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 body {
@@ -169,7 +286,7 @@ body {
   min-height: 100vh;
   width: 100%;
   max-width: 100vw;
-  overflow-x: hidden;
+  overflow-x: clip;
   transition: var(--theme-transition);
 }
 
@@ -215,6 +332,7 @@ button, input, select, textarea, optgroup {
 
 button {
   cursor: pointer;
+  background-color: transparent;
   border: none;
   outline: none;
 }
@@ -224,7 +342,7 @@ button {
   width: 100%;
   max-width: 100vw;
   min-width: 0;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 .app-container {
@@ -1360,6 +1478,18 @@ button {
   opacity: 0;
   visibility: hidden;
   transition: opacity 0.18s cubic-bezier(0.16, 1, 0.3, 1), transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.18s;
+}
+
+.dark .app-tooltip-bubble,
+[data-theme="dark"] .app-tooltip-bubble {
+  background: #141C2F;
+  border-color: #1E2A42;
+}
+
+.dark .app-tooltip-bubble::before,
+[data-theme="dark"] .app-tooltip-bubble::before {
+  background: #141C2F;
+  border-color: #1E2A42;
 }
 
 .app-tooltip-bubble:has(div),
@@ -4652,6 +4782,114 @@ button {
 @media (max-width: 640px) {
   .clinic-kpi-5 {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ==========================================================================
+   CRISP CLINICAL SOFT UI — TAILWIND LAYERS & ICON SYSTEM
+   ========================================================================== */
+.material-symbols-outlined {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+  user-select: none;
+}
+
+@tailwind components;
+@tailwind utilities;
+
+@layer components {
+  .ui-surface-card {
+    @apply bg-light-surface rounded-lg border border-hairline-border shadow-bento;
+  }
+
+  .ui-bento-shell-card {
+    @apply bg-light-surface rounded-xl border border-hairline-border shadow-bento;
+  }
+
+  .ui-input {
+    @apply form-input w-full min-h-[40px] rounded-md border border-hairline-border bg-bento-input text-light-on-surface placeholder:text-light-on-surface-variant font-body text-body-md transition-colors duration-state-change ease-state-change focus:outline-none focus:border-light-primary focus:ring-2 focus:ring-light-primary/25 disabled:opacity-60 disabled:cursor-not-allowed;
+  }
+
+  .ui-select {
+    @apply form-select min-h-[40px] rounded-md border border-hairline-border bg-bento-input text-light-on-surface font-label text-label-md transition-colors duration-state-change ease-state-change focus:outline-none focus:border-light-primary focus:ring-2 focus:ring-light-primary/25 disabled:opacity-60 disabled:cursor-not-allowed;
+  }
+
+  .ui-textarea {
+    @apply form-textarea w-full rounded-md border border-hairline-border bg-bento-input text-light-on-surface placeholder:text-light-on-surface-variant font-body text-body-md transition-colors duration-state-change ease-state-change focus:outline-none focus:border-light-primary focus:ring-2 focus:ring-light-primary/25 disabled:opacity-60 disabled:cursor-not-allowed;
+  }
+
+  .ui-checkbox {
+    @apply form-checkbox h-4 w-4 rounded-sm border-hairline-border bg-bento-input text-light-primary focus:ring-2 focus:ring-light-primary/30;
+  }
+
+  .ui-btn-primary {
+    @apply inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 rounded-md bg-light-primary text-light-on-primary shadow-bento font-label text-label-lg font-medium transition-all duration-state-change ease-state-change hover:opacity-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/40 disabled:opacity-55 disabled:cursor-not-allowed;
+  }
+
+  .ui-btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 rounded-md border border-hairline-border bg-light-surface text-light-on-surface shadow-bento font-label text-label-lg font-medium transition-colors duration-state-change ease-state-change hover:bg-slate-well focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/30 disabled:opacity-55 disabled:cursor-not-allowed;
+  }
+
+  .ui-btn-danger {
+    @apply inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 rounded-md bg-light-error text-light-on-error shadow-bento font-label text-label-lg font-medium transition-all duration-state-change ease-state-change hover:opacity-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-light-error/40 disabled:opacity-55 disabled:cursor-not-allowed;
+  }
+
+  .ui-btn-icon {
+    @apply w-10 h-10 rounded-full border border-hairline-border bg-light-surface text-light-on-surface-variant hover:bg-slate-well hover:text-light-on-surface inline-flex items-center justify-center transition-colors duration-state-change ease-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/30 disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .ui-action-well-blue {
+    @apply w-8 h-8 rounded-md bg-stage-blue-bg border border-stage-blue-border text-stage-blue-text hover:opacity-85 inline-flex items-center justify-center transition-all duration-state-change;
+  }
+
+  .ui-action-well-violet {
+    @apply w-8 h-8 rounded-md bg-stage-violet-bg border border-stage-violet-border text-stage-violet-text hover:opacity-85 inline-flex items-center justify-center transition-all duration-state-change;
+  }
+
+  .ui-action-well-emerald {
+    @apply w-8 h-8 rounded-md bg-stage-emerald-bg border border-stage-emerald-border text-stage-emerald-text hover:opacity-85 inline-flex items-center justify-center transition-all duration-state-change;
+  }
+
+  .ui-action-well-amber {
+    @apply w-8 h-8 rounded-md bg-stage-amber-bg border border-stage-amber-border text-stage-amber-text hover:opacity-85 inline-flex items-center justify-center transition-all duration-state-change;
+  }
+
+  .ui-action-well-rose {
+    @apply w-8 h-8 rounded-md bg-stage-rose-bg border border-stage-rose-border text-stage-rose-text hover:opacity-85 inline-flex items-center justify-center transition-all duration-state-change;
+  }
+
+  .ui-action-well-slate {
+    @apply w-8 h-8 rounded-md bg-stage-slate-bg border border-stage-slate-border text-stage-slate-text hover:opacity-85 inline-flex items-center justify-center transition-all duration-state-change;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .bento-thin-scroll::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+  }
+  .bento-thin-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .bento-thin-scroll::-webkit-scrollbar-thumb {
+    background: var(--ui-border-hairline);
+    border-radius: 9999px;
+  }
+  .bento-thin-scroll::-webkit-scrollbar-thumb:hover {
+    background: var(--ui-text-muted);
   }
 }
 

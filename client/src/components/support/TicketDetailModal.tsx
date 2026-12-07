@@ -1,31 +1,19 @@
 import React, { useState, useEffect, useRef } from 'react';
-import {
-  X,
-  Send,
-  Loader2,
-  Lock,
-  Clock,
-  CheckCircle2,
-  AlertCircle,
-  Building2,
-  User,
-  Calendar,
-  MessageSquare,
-  ZoomIn,
-  ChevronDown,
-  Shield,
-  LifeBuoy,
-} from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useToast } from '../../core/context/ToastContext';
 import { useAuth } from '../../core/context/AuthContext';
 import {
   supportService,
-  SupportTicket,
-  SupportTicketMessage,
-  SupportTicketStatus,
+  type SupportTicket,
+  type SupportTicketMessage,
+  type SupportTicketStatus,
 } from '../../services/supportService';
 import { formatDateTime, formatTime } from '../../core/utils/dateUtils';
+import { ModalShell } from '../ui/ModalShell';
+import { StageBadge } from '../ui/StageBadge';
+import { AlertBanner } from '../ui/AlertBanner';
+import { AppIcon } from '../ui/AppIcon';
 
 interface TicketDetailModalProps {
   isOpen: boolean;
@@ -56,7 +44,6 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
 
   const isPlatformAdmin = Boolean(user?.isSuperAdmin);
   const canUpdateStatus = Boolean(isPlatformAdmin || isLabAdmin);
-  const canReply = Boolean((isPlatformAdmin || isLabAdmin) && ticket?.status !== 'COMPLETED');
 
   const fetchTicketDetails = async (id: string) => {
     setLoading(true);
@@ -66,7 +53,9 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
       setMessages(data.messages || []);
     } catch (err: any) {
       console.error('Failed to load ticket details:', err);
-      toast.error(err?.response?.data?.message || t('support.loadError', 'Failed to load ticket details.'));
+      toast.error(
+        err?.response?.data?.message || t('support.loadError', 'Failed to load ticket details.'),
+      );
     } finally {
       setLoading(false);
     }
@@ -79,6 +68,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
       setTicket(null);
       setMessages([]);
       setNewMessage('');
+      setSelectedLightboxImage(null);
     }
   }, [isOpen, ticketId]);
 
@@ -88,7 +78,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
     }
   }, [messages]);
 
-  if (!isOpen || !ticketId) return null;
+  if (!ticketId) return null;
 
   const handleStatusChange = async (newStatus: SupportTicketStatus) => {
     if (!ticket || ticket.status === newStatus) return;
@@ -105,7 +95,10 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
       if (onTicketUpdated) onTicketUpdated(updated);
     } catch (err: any) {
       console.error('Failed to update status:', err);
-      toast.error(err?.response?.data?.message || t('support.statusUpdateError', 'Failed to update ticket status.'));
+      toast.error(
+        err?.response?.data?.message ||
+          t('support.statusUpdateError', 'Failed to update ticket status.'),
+      );
     } finally {
       setUpdatingStatus(false);
     }
@@ -145,403 +138,185 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
     switch (status) {
       case 'CREATED':
         return (
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '4px 10px',
-              borderRadius: '20px',
-              fontSize: '12px',
-              fontWeight: 600,
-              background: 'rgba(245, 158, 11, 0.14)',
-              color: '#f59e0b',
-              border: '1px solid rgba(245, 158, 11, 0.3)',
-            }}
-          >
-            <Clock size={13} />
+          <StageBadge variant="amber" showDot>
             {t('support.statusCreated', 'Created (Awaiting Action)')}
-          </span>
+          </StageBadge>
         );
       case 'IN_PROGRESS':
         return (
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '4px 10px',
-              borderRadius: '20px',
-              fontSize: '12px',
-              fontWeight: 600,
-              background: 'rgba(56, 189, 248, 0.14)',
-              color: '#38bdf8',
-              border: '1px solid rgba(56, 189, 248, 0.3)',
-            }}
-          >
-            <Loader2 size={13} className="spin" />
+          <StageBadge variant="blue" showDot>
             {t('support.statusInProgress', 'In Progress')}
-          </span>
+          </StageBadge>
         );
       case 'COMPLETED':
         return (
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '4px 10px',
-              borderRadius: '20px',
-              fontSize: '12px',
-              fontWeight: 600,
-              background: 'rgba(16, 185, 129, 0.14)',
-              color: '#10b981',
-              border: '1px solid rgba(16, 185, 129, 0.3)',
-            }}
-          >
-            <CheckCircle2 size={13} />
+          <StageBadge variant="emerald" showDot>
             {t('support.statusCompleted', 'Completed')}
-          </span>
+          </StageBadge>
         );
     }
   };
 
   return (
-    <div className="modal-overlay" style={{ zIndex: 1100 }}>
-      <div
-        className="modal-content"
-        style={{
-          maxWidth: '820px',
-          width: '95%',
-          height: '88vh',
-          borderRadius: '16px',
-          background: 'var(--bg-surface)',
-          border: '1px solid var(--border-color)',
-          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
-          overflow: 'hidden',
-          display: 'flex',
-          flexDirection: 'column',
-        }}
-      >
-        {/* Modal Top Header */}
-        <div
-          style={{
-            padding: '16px 24px',
-            borderBottom: '1px solid var(--border-color)',
-            background: 'var(--bg-app)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '16px',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
-            <span
-              style={{
-                padding: '4px 10px',
-                borderRadius: '8px',
-                background: 'rgba(15, 118, 110, 0.15)',
-                color: '#2dd4bf',
-                fontWeight: 700,
-                fontSize: '13px',
-                letterSpacing: '0.04em',
-                flexShrink: 0,
-              }}
-            >
+    <>
+      <ModalShell
+        isOpen={isOpen}
+        onClose={onClose}
+        size="2xl"
+        icon="support_agent"
+        iconVariant="blue"
+        title={ticket?.title || t('common.loading', 'Loading...')}
+        headerBadge={
+          <div className="flex flex-wrap items-center gap-2">
+            <StageBadge variant="blue" size="sm" mono>
               #{ticket?.ticketNumber || '...'}
-            </span>
-            <h3
-              style={{
-                margin: 0,
-                fontSize: '17px',
-                fontWeight: 700,
-                color: 'var(--text-primary)',
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-              }}
-              title={ticket?.title}
-            >
-              {ticket?.title || t('common.loading', 'Loading...')}
-            </h3>
+            </StageBadge>
+            {ticket &&
+              (canUpdateStatus ? (
+                <select
+                  value={ticket.status}
+                  disabled={updatingStatus}
+                  onChange={(e) => handleStatusChange(e.target.value as SupportTicketStatus)}
+                  aria-label={t('common.status', 'Status')}
+                  className="ui-select !min-h-[32px] py-1 pl-2.5 pr-7 text-label-md font-semibold"
+                >
+                  <option value="CREATED">{t('support.statusCreated', 'Created')}</option>
+                  <option value="IN_PROGRESS">
+                    {t('support.statusInProgress', 'In Progress')}
+                  </option>
+                  <option value="COMPLETED">{t('support.statusCompleted', 'Completed')}</option>
+                </select>
+              ) : (
+                renderStatusBadge(ticket.status)
+              ))}
           </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexShrink: 0 }}>
-            {ticket && (
-              <>
-                {canUpdateStatus ? (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{t('common.status', 'Status')}:</span>
-                    <select
-                      value={ticket.status}
-                      disabled={updatingStatus}
-                      onChange={(e) => handleStatusChange(e.target.value as SupportTicketStatus)}
-                      style={{
-                        padding: '5px 12px',
-                        borderRadius: '8px',
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        border: '1px solid var(--border-color)',
-                        background: 'var(--bg-surface)',
-                        color:
-                          ticket.status === 'COMPLETED'
-                            ? '#10b981'
-                            : ticket.status === 'IN_PROGRESS'
-                            ? '#38bdf8'
-                            : '#f59e0b',
-                        cursor: updatingStatus ? 'not-allowed' : 'pointer',
-                        outline: 'none',
-                      }}
-                    >
-                      <option value="CREATED">{t('support.statusCreated', 'Created')}</option>
-                      <option value="IN_PROGRESS">{t('support.statusInProgress', 'In Progress')}</option>
-                      <option value="COMPLETED">{t('support.statusCompleted', 'Completed')}</option>
-                    </select>
-                  </div>
-                ) : (
-                  renderStatusBadge(ticket.status)
-                )}
-              </>
-            )}
-
-            <button
-              type="button"
-              onClick={onClose}
-              className="btn-icon"
-              style={{
-                background: 'transparent',
-                border: 'none',
-                cursor: 'pointer',
-                color: 'var(--text-muted)',
-                padding: '6px',
-                borderRadius: '8px',
-              }}
-            >
-              <X size={20} />
-            </button>
-          </div>
-        </div>
-
+        }
+        bodyClassName="!p-0 flex flex-col overflow-hidden"
+      >
         {loading ? (
-          <div
-            style={{
-              flex: 1,
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '12px',
-            }}
-          >
-            <Loader2 size={32} className="spin" style={{ color: 'var(--primary-600)' }} />
-            <span style={{ fontSize: '14px', color: 'var(--text-muted)' }}>
+          <div className="py-16 flex flex-col items-center justify-center gap-3 text-light-on-surface-variant">
+            <AppIcon
+              name="progress_activity"
+              size="xl"
+              className="animate-spin text-light-primary"
+            />
+            <span className="font-body text-body-sm">
               {t('support.loadingTicket', 'Loading ticket conversation...')}
             </span>
           </div>
         ) : !ticket ? (
-          <div style={{ padding: '32px', textAlign: 'center', color: 'var(--text-muted)' }}>
+          <div className="py-12 px-6 text-center font-body text-body-md text-light-on-surface-variant">
             {t('support.notFound', 'Support ticket not found.')}
           </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
-            {/* Ticket Info Bar */}
-            <div
-              style={{
-                padding: '12px 24px',
-                background: 'var(--bg-app)',
-                borderBottom: '1px solid var(--border-color)',
-                display: 'flex',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: '16px',
-                fontSize: '12px',
-                color: 'var(--text-muted)',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Building2 size={14} style={{ color: '#0d9488' }} />
+          <div className="flex flex-col h-[70vh] min-h-[380px]">
+            {/* Metadata Ribbon */}
+            <div className="px-4 sm:px-6 py-3 bg-light-surface-container-low border-b border-hairline-border flex flex-wrap items-center gap-x-5 gap-y-2 text-label-md text-light-on-surface-variant shrink-0">
+              <div className="inline-flex items-center gap-1.5">
+                <AppIcon name="apartment" size="sm" className="text-light-primary" />
                 <span>
-                  <strong>{t('support.tenant', 'Tenant')}:</strong> {ticket.tenant?.name || 'N/A'}
+                  <strong className="text-light-on-surface">
+                    {t('support.tenant', 'Tenant')}:
+                  </strong>{' '}
+                  {ticket.tenant?.name || 'N/A'}
                 </span>
               </div>
-
               {ticket.branch && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <div className="inline-flex items-center gap-1.5">
+                  <AppIcon name="store" size="sm" className="text-stage-violet-text" />
                   <span>
-                    <strong>{t('support.branch', 'Branch')}:</strong> {ticket.branch.name}
+                    <strong className="text-light-on-surface">
+                      {t('support.branch', 'Branch')}:
+                    </strong>{' '}
+                    {ticket.branch.name}
                   </span>
                 </div>
               )}
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <User size={14} style={{ color: '#38bdf8' }} />
+              <div className="inline-flex items-center gap-1.5">
+                <AppIcon name="person" size="sm" className="text-stage-blue-text" />
                 <span>
-                  <strong>{t('support.createdBy', 'Created By')}:</strong> {ticket.createdBy?.name || 'User'}
+                  <strong className="text-light-on-surface">
+                    {t('support.createdBy', 'Created By')}:
+                  </strong>{' '}
+                  {ticket.createdBy?.name || t('common.user', 'User')}
                 </span>
               </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Calendar size={14} style={{ color: '#f59e0b' }} />
+              <div className="inline-flex items-center gap-1.5 tabular-nums">
+                <AppIcon name="schedule" size="sm" className="text-stage-amber-text" />
                 <span>
-                  <strong>{t('support.date', 'Created')}:</strong> {formatDateTime(ticket.createdAt)}
+                  <strong className="text-light-on-surface">
+                    {t('support.date', 'Created')}:
+                  </strong>{' '}
+                  {formatDateTime(ticket.createdAt)}
                 </span>
               </div>
             </div>
 
-            {/* Conversation Scroll Container */}
-            <div
-              style={{
-                flex: 1,
-                overflowY: 'auto',
-                padding: '24px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '20px',
-                background: 'var(--bg-surface)',
-              }}
-            >
+            {/* Thread Messages */}
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 bg-light-surface">
               {/* Original Issue Card */}
-              <div
-                style={{
-                  borderRadius: '12px',
-                  border: '1px solid var(--border-color)',
-                  background: 'var(--bg-app)',
-                  padding: '18px 20px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '14px',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <div
-                      style={{
-                        width: '32px',
-                        height: '32px',
-                        borderRadius: '8px',
-                        background: 'linear-gradient(135deg, #0d9488, #0f766e)',
-                        color: '#ffffff',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontWeight: 700,
-                        fontSize: '13px',
-                      }}
-                    >
+              <div className="rounded-lg border border-hairline-border bg-stage-slate-bg p-4 sm:p-5 space-y-3.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-8 h-8 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center font-headline text-label-md font-bold shrink-0">
                       {ticket.createdBy?.name ? ticket.createdBy.name.charAt(0).toUpperCase() : 'L'}
-                    </div>
+                    </span>
                     <div>
-                      <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-primary)' }}>
-                        {ticket.createdBy?.name || 'Lab Admin'}
+                      <div className="font-label text-body-sm font-semibold text-light-on-surface">
+                        {ticket.createdBy?.name || t('support.roleLabAdmin', 'Lab Admin')}
                       </div>
-                      <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                      <div className="font-body text-[11px] text-light-on-surface-variant">
                         {t('support.originalTicketDescription', 'Original Ticket Description')} •{' '}
                         {formatTime(ticket.createdAt)}
                       </div>
                     </div>
                   </div>
-
-                  <span
-                    style={{
-                      fontSize: '11px',
-                      padding: '2px 8px',
-                      borderRadius: '6px',
-                      background: 'rgba(13, 148, 136, 0.12)',
-                      color: '#2dd4bf',
-                      fontWeight: 600,
-                    }}
-                  >
+                  <StageBadge variant="blue" size="sm">
                     {t('support.roleLabAdmin', 'Lab Admin')}
-                  </span>
+                  </StageBadge>
                 </div>
 
-                <div
-                  style={{
-                    fontSize: '14px',
-                    color: 'var(--text-primary)',
-                    lineHeight: '1.6',
-                    whiteSpace: 'pre-wrap',
-                  }}
-                >
+                <div className="font-body text-body-md text-light-on-surface leading-relaxed whitespace-pre-wrap">
                   {ticket.description}
                 </div>
 
-                {/* Attached Images */}
                 {ticket.images && ticket.images.length > 0 && (
-                  <div>
-                    <div
-                      style={{
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        color: 'var(--text-muted)',
-                        marginBottom: '8px',
-                      }}
-                    >
+                  <div className="space-y-2 pt-1">
+                    <div className="font-label text-label-md font-semibold text-light-on-surface-variant">
                       {t('support.attachedScreenshots', 'Attached Images ({{count}}):', {
                         count: ticket.images.length,
                       })}
                     </div>
-                    <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+                    <div className="flex flex-wrap gap-3">
                       {ticket.images.map((img, idx) => (
-                        <div
+                        <button
                           key={idx}
+                          type="button"
                           onClick={() => setSelectedLightboxImage(img.url)}
-                          style={{
-                            width: '140px',
-                            height: '90px',
-                            borderRadius: '8px',
-                            overflow: 'hidden',
-                            border: '1px solid var(--border-color)',
-                            background: '#090d16',
-                            position: 'relative',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
                           title={t('support.clickToZoom', 'Click to view full image')}
+                          className="group relative w-36 h-24 rounded-md overflow-hidden border border-hairline-border bg-slate-950 flex items-center justify-center"
                         >
                           <img
                             src={img.url}
                             alt={img.name}
-                            style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
+                            className="max-w-full max-h-full object-contain"
                           />
-                          <div
-                            style={{
-                              position: 'absolute',
-                              bottom: '4px',
-                              right: '4px',
-                              background: 'rgba(0, 0, 0, 0.65)',
-                              padding: '2px 4px',
-                              borderRadius: '4px',
-                              color: '#ffffff',
-                              fontSize: '10px',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '2px',
-                            }}
-                          >
-                            <ZoomIn size={11} />
-                          </div>
-                        </div>
+                          <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded-sm bg-black/70 text-white inline-flex items-center">
+                            <AppIcon name="zoom_in" size="xs" />
+                          </span>
+                        </button>
                       ))}
                     </div>
                   </div>
                 )}
               </div>
 
-              {/* Conversation Messages */}
               {messages.length === 0 ? (
-                <div
-                  style={{
-                    padding: '24px',
-                    textAlign: 'center',
-                    color: 'var(--text-muted)',
-                    fontSize: '13px',
-                    fontStyle: 'italic',
-                  }}
-                >
-                  {t('support.noRepliesYet', 'No replies in this thread yet. Platform Support will respond shortly.')}
+                <div className="py-6 text-center font-body text-body-sm text-light-on-surface-variant italic">
+                  {t(
+                    'support.noRepliesYet',
+                    'No replies in this thread yet. Platform Support will respond shortly.',
+                  )}
                 </div>
               ) : (
                 messages.map((msg) => {
@@ -551,70 +326,32 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                   return (
                     <div
                       key={msg.id}
-                      style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: isMe ? 'flex-end' : 'flex-start',
-                      }}
+                      className={`flex flex-col ${isMe ? 'items-end' : 'items-start'}`}
                     >
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '8px',
-                          marginBottom: '4px',
-                          paddingLeft: isMe ? '0' : '8px',
-                          paddingRight: isMe ? '8px' : '0',
-                        }}
-                      >
-                        <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                          {msg.sender?.name || 'User'}
+                      <div className="flex items-center gap-2 mb-1 px-1">
+                        <span className="font-label text-body-sm font-semibold text-light-on-surface">
+                          {msg.sender?.name || t('common.user', 'User')}
                         </span>
-                        <span
-                          style={{
-                            fontSize: '10px',
-                            fontWeight: 700,
-                            padding: '2px 6px',
-                            borderRadius: '4px',
-                            textTransform: 'uppercase',
-                            background: isPlatformSender
-                              ? 'rgba(56, 189, 248, 0.15)'
-                              : 'rgba(13, 148, 136, 0.15)',
-                            color: isPlatformSender ? '#38bdf8' : '#2dd4bf',
-                          }}
-                        >
+                        <StageBadge variant={isPlatformSender ? 'violet' : 'emerald'} size="sm">
                           {isPlatformSender
                             ? t('support.badgePlatform', 'Platform Support')
                             : t('support.badgeLabAdmin', 'Lab Admin')}
-                        </span>
-                        <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                        </StageBadge>
+                        <span className="font-mono text-[11px] text-light-on-surface-variant tabular-nums">
                           {formatTime(msg.createdAt)}
                         </span>
                       </div>
 
                       <div
-                        style={{
-                          maxWidth: '75%',
-                          padding: '12px 16px',
-                          borderRadius: isMe ? '16px 4px 16px 16px' : '4px 16px 16px 16px',
-                          background: isPlatformSender
-                            ? 'linear-gradient(135deg, #1e293b, #0f172a)'
-                            : isMe
-                            ? 'linear-gradient(135deg, #0d9488, #0f766e)'
-                            : 'var(--bg-app)',
-                          color: '#ffffff',
-                          border: isPlatformSender
-                            ? '1px solid rgba(56, 189, 248, 0.3)'
-                            : isMe
-                            ? 'none'
-                            : '1px solid var(--border-color)',
-                          fontSize: '14px',
-                          lineHeight: '1.5',
-                          wordBreak: 'break-word',
-                          boxShadow: '0 2px 8px rgba(0, 0, 0, 0.12)',
-                        }}
+                        className={`max-w-[82%] sm:max-w-[75%] px-4 py-3 text-body-md leading-relaxed break-words shadow-bento ${
+                          isMe
+                            ? 'rounded-2xl rounded-tr-sm bg-light-primary text-light-on-primary'
+                            : isPlatformSender
+                            ? 'rounded-2xl rounded-tl-sm bg-stage-violet-bg border border-stage-violet-border text-light-on-surface'
+                            : 'rounded-2xl rounded-tl-sm bg-stage-slate-bg border border-hairline-border text-light-on-surface'
+                        }`}
                       >
-                        <div style={{ whiteSpace: 'pre-wrap' }}>{msg.message}</div>
+                        <div className="whitespace-pre-wrap">{msg.message}</div>
                       </div>
                     </div>
                   );
@@ -623,46 +360,33 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
               <div ref={messagesEndRef} />
             </div>
 
-            {/* Bottom Section: Reply composer or Completed Warning Banner */}
+            {/* Reply Footer */}
             {ticket.status === 'COMPLETED' ? (
-              <div
-                style={{
-                  padding: '18px 24px',
-                  background: 'rgba(16, 185, 129, 0.08)',
-                  borderTop: '1px solid rgba(16, 185, 129, 0.25)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '12px',
-                  color: '#10b981',
-                }}
-              >
-                <Lock size={20} style={{ flexShrink: 0 }} />
-                <div style={{ fontSize: '13px', lineHeight: '1.4' }}>
-                  <strong>{t('support.ticketCompletedTitle', 'Ticket Marked as Completed')}</strong>
-                  <div style={{ color: 'var(--text-muted)', marginTop: '2px', fontSize: '12px' }}>
-                    {t(
-                      'support.repliesDisabledNotice',
-                      'This support ticket has been resolved. Further replies in this conversation are disabled.',
-                    )}
-                    {canUpdateStatus && (
-                      <span style={{ marginLeft: '6px' }}>
-                        {t('support.reopenHint', '(You can change the status above to reopen this ticket).')}
-                      </span>
-                    )}
-                  </div>
-                </div>
+              <div className="p-4 border-t border-hairline-border bg-light-surface-container-low shrink-0">
+                <AlertBanner
+                  variant="emerald"
+                  icon="lock"
+                  title={t('support.ticketCompletedTitle', 'Ticket Marked as Completed')}
+                  message={
+                    <>
+                      {t(
+                        'support.repliesDisabledNotice',
+                        'This support ticket has been resolved. Further replies in this conversation are disabled.',
+                      )}
+                      {canUpdateStatus && (
+                        <span className="ml-1.5">
+                          {t(
+                            'support.reopenHint',
+                            '(You can change the status above to reopen this ticket).',
+                          )}
+                        </span>
+                      )}
+                    </>
+                  }
+                />
               </div>
             ) : isTenantAdmin && !isLabAdmin && !isPlatformAdmin ? (
-              <div
-                style={{
-                  padding: '16px 24px',
-                  background: 'var(--bg-app)',
-                  borderTop: '1px solid var(--border-color)',
-                  color: 'var(--text-muted)',
-                  fontSize: '13px',
-                  textAlign: 'center',
-                }}
-              >
+              <div className="px-4 sm:px-6 py-4 bg-light-surface-container-low border-t border-hairline-border text-center font-body text-body-sm text-light-on-surface-variant shrink-0">
                 {t(
                   'support.tenantAdminReadOnly',
                   'Tenant Admins have view and delete access. Replies are managed by Lab Admins and Platform Admins.',
@@ -671,14 +395,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
             ) : (
               <form
                 onSubmit={handleSendMessage}
-                style={{
-                  padding: '16px 24px',
-                  borderTop: '1px solid var(--border-color)',
-                  background: 'var(--bg-app)',
-                  display: 'flex',
-                  gap: '12px',
-                  alignItems: 'flex-end',
-                }}
+                className="p-3 sm:p-4 border-t border-hairline-border bg-light-surface-container-low flex items-end gap-2.5 shrink-0"
               >
                 <textarea
                   value={newMessage}
@@ -691,105 +408,65 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                   }}
                   placeholder={
                     isPlatformAdmin
-                      ? t('support.replyPlaceholderAdmin', 'Type response to Lab Admin (Enter to send)...')
-                      : t('support.replyPlaceholderUser', 'Type message to Platform Support (Enter to send)...')
+                      ? t(
+                          'support.replyPlaceholderAdmin',
+                          'Type response to Lab Admin (Enter to send)...',
+                        )
+                      : t(
+                          'support.replyPlaceholderUser',
+                          'Type message to Platform Support (Enter to send)...',
+                        )
                   }
                   rows={2}
-                  style={{
-                    flex: 1,
-                    padding: '10px 14px',
-                    borderRadius: '10px',
-                    border: '1px solid var(--border-color)',
-                    background: 'var(--bg-surface)',
-                    color: 'var(--text-primary)',
-                    fontSize: '14px',
-                    outline: 'none',
-                    resize: 'none',
-                    lineHeight: '1.4',
-                  }}
+                  className="ui-textarea flex-1 resize-none leading-snug"
                 />
                 <button
                   type="submit"
                   disabled={!newMessage.trim() || sendingMessage}
-                  style={{
-                    padding: '10px 18px',
-                    borderRadius: '10px',
-                    background: 'linear-gradient(135deg, #0d9488, #0f766e)',
-                    color: '#ffffff',
-                    border: 'none',
-                    cursor: !newMessage.trim() || sendingMessage ? 'not-allowed' : 'pointer',
-                    fontWeight: 600,
-                    fontSize: '13px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    height: '42px',
-                  }}
+                  className="ui-btn-primary h-[42px] shrink-0"
                 >
-                  {sendingMessage ? <Loader2 size={16} className="spin" /> : <Send size={16} />}
-                  <span>{t('common.send', 'Send')}</span>
+                  {sendingMessage ? (
+                    <AppIcon name="progress_activity" size="md" className="animate-spin" />
+                  ) : (
+                    <AppIcon name="send" size="md" />
+                  )}
+                  <span className="hidden sm:inline">{t('common.send', 'Send')}</span>
                 </button>
               </form>
             )}
           </div>
         )}
-      </div>
+      </ModalShell>
 
-      {/* Lightbox / Zoom Modal for Screenshots */}
-      {selectedLightboxImage && (
-        <div
-          onClick={() => setSelectedLightboxImage(null)}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0, 0, 0, 0.85)',
-            zIndex: 1300,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '24px',
-          }}
-        >
+      {/* Lightbox Zoom Overlay */}
+      {selectedLightboxImage &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              position: 'relative',
-              maxWidth: '90vw',
-              maxHeight: '90vh',
-              borderRadius: '12px',
-              overflow: 'hidden',
-              background: '#090d16',
-              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.75)',
-            }}
+            onClick={() => setSelectedLightboxImage(null)}
+            className="fixed inset-0 bg-slate-950/90 z-[1400] flex items-center justify-center p-4"
           >
-            <button
-              onClick={() => setSelectedLightboxImage(null)}
-              style={{
-                position: 'absolute',
-                top: '12px',
-                right: '12px',
-                background: 'rgba(0, 0, 0, 0.65)',
-                color: '#ffffff',
-                border: 'none',
-                borderRadius: '50%',
-                width: '32px',
-                height: '32px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer',
-              }}
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="relative max-w-[90vw] max-h-[90vh] rounded-xl overflow-hidden bg-slate-950 shadow-bento-lg border border-slate-800"
             >
-              <X size={18} />
-            </button>
-            <img
-              src={selectedLightboxImage}
-              alt="Enlarged screenshot"
-              style={{ maxWidth: '90vw', maxHeight: '88vh', objectFit: 'contain', display: 'block' }}
-            />
-          </div>
-        </div>
-      )}
-    </div>
+              <button
+                type="button"
+                onClick={() => setSelectedLightboxImage(null)}
+                aria-label={t('common.close', 'Close')}
+                className="absolute top-3 right-3 w-9 h-9 rounded-full bg-black/70 text-white hover:bg-black flex items-center justify-center"
+              >
+                <AppIcon name="close" size="lg" />
+              </button>
+              <img
+                src={selectedLightboxImage}
+                alt="Enlarged screenshot"
+                className="max-w-[90vw] max-h-[88vh] object-contain block"
+              />
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
   );
 };

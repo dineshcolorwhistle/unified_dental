@@ -1,0 +1,166 @@
+import React from 'react';
+import { AppIcon, type AppIconSize } from './AppIcon';
+
+export type StageVariant = 'blue' | 'amber' | 'violet' | 'emerald' | 'rose' | 'slate';
+
+interface StageTokenStyle {
+  bg: string;
+  border: string;
+  text: string;
+  dot: string;
+  actionWell: string;
+}
+
+/**
+ * Single source of truth for Crisp Clinical Soft UI semantic stage and status styling.
+ */
+export const STAGE_STYLES: Record<StageVariant, StageTokenStyle> = {
+  blue: {
+    bg: 'bg-stage-blue-bg',
+    border: 'border-stage-blue-border',
+    text: 'text-stage-blue-text',
+    dot: 'bg-light-primary',
+    actionWell: 'ui-action-well-blue',
+  },
+  amber: {
+    bg: 'bg-stage-amber-bg',
+    border: 'border-stage-amber-border',
+    text: 'text-stage-amber-text',
+    dot: 'bg-warning',
+    actionWell: 'ui-action-well-amber',
+  },
+  violet: {
+    bg: 'bg-stage-violet-bg',
+    border: 'border-stage-violet-border',
+    text: 'text-stage-violet-text',
+    dot: 'bg-light-secondary',
+    actionWell: 'ui-action-well-violet',
+  },
+  emerald: {
+    bg: 'bg-stage-emerald-bg',
+    border: 'border-stage-emerald-border',
+    text: 'text-stage-emerald-text',
+    dot: 'bg-success',
+    actionWell: 'ui-action-well-emerald',
+  },
+  rose: {
+    bg: 'bg-stage-rose-bg',
+    border: 'border-stage-rose-border',
+    text: 'text-stage-rose-text',
+    dot: 'bg-light-error',
+    actionWell: 'ui-action-well-rose',
+  },
+  slate: {
+    bg: 'bg-stage-slate-bg',
+    border: 'border-stage-slate-border',
+    text: 'text-stage-slate-text',
+    dot: 'bg-light-on-surface-variant',
+    actionWell: 'ui-action-well-slate',
+  },
+};
+
+export interface StageBadgeProps {
+  variant?: StageVariant;
+  children: React.ReactNode;
+  showDot?: boolean;
+  bordered?: boolean;
+  size?: 'sm' | 'md';
+  mono?: boolean;
+  className?: string;
+}
+
+/**
+ * Semantic pill badge used for workflow stages, role tags, and status indicators.
+ */
+export const StageBadge: React.FC<StageBadgeProps> = ({
+  variant = 'slate',
+  children,
+  showDot = false,
+  bordered = true,
+  size = 'md',
+  mono = false,
+  className = '',
+}) => {
+  const tokens = STAGE_STYLES[variant];
+  const sizeClass =
+    size === 'sm' ? 'px-2 py-0.5 text-label-sm' : 'px-2.5 py-1 text-label-md font-medium';
+
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full ${tokens.bg} ${tokens.text} ${
+        bordered ? `border ${tokens.border}` : ''
+      } ${mono ? 'font-mono tabular-nums' : 'font-label'} ${sizeClass} ${className}`.trim()}
+    >
+      {showDot && <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${tokens.dot}`} />}
+      <span>{children}</span>
+    </span>
+  );
+};
+
+export interface IconWellProps {
+  icon: string;
+  variant?: StageVariant;
+  size?: 'sm' | 'md' | 'lg';
+  iconSize?: AppIconSize;
+  filled?: boolean;
+  className?: string;
+}
+
+const WELL_SIZES: Record<'sm' | 'md' | 'lg', string> = {
+  sm: 'w-8 h-8 rounded-md',
+  md: 'w-9 h-9 rounded-md',
+  lg: 'w-11 h-11 rounded-md',
+};
+
+/**
+ * Tinted rounded square icon container matching KPI cards, section headers, and modal headers.
+ */
+export const IconWell: React.FC<IconWellProps> = ({
+  icon,
+  variant = 'blue',
+  size = 'md',
+  iconSize = 'md',
+  filled = false,
+  className = '',
+}) => {
+  const tokens = STAGE_STYLES[variant];
+  return (
+    <span
+      className={`inline-flex items-center justify-center shrink-0 ${WELL_SIZES[size]} ${tokens.bg} ${tokens.text} ${className}`.trim()}
+    >
+      <AppIcon name={icon} size={iconSize} filled={filled} />
+    </span>
+  );
+};
+
+export interface ActionWellButtonProps
+  extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
+  icon: string;
+  variant?: StageVariant;
+  label: string;
+}
+
+/**
+ * Compact tinted action button for table row actions (view, edit, odontogram, QR, delete).
+ */
+export const ActionWellButton: React.FC<ActionWellButtonProps> = ({
+  icon,
+  variant = 'blue',
+  label,
+  className = '',
+  type = 'button',
+  ...rest
+}) => {
+  const tokens = STAGE_STYLES[variant];
+  return (
+    <button
+      type={type}
+      aria-label={label}
+      title={label}
+      className={`${tokens.actionWell} min-h-[36px] min-w-[36px] sm:min-h-[32px] sm:min-w-[32px] ${className}`.trim()}
+      {...rest}
+    >
+      <AppIcon name={icon} size="md" />
+    </button>
+  );
+};
