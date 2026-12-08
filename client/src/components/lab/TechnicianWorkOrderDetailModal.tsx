@@ -665,7 +665,7 @@ export const TechnicianWorkOrderDetailModal: React.FC<TechnicianWorkOrderDetailM
             </div>
 
             {/* Tab Navigation Bar */}
-            <div className="px-4 sm:px-6 py-2.5 border-b border-slate-200 dark:border-[#1E2A42] bg-white dark:bg-[#131B2E] shrink-0 overflow-x-auto">
+            <div className="px-4 sm:px-6 py-2.5 border-b border-hairline-border bg-light-surface-container-low shrink-0">
               <SegmentedTabs<'general' | 'process' | 'chat'>
                 value={activeTab}
                 onChange={setActiveTab}

@@ -21,6 +21,8 @@ import { formatDateTime } from '../../core/utils/dateUtils';
 import {
   ModalShell,
   BentoCard,
+  IconWell,
+  SegmentedTabs,
   StageBadge,
   AlertBanner,
   AppIcon,
@@ -905,12 +907,12 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
             </Tooltip>
           </div>
         }
-        bodyClassName="p-0 flex flex-col min-h-[420px]"
+        bodyClassName="!p-0 !overflow-hidden flex flex-col min-h-0"
         footer={
-          <div className="w-full flex flex-wrap items-center justify-between gap-2.5">
+          <div className="w-full flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5">
             <button
               type="button"
-              className="ui-btn-secondary"
+              className="ui-btn-secondary w-full sm:w-auto !min-h-[42px] sm:!min-h-[38px]"
               onClick={() => {
                 if (activeTab > 1) {
                   setActiveTab((prev) => (prev - 1) as 1 | 2);
@@ -925,13 +927,13 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                 : t('common.cancel', 'Cancel')}
             </button>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
               {reworkMode ? (
                 <button
                   type="button"
                   onClick={handleInitiateRework}
                   disabled={submitting || reworkSelectedProcessIds.length === 0}
-                  className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 rounded-sm bg-light-error text-white font-label text-label-lg font-semibold hover:opacity-90 disabled:opacity-50 transition-opacity"
+                  className="inline-flex items-center justify-center gap-2 min-h-[42px] sm:min-h-[38px] px-4 py-2 rounded-md bg-light-error text-white font-label text-label-lg font-semibold hover:opacity-90 disabled:opacity-50 transition-opacity w-full sm:w-auto"
                 >
                   <AppIcon
                     name={submitting ? 'progress_activity' : 'rotate_left'}
@@ -948,7 +950,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                   <button
                     type="button"
                     onClick={() => handleSubmit('save')}
-                    className="ui-btn-secondary"
+                    className="ui-btn-secondary w-full sm:w-auto !min-h-[42px] sm:!min-h-[38px]"
                     disabled={submitting || isCompletedOrder}
                   >
                     {submitting && submittingAction === 'save' ? (
@@ -961,7 +963,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                   <button
                     type="button"
                     onClick={() => handleSubmit('saveAndAssign')}
-                    className="ui-btn-primary"
+                    className="ui-btn-primary w-full sm:w-auto !min-h-[42px] sm:!min-h-[38px]"
                     disabled={submitting || isCompletedOrder}
                   >
                     {submitting && submittingAction === 'saveAndAssign' ? (
@@ -978,7 +980,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                 <button
                   type="button"
                   onClick={() => handleSubmit('save')}
-                  className="ui-btn-primary"
+                  className="ui-btn-primary w-full sm:w-auto !min-h-[42px] sm:!min-h-[38px]"
                   disabled={submitting || isCompletedOrder}
                 >
                   {submitting ? (
@@ -996,49 +998,35 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
         }
       >
         {/* Tab Navigation */}
-        <div className="flex items-center gap-2 px-4 sm:px-6 border-b border-hairline-border bg-slate-well overflow-x-auto no-scrollbar whitespace-nowrap shrink-0">
-          <button
-            type="button"
-            onClick={() => setActiveTab(1)}
-            className={`px-3.5 py-3.5 font-label text-label-lg font-semibold inline-flex items-center gap-2 border-b-2 transition-colors ${
-              activeTab === 1
-                ? 'border-light-primary text-light-primary'
-                : 'border-transparent text-light-on-surface-variant hover:text-light-on-surface'
-            }`}
-          >
-            <span>{t('workOrders.tabs.orderDetails', '1. Order Details')}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab(2)}
-            className={`px-3.5 py-3.5 font-label text-label-lg font-semibold inline-flex items-center gap-2 border-b-2 transition-colors ${
-              activeTab === 2
-                ? 'border-light-primary text-light-primary'
-                : 'border-transparent text-light-on-surface-variant hover:text-light-on-surface'
-            }`}
-          >
-            <span>{t('workOrders.tabs.processSteps', '2. Process Steps')}</span>
-            <StageBadge variant={activeTab === 2 ? 'blue' : 'slate'} size="sm" mono>
-              {processList.length}
-            </StageBadge>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab(3)}
-            className={`px-3.5 py-3.5 font-label text-label-lg font-semibold inline-flex items-center gap-2 border-b-2 transition-colors ${
-              activeTab === 3
-                ? 'border-light-primary text-light-primary'
-                : 'border-transparent text-light-on-surface-variant hover:text-light-on-surface'
-            }`}
-          >
-            <span>{t('workOrders.tabs.payments', '3. Payments')}</span>
-          </button>
+        <div className="px-4 sm:px-6 py-2.5 border-b border-hairline-border bg-light-surface-container-low shrink-0">
+          <SegmentedTabs<'1' | '2' | '3'>
+            value={String(activeTab) as '1' | '2' | '3'}
+            onChange={(next) => setActiveTab(Number(next) as 1 | 2 | 3)}
+            ariaLabel={t('workOrders.tabs.orderDetails', '1. Order Details')}
+            items={[
+              {
+                key: '1',
+                label: t('workOrders.tabs.orderDetails', '1. Order Details'),
+              },
+              {
+                key: '2',
+                label: t('workOrders.tabs.processSteps', '2. Process Steps'),
+                count: processList.length,
+                countVariant: 'blue',
+              },
+              {
+                key: '3',
+                label: t('workOrders.tabs.payments', '3. Payments'),
+              },
+            ]}
+          />
         </div>
 
         {/* Modal Scrollable Inner Body */}
-        <div ref={modalBodyRef} className="p-4 sm:p-6 flex-1">
+        <div
+          ref={modalBodyRef}
+          className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-5 bg-light-background/70 dark:bg-[#091020]/60 bento-thin-scroll flex flex-col gap-5"
+        >
           {loadingFresh ? (
             <div className="flex flex-col items-center justify-center py-14 gap-3 text-light-on-surface-variant">
               <AppIcon
@@ -1053,208 +1041,231 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
           ) : (
             <>
               {isCompletedOrder && (
-                <div className="mb-4">
-                  <AlertBanner
-                    variant="danger"
-                    icon="error"
-                    description={t(
-                      'workOrders.editModal.completedViewOnlyNotice',
-                      'This Work Order has been completed and is view-only. Modifications are disabled.',
-                    )}
-                  />
-                </div>
+                <AlertBanner
+                  variant="danger"
+                  icon="error"
+                  description={t(
+                    'workOrders.editModal.completedViewOnlyNotice',
+                    'This Work Order has been completed and is view-only. Modifications are disabled.',
+                  )}
+                />
               )}
 
               {/* TAB 1: ORDER DETAILS & NOTES ACCORDION */}
               {activeTab === 1 && (
-                <div className="flex flex-col gap-4">
-                  {/* Doctor & Patient */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <label className="flex items-center justify-between font-label text-label-md font-semibold text-light-on-surface mb-1.5">
-                        <span>{t('workOrders.form.doctor', 'Doctor')}</span>
-                        <span className="text-label-sm font-medium text-light-on-surface-variant inline-flex items-center gap-1">
-                          <AppIcon name="lock" size="sm" />
-                          {t('common.readOnly', 'Read-only')}
-                        </span>
-                      </label>
-                      <SearchableSelect
-                        options={doctorOptions}
-                        value={doctorId}
-                        onChange={() => {}}
-                        disabled={true}
-                        placeholder={t('workOrders.form.selectDoctor', 'Select a doctor')}
-                        searchPlaceholder={t(
-                          'workOrders.form.searchDoctor',
-                          'Search doctor or clinic...',
-                        )}
-                        style={{ cursor: 'not-allowed', opacity: 0.85 }}
-                      />
+                <div className="flex flex-col gap-5">
+                  {/* Card 1: Order Information & Scheduling */}
+                  <BentoCard padding="md" className="flex flex-col gap-4">
+                    <div className="flex items-center gap-2.5 pb-3 border-b border-hairline-border">
+                      <IconWell icon="assignment" variant="blue" size="sm" />
+                      <h3 className="font-display text-title-md font-bold text-light-on-surface m-0">
+                        {t('workOrders.viewModal.orderInfo', 'Order Information')}
+                      </h3>
                     </div>
 
-                    <div>
-                      <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
-                        {t('workOrders.form.patient', 'Patient')}{' '}
-                        <span className="text-light-error">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        className={`ui-input ${errors.patient ? 'border-light-error' : ''}`}
-                        placeholder={t('workOrders.form.patientPlaceholder', 'Enter patient name...')}
-                        value={patient}
-                        disabled={isCompletedOrder}
-                        onChange={(e) => {
-                          setPatient(e.target.value);
-                          if (errors.patient) {
+                    {/* Doctor & Patient */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div>
+                        <label className="flex items-center justify-between font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                          <span>{t('workOrders.form.doctor', 'Doctor')}</span>
+                          <span className="text-label-sm font-medium text-light-on-surface-variant inline-flex items-center gap-1">
+                            <AppIcon name="lock" size="sm" />
+                            {t('common.readOnly', 'Read-only')}
+                          </span>
+                        </label>
+                        <SearchableSelect
+                          options={doctorOptions}
+                          value={doctorId}
+                          onChange={() => {}}
+                          disabled={true}
+                          placeholder={t('workOrders.form.selectDoctor', 'Select a doctor')}
+                          searchPlaceholder={t(
+                            'workOrders.form.searchDoctor',
+                            'Search doctor or clinic...',
+                          )}
+                          style={{ cursor: 'not-allowed', opacity: 0.85 }}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                          {t('workOrders.form.patient', 'Patient')}{' '}
+                          <span className="text-light-error">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          className={`ui-input ${errors.patient ? '!border-light-error' : ''}`}
+                          placeholder={t(
+                            'workOrders.form.patientPlaceholder',
+                            'Enter patient name...',
+                          )}
+                          value={patient}
+                          disabled={isCompletedOrder}
+                          onChange={(e) => {
+                            setPatient(e.target.value);
+                            if (errors.patient) {
+                              setErrors((prev) => {
+                                const copy = { ...prev };
+                                delete copy.patient;
+                                return copy;
+                              });
+                            }
+                          }}
+                        />
+                        {errors.patient && (
+                          <span className="text-label-md text-light-error mt-1 block">
+                            {errors.patient}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* File Number, Box Number & Delivery Date */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                      <div>
+                        <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                          {t('workOrders.form.fileNumber', 'File Number')}
+                        </label>
+                        <input
+                          type="text"
+                          className="ui-input"
+                          placeholder="e.g., EXP-2026-004"
+                          value={fileNumber}
+                          onChange={(e) => setFileNumber(e.target.value)}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                          {t('workOrders.form.boxNumber', 'Box Number')}
+                        </label>
+                        <input
+                          type="text"
+                          className="ui-input"
+                          placeholder="e.g., BX-12"
+                          value={boxNumber}
+                          onChange={(e) => setBoxNumber(e.target.value)}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                          {t('workOrders.form.deliveryDate', 'Delivery Date')}
+                        </label>
+                        <input
+                          type="date"
+                          className="ui-input"
+                          value={deliveryDate}
+                          onChange={(e) => setDeliveryDate(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                  </BentoCard>
+
+                  {/* Card 2: Clinical Specifications */}
+                  <BentoCard padding="md" className="flex flex-col gap-4">
+                    <div className="flex items-center gap-2.5 pb-3 border-b border-hairline-border">
+                      <IconWell icon="biotech" variant="violet" size="sm" />
+                      <h3 className="font-display text-title-md font-bold text-light-on-surface m-0">
+                        {t(
+                          'workOrders.modal.clinicalSpecsTitle',
+                          'Clinical Specifications & Notes',
+                        )}
+                      </h3>
+                    </div>
+
+                    {/* Prosthesis Type & Color / Shade */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div>
+                        <label className="flex items-center justify-between font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                          <span>{t('workOrders.form.prosthesisType', 'Prosthesis Type')}</span>
+                          <span className="text-label-sm font-medium text-light-on-surface-variant inline-flex items-center gap-1">
+                            <AppIcon name="lock" size="sm" />
+                            {t('common.readOnly', 'Read-only')}
+                          </span>
+                        </label>
+                        <SearchableSelect
+                          options={prosthesisTypeOptions}
+                          value={prosthesisTypeId}
+                          onChange={() => {}}
+                          disabled={true}
+                          placeholder={t(
+                            'workOrders.form.selectProsthesisType',
+                            'Select prosthesis type...',
+                          )}
+                          searchPlaceholder={t(
+                            'workOrders.form.searchProsthesis',
+                            'Search prosthesis type...',
+                          )}
+                          style={{ cursor: 'not-allowed', opacity: 0.85 }}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                          {t('workOrders.form.color', 'Color / Shade')}{' '}
+                          <span className="text-light-error">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          className={`ui-input ${errors.color ? '!border-light-error' : ''}`}
+                          placeholder="e.g., A1, 2M2, Bleach"
+                          value={color}
+                          onChange={(e) => {
+                            setColor(e.target.value);
                             setErrors((prev) => {
                               const copy = { ...prev };
-                              delete copy.patient;
+                              delete copy.color;
                               return copy;
                             });
-                          }
+                          }}
+                        />
+                        {errors.color && (
+                          <p className="text-light-error text-label-md mt-1 m-0">{errors.color}</p>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Clinical Specifications */}
+                    <div>
+                      <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                        {t('workOrders.form.specification', 'Clinical Specification / Instructions')}{' '}
+                        <span className="text-light-error">*</span>
+                      </label>
+                      <textarea
+                        rows={2}
+                        className={`ui-textarea resize-y ${
+                          errors.specification ? '!border-light-error' : ''
+                        }`}
+                        placeholder="e.g., Translucent incisal edge, high polish finish..."
+                        value={specification}
+                        onChange={(e) => {
+                          setSpecification(e.target.value);
+                          setErrors((prev) => {
+                            const copy = { ...prev };
+                            delete copy.specification;
+                            return copy;
+                          });
                         }}
                       />
-                      {errors.patient && (
-                        <span className="text-label-md text-light-error mt-1 block">
-                          {errors.patient}
-                        </span>
+                      {errors.specification && (
+                        <p className="text-light-error text-label-md mt-1 m-0">
+                          {errors.specification}
+                        </p>
                       )}
                     </div>
-                  </div>
+                  </BentoCard>
 
-                  {/* File Number & Box Number */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
-                        {t('workOrders.form.fileNumber', 'File Number')}
-                      </label>
-                      <input
-                        type="text"
-                        className="ui-input"
-                        placeholder="e.g., EXP-2026-004"
-                        value={fileNumber}
-                        onChange={(e) => setFileNumber(e.target.value)}
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
-                        {t('workOrders.form.boxNumber', 'Box Number')}
-                      </label>
-                      <input
-                        type="text"
-                        className="ui-input"
-                        placeholder="e.g., BX-12"
-                        value={boxNumber}
-                        onChange={(e) => setBoxNumber(e.target.value)}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Delivery Date & Prosthesis Type */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
-                        {t('workOrders.form.deliveryDate', 'Delivery Date')}
-                      </label>
-                      <input
-                        type="date"
-                        className="ui-input"
-                        value={deliveryDate}
-                        onChange={(e) => setDeliveryDate(e.target.value)}
-                      />
-                    </div>
-
-                    <div>
-                      <label className="flex items-center justify-between font-label text-label-md font-semibold text-light-on-surface mb-1.5">
-                        <span>{t('workOrders.form.prosthesisType', 'Prosthesis Type')}</span>
-                        <span className="text-label-sm font-medium text-light-on-surface-variant inline-flex items-center gap-1">
-                          <AppIcon name="lock" size="sm" />
-                          {t('common.readOnly', 'Read-only')}
-                        </span>
-                      </label>
-                      <SearchableSelect
-                        options={prosthesisTypeOptions}
-                        value={prosthesisTypeId}
-                        onChange={() => {}}
-                        disabled={true}
-                        placeholder={t(
-                          'workOrders.form.selectProsthesisType',
-                          'Select prosthesis type...',
-                        )}
-                        searchPlaceholder={t(
-                          'workOrders.form.searchProsthesis',
-                          'Search prosthesis type...',
-                        )}
-                        style={{ cursor: 'not-allowed', opacity: 0.85 }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Color / Shade */}
-                  <div>
-                    <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
-                      {t('workOrders.form.color', 'Color / Shade')}{' '}
-                      <span className="text-light-error">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      className="ui-input"
-                      placeholder="e.g., A1, 2M2, Bleach"
-                      value={color}
-                      onChange={(e) => {
-                        setColor(e.target.value);
-                        setErrors((prev) => {
-                          const copy = { ...prev };
-                          delete copy.color;
-                          return copy;
-                        });
-                      }}
-                    />
-                    {errors.color && (
-                      <p className="text-light-error text-label-md mt-1 m-0">{errors.color}</p>
-                    )}
-                  </div>
-
-                  {/* Clinical Specifications */}
-                  <div>
-                    <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
-                      {t('workOrders.form.specification', 'Clinical Specification / Instructions')}{' '}
-                      <span className="text-light-error">*</span>
-                    </label>
-                    <textarea
-                      rows={2}
-                      className="ui-textarea resize-y"
-                      placeholder="e.g., Translucent incisal edge, high polish finish..."
-                      value={specification}
-                      onChange={(e) => {
-                        setSpecification(e.target.value);
-                        setErrors((prev) => {
-                          const copy = { ...prev };
-                          delete copy.specification;
-                          return copy;
-                        });
-                      }}
-                    />
-                    {errors.specification && (
-                      <p className="text-light-error text-label-md mt-1 m-0">
-                        {errors.specification}
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Notes History Accordion */}
-                  <div className="border border-hairline-border rounded-lg bg-light-surface overflow-hidden mt-1">
+                  {/* Card 3: Notes History Accordion */}
+                  <BentoCard padding="none" className="overflow-hidden">
                     <button
                       type="button"
                       onClick={() => setIsNotesAccordionOpen((prev) => !prev)}
-                      className="w-full px-4 py-3.5 flex items-center justify-between bg-slate-well hover:bg-slate-well/80 transition-colors text-left"
+                      className="w-full px-4 py-3.5 flex items-center justify-between bg-light-surface-container-low hover:bg-slate-well transition-colors text-left"
                     >
                       <div className="flex items-center gap-2.5">
-                        <div className="w-7 h-7 rounded-sm bg-stage-blue-bg text-stage-blue-text flex items-center justify-center">
-                          <AppIcon name="speaker_notes" size="md" />
-                        </div>
-                        <span className="font-display text-title-sm font-bold text-light-on-surface">
+                        <IconWell icon="speaker_notes" variant="blue" size="sm" />
+                        <span className="font-display text-title-md font-bold text-light-on-surface">
                           {t('workOrders.editModal.notesAccordionTitle', 'Notes & History')}
                         </span>
                         <StageBadge variant="blue" size="sm" mono>
@@ -1285,7 +1296,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                           />
                           <button
                             type="submit"
-                            className="ui-btn-primary shrink-0"
+                            className="ui-btn-primary shrink-0 !min-h-[40px]"
                             disabled={addingNote || !newNoteText.trim()}
                           >
                             <AppIcon
@@ -1315,7 +1326,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                               return (
                                 <div
                                   key={item.id}
-                                  className="p-3 rounded-md bg-slate-well border border-hairline-border flex flex-col gap-1.5"
+                                  className="p-3 rounded-md bg-light-surface-container-low border border-hairline-border flex flex-col gap-1.5"
                                 >
                                   <div className="flex items-center justify-between gap-2 flex-wrap">
                                     <div className="flex items-center gap-1.5">
@@ -1340,7 +1351,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                                             <button
                                               type="button"
                                               onClick={() => handleStartEditNote(item)}
-                                              className="ui-action-well-blue min-h-[26px] min-w-[26px]"
+                                              className="ui-action-well-blue min-h-[36px] min-w-[36px] sm:min-h-[28px] sm:min-w-[28px]"
                                             >
                                               <AppIcon name="edit" size="sm" />
                                             </button>
@@ -1350,7 +1361,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                                             <button
                                               type="button"
                                               onClick={() => setNoteToDelete(item)}
-                                              className="ui-action-well-rose min-h-[26px] min-w-[26px]"
+                                              className="ui-action-well-rose min-h-[36px] min-w-[36px] sm:min-h-[28px] sm:min-w-[28px]"
                                             >
                                               <AppIcon name="delete" size="sm" />
                                             </button>
@@ -1373,7 +1384,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                                       <div className="flex justify-end gap-2">
                                         <button
                                           type="button"
-                                          className="ui-btn-secondary min-h-[32px] px-2.5 py-1 text-label-md"
+                                          className="ui-btn-secondary !min-h-[38px] sm:!min-h-[32px] px-2.5 py-1 text-label-md"
                                           onClick={handleCancelEditNote}
                                           disabled={savingNoteId === item.id}
                                         >
@@ -1382,7 +1393,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                                         </button>
                                         <button
                                           type="button"
-                                          className="ui-btn-primary min-h-[32px] px-3 py-1 text-label-md"
+                                          className="ui-btn-primary !min-h-[38px] sm:!min-h-[32px] px-3 py-1 text-label-md"
                                           onClick={() => handleSaveEditNote(item.id)}
                                           disabled={savingNoteId === item.id || !editingNoteText.trim()}
                                         >
@@ -1411,7 +1422,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                         )}
                       </div>
                     )}
-                  </div>
+                  </BentoCard>
                 </div>
               )}
 
@@ -1455,7 +1466,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                   {/* Top Bar */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <h3 className="font-display text-title-sm font-bold text-light-on-surface m-0">
+                      <h3 className="font-display text-title-md font-bold text-light-on-surface m-0">
                         {t('workOrders.processAssignmentTitle', 'Process Steps Assignment')}
                       </h3>
                       <StageBadge variant="blue" size="sm" mono>
@@ -1467,7 +1478,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                       <button
                         type="button"
                         onClick={handleOpenAddProcess}
-                        className="ui-btn-secondary min-h-[36px] px-3 py-1.5 text-label-md"
+                        className="ui-btn-secondary !min-h-[38px] sm:!min-h-[36px] px-3 py-1.5 text-label-md"
                       >
                         <AppIcon name="add" size="md" />
                         <span>{t('workOrders.addProcessBtn', 'Add Process')}</span>
@@ -1476,16 +1487,16 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                   </div>
 
                   {processList.length === 0 ? (
-                    <div className="p-9 text-center bg-slate-well rounded-lg border border-dashed border-hairline-border flex flex-col items-center gap-2">
+                    <BentoCard padding="lg" className="text-center border-dashed flex flex-col items-center gap-2">
                       <AppIcon
                         name="schedule"
                         size="xl"
                         className="text-light-on-surface-variant opacity-60"
                       />
-                      <p className="font-display text-title-sm font-semibold text-light-on-surface m-0">
+                      <p className="font-display text-title-md font-semibold text-light-on-surface m-0">
                         {t('workOrders.noProcesses', 'No process steps added yet')}
                       </p>
-                    </div>
+                    </BentoCard>
                   ) : (
                     <div className="flex flex-col gap-2.5">
                       {processList.map((step, idx) => {
@@ -1534,14 +1545,14 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                         return (
                           <div
                             key={step.tempId}
-                            className={`flex flex-col sm:flex-row sm:items-center gap-3 rounded-md transition-all ${
+                            className={`flex flex-col sm:flex-row sm:items-center gap-3 rounded-lg transition-all ${
                               isCurrentProcess
-                                ? 'p-3.5 bg-stage-blue-bg/50 border-2 border-light-primary border-l-[6px] shadow-bento'
+                                ? 'p-3.5 bg-light-surface border-2 border-light-primary border-l-[6px] shadow-bento'
                                 : isExt
-                                ? 'p-3 bg-light-surface border border-teal-500/40 border-l-4 border-l-teal-500'
+                                ? 'p-3.5 bg-light-surface border border-teal-500/40 border-l-4 border-l-teal-500 shadow-bento'
                                 : isInt
-                                ? 'p-3 bg-light-surface border border-warning/40 border-l-4 border-l-warning'
-                                : 'p-3 bg-light-surface border border-hairline-border'
+                                ? 'p-3.5 bg-light-surface border border-warning/40 border-l-4 border-l-warning shadow-bento'
+                                : 'p-3.5 bg-light-surface border border-hairline-border shadow-bento'
                             }`}
                           >
                             <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -1666,7 +1677,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                             {/* Assignee Selector */}
                             <div className="w-full sm:w-[215px] shrink-0">
                               {isExt ? (
-                                <div className="flex items-center min-h-[38px] px-2.5 rounded-sm bg-slate-well border border-hairline-border">
+                                <div className="flex items-center min-h-[38px] px-2.5 rounded-sm bg-light-surface-container-low border border-hairline-border">
                                   <UserRoleBadge
                                     role="doctor"
                                     name={
@@ -1683,7 +1694,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                                     'Assigned technician cannot be changed after process has started',
                                   )}
                                 >
-                                  <div className="flex items-center gap-1.5 px-2.5 min-h-[38px] rounded-sm bg-slate-well border border-hairline-border text-label-md font-semibold text-light-on-surface cursor-not-allowed">
+                                  <div className="flex items-center gap-1.5 px-2.5 min-h-[38px] rounded-sm bg-light-surface-container-low border border-hairline-border text-label-md font-semibold text-light-on-surface cursor-not-allowed">
                                     <AppIcon
                                       name="lock"
                                       size="sm"
@@ -1734,7 +1745,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                                       type="button"
                                       disabled={idx === 0 || isStarted}
                                       onClick={() => moveProcess(idx, 'up')}
-                                      className={`ui-action-well-slate min-h-[30px] min-w-[30px] ${
+                                      className={`ui-action-well-slate min-h-[36px] min-w-[36px] sm:min-h-[30px] sm:min-w-[30px] ${
                                         idx === 0 || isStarted ? 'opacity-40 cursor-not-allowed' : ''
                                       }`}
                                     >
@@ -1747,7 +1758,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                                       type="button"
                                       disabled={idx === processList.length - 1 || isStarted}
                                       onClick={() => moveProcess(idx, 'down')}
-                                      className={`ui-action-well-slate min-h-[30px] min-w-[30px] ${
+                                      className={`ui-action-well-slate min-h-[36px] min-w-[36px] sm:min-h-[30px] sm:min-w-[30px] ${
                                         idx === processList.length - 1 || isStarted
                                           ? 'opacity-40 cursor-not-allowed'
                                           : ''
@@ -1767,7 +1778,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                                       <button
                                         type="button"
                                         disabled
-                                        className="ui-action-well-slate min-h-[30px] min-w-[30px] opacity-40 cursor-not-allowed"
+                                        className="ui-action-well-slate min-h-[36px] min-w-[36px] sm:min-h-[30px] sm:min-w-[30px] opacity-40 cursor-not-allowed"
                                       >
                                         <AppIcon name="delete" size="sm" />
                                       </button>
@@ -1777,7 +1788,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => removeProcess(idx)}
-                                        className="ui-action-well-rose min-h-[30px] min-w-[30px]"
+                                        className="ui-action-well-rose min-h-[36px] min-w-[36px] sm:min-h-[30px] sm:min-w-[30px]"
                                       >
                                         <AppIcon name="delete" size="sm" />
                                       </button>
@@ -1832,7 +1843,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                                 <input
                                   type="text"
                                   readOnly
-                                  className="ui-input bg-slate-well cursor-default font-semibold text-body-sm"
+                                  className="ui-input !bg-light-surface-container-low cursor-default font-semibold text-body-sm"
                                   value={
                                     selectedDoctor
                                       ? selectedDoctor.name
@@ -1924,7 +1935,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                     <button
                       type="button"
                       onClick={handleOpenAddProcess}
-                      className="w-full flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 rounded-md border border-dashed border-hairline-border bg-slate-well hover:border-light-primary text-light-on-surface font-label text-label-md font-semibold transition-colors mt-1"
+                      className="w-full flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 rounded-lg border border-dashed border-hairline-border bg-light-surface hover:border-light-primary text-light-on-surface font-label text-label-md font-semibold transition-colors mt-1"
                     >
                       <AppIcon name="add" size="md" />
                       <span>{t('workOrders.addProcessBtn', 'Add Process')}</span>
@@ -1936,10 +1947,13 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
               {/* TAB 3: PAYMENTS */}
               {activeTab === 3 && (
                 <div className="flex flex-col gap-5">
-                  <BentoCard padding="md" className="bg-slate-well">
-                    <h3 className="font-display text-title-sm font-bold text-light-on-surface m-0 mb-3.5">
-                      {t('workOrders.viewModal.financials', 'Financial Summary')}
-                    </h3>
+                  <BentoCard padding="md" className="flex flex-col gap-3.5">
+                    <div className="flex items-center gap-2.5 pb-3 border-b border-hairline-border">
+                      <IconWell icon="payments" variant="emerald" size="sm" />
+                      <h3 className="font-display text-title-md font-bold text-light-on-surface m-0">
+                        {t('workOrders.viewModal.financials', 'Financial Summary')}
+                      </h3>
+                    </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-start">
                       <div>
@@ -1966,7 +1980,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                         <label className="block font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant mb-1.5">
                           {t('workOrders.viewModal.paymentTab.receivedAmount', 'Total Received')}
                         </label>
-                        <div className="min-h-[42px] px-3.5 bg-light-surface border border-hairline-border rounded-sm font-mono font-bold text-stage-emerald-text text-body-md flex items-center tabular-nums">
+                        <div className="min-h-[40px] px-3.5 bg-light-surface-container-low border border-hairline-border rounded-md font-mono font-bold text-stage-emerald-text text-body-md flex items-center tabular-nums">
                           ${totalReceivedNum.toFixed(2)}
                         </div>
                       </div>
@@ -1976,7 +1990,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                           {t('workOrders.form.balanceDue', 'Balance Due')}
                         </label>
                         <div
-                          className={`min-h-[42px] px-3.5 bg-light-surface border border-hairline-border rounded-sm font-mono font-bold text-body-md flex items-center tabular-nums ${
+                          className={`min-h-[40px] px-3.5 bg-light-surface-container-low border border-hairline-border rounded-md font-mono font-bold text-body-md flex items-center tabular-nums ${
                             balanceDue > 0 ? 'text-light-error' : 'text-stage-emerald-text'
                           }`}
                         >
@@ -1988,7 +2002,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                         <label className="block font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant mb-1.5">
                           {t('workOrders.viewModal.paymentTab.paymentStatus', 'Payment Status')}
                         </label>
-                        <div className="min-h-[42px] px-3 bg-light-surface border border-hairline-border rounded-sm flex items-center">
+                        <div className="min-h-[40px] px-3 bg-light-surface-container-low border border-hairline-border rounded-md flex items-center">
                           <StageBadge variant={paymentStatusVariant} showDot>
                             {t(`workOrders.viewModal.paymentTab.${paymentStatusKey}`)}
                           </StageBadge>
@@ -2305,7 +2319,7 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
               {t('labPaymentMethods.fieldMethod', 'Payment Method')}
             </label>
             <select
-              className="ui-select"
+              className="ui-select w-full"
               value={recordPaymentMethod}
               onChange={(e) => setRecordPaymentMethod(e.target.value)}
             >

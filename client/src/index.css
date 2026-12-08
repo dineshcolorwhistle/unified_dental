@@ -119,6 +119,9 @@
   --ui-bg-sidebar: #FFFFFF;
   --ui-bg-container-low: #F8FAFC;
   --ui-bg-well: #F1F5F9;
+  --ui-tab-track-bg: #F1F5F9;
+  --ui-tab-track-border: #CBD5E1;
+  --ui-tab-hover-bg: #E2E8F0;
   --ui-bg-container-high: #E2E8F0;
   --ui-bg-container-highest: #CBD5E1;
   --ui-bg-input: #F8FAFC;
@@ -180,6 +183,9 @@
   --ui-bg-sidebar: #10182B;
   --ui-bg-container-low: #0A1123;
   --ui-bg-well: #141C2F;
+  --ui-tab-track-bg: #0A1123;
+  --ui-tab-track-border: #1E2A42;
+  --ui-tab-hover-bg: #1E293B;
   --ui-bg-container-high: #1E293B;
   --ui-bg-container-highest: #334155;
   --ui-bg-input: #0C1324;
@@ -4817,6 +4823,22 @@ button {
 
   .ui-bento-shell-card {
     @apply bg-light-surface rounded-xl border border-hairline-border shadow-bento;
+  }
+
+  .ui-segmented-track {
+    @apply items-center gap-1 p-1 rounded-md bg-tab-track border border-tab-track-border;
+  }
+
+  .ui-segmented-btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-sm border font-label whitespace-nowrap transition-all duration-state-change ease-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/35;
+  }
+
+  .ui-segmented-btn-active {
+    @apply bg-light-primary text-light-on-primary border-light-primary font-semibold shadow-[0_2px_6px_-1px_rgba(37,99,235,0.35)] dark:shadow-[0_2px_8px_-1px_rgba(37,99,235,0.45)];
+  }
+
+  .ui-segmented-btn-inactive {
+    @apply bg-transparent text-light-on-surface-variant border-transparent font-medium hover:bg-tab-hover hover:text-light-on-surface;
   }
 
   .ui-input {

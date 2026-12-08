@@ -121,7 +121,7 @@ export function TableFilterBar<T extends string = string>({
 
           {onDensityChange && density && (
             <div
-              className="inline-flex items-center p-0.5 rounded-md bg-slate-well border border-hairline-border self-start md:self-auto shrink-0"
+              className="inline-flex ui-segmented-track !p-0.5 self-start md:self-auto shrink-0"
               role="group"
               aria-label={t('common.tableDensity', 'Table density')}
             >
@@ -129,10 +129,8 @@ export function TableFilterBar<T extends string = string>({
                 type="button"
                 onClick={() => onDensityChange('standard')}
                 aria-pressed={density === 'standard'}
-                className={`inline-flex items-center gap-1.5 min-h-[32px] px-3 py-1 rounded-sm font-label text-label-md font-medium transition-all duration-state-change ${
-                  density === 'standard'
-                    ? 'bg-light-surface text-light-on-surface shadow-bento'
-                    : 'text-light-on-surface-variant hover:text-light-on-surface'
+                className={`ui-segmented-btn min-h-[36px] sm:min-h-[32px] px-3 py-1 text-label-md ${
+                  density === 'standard' ? 'ui-segmented-btn-active' : 'ui-segmented-btn-inactive'
                 }`}
               >
                 <AppIcon name="view_agenda" size="sm" />
@@ -142,10 +140,8 @@ export function TableFilterBar<T extends string = string>({
                 type="button"
                 onClick={() => onDensityChange('compact')}
                 aria-pressed={density === 'compact'}
-                className={`inline-flex items-center gap-1.5 min-h-[32px] px-3 py-1 rounded-sm font-label text-label-md font-medium transition-all duration-state-change ${
-                  density === 'compact'
-                    ? 'bg-light-surface text-light-on-surface shadow-bento'
-                    : 'text-light-on-surface-variant hover:text-light-on-surface'
+                className={`ui-segmented-btn min-h-[36px] sm:min-h-[32px] px-3 py-1 text-label-md ${
+                  density === 'compact' ? 'ui-segmented-btn-active' : 'ui-segmented-btn-inactive'
                 }`}
               >
                 <AppIcon name="view_headline" size="sm" />

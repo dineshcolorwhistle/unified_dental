@@ -1,6 +1,6 @@
 import React from 'react';
 import { AppIcon } from './AppIcon';
-import { STAGE_STYLES, normalizeStageVariant, type AlertOrStageVariant } from './StageBadge';
+import { type AlertOrStageVariant } from './StageBadge';
 
 export interface SegmentedTabItem<T extends string = string> {
   key: T;
@@ -37,12 +37,11 @@ export function SegmentedTabs<T extends string = string>({
       aria-label={ariaLabel}
       className={`${
         fullWidth ? 'grid w-full' : 'inline-flex max-w-full overflow-x-auto no-scrollbar'
-      } items-center gap-1 p-1 rounded-md bg-slate-well border border-hairline-border ${className}`.trim()}
+      } ui-segmented-track ${className}`.trim()}
       style={fullWidth ? { gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` } : undefined}
     >
       {items.map((item) => {
         const isActive = item.key === value;
-        const badgeTokens = STAGE_STYLES[normalizeStageVariant(item.countVariant || 'slate')];
         const badgeValue = item.count !== undefined ? item.count : item.badge;
 
         return (
@@ -52,10 +51,8 @@ export function SegmentedTabs<T extends string = string>({
             role="tab"
             aria-selected={isActive}
             onClick={() => onChange(item.key)}
-            className={`inline-flex items-center justify-center gap-2 min-h-[34px] px-3 py-1.5 rounded-sm font-label text-label-md whitespace-nowrap transition-all duration-state-change ease-state-change ${
-              isActive
-                ? 'bg-light-surface text-light-on-surface shadow-bento font-semibold border border-hairline-border'
-                : 'text-light-on-surface-variant hover:text-light-on-surface border border-transparent font-medium'
+            className={`ui-segmented-btn min-h-[40px] sm:min-h-[36px] px-3 py-1.5 text-label-md ${
+              isActive ? 'ui-segmented-btn-active' : 'ui-segmented-btn-inactive'
             }`.trim()}
           >
             {item.icon && (
@@ -63,12 +60,12 @@ export function SegmentedTabs<T extends string = string>({
                 <AppIcon
                   name={item.icon}
                   size="sm"
-                  className={isActive ? 'text-light-primary' : 'text-light-on-surface-variant'}
+                  className={isActive ? 'text-light-on-primary' : 'text-light-on-surface-variant'}
                 />
               ) : (
                 <span
                   className={`inline-flex items-center justify-center shrink-0 ${
-                    isActive ? 'text-light-primary' : 'text-light-on-surface-variant'
+                    isActive ? 'text-light-on-primary' : 'text-light-on-surface-variant'
                   }`}
                 >
                   {item.icon}
@@ -78,10 +75,10 @@ export function SegmentedTabs<T extends string = string>({
             <span>{item.label}</span>
             {badgeValue !== undefined && badgeValue !== null && (
               <span
-                className={`px-1.5 py-0.5 rounded-full font-mono text-label-sm leading-none tabular-nums ${
-                  isActive && item.countVariant
-                    ? `${badgeTokens.bg} ${badgeTokens.text}`
-                    : 'bg-light-surface-container-low text-light-on-surface-variant'
+                className={`px-1.5 py-0.5 rounded-full font-mono text-label-sm font-semibold leading-none tabular-nums ${
+                  isActive
+                    ? 'bg-white/20 text-white'
+                    : 'bg-light-surface-container-high text-light-on-surface-variant dark:text-slate-300'
                 }`}
               >
                 {badgeValue}

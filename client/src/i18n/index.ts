@@ -3937,6 +3937,7 @@ const resources = {
         modal: {
           newOrderTitle: 'New Work Order',
           newOrderSubtitle: 'Create a new dental lab work order',
+          clinicalSpecsTitle: 'Clinical Specifications & Notes',
         },
         validation: {
           doctorRequired: 'Doctor selection is required',
@@ -4071,6 +4072,9 @@ const resources = {
             specifications: 'SPECIFICATIONS',
             shade: 'SHADE',
             currentProgressStep: 'CURRENT PROGRESS STEP',
+            deliveryAndQuote: 'DELIVERY & QUOTE',
+            scheduleAndBranch: 'SCHEDULE & BRANCH',
+            fileNumber: 'FILE NUMBER',
             stepOf: 'Step {{current}} of {{total}}',
             assignedTechnician: 'Assigned Technician',
             status: 'Status',
@@ -9768,10 +9772,6 @@ const resources = {
           selectedCount: '{{count}} seleccionados',
           selectAll: 'Seleccionar Todos',
           deselectAll: 'Limpiar',
-          noDoctorsFound: 'No se encontraron doctores que coincidan con la búsqueda.',
-          noDoctorsAvailable: 'No hay doctores disponibles para seleccionar. Registre doctores primero.',
-          submitBtn: 'Crear Grupo',
-          cancelBtn: 'Cancelar',
         },
         editGroupModal: {
           title: 'Editar Grupo de Doctores',
@@ -10006,6 +10006,7 @@ const resources = {
         modal: {
           newOrderTitle: 'Nueva Orden de Trabajo',
           newOrderSubtitle: 'Crear una nueva orden de trabajo de laboratorio dental',
+          clinicalSpecsTitle: 'Especificaciones Clínicas y Notas',
         },
         validation: {
           doctorRequired: 'La selección del doctor es obligatoria',
@@ -10140,6 +10141,9 @@ const resources = {
             specifications: 'ESPECIFICACIONES',
             shade: 'COLOR / TONO',
             currentProgressStep: 'PASO DE PROGRESO ACTUAL',
+            deliveryAndQuote: 'ENTREGA Y COTIZACIÓN',
+            scheduleAndBranch: 'ENTREGA Y SUCURSAL',
+            fileNumber: 'EXPEDIENTE',
             stepOf: 'Paso {{current}} de {{total}}',
             assignedTechnician: 'Técnico Asignado',
             status: 'Estado',

@@ -169,7 +169,7 @@ export const ClinicMonthlyTrendChart: React.FC<Props> = ({
         <div
           role="group"
           aria-label={t('finance.clinic.charts.monthlyTrendTitle')}
-          className="inline-flex items-center p-1 rounded-md bg-slate-well border border-hairline-border shrink-0"
+          className="inline-flex ui-segmented-track shrink-0"
         >
           {(['3M', '6M', '1Y'] as TrendRange[]).map((rng) => {
             const isActive = trendRange === rng;
@@ -179,10 +179,8 @@ export const ClinicMonthlyTrendChart: React.FC<Props> = ({
                 type="button"
                 onClick={() => onTrendRangeChange(rng)}
                 aria-pressed={isActive}
-                className={`min-h-[30px] px-2.5 py-1 rounded-sm font-label text-label-sm transition-all duration-state-change ease-state-change ${
-                  isActive
-                    ? 'bg-light-surface text-light-on-surface shadow-bento font-semibold'
-                    : 'text-light-on-surface-variant hover:text-light-on-surface font-medium'
+                className={`ui-segmented-btn min-h-[36px] sm:min-h-[30px] px-2.5 py-1 text-label-sm ${
+                  isActive ? 'ui-segmented-btn-active' : 'ui-segmented-btn-inactive'
                 }`}
               >
                 {rng}

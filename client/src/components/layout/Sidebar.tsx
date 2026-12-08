@@ -618,14 +618,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {/* Tenant Admin Exclusive Sidebar Module Switcher */}
           {showSidebarModuleSwitcher &&
             (!isCollapsed ? (
-              <div className="p-1 rounded-lg bg-slate-well border border-hairline-border grid grid-cols-2 gap-1 shrink-0">
+              <div className="ui-segmented-track rounded-lg grid grid-cols-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => handleModuleSwitch('CLINIC')}
-                  className={`min-h-[34px] px-2 py-1.5 rounded-md flex items-center justify-center gap-1.5 font-label text-label-md transition-all duration-state-change ${
+                  className={`ui-segmented-btn min-h-[36px] sm:min-h-[34px] px-2 py-1.5 rounded-md text-label-md ${
                     activeModuleMode === 'CLINIC'
-                      ? 'bg-light-surface text-light-primary shadow-bento border border-hairline-border font-semibold'
-                      : 'bg-transparent text-light-on-surface-variant hover:text-light-on-surface font-medium'
+                      ? 'ui-segmented-btn-active'
+                      : 'ui-segmented-btn-inactive'
                   }`}
                 >
                   <Stethoscope size={14} strokeWidth={1.85} />
@@ -634,10 +634,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   type="button"
                   onClick={() => handleModuleSwitch('LAB')}
-                  className={`min-h-[34px] px-2 py-1.5 rounded-md flex items-center justify-center gap-1.5 font-label text-label-md transition-all duration-state-change ${
+                  className={`ui-segmented-btn min-h-[36px] sm:min-h-[34px] px-2 py-1.5 rounded-md text-label-md ${
                     activeModuleMode === 'LAB'
-                      ? 'bg-light-surface text-light-primary shadow-bento border border-hairline-border font-semibold'
-                      : 'bg-transparent text-light-on-surface-variant hover:text-light-on-surface font-medium'
+                      ? 'ui-segmented-btn-active'
+                      : 'ui-segmented-btn-inactive'
                   }`}
                 >
                   <FlaskConical size={14} strokeWidth={1.85} />

@@ -13,6 +13,8 @@ import { formatDateTime, formatCurrency } from '../../core/utils/dateUtils';
 import {
   ModalShell,
   BentoCard,
+  IconWell,
+  SegmentedTabs,
   StageBadge,
   AlertBanner,
   AppIcon,
@@ -681,14 +683,14 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
             </StageBadge>
           ) : undefined
         }
-        bodyClassName="p-0 flex flex-col min-h-[420px]"
+        bodyClassName="!p-0 !overflow-hidden flex flex-col min-h-0"
         footer={
-          <div className="w-full flex flex-wrap items-center justify-end gap-2.5">
+          <div className="w-full flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5">
             {activeTab > 1 ? (
               <button
                 type="button"
                 onClick={() => setActiveTab((prev) => (prev > 1 ? ((prev - 1) as 1 | 2) : 1))}
-                className="ui-btn-secondary"
+                className="ui-btn-secondary w-full sm:w-auto !min-h-[42px] sm:!min-h-[38px]"
                 disabled={submitting}
               >
                 {t('common.back', 'Back')}
@@ -697,85 +699,70 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="ui-btn-secondary"
+                className="ui-btn-secondary w-full sm:w-auto !min-h-[42px] sm:!min-h-[38px]"
                 disabled={submitting}
               >
                 {t('common.cancel', 'Cancel')}
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => handleSubmit('create')}
-              className="ui-btn-secondary"
-              disabled={submitting}
-            >
-              {submitting && submittingAction === 'create' ? (
-                <AppIcon name="progress_activity" size="md" className="animate-spin" />
-              ) : (
-                <span>{t('common.save', 'Save')}</span>
-              )}
-            </button>
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() => handleSubmit('create')}
+                className="ui-btn-secondary w-full sm:w-auto !min-h-[42px] sm:!min-h-[38px]"
+                disabled={submitting}
+              >
+                {submitting && submittingAction === 'create' ? (
+                  <AppIcon name="progress_activity" size="md" className="animate-spin" />
+                ) : (
+                  <span>{t('common.save', 'Save')}</span>
+                )}
+              </button>
 
-            <button
-              type="button"
-              onClick={() => handleSubmit('createAndAssign')}
-              className="ui-btn-primary"
-              disabled={submitting}
-            >
-              {submitting && submittingAction === 'createAndAssign' ? (
-                <AppIcon name="progress_activity" size="md" className="animate-spin" />
-              ) : (
-                <span>{t('workOrders.saveAndAssignBtn', 'Save & Assign')}</span>
-              )}
-            </button>
+              <button
+                type="button"
+                onClick={() => handleSubmit('createAndAssign')}
+                className="ui-btn-primary w-full sm:w-auto !min-h-[42px] sm:!min-h-[38px]"
+                disabled={submitting}
+              >
+                {submitting && submittingAction === 'createAndAssign' ? (
+                  <AppIcon name="progress_activity" size="md" className="animate-spin" />
+                ) : (
+                  <span>{t('workOrders.saveAndAssignBtn', 'Save & Assign')}</span>
+                )}
+              </button>
+            </div>
           </div>
         }
       >
         {/* Tab Navigation */}
-        <div className="flex items-center gap-2 px-4 sm:px-6 border-b border-hairline-border bg-slate-well overflow-x-auto no-scrollbar whitespace-nowrap shrink-0">
-          <button
-            type="button"
-            onClick={() => handleTabClick(1)}
-            className={`px-3.5 py-3.5 font-label text-label-lg font-semibold inline-flex items-center gap-2 border-b-2 transition-colors ${
-              activeTab === 1
-                ? 'border-light-primary text-light-primary'
-                : 'border-transparent text-light-on-surface-variant hover:text-light-on-surface'
-            }`}
-          >
-            <span>{t('workOrders.tabs.orderDetails', '1. Order Details')}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleTabClick(2)}
-            className={`px-3.5 py-3.5 font-label text-label-lg font-semibold inline-flex items-center gap-2 border-b-2 transition-colors ${
-              activeTab === 2
-                ? 'border-light-primary text-light-primary'
-                : 'border-transparent text-light-on-surface-variant hover:text-light-on-surface'
-            }`}
-          >
-            <span>{t('workOrders.tabs.processSteps', '2. Process Steps')}</span>
-            <StageBadge variant={activeTab === 2 ? 'blue' : 'slate'} size="sm" mono>
-              {processList.length}
-            </StageBadge>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleTabClick(3)}
-            className={`px-3.5 py-3.5 font-label text-label-lg font-semibold inline-flex items-center gap-2 border-b-2 transition-colors ${
-              activeTab === 3
-                ? 'border-light-primary text-light-primary'
-                : 'border-transparent text-light-on-surface-variant hover:text-light-on-surface'
-            }`}
-          >
-            <span>{t('workOrders.tabs.payments', '3. Payments')}</span>
-          </button>
+        <div className="px-4 sm:px-6 py-2.5 border-b border-hairline-border bg-light-surface-container-low shrink-0">
+          <SegmentedTabs<'1' | '2' | '3'>
+            value={String(activeTab) as '1' | '2' | '3'}
+            onChange={(next) => handleTabClick(Number(next) as 1 | 2 | 3)}
+            ariaLabel={t('workOrders.tabs.orderDetails', '1. Order Details')}
+            items={[
+              {
+                key: '1',
+                label: t('workOrders.tabs.orderDetails', '1. Order Details'),
+              },
+              {
+                key: '2',
+                label: t('workOrders.tabs.processSteps', '2. Process Steps'),
+                count: processList.length,
+                countVariant: 'blue',
+              },
+              {
+                key: '3',
+                label: t('workOrders.tabs.payments', '3. Payments'),
+              },
+            ]}
+          />
         </div>
 
         {/* Scrollable Inner Tab Content */}
-        <div className="p-4 sm:p-6 flex-1">
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-5 bg-light-background/70 dark:bg-[#091020]/60 bento-thin-scroll flex flex-col gap-5">
           {loadingRefs ? (
             <div className="flex flex-col items-center justify-center py-14 gap-3 text-light-on-surface-variant">
               <AppIcon
@@ -791,206 +778,235 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
             <>
               {/* TAB 1: ORDER DETAILS */}
               {activeTab === 1 && (
-                <div className="flex flex-col gap-4">
-                  {/* Row 1: Doctor & Patient */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="flex flex-col gap-5">
+                  {/* Card 1: Order Information & Scheduling */}
+                  <BentoCard padding="md" className="flex flex-col gap-4">
+                    <div className="flex items-center gap-2.5 pb-3 border-b border-hairline-border">
+                      <IconWell icon="assignment" variant="blue" size="sm" />
+                      <h3 className="font-display text-title-md font-bold text-light-on-surface m-0">
+                        {t('workOrders.viewModal.orderInfo', 'Order Information')}
+                      </h3>
+                    </div>
+
+                    {/* Row 1: Doctor & Patient */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                          {t('workOrders.form.doctor', 'Doctor')}{' '}
+                          <span className="text-light-error">*</span>
+                        </label>
+                        <SearchableSelect
+                          options={doctorOptions}
+                          value={doctorId}
+                          onChange={(val) => {
+                            setDoctorId(val);
+                            setErrors((prev) => {
+                              const copy = { ...prev };
+                              delete copy.doctorId;
+                              return copy;
+                            });
+                          }}
+                          placeholder={t('workOrders.form.selectDoctor', 'Select a doctor')}
+                          searchPlaceholder={t(
+                            'workOrders.form.searchDoctor',
+                            'Search doctor or clinic...',
+                          )}
+                        />
+                        {errors.doctorId && (
+                          <p className="text-light-error text-label-md mt-1 m-0">{errors.doctorId}</p>
+                        )}
+                      </div>
+
+                      <div>
+                        <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                          {t('workOrders.form.patient', 'Patient')}
+                        </label>
+                        <input
+                          type="text"
+                          className="ui-input"
+                          placeholder={t('workOrders.form.patientPlaceholder', 'e.g., John Doe')}
+                          value={patient}
+                          onChange={(e) => setPatient(e.target.value)}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Row 2: Folio Number | File Number | Box Number | Delivery Date */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                      <div>
+                        <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                          {t('workOrders.form.folioNumber', 'Folio Number')}
+                        </label>
+                        <input
+                          type="text"
+                          readOnly
+                          className="ui-input !bg-light-surface-container-low font-mono font-bold italic text-light-primary cursor-default"
+                          value={folioPreview}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                          {t('workOrders.form.fileNumber', 'File Number')}
+                        </label>
+                        <input
+                          type="text"
+                          className="ui-input"
+                          placeholder="e.g., FILE-101"
+                          value={fileNumber}
+                          onChange={(e) => setFileNumber(e.target.value)}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                          {t('workOrders.form.boxNumber', 'Box Number')}
+                        </label>
+                        <input
+                          type="text"
+                          className="ui-input"
+                          placeholder="e.g., BOX-42"
+                          value={boxNumber}
+                          onChange={(e) => setBoxNumber(e.target.value)}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                          {t('workOrders.form.deliveryDate', 'Delivery Date')}
+                        </label>
+                        <input
+                          type="date"
+                          className="ui-input"
+                          value={deliveryDate}
+                          onChange={(e) => setDeliveryDate(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                  </BentoCard>
+
+                  {/* Card 2: Clinical Specifications & Notes */}
+                  <BentoCard padding="md" className="flex flex-col gap-4">
+                    <div className="flex items-center gap-2.5 pb-3 border-b border-hairline-border">
+                      <IconWell icon="biotech" variant="violet" size="sm" />
+                      <h3 className="font-display text-title-md font-bold text-light-on-surface m-0">
+                        {t(
+                          'workOrders.modal.clinicalSpecsTitle',
+                          'Clinical Specifications & Notes',
+                        )}
+                      </h3>
+                    </div>
+
+                    {/* Prosthesis Type & Color / Shade */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                          {t('workOrders.form.prosthesisType', 'Prosthesis Type')}{' '}
+                          <span className="text-light-error">*</span>
+                        </label>
+                        <SearchableSelect
+                          options={prosthesisOptions}
+                          value={prosthesisTypeId}
+                          onChange={handleProsthesisTypeChange}
+                          placeholder={t(
+                            'workOrders.form.selectProsthesis',
+                            'Select prosthesis type',
+                          )}
+                          searchPlaceholder={t(
+                            'workOrders.form.searchProsthesis',
+                            'Search prosthesis types...',
+                          )}
+                        />
+                        {errors.prosthesisTypeId && (
+                          <p className="text-light-error text-label-md mt-1 m-0">
+                            {errors.prosthesisTypeId}
+                          </p>
+                        )}
+                      </div>
+
+                      <div>
+                        <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                          {t('workOrders.form.color', 'Color')}{' '}
+                          <span className="text-light-error">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          className={`ui-input ${errors.color ? '!border-light-error' : ''}`}
+                          placeholder="e.g., A1, A2, B1..."
+                          value={color}
+                          onChange={(e) => {
+                            setColor(e.target.value);
+                            setErrors((prev) => {
+                              const copy = { ...prev };
+                              delete copy.color;
+                              return copy;
+                            });
+                          }}
+                        />
+                        {errors.color && (
+                          <p className="text-light-error text-label-md mt-1 m-0">{errors.color}</p>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Specification */}
                     <div>
                       <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
-                        {t('workOrders.form.doctor', 'Doctor')}{' '}
+                        {t('workOrders.form.specification', 'Specification')}{' '}
                         <span className="text-light-error">*</span>
                       </label>
-                      <SearchableSelect
-                        options={doctorOptions}
-                        value={doctorId}
-                        onChange={(val) => {
-                          setDoctorId(val);
+                      <textarea
+                        rows={3}
+                        className={`ui-textarea resize-y ${
+                          errors.specification ? '!border-light-error' : ''
+                        }`}
+                        placeholder={t(
+                          'workOrders.form.specificationPlaceholder',
+                          'Color, shade, units, material details...',
+                        )}
+                        value={specification}
+                        onChange={(e) => {
+                          setSpecification(e.target.value);
                           setErrors((prev) => {
                             const copy = { ...prev };
-                            delete copy.doctorId;
+                            delete copy.specification;
                             return copy;
                           });
                         }}
-                        placeholder={t('workOrders.form.selectDoctor', 'Select a doctor')}
-                        searchPlaceholder={t(
-                          'workOrders.form.searchDoctor',
-                          'Search doctor or clinic...',
+                      />
+                      {errors.specification && (
+                        <p className="text-light-error text-label-md mt-1 m-0">
+                          {errors.specification}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Notes */}
+                    <div>
+                      <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                        {t('workOrders.form.notes', 'Notes')}
+                      </label>
+                      <textarea
+                        rows={2}
+                        className="ui-textarea resize-y"
+                        placeholder={t(
+                          'workOrders.form.notesPlaceholder',
+                          'General instructions, notes for technicians...',
                         )}
-                      />
-                      {errors.doctorId && (
-                        <p className="text-light-error text-label-md mt-1 m-0">{errors.doctorId}</p>
-                      )}
-                    </div>
-
-                    <div>
-                      <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
-                        {t('workOrders.form.patient', 'Patient')}
-                      </label>
-                      <input
-                        type="text"
-                        className="ui-input"
-                        placeholder="e.g., John Doe"
-                        value={patient}
-                        onChange={(e) => setPatient(e.target.value)}
+                        value={notes}
+                        onChange={(e) => setNotes(e.target.value)}
                       />
                     </div>
-                  </div>
-
-                  {/* Row 2: Folio Number | File Number | Box Number | Delivery Date */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-                    <div>
-                      <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
-                        {t('workOrders.form.folioNumber', 'Folio Number')}
-                      </label>
-                      <input
-                        type="text"
-                        readOnly
-                        className="ui-input bg-slate-well font-mono font-bold italic text-light-on-surface cursor-default"
-                        value={folioPreview}
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
-                        {t('workOrders.form.fileNumber', 'File Number')}
-                      </label>
-                      <input
-                        type="text"
-                        className="ui-input"
-                        placeholder="e.g., FILE-101"
-                        value={fileNumber}
-                        onChange={(e) => setFileNumber(e.target.value)}
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
-                        {t('workOrders.form.boxNumber', 'Box Number')}
-                      </label>
-                      <input
-                        type="text"
-                        className="ui-input"
-                        placeholder="e.g., BOX-42"
-                        value={boxNumber}
-                        onChange={(e) => setBoxNumber(e.target.value)}
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
-                        {t('workOrders.form.deliveryDate', 'Delivery Date')}
-                      </label>
-                      <input
-                        type="date"
-                        className="ui-input"
-                        value={deliveryDate}
-                        onChange={(e) => setDeliveryDate(e.target.value)}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Row 3: Prosthesis Type */}
-                  <div>
-                    <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
-                      {t('workOrders.form.prosthesisType', 'Prosthesis Type')}{' '}
-                      <span className="text-light-error">*</span>
-                    </label>
-                    <SearchableSelect
-                      options={prosthesisOptions}
-                      value={prosthesisTypeId}
-                      onChange={handleProsthesisTypeChange}
-                      placeholder={t('workOrders.form.selectProsthesis', 'Select prosthesis type')}
-                      searchPlaceholder={t(
-                        'workOrders.form.searchProsthesis',
-                        'Search prosthesis types...',
-                      )}
-                    />
-                    {errors.prosthesisTypeId && (
-                      <p className="text-light-error text-label-md mt-1 m-0">
-                        {errors.prosthesisTypeId}
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Row 4: Specification */}
-                  <div>
-                    <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
-                      {t('workOrders.form.specification', 'Specification')}{' '}
-                      <span className="text-light-error">*</span>
-                    </label>
-                    <textarea
-                      rows={3}
-                      className="ui-textarea resize-y"
-                      placeholder={t(
-                        'workOrders.form.specificationPlaceholder',
-                        'Color, shade, units, material details...',
-                      )}
-                      value={specification}
-                      onChange={(e) => {
-                        setSpecification(e.target.value);
-                        setErrors((prev) => {
-                          const copy = { ...prev };
-                          delete copy.specification;
-                          return copy;
-                        });
-                      }}
-                    />
-                    {errors.specification && (
-                      <p className="text-light-error text-label-md mt-1 m-0">
-                        {errors.specification}
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Row 5: Color */}
-                  <div>
-                    <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
-                      {t('workOrders.form.color', 'Color')}{' '}
-                      <span className="text-light-error">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      className="ui-input"
-                      placeholder="e.g., A1, A2, B1..."
-                      value={color}
-                      onChange={(e) => {
-                        setColor(e.target.value);
-                        setErrors((prev) => {
-                          const copy = { ...prev };
-                          delete copy.color;
-                          return copy;
-                        });
-                      }}
-                    />
-                    {errors.color && (
-                      <p className="text-light-error text-label-md mt-1 m-0">{errors.color}</p>
-                    )}
-                  </div>
-
-                  {/* Row 6: Notes */}
-                  <div>
-                    <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
-                      {t('workOrders.form.notes', 'Notes')}
-                    </label>
-                    <textarea
-                      rows={2}
-                      className="ui-textarea resize-y"
-                      placeholder={t(
-                        'workOrders.form.notesPlaceholder',
-                        'General instructions, notes for technicians...',
-                      )}
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                    />
-                  </div>
+                  </BentoCard>
                 </div>
               )}
 
               {/* TAB 2: PROCESS STEPS */}
               {activeTab === 2 && (
-                <div className="flex flex-col gap-3.5 min-h-[340px] pb-24">
+                <div className="flex flex-col gap-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <h3 className="font-display text-title-sm font-bold text-light-on-surface m-0">
+                      <h3 className="font-display text-title-md font-bold text-light-on-surface m-0">
                         {t('workOrders.processAssignmentTitle', 'Process Steps Assignment')}
                       </h3>
                       <StageBadge variant="blue" size="sm" mono>
@@ -1002,7 +1018,7 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
                       <button
                         type="button"
                         onClick={() => setShowAddProcess(true)}
-                        className="ui-btn-secondary min-h-[36px] px-3 py-1.5 text-label-md"
+                        className="ui-btn-secondary !min-h-[38px] sm:!min-h-[36px] px-3 py-1.5 text-label-md"
                       >
                         <AppIcon name="add" size="md" />
                         <span>{t('workOrders.addProcessBtn', 'Add Process')}</span>
@@ -1011,9 +1027,9 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
                   </div>
 
                   {processList.length === 0 ? (
-                    <div className="p-8 text-center bg-slate-well rounded-lg border border-dashed border-hairline-border flex flex-col items-center gap-2">
+                    <BentoCard padding="lg" className="text-center border-dashed flex flex-col items-center gap-2">
                       <AppIcon name="schedule" size="xl" className="text-light-on-surface-variant" />
-                      <p className="font-display text-title-sm font-semibold text-light-on-surface m-0">
+                      <p className="font-display text-title-md font-semibold text-light-on-surface m-0">
                         {t('workOrders.noProcesses', 'No process steps added yet')}
                       </p>
                       <p className="font-body text-body-sm text-light-on-surface-variant m-0">
@@ -1022,7 +1038,7 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
                           'Select a prosthesis type with a default recipe or click Add Process',
                         )}
                       </p>
-                    </div>
+                    </BentoCard>
                   ) : (
                     <div className="flex flex-col gap-2.5">
                       {processList.map((step, idx) => {
@@ -1032,7 +1048,7 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
                         return (
                           <div
                             key={step.tempId}
-                            className={`flex flex-col sm:flex-row sm:items-center gap-3 p-3 rounded-md bg-light-surface border transition-colors ${
+                            className={`flex flex-col sm:flex-row sm:items-center gap-3 p-3.5 rounded-lg bg-light-surface border shadow-bento transition-colors ${
                               isExt
                                 ? 'border-teal-500/40 border-l-4 border-l-teal-500'
                                 : isInt
@@ -1068,7 +1084,7 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
 
                             <div className="w-full sm:w-[215px] shrink-0">
                               {step.processType === 'EXTERNAL_VERIFICATION' ? (
-                                <div className="flex items-center min-h-[38px] px-2.5 rounded-sm bg-slate-well border border-hairline-border">
+                                <div className="flex items-center min-h-[38px] px-2.5 rounded-sm bg-light-surface-container-low border border-hairline-border">
                                   <UserRoleBadge
                                     role="doctor"
                                     name={
@@ -1116,7 +1132,7 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
                                     type="button"
                                     disabled={idx === 0}
                                     onClick={() => moveProcess(idx, 'up')}
-                                    className={`ui-action-well-slate min-h-[30px] min-w-[30px] ${
+                                    className={`ui-action-well-slate min-h-[36px] min-w-[36px] sm:min-h-[30px] sm:min-w-[30px] ${
                                       idx === 0 ? 'opacity-40 cursor-not-allowed' : ''
                                     }`}
                                     aria-label={t('common.moveUp', 'Move Up')}
@@ -1130,7 +1146,7 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
                                     type="button"
                                     disabled={idx === processList.length - 1}
                                     onClick={() => moveProcess(idx, 'down')}
-                                    className={`ui-action-well-slate min-h-[30px] min-w-[30px] ${
+                                    className={`ui-action-well-slate min-h-[36px] min-w-[36px] sm:min-h-[30px] sm:min-w-[30px] ${
                                       idx === processList.length - 1
                                         ? 'opacity-40 cursor-not-allowed'
                                         : ''
@@ -1145,7 +1161,7 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => removeProcess(idx)}
-                                    className="ui-action-well-rose min-h-[30px] min-w-[30px]"
+                                    className="ui-action-well-rose min-h-[36px] min-w-[36px] sm:min-h-[30px] sm:min-w-[30px]"
                                     aria-label={t('common.delete', 'Delete')}
                                   >
                                     <AppIcon name="delete" size="sm" />
@@ -1160,93 +1176,113 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
                   )}
 
                   {/* Inline Add Process Card */}
-                  {showAddProcess && (
-                    <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto_auto] items-center gap-2.5 p-3.5 bg-slate-well rounded-md border border-hairline-border mt-1">
-                      <div>
-                        <SearchableSelect
-                          options={availableProcessOptions}
-                          value={newProcessId}
-                          onChange={handleSelectNewProcess}
-                          placeholder={t('workOrders.form.selectProcess', 'Select process...')}
-                          searchPlaceholder={t(
-                            'workOrders.form.searchProcess',
-                            'Search processes...',
-                          )}
-                        />
-                      </div>
+                  {showAddProcess ? (
+                    <BentoCard padding="md" className="mt-1 space-y-3">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                        <div>
+                          <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                            {t('workOrders.selectProcess', 'Select Process')}
+                          </label>
+                          <SearchableSelect
+                            options={availableProcessOptions}
+                            value={newProcessId}
+                            onChange={handleSelectNewProcess}
+                            placeholder={t('workOrders.form.selectProcess', 'Select process...')}
+                            searchPlaceholder={t(
+                              'workOrders.form.searchProcess',
+                              'Search processes...',
+                            )}
+                          />
+                        </div>
 
-                      <div>
-                        {(() => {
-                          const selectedProc = availableProcesses.find((p) => p.id === newProcessId);
-                          const isExt =
-                            selectedProc?.type === 'EXTERNAL_VERIFICATION' ||
-                            selectedProc?.name?.toLowerCase().includes('external');
-                          const isInt =
-                            selectedProc?.type === 'INTERNAL_VERIFICATION' ||
-                            selectedProc?.name?.toLowerCase().includes('internal');
+                        <div>
+                          <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
+                            {t('workOrders.assignTechnician', 'Assign Technician / Admin')}
+                          </label>
+                          {(() => {
+                            const selectedProc = availableProcesses.find((p) => p.id === newProcessId);
+                            const isExt =
+                              selectedProc?.type === 'EXTERNAL_VERIFICATION' ||
+                              selectedProc?.name?.toLowerCase().includes('external');
+                            const isInt =
+                              selectedProc?.type === 'INTERNAL_VERIFICATION' ||
+                              selectedProc?.name?.toLowerCase().includes('internal');
 
-                          if (isExt) {
-                            return (
-                              <input
-                                type="text"
-                                readOnly
-                                className="ui-input bg-light-surface cursor-default font-semibold text-body-sm"
-                                value={
-                                  selectedDoctor
-                                    ? selectedDoctor.name
-                                    : t('workOrders.assignedDoctor', 'Assigned Doctor')
-                                }
-                              />
-                            );
-                          }
-                          if (isInt) {
+                            if (isExt) {
+                              return (
+                                <input
+                                  type="text"
+                                  readOnly
+                                  className="ui-input !bg-light-surface-container-low cursor-default font-semibold text-body-sm"
+                                  value={
+                                    selectedDoctor
+                                      ? selectedDoctor.name
+                                      : t('workOrders.assignedDoctor', 'Assigned Doctor')
+                                  }
+                                />
+                              );
+                            }
+                            if (isInt) {
+                              return (
+                                <SearchableSelect
+                                  options={internalVerificationOptions}
+                                  value={newProcessTechnicianId}
+                                  onChange={(val) => setNewProcessTechnicianId(val)}
+                                  placeholder={t('workOrders.selectAdmin', 'Select administrator...')}
+                                  searchPlaceholder={t('workOrders.searchAdmin', 'Search admin...')}
+                                  style={{ fontSize: '12px' }}
+                                />
+                              );
+                            }
                             return (
                               <SearchableSelect
-                                options={internalVerificationOptions}
+                                options={productionOptions}
                                 value={newProcessTechnicianId}
                                 onChange={(val) => setNewProcessTechnicianId(val)}
-                                placeholder={t('workOrders.selectAdmin', 'Select administrator...')}
-                                searchPlaceholder={t('workOrders.searchAdmin', 'Search admin...')}
+                                placeholder={t('workOrders.selectTechnician', 'Select technician...')}
+                                searchPlaceholder={t(
+                                  'workOrders.searchTech',
+                                  'Search technician...',
+                                )}
                                 style={{ fontSize: '12px' }}
                               />
                             );
-                          }
-                          return (
-                            <SearchableSelect
-                              options={productionOptions}
-                              value={newProcessTechnicianId}
-                              onChange={(val) => setNewProcessTechnicianId(val)}
-                              placeholder={t('workOrders.selectTechnician', 'Select technician...')}
-                              searchPlaceholder={t(
-                                'workOrders.searchTech',
-                                'Search technician...',
-                              )}
-                              style={{ fontSize: '12px' }}
-                            />
-                          );
-                        })()}
+                          })()}
+                        </div>
                       </div>
 
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowAddProcess(false);
+                            setNewProcessId('');
+                            setNewProcessTechnicianId('');
+                          }}
+                          className="ui-btn-secondary"
+                        >
+                          {t('common.cancel', 'Cancel')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleConfirmAddProcess}
+                          className="ui-btn-primary"
+                        >
+                          {t('workOrders.addStep', 'Add Step')}
+                        </button>
+                      </div>
+                    </BentoCard>
+                  ) : (
+                    processList.length > 0 && (
                       <button
                         type="button"
-                        onClick={handleConfirmAddProcess}
-                        className="ui-btn-primary"
+                        onClick={() => setShowAddProcess(true)}
+                        className="w-full flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 rounded-lg border border-dashed border-hairline-border bg-light-surface hover:border-light-primary text-light-on-surface font-label text-label-md font-semibold transition-colors mt-1"
                       >
-                        {t('common.add', 'Add')}
+                        <AppIcon name="add" size="md" />
+                        <span>{t('workOrders.addProcessBtn', 'Add Process')}</span>
                       </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowAddProcess(false);
-                          setNewProcessId('');
-                          setNewProcessTechnicianId('');
-                        }}
-                        className="ui-btn-secondary"
-                      >
-                        {t('common.cancel', 'Cancel')}
-                      </button>
-                    </div>
+                    )
                   )}
                 </div>
               )}
@@ -1255,7 +1291,14 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
               {activeTab === 3 && (
                 <div className="flex flex-col gap-5">
                   {/* Financial Summary */}
-                  <BentoCard padding="md" className="bg-slate-well">
+                  <BentoCard padding="md" className="flex flex-col gap-3.5">
+                    <div className="flex items-center gap-2.5 pb-3 border-b border-hairline-border">
+                      <IconWell icon="payments" variant="emerald" size="sm" />
+                      <h3 className="font-display text-title-md font-bold text-light-on-surface m-0">
+                        {t('workOrders.viewModal.financials', 'Financial Summary')}
+                      </h3>
+                    </div>
+
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-start">
                       {/* 1. Total Quote */}
                       <div>
@@ -1298,7 +1341,7 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
                         <label className="block font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant mb-1.5">
                           {t('workOrders.viewModal.paymentTab.receivedAmount', 'Total Received')}
                         </label>
-                        <div className="min-h-[42px] px-3.5 bg-light-surface border border-hairline-border rounded-sm font-mono font-bold text-stage-emerald-text text-body-md flex items-center tabular-nums">
+                        <div className="min-h-[40px] px-3.5 bg-light-surface-container-low border border-hairline-border rounded-md font-mono font-bold text-stage-emerald-text text-body-md flex items-center tabular-nums">
                           ${totalReceivedNum.toFixed(2)}
                         </div>
                       </div>
@@ -1309,7 +1352,7 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
                           {t('workOrders.form.balanceDue', 'Balance Due')}
                         </label>
                         <div
-                          className={`min-h-[42px] px-3.5 bg-light-surface border border-hairline-border rounded-sm font-mono font-bold text-body-md flex items-center tabular-nums ${
+                          className={`min-h-[40px] px-3.5 bg-light-surface-container-low border border-hairline-border rounded-md font-mono font-bold text-body-md flex items-center tabular-nums ${
                             balanceDue > 0 ? 'text-light-error' : 'text-stage-emerald-text'
                           }`}
                         >
@@ -1322,7 +1365,7 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
                         <label className="block font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant mb-1.5">
                           {t('workOrders.viewModal.paymentTab.paymentStatus', 'Payment Status')}
                         </label>
-                        <div className="min-h-[42px] px-3 bg-light-surface border border-hairline-border rounded-sm flex items-center">
+                        <div className="min-h-[40px] px-3 bg-light-surface-container-low border border-hairline-border rounded-md flex items-center">
                           <StageBadge variant={paymentStatusVariant} showDot>
                             {t(`workOrders.viewModal.paymentTab.${paymentStatusKey}`)}
                           </StageBadge>
@@ -1657,7 +1700,7 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
               {t('labPaymentMethods.fieldMethod', 'Payment Method')}
             </label>
             <select
-              className="ui-select"
+              className="ui-select w-full"
               value={recordPaymentMethod}
               onChange={(e) => setRecordPaymentMethod(e.target.value)}
             >

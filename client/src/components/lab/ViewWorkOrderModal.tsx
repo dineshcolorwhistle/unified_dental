@@ -24,14 +24,16 @@ import { ToothIcon } from '../common/ToothIcon';
 import { DeleteConfirmationModal } from '../common/DeleteConfirmationModal';
 import { WorkOrderChatTab } from './WorkOrderChatTab';
 import { EditWorkOrderModal } from './EditWorkOrderModal';
-import { InitiateRepetitionModal } from './InitiateRepetitionModal';
 import { UserRoleBadge } from '../common/UserRoleBadge';
 import { VerificationBadge } from '../common/VerificationBadge';
 import {
   ModalShell,
   BentoCard,
+  IconWell,
+  SegmentedTabs,
   StageBadge,
   AppIcon,
+  type SegmentedTabItem,
   type StageVariant,
 } from '../ui';
 
@@ -75,16 +77,8 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
 
   const [currentWO, setCurrentWO] = useState<WorkOrderListItem | null>(initialWorkOrder || null);
   const canEdit = isAdmin && currentWO?.status !== 'COMPLETED';
-  const canInitiateRepetition = Boolean(
-    isAdmin &&
-      currentWO &&
-      currentWO.status !== 'COMPLETED' &&
-      currentWO.status !== 'CANCELLED' &&
-      (currentWO.processes || []).some((p) => p.processType === 'PRODUCTION' || !p.processType),
-  );
   const [loadingDetails, setLoadingDetails] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
-  const [isInitiateRepetitionOpen, setIsInitiateRepetitionOpen] = useState(false);
 
   const handleNavigateToEdit = () => {
     if (!currentWO) return;
@@ -460,6 +454,73 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
     return 'slate';
   };
 
+  const renderProcessAuditCard = (proc: WorkOrderProcessItem) => {
+    const logsCount = proc.activityLogs?.length || 0;
+    return (
+      <BentoCard padding="md">
+        <div className="font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant mb-3">
+          {t('workOrders.viewModal.processesTab.activityHistoryTitle', {
+            processName: proc.processName.toUpperCase(),
+            defaultValue: `PROCESS ACTIVITY HISTORY — ${proc.processName.toUpperCase()}`,
+          })}
+        </div>
+
+        {logsCount === 0 ? (
+          <div className="font-body text-label-md text-light-on-surface-variant italic">
+            {t(
+              'workOrders.viewModal.processesTab.noActivityLogs',
+              'No activity logs recorded for this process.',
+            )}
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            {proc.activityLogs?.map((al, alIdx) => {
+              const { actionTitle, dotColor, notesText, isRework } = formatAuditLog(
+                al,
+                t,
+                i18n.language,
+                proc.processName,
+              );
+
+              return (
+                <div key={al.id || alIdx} className="flex items-start gap-2.5">
+                  <div
+                    className="w-2.5 h-2.5 rounded-full mt-1 shrink-0"
+                    style={{
+                      backgroundColor: dotColor,
+                      boxShadow: isRework ? '0 0 0 3px rgba(239, 68, 68, 0.25)' : undefined,
+                    }}
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="font-label text-label-md font-bold" style={{ color: dotColor }}>
+                        {actionTitle}
+                      </span>
+                      <span className="font-mono text-label-sm text-light-on-surface-variant tabular-nums">
+                        {formatDateTime(al.timestamp)}
+                      </span>
+                    </div>
+                    {notesText && (
+                      <div
+                        className={`font-body text-label-md mt-0.5 ${
+                          isRework
+                            ? 'text-stage-rose-text font-semibold'
+                            : 'text-light-on-surface-variant italic'
+                        }`}
+                      >
+                        {notesText}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </BentoCard>
+    );
+  };
+
   return (
     <>
       <ModalShell
@@ -528,22 +589,10 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
             )}
           </div>
         }
-        bodyClassName="p-0 flex flex-col min-h-[440px]"
+        bodyClassName="!p-0 !overflow-hidden flex flex-col min-h-0"
         footer={
-          <div className="w-full flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-2">
-              {canInitiateRepetition && (
-                <button
-                  type="button"
-                  onClick={() => setIsInitiateRepetitionOpen(true)}
-                  className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-sm bg-stage-violet-bg text-stage-violet-text border border-stage-violet-border font-label text-label-md font-semibold hover:opacity-90 transition-opacity"
-                  title={t('repetition.initiateBtn', 'Initiate Repetition')}
-                >
-                  <AppIcon name="repeat" size="md" />
-                  <span>{t('repetition.initiateBtn', 'Initiate Repetition')}</span>
-                </button>
-              )}
-
+          <div className="w-full flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
               {currentWO?.id && (
                 <button
                   type="button"
@@ -551,7 +600,7 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                     onClose();
                     navigate(`/lab/work-orders/${currentWO.id}/odontogram`);
                   }}
-                  className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-sm bg-stage-blue-bg text-stage-blue-text border border-stage-blue-border font-label text-label-md font-semibold hover:opacity-90 transition-opacity"
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[42px] sm:min-h-[38px] px-3.5 py-1.5 rounded-md bg-stage-blue-bg text-stage-blue-text border border-stage-blue-border font-label text-label-md font-semibold hover:opacity-90 transition-opacity flex-1 sm:flex-initial"
                   title={t('workOrders.table.odontogramTooltip')}
                 >
                   <ToothIcon size={14} />
@@ -563,7 +612,7 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                 <button
                   type="button"
                   onClick={handleNavigateToEdit}
-                  className="ui-btn-secondary min-h-[38px] px-3.5 py-1.5 text-label-md"
+                  className="ui-btn-secondary !min-h-[42px] sm:!min-h-[38px] px-3.5 py-1.5 text-label-md flex-1 sm:flex-initial"
                 >
                   <AppIcon name="edit" size="md" className="text-light-primary" />
                   <span>{t('workOrders.editModal.title', { defaultValue: 'Edit Work Order' })}</span>
@@ -571,90 +620,62 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
               )}
             </div>
 
-            <button type="button" onClick={onClose} className="ui-btn-primary">
+            <button
+              type="button"
+              onClick={onClose}
+              className="ui-btn-primary w-full sm:w-auto !min-h-[42px] sm:!min-h-[38px]"
+            >
               {t('common.close', 'Close')}
             </button>
           </div>
         }
       >
         {/* Tab Headers */}
-        <div className="flex items-center gap-2 px-4 sm:px-6 border-b border-hairline-border bg-slate-well overflow-x-auto no-scrollbar whitespace-nowrap shrink-0">
-          <button
-            type="button"
-            onClick={() => setActiveTab('general')}
-            className={`px-3.5 py-3 font-label text-label-lg font-semibold border-b-2 transition-colors ${
-              activeTab === 'general'
-                ? 'border-light-primary text-light-primary'
-                : 'border-transparent text-light-on-surface-variant hover:text-light-on-surface'
-            }`}
-          >
-            {t('workOrders.viewModal.tabs.general', 'General')}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('processes')}
-            className={`px-3.5 py-3 font-label text-label-lg font-semibold border-b-2 transition-colors ${
-              activeTab === 'processes'
-                ? 'border-light-primary text-light-primary'
-                : 'border-transparent text-light-on-surface-variant hover:text-light-on-surface'
-            }`}
-          >
-            {t('workOrders.viewModal.tabs.processes', 'Processes')}
-          </button>
-
-          {hasReworkOrRepetition && (
-            <button
-              type="button"
-              onClick={() => setActiveTab('reworks')}
-              className={`px-3.5 py-3 font-label text-label-lg font-semibold border-b-2 inline-flex items-center gap-2 transition-colors ${
-                activeTab === 'reworks'
-                  ? 'border-light-primary text-light-primary'
-                  : 'border-transparent text-light-on-surface-variant hover:text-light-on-surface'
-              }`}
-            >
-              <span>
-                {t('workOrders.viewModal.tabs.reworksAndRepetitions', 'Reworks & Repetitions')}
-              </span>
-              <StageBadge
-                variant={activeTab === 'reworks' ? 'blue' : 'rose'}
-                size="sm"
-                mono
-              >
-                {reworkCycles.length + repetitionCycles.length}
-              </StageBadge>
-            </button>
-          )}
-
-          {!isTechnician && (
-            <button
-              type="button"
-              onClick={() => setActiveTab('payments')}
-              className={`px-3.5 py-3 font-label text-label-lg font-semibold border-b-2 transition-colors ${
-                activeTab === 'payments'
-                  ? 'border-light-primary text-light-primary'
-                  : 'border-transparent text-light-on-surface-variant hover:text-light-on-surface'
-              }`}
-            >
-              {t('workOrders.viewModal.tabs.paymentHistory', 'Payment History')}
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('chat')}
-            className={`px-3.5 py-3 font-label text-label-lg font-semibold border-b-2 transition-colors ${
-              activeTab === 'chat'
-                ? 'border-light-primary text-light-primary'
-                : 'border-transparent text-light-on-surface-variant hover:text-light-on-surface'
-            }`}
-          >
-            {t('workOrders.viewModal.tabs.chat', 'Chat')}
-          </button>
+        <div className="px-4 sm:px-6 py-2.5 border-b border-hairline-border bg-light-surface-container-low shrink-0">
+          <SegmentedTabs<TabKey>
+            value={activeTab}
+            onChange={setActiveTab}
+            ariaLabel={t('workOrders.viewModal.tabs.general', 'General')}
+            items={[
+              {
+                key: 'general',
+                label: t('workOrders.viewModal.tabs.general', 'General'),
+              },
+              {
+                key: 'processes',
+                label: t('workOrders.viewModal.tabs.processes', 'Processes'),
+              },
+              ...(hasReworkOrRepetition
+                ? ([
+                    {
+                      key: 'reworks',
+                      label: t(
+                        'workOrders.viewModal.tabs.reworksAndRepetitions',
+                        'Reworks & Repetitions',
+                      ),
+                      count: reworkCycles.length + repetitionCycles.length,
+                      countVariant: 'rose',
+                    },
+                  ] satisfies SegmentedTabItem<TabKey>[])
+                : []),
+              ...(!isTechnician
+                ? ([
+                    {
+                      key: 'payments',
+                      label: t('workOrders.viewModal.tabs.paymentHistory', 'Payment History'),
+                    },
+                  ] satisfies SegmentedTabItem<TabKey>[])
+                : []),
+              {
+                key: 'chat',
+                label: t('workOrders.viewModal.tabs.chat', 'Chat'),
+              },
+            ]}
+          />
         </div>
 
         {/* Scrollable Tab Body */}
-        <div className="p-4 sm:p-6 flex-1 flex flex-col gap-5">
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-5 bg-light-background/70 dark:bg-[#091020]/60 bento-thin-scroll flex flex-col gap-5">
           {loadingDetails && !currentWO ? (
             <div className="py-16 flex flex-col items-center justify-center gap-3 text-light-on-surface-variant">
               <AppIcon
@@ -677,35 +698,39 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
             <>
               {/* TAB 1: GENERAL */}
               {activeTab === 'general' && (
-                <div className="flex flex-col gap-4.5">
+                <div className="flex flex-col gap-5">
                   {/* Top 3 Summary Bento Cards */}
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-                    <BentoCard padding="md" className="flex flex-col">
-                      <span className="font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant mb-2">
-                        {t('workOrders.viewModal.generalTab.specifications', 'SPECIFICATIONS')}
-                      </span>
-                      <div className="font-body text-body-sm text-light-on-surface leading-relaxed max-h-20 overflow-y-auto bento-thin-scroll">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <BentoCard padding="md" className="flex flex-col justify-between gap-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <IconWell icon="description" variant="blue" size="sm" />
+                          <span className="font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant truncate">
+                            {t('workOrders.viewModal.generalTab.specifications', 'SPECIFICATIONS')}
+                          </span>
+                        </div>
+                        {currentWO.color && (
+                          <StageBadge variant="blue" size="sm" mono>
+                            {currentWO.color}
+                          </StageBadge>
+                        )}
+                      </div>
+                      <div className="font-body text-body-sm text-light-on-surface leading-relaxed max-h-24 overflow-y-auto bento-thin-scroll">
                         {currentWO.specification || '—'}
                       </div>
                     </BentoCard>
 
-                    <BentoCard padding="md" className="flex flex-col">
-                      <span className="font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant mb-2">
-                        {t('workOrders.viewModal.generalTab.shade', 'SHADE')}
-                      </span>
-                      <div className="font-display text-title-md font-bold text-light-on-surface">
-                        {currentWO.color || '—'}
-                      </div>
-                    </BentoCard>
-
-                    <BentoCard padding="md" className="flex flex-col">
-                      <div className="flex items-center justify-between gap-2 mb-1.5">
-                        <span className="font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant">
-                          {t(
-                            'workOrders.viewModal.generalTab.currentProgressStep',
-                            'CURRENT PROGRESS STEP',
-                          )}
-                        </span>
+                    <BentoCard padding="md" className="flex flex-col gap-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <IconWell icon="timeline" variant="violet" size="sm" />
+                          <span className="font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant truncate">
+                            {t(
+                              'workOrders.viewModal.generalTab.currentProgressStep',
+                              'CURRENT PROGRESS STEP',
+                            )}
+                          </span>
+                        </div>
                         {totalSteps > 0 && (
                           <StageBadge variant="blue" size="sm" mono>
                             {t('workOrders.viewModal.generalTab.stepOf', {
@@ -717,11 +742,11 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                         )}
                       </div>
 
-                      <div className="font-display text-title-sm font-bold text-light-on-surface mb-1.5 truncate">
+                      <div className="font-display text-title-md font-bold text-light-on-surface truncate">
                         {currentProcess?.processName || '—'}
                       </div>
 
-                      <div className="font-body text-label-md text-light-on-surface-variant mb-1 flex items-center gap-1.5 flex-wrap">
+                      <div className="font-body text-label-md text-light-on-surface-variant flex items-center gap-1.5 flex-wrap">
                         <span>
                           {t(
                             'workOrders.viewModal.generalTab.assignedTechnician',
@@ -767,307 +792,382 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                           )}
                       </div>
                     </BentoCard>
-                  </div>
 
-                  {/* WORK ORDER SUMMARY DETAILS */}
-                  <div>
-                    <div className="font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant mb-2">
-                      {t(
-                        'workOrders.viewModal.generalTab.summaryDetails',
-                        'WORK ORDER SUMMARY DETAILS',
-                      )}
-                    </div>
-
-                    <BentoCard padding="md" className="flex flex-col gap-4">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                        <div>
-                          <span className="font-label text-label-sm font-bold uppercase text-light-on-surface-variant">
-                            {t('workOrders.viewModal.generalTab.patient', 'PATIENT')}
+                    <BentoCard padding="md" className="flex flex-col justify-between gap-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <IconWell
+                            icon={isTechnician ? 'event_available' : 'payments'}
+                            variant="emerald"
+                            size="sm"
+                          />
+                          <span className="font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant truncate">
+                            {isTechnician
+                              ? t(
+                                  'workOrders.viewModal.generalTab.scheduleAndBranch',
+                                  'SCHEDULE & BRANCH',
+                                )
+                              : t(
+                                  'workOrders.viewModal.generalTab.deliveryAndQuote',
+                                  'DELIVERY & QUOTE',
+                                )}
                           </span>
-                          <div className="font-display text-body-md font-bold text-light-on-surface mt-1">
-                            {currentWO.patient || '—'}
-                          </div>
                         </div>
-
-                        <div>
-                          <span className="font-label text-label-sm font-bold uppercase text-light-on-surface-variant">
-                            {t('workOrders.viewModal.generalTab.doctor', 'DOCTOR')}
-                          </span>
-                          <div className="mt-1">
-                            <UserRoleBadge role="doctor" name={currentWO.doctor?.name || '—'} />
-                          </div>
-                        </div>
-
-                        <div>
-                          <span className="font-label text-label-sm font-bold uppercase text-light-on-surface-variant">
-                            {t('workOrders.viewModal.generalTab.prosthesisType', 'PROSTHESIS TYPE')}
-                          </span>
-                          <div className="mt-1">
-                            <StageBadge variant="blue" size="sm">
-                              {currentWO.prosthesisType?.name || '—'}
-                            </StageBadge>
-                          </div>
-                        </div>
-
-                        <div>
-                          <span className="font-label text-label-sm font-bold uppercase text-light-on-surface-variant">
-                            {t('workOrders.viewModal.generalTab.shade', 'SHADE')}
-                          </span>
-                          <div className="font-mono text-body-md font-bold text-light-on-surface mt-1">
-                            {currentWO.color || '—'}
-                          </div>
-                        </div>
-
-                        <div>
-                          <span className="font-label text-label-sm font-bold uppercase text-light-on-surface-variant">
-                            {t('workOrders.viewModal.generalTab.branch', 'BRANCH')}
-                          </span>
-                          <div className="font-body text-body-sm font-semibold text-light-on-surface mt-1">
-                            {currentWO.branch?.name}
-                            {currentWO.branch?.code ? ` (${currentWO.branch.code})` : ''}
-                          </div>
-                        </div>
-
-                        {currentWO.boxNumber && (
-                          <div>
-                            <span className="font-label text-label-sm font-bold uppercase text-light-on-surface-variant">
-                              {t('workOrders.table.boxNumber', 'BOX NUMBER')}
-                            </span>
-                            <div className="font-mono text-body-sm font-bold text-light-on-surface mt-1">
-                              {currentWO.boxNumber}
-                            </div>
-                          </div>
+                        {!isTechnician && (
+                          <StageBadge variant={paymentStatusVariant} size="sm" showDot>
+                            {t(`workOrders.viewModal.paymentTab.${paymentStatusKey}`)}
+                          </StageBadge>
                         )}
-
-                        <div>
-                          <span className="font-label text-label-sm font-bold uppercase text-light-on-surface-variant">
-                            {t('workOrders.viewModal.generalTab.deliveryDate', 'DELIVERY DATE')}
-                          </span>
-                          <div
-                            className={`font-mono text-body-sm font-bold mt-1 flex items-center gap-1.5 tabular-nums ${
-                              currentWO.deliveryDate
-                                ? 'text-light-primary'
-                                : 'text-light-on-surface-variant'
-                            }`}
-                          >
-                            <AppIcon name="calendar_today" size="sm" />
-                            <span>
-                              {currentWO.deliveryDate ? formatDate(currentWO.deliveryDate) : '—'}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="sm:col-span-2">
-                          <span className="font-label text-label-sm font-bold uppercase text-light-on-surface-variant">
-                            {t('workOrders.viewModal.generalTab.createdAt', 'CREATED AT')}
-                          </span>
-                          <div className="font-mono text-body-sm font-medium text-light-on-surface mt-1 tabular-nums">
-                            {formatDateTime(currentWO.createdAt)}
-                          </div>
-                        </div>
                       </div>
 
-                      <div className="border-t border-hairline-border pt-4">
-                        <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <button
-                            type="button"
-                            onClick={() => setIsNotesOpen((prev) => !prev)}
-                            className="inline-flex items-center gap-2 text-left"
-                          >
-                            <AppIcon
-                              name="description"
-                              size="md"
-                              className="text-light-on-surface-variant"
-                            />
-                            <span className="font-display text-title-sm font-bold text-light-on-surface">
-                              {t('workOrders.viewModal.generalTab.notesHistory', 'Notes History')}
+                      {!isTechnician ? (
+                        <div className="flex items-baseline justify-between gap-2 flex-wrap">
+                          <span className="font-mono text-headline-md font-bold text-light-on-surface tabular-nums">
+                            {formatCurrency(totalQuoteNum)}
+                          </span>
+                          {balancePendingNum > 0 && (
+                            <span className="font-mono text-label-md font-semibold text-light-error tabular-nums">
+                              {t('workOrders.form.balanceDue', 'Balance Due')}:{' '}
+                              {formatCurrency(balancePendingNum)}
                             </span>
-                            <StageBadge variant="blue" size="sm" mono>
-                              {localNotes.length}
-                            </StageBadge>
-                            <AppIcon
-                              name={isNotesOpen ? 'expand_less' : 'expand_more'}
-                              size="md"
-                              className="text-light-on-surface-variant"
-                            />
-                          </button>
-
-                          <button
-                            type="button"
-                            className="ui-btn-secondary min-h-[34px] px-3 py-1 text-label-md"
-                            onClick={() => setShowAddNoteInput((prev) => !prev)}
-                          >
-                            {t('workOrders.viewModal.generalTab.addNoteBtn', '+ Add Note')}
-                          </button>
+                          )}
                         </div>
+                      ) : (
+                        <div className="font-body text-body-md font-bold text-light-on-surface truncate">
+                          {currentWO.branch?.name || '—'}
+                          {currentWO.boxNumber ? ` · #${currentWO.boxNumber}` : ''}
+                        </div>
+                      )}
 
-                        {isNotesOpen && (
-                          <div className="mt-3.5 flex flex-col gap-2.5">
-                            {showAddNoteInput && (
-                              <form
-                                onSubmit={handleAddNote}
-                                className="flex flex-col gap-2 p-3 rounded-md bg-slate-well border border-hairline-border"
-                              >
-                                <textarea
-                                  className="ui-textarea resize-y"
-                                  rows={2}
-                                  placeholder={t(
-                                    'workOrders.viewModal.generalTab.writeNotePlaceholder',
-                                    'Write a note or clinical update...',
-                                  )}
-                                  value={newNote}
-                                  onChange={(e) => setNewNote(e.target.value)}
-                                  disabled={addingNote}
-                                  autoFocus
-                                />
-                                <div className="flex justify-end gap-2">
-                                  <button
-                                    type="button"
-                                    className="ui-btn-secondary min-h-[34px] px-3 py-1 text-label-md"
-                                    onClick={() => setShowAddNoteInput(false)}
-                                    disabled={addingNote}
-                                  >
-                                    {t('common.cancel', 'Cancel')}
-                                  </button>
-                                  <button
-                                    type="submit"
-                                    className="ui-btn-primary min-h-[34px] px-3.5 py-1 text-label-md"
-                                    disabled={addingNote || !newNote.trim()}
-                                  >
-                                    <AppIcon
-                                      name={addingNote ? 'progress_activity' : 'send'}
-                                      size="sm"
-                                      className={addingNote ? 'animate-spin' : ''}
-                                    />
-                                    <span>
-                                      {t('workOrders.viewModal.generalTab.postNoteBtn', 'Post Note')}
-                                    </span>
-                                  </button>
-                                </div>
-                              </form>
-                            )}
-
-                            {localNotes.length === 0 ? (
-                              <div className="py-3 font-body text-label-md text-light-on-surface-variant italic">
-                                {t('workOrders.viewModal.generalTab.noNotes', 'No notes added yet.')}
-                              </div>
-                            ) : (
-                              localNotes.map((item) => {
-                                const isAuthor =
-                                  item.userId === user?.id || (item.user && item.user.id === user?.id);
-                                const canEditOrDelete = isAdmin || isAuthor;
-                                const isEditing = editingNoteId === item.id;
-
-                                return (
-                                  <div
-                                    key={item.id}
-                                    className="p-3 rounded-md bg-slate-well border border-hairline-border flex flex-col gap-1.5"
-                                  >
-                                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                                      <div className="flex items-center gap-1.5">
-                                        <span className="font-label text-label-sm font-bold text-light-on-surface-variant uppercase tracking-wide">
-                                          {item.user?.name ||
-                                            t(
-                                              'workOrders.viewModal.generalTab.adminNotes',
-                                              'ADMIN NOTES',
-                                            )}
-                                        </span>
-                                        {isAuthor && (
-                                          <StageBadge variant="blue" size="sm">
-                                            {t('common.you', 'You')}
-                                          </StageBadge>
-                                        )}
-                                      </div>
-
-                                      <div className="flex items-center gap-2">
-                                        <span className="font-mono text-label-sm text-light-on-surface-variant tabular-nums">
-                                          {formatDateTime(item.createdAt)}
-                                        </span>
-
-                                        {canEditOrDelete && !isEditing && (
-                                          <div className="flex items-center gap-1">
-                                            <Tooltip content={t('common.edit', 'Edit')}>
-                                              <button
-                                                type="button"
-                                                onClick={() => handleStartEditNote(item)}
-                                                className="ui-action-well-blue min-h-[26px] min-w-[26px]"
-                                              >
-                                                <AppIcon name="edit" size="sm" />
-                                              </button>
-                                            </Tooltip>
-
-                                            <Tooltip content={t('common.delete', 'Delete')}>
-                                              <button
-                                                type="button"
-                                                onClick={() => setNoteToDelete(item)}
-                                                className="ui-action-well-rose min-h-[26px] min-w-[26px]"
-                                              >
-                                                <AppIcon name="delete" size="sm" />
-                                              </button>
-                                            </Tooltip>
-                                          </div>
-                                        )}
-                                      </div>
-                                    </div>
-
-                                    {isEditing ? (
-                                      <div className="flex flex-col gap-2 mt-1">
-                                        <textarea
-                                          rows={2}
-                                          className="ui-textarea text-body-sm resize-y"
-                                          value={editingNoteText}
-                                          onChange={(e) => setEditingNoteText(e.target.value)}
-                                          disabled={savingNoteId === item.id}
-                                          autoFocus
-                                        />
-                                        <div className="flex justify-end gap-2">
-                                          <button
-                                            type="button"
-                                            className="ui-btn-secondary min-h-[30px] px-2.5 py-1 text-label-md"
-                                            onClick={() => setEditingNoteId(null)}
-                                            disabled={savingNoteId === item.id}
-                                          >
-                                            {t('common.cancel', 'Cancel')}
-                                          </button>
-                                          <button
-                                            type="button"
-                                            className="ui-btn-primary min-h-[30px] px-3 py-1 text-label-md"
-                                            onClick={() => handleSaveEditNote(item.id)}
-                                            disabled={savingNoteId === item.id || !editingNoteText.trim()}
-                                          >
-                                            <AppIcon
-                                              name={
-                                                savingNoteId === item.id ? 'progress_activity' : 'check'
-                                              }
-                                              size="sm"
-                                              className={
-                                                savingNoteId === item.id ? 'animate-spin' : ''
-                                              }
-                                            />
-                                            <span>{t('common.save', 'Save')}</span>
-                                          </button>
-                                        </div>
-                                      </div>
-                                    ) : (
-                                      <p className="font-body text-body-sm text-light-on-surface m-0 leading-relaxed whitespace-pre-wrap">
-                                        {item.note}
-                                      </p>
-                                    )}
-                                  </div>
-                                );
-                              })
-                            )}
-                          </div>
-                        )}
+                      <div className="flex items-center gap-1.5 font-mono text-label-md font-semibold text-light-on-surface-variant tabular-nums">
+                        <AppIcon name="calendar_today" size="xs" className="text-light-primary" />
+                        <span>
+                          {t('workOrders.viewModal.generalTab.deliveryDate', 'DELIVERY DATE')}:{' '}
+                        </span>
+                        <span
+                          className={
+                            currentWO.deliveryDate
+                              ? 'text-light-primary font-bold'
+                              : 'text-light-on-surface-variant'
+                          }
+                        >
+                          {currentWO.deliveryDate ? formatDate(currentWO.deliveryDate) : '—'}
+                        </span>
                       </div>
                     </BentoCard>
                   </div>
+
+                  {/* WORK ORDER SUMMARY DETAILS */}
+                  <BentoCard padding="md" className="flex flex-col gap-4">
+                    <div className="flex items-center gap-2.5 pb-3 border-b border-hairline-border">
+                      <IconWell icon="assignment" variant="blue" size="sm" />
+                      <span className="font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant">
+                        {t(
+                          'workOrders.viewModal.generalTab.summaryDetails',
+                          'WORK ORDER SUMMARY DETAILS',
+                        )}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                      <div>
+                        <span className="font-label text-label-sm font-bold uppercase text-light-on-surface-variant">
+                          {t('workOrders.viewModal.generalTab.patient', 'PATIENT')}
+                        </span>
+                        <div className="font-display text-body-md font-bold text-light-on-surface mt-1">
+                          {currentWO.patient || '—'}
+                        </div>
+                      </div>
+
+                      <div>
+                        <span className="font-label text-label-sm font-bold uppercase text-light-on-surface-variant">
+                          {t('workOrders.viewModal.generalTab.doctor', 'DOCTOR')}
+                        </span>
+                        <div className="mt-1">
+                          <UserRoleBadge role="doctor" name={currentWO.doctor?.name || '—'} />
+                        </div>
+                      </div>
+
+                      <div>
+                        <span className="font-label text-label-sm font-bold uppercase text-light-on-surface-variant">
+                          {t('workOrders.viewModal.generalTab.prosthesisType', 'PROSTHESIS TYPE')}
+                        </span>
+                        <div className="mt-1">
+                          <StageBadge variant="blue" size="sm">
+                            {currentWO.prosthesisType?.name || '—'}
+                          </StageBadge>
+                        </div>
+                      </div>
+
+                      <div>
+                        <span className="font-label text-label-sm font-bold uppercase text-light-on-surface-variant">
+                          {t('workOrders.viewModal.generalTab.shade', 'SHADE')}
+                        </span>
+                        <div className="font-mono text-body-md font-bold text-light-on-surface mt-1">
+                          {currentWO.color || '—'}
+                        </div>
+                      </div>
+
+                      <div>
+                        <span className="font-label text-label-sm font-bold uppercase text-light-on-surface-variant">
+                          {t('workOrders.viewModal.generalTab.branch', 'BRANCH')}
+                        </span>
+                        <div className="font-body text-body-sm font-semibold text-light-on-surface mt-1">
+                          {currentWO.branch?.name}
+                          {currentWO.branch?.code ? ` (${currentWO.branch.code})` : ''}
+                        </div>
+                      </div>
+
+                      {currentWO.fileNumber && (
+                        <div>
+                          <span className="font-label text-label-sm font-bold uppercase text-light-on-surface-variant">
+                            {t('workOrders.viewModal.generalTab.fileNumber', 'FILE NUMBER')}
+                          </span>
+                          <div className="font-mono text-body-sm font-bold text-light-on-surface mt-1">
+                            {currentWO.fileNumber}
+                          </div>
+                        </div>
+                      )}
+
+                      {currentWO.boxNumber && (
+                        <div>
+                          <span className="font-label text-label-sm font-bold uppercase text-light-on-surface-variant">
+                            {t('workOrders.table.boxNumber', 'BOX NUMBER')}
+                          </span>
+                          <div className="font-mono text-body-sm font-bold text-light-on-surface mt-1">
+                            {currentWO.boxNumber}
+                          </div>
+                        </div>
+                      )}
+
+                      <div>
+                        <span className="font-label text-label-sm font-bold uppercase text-light-on-surface-variant">
+                          {t('workOrders.viewModal.generalTab.deliveryDate', 'DELIVERY DATE')}
+                        </span>
+                        <div
+                          className={`font-mono text-body-sm font-bold mt-1 flex items-center gap-1.5 tabular-nums ${
+                            currentWO.deliveryDate
+                              ? 'text-light-primary'
+                              : 'text-light-on-surface-variant'
+                          }`}
+                        >
+                          <AppIcon name="calendar_today" size="sm" />
+                          <span>
+                            {currentWO.deliveryDate ? formatDate(currentWO.deliveryDate) : '—'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <span className="font-label text-label-sm font-bold uppercase text-light-on-surface-variant">
+                          {t('workOrders.viewModal.generalTab.createdAt', 'CREATED AT')}
+                        </span>
+                        <div className="font-mono text-body-sm font-medium text-light-on-surface mt-1 tabular-nums">
+                          {formatDateTime(currentWO.createdAt)}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="border-t border-hairline-border pt-4">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => setIsNotesOpen((prev) => !prev)}
+                          className="inline-flex items-center gap-2 text-left min-h-[38px] sm:min-h-[32px]"
+                        >
+                          <AppIcon
+                            name="description"
+                            size="md"
+                            className="text-light-on-surface-variant"
+                          />
+                          <span className="font-display text-title-md font-bold text-light-on-surface">
+                            {t('workOrders.viewModal.generalTab.notesHistory', 'Notes History')}
+                          </span>
+                          <StageBadge variant="blue" size="sm" mono>
+                            {localNotes.length}
+                          </StageBadge>
+                          <AppIcon
+                            name={isNotesOpen ? 'expand_less' : 'expand_more'}
+                            size="md"
+                            className="text-light-on-surface-variant"
+                          />
+                        </button>
+
+                        <button
+                          type="button"
+                          className="ui-btn-secondary !min-h-[38px] sm:!min-h-[34px] px-3 py-1 text-label-md"
+                          onClick={() => setShowAddNoteInput((prev) => !prev)}
+                        >
+                          {t('workOrders.viewModal.generalTab.addNoteBtn', '+ Add Note')}
+                        </button>
+                      </div>
+
+                      {isNotesOpen && (
+                        <div className="mt-3.5 flex flex-col gap-2.5">
+                          {showAddNoteInput && (
+                            <form
+                              onSubmit={handleAddNote}
+                              className="flex flex-col gap-2 p-3 rounded-md bg-light-surface-container-low border border-hairline-border"
+                            >
+                              <textarea
+                                className="ui-textarea resize-y"
+                                rows={2}
+                                placeholder={t(
+                                  'workOrders.viewModal.generalTab.writeNotePlaceholder',
+                                  'Write a note or clinical update...',
+                                )}
+                                value={newNote}
+                                onChange={(e) => setNewNote(e.target.value)}
+                                disabled={addingNote}
+                                autoFocus
+                              />
+                              <div className="flex justify-end gap-2">
+                                <button
+                                  type="button"
+                                  className="ui-btn-secondary !min-h-[38px] sm:!min-h-[34px] px-3 py-1 text-label-md"
+                                  onClick={() => setShowAddNoteInput(false)}
+                                  disabled={addingNote}
+                                >
+                                  {t('common.cancel', 'Cancel')}
+                                </button>
+                                <button
+                                  type="submit"
+                                  className="ui-btn-primary !min-h-[38px] sm:!min-h-[34px] px-3.5 py-1 text-label-md"
+                                  disabled={addingNote || !newNote.trim()}
+                                >
+                                  <AppIcon
+                                    name={addingNote ? 'progress_activity' : 'send'}
+                                    size="sm"
+                                    className={addingNote ? 'animate-spin' : ''}
+                                  />
+                                  <span>
+                                    {t('workOrders.viewModal.generalTab.postNoteBtn', 'Post Note')}
+                                  </span>
+                                </button>
+                              </div>
+                            </form>
+                          )}
+
+                          {localNotes.length === 0 ? (
+                            <div className="py-3 font-body text-label-md text-light-on-surface-variant italic">
+                              {t('workOrders.viewModal.generalTab.noNotes', 'No notes added yet.')}
+                            </div>
+                          ) : (
+                            localNotes.map((item) => {
+                              const isAuthor =
+                                item.userId === user?.id || (item.user && item.user.id === user?.id);
+                              const canEditOrDelete = isAdmin || isAuthor;
+                              const isEditing = editingNoteId === item.id;
+
+                              return (
+                                <div
+                                  key={item.id}
+                                  className="p-3 rounded-md bg-light-surface-container-low border border-hairline-border flex flex-col gap-1.5"
+                                >
+                                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="font-label text-label-sm font-bold text-light-on-surface-variant uppercase tracking-wide">
+                                        {item.user?.name ||
+                                          t(
+                                            'workOrders.viewModal.generalTab.adminNotes',
+                                            'ADMIN NOTES',
+                                          )}
+                                      </span>
+                                      {isAuthor && (
+                                        <StageBadge variant="blue" size="sm">
+                                          {t('common.you', 'You')}
+                                        </StageBadge>
+                                      )}
+                                    </div>
+
+                                    <div className="flex items-center gap-2">
+                                      <span className="font-mono text-label-sm text-light-on-surface-variant tabular-nums">
+                                        {formatDateTime(item.createdAt)}
+                                      </span>
+
+                                      {canEditOrDelete && !isEditing && (
+                                        <div className="flex items-center gap-1">
+                                          <Tooltip content={t('common.edit', 'Edit')}>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleStartEditNote(item)}
+                                              className="ui-action-well-blue min-h-[36px] min-w-[36px] sm:min-h-[28px] sm:min-w-[28px]"
+                                            >
+                                              <AppIcon name="edit" size="sm" />
+                                            </button>
+                                          </Tooltip>
+
+                                          <Tooltip content={t('common.delete', 'Delete')}>
+                                            <button
+                                              type="button"
+                                              onClick={() => setNoteToDelete(item)}
+                                              className="ui-action-well-rose min-h-[36px] min-w-[36px] sm:min-h-[28px] sm:min-w-[28px]"
+                                            >
+                                              <AppIcon name="delete" size="sm" />
+                                            </button>
+                                          </Tooltip>
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  {isEditing ? (
+                                    <div className="flex flex-col gap-2 mt-1">
+                                      <textarea
+                                        rows={2}
+                                        className="ui-textarea text-body-sm resize-y"
+                                        value={editingNoteText}
+                                        onChange={(e) => setEditingNoteText(e.target.value)}
+                                        disabled={savingNoteId === item.id}
+                                        autoFocus
+                                      />
+                                      <div className="flex justify-end gap-2">
+                                        <button
+                                          type="button"
+                                          className="ui-btn-secondary !min-h-[38px] sm:!min-h-[32px] px-2.5 py-1 text-label-md"
+                                          onClick={() => setEditingNoteId(null)}
+                                          disabled={savingNoteId === item.id}
+                                        >
+                                          {t('common.cancel', 'Cancel')}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="ui-btn-primary !min-h-[38px] sm:!min-h-[32px] px-3 py-1 text-label-md"
+                                          onClick={() => handleSaveEditNote(item.id)}
+                                          disabled={savingNoteId === item.id || !editingNoteText.trim()}
+                                        >
+                                          <AppIcon
+                                            name={
+                                              savingNoteId === item.id ? 'progress_activity' : 'check'
+                                            }
+                                            size="sm"
+                                            className={
+                                              savingNoteId === item.id ? 'animate-spin' : ''
+                                            }
+                                          />
+                                          <span>{t('common.save', 'Save')}</span>
+                                        </button>
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <p className="font-body text-body-sm text-light-on-surface m-0 leading-relaxed whitespace-pre-wrap">
+                                      {item.note}
+                                    </p>
+                                  )}
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </BentoCard>
                 </div>
               )}
 
               {/* TAB 2: PROCESSES */}
               {activeTab === 'processes' && (
-                <div className="flex flex-col gap-4.5">
+                <div className="flex flex-col gap-5">
                   {hasRepetitions && (
                     <BentoCard
                       padding="md"
@@ -1123,11 +1223,13 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                       {t('workOrders.viewModal.processesTab.timeline', 'TIMELINE')}
                     </div>
 
-                    <div className="overflow-x-auto bento-thin-scroll pb-2">
+                    <div className="overflow-x-auto bento-thin-scroll pb-1">
                       <div className="flex items-start justify-between relative px-2.5 min-w-[540px]">
                         {TIMELINE_STAGES.map((stageKey, idx) => {
-                          const isCompletedOrPassed = idx <= currentStageIndex;
-                          const isCurrent = idx === currentStageIndex;
+                          const isStrictlyPassed = isOrderCompleted
+                            ? idx <= currentStageIndex
+                            : idx < currentStageIndex;
+                          const isCurrent = !isOrderCompleted && idx === currentStageIndex;
 
                           return (
                             <div
@@ -1144,23 +1246,27 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
 
                               <div
                                 className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 z-[2] border-2 transition-all ${
-                                  isCompletedOrPassed
+                                  isStrictlyPassed
                                     ? 'bg-success border-success text-white'
                                     : isCurrent
-                                    ? 'bg-light-surface border-light-primary text-light-primary ring-4 ring-light-primary/20'
+                                    ? 'bg-light-primary border-light-primary text-white ring-4 ring-light-primary/20'
                                     : 'bg-light-surface border-hairline-border text-light-on-surface-variant'
                                 }`}
                               >
-                                {isCompletedOrPassed ? (
+                                {isStrictlyPassed ? (
                                   <AppIcon name="check" size="md" />
+                                ) : isCurrent ? (
+                                  <span className="w-2 h-2 rounded-full bg-white" />
                                 ) : (
                                   <span className="w-1.5 h-1.5 rounded-full bg-hairline-border" />
                                 )}
                               </div>
 
                               <span
-                                className={`mt-2.5 text-label-sm text-center max-w-[85px] leading-tight min-h-[28px] ${
-                                  isCompletedOrPassed
+                                className={`mt-2.5 text-label-sm text-center max-w-[90px] leading-tight min-h-[28px] ${
+                                  isCurrent
+                                    ? 'font-bold text-light-primary'
+                                    : isStrictlyPassed
                                     ? 'font-bold text-light-on-surface'
                                     : 'font-medium text-light-on-surface-variant'
                                 }`}
@@ -1202,12 +1308,12 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                       </div>
                     </div>
 
-                    <div className="px-5 py-2 rounded-md bg-stage-emerald-bg border border-stage-emerald-border text-stage-emerald-text font-mono text-headline-sm font-bold tabular-nums self-start sm:self-auto">
+                    <div className="px-4 py-2 rounded-md bg-stage-emerald-bg border border-stage-emerald-border text-stage-emerald-text font-mono text-headline-md font-bold tabular-nums self-start sm:self-auto">
                       {formattedWorkTime}
                     </div>
                   </BentoCard>
 
-                  {/* Processes Table */}
+                  {/* Processes List (Desktop Table + Mobile Stacked Cards) */}
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-2.5">
                       <span className="font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant">
@@ -1222,10 +1328,11 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                     </div>
 
                     <BentoCard padding="none" className="overflow-hidden">
-                      <div className="overflow-x-auto bento-thin-scroll">
+                      {/* Desktop Table */}
+                      <div className="hidden md:block overflow-x-auto bento-thin-scroll">
                         <table className="w-full min-w-[580px] border-collapse text-left">
                           <thead>
-                            <tr className="bg-slate-well border-b border-hairline-border">
+                            <tr className="bg-light-surface-container-low border-b border-hairline-border">
                               <th className="px-3.5 py-2.5 font-label text-label-sm uppercase font-semibold text-light-on-surface-variant w-14 text-center">
                                 {t('workOrders.viewModal.processesTab.step', 'Step')}
                               </th>
@@ -1318,10 +1425,10 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                                             isAuditExpanded ? null : proc.id || null,
                                           )
                                         }
-                                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm border font-label text-label-md font-semibold transition-colors ${
+                                        className={`inline-flex items-center gap-1.5 min-h-[34px] px-2.5 py-1.5 rounded-sm border font-label text-label-md font-semibold transition-colors ${
                                           isAuditExpanded
                                             ? 'bg-stage-blue-bg border-stage-blue-border text-stage-blue-text'
-                                            : 'bg-slate-well border-hairline-border text-light-on-surface hover:bg-light-surface'
+                                            : 'bg-light-surface-container-low border-hairline-border text-light-on-surface hover:bg-slate-well'
                                         }`}
                                       >
                                         <AppIcon name="history" size="sm" />
@@ -1345,84 +1452,8 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
 
                                   {isAuditExpanded && (
                                     <tr>
-                                      <td colSpan={5} className="p-3.5 bg-slate-well">
-                                        <BentoCard padding="md">
-                                          <div className="font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant mb-3">
-                                            {t(
-                                              'workOrders.viewModal.processesTab.activityHistoryTitle',
-                                              {
-                                                processName: proc.processName.toUpperCase(),
-                                                defaultValue: `PROCESS ACTIVITY HISTORY — ${proc.processName.toUpperCase()}`,
-                                              },
-                                            )}
-                                          </div>
-
-                                          {logsCount === 0 ? (
-                                            <div className="font-body text-label-md text-light-on-surface-variant italic">
-                                              {t(
-                                                'workOrders.viewModal.processesTab.noActivityLogs',
-                                                'No activity logs recorded for this process.',
-                                              )}
-                                            </div>
-                                          ) : (
-                                            <div className="flex flex-col gap-3">
-                                              {proc.activityLogs?.map((al, alIdx) => {
-                                                const {
-                                                  actionTitle,
-                                                  dotColor,
-                                                  notesText,
-                                                  isRework,
-                                                } = formatAuditLog(
-                                                  al,
-                                                  t,
-                                                  i18n.language,
-                                                  proc.processName,
-                                                );
-
-                                                return (
-                                                  <div
-                                                    key={al.id || alIdx}
-                                                    className="flex items-start gap-2.5"
-                                                  >
-                                                    <div
-                                                      className="w-2.5 h-2.5 rounded-full mt-1 shrink-0"
-                                                      style={{
-                                                        backgroundColor: dotColor,
-                                                        boxShadow: isRework
-                                                          ? '0 0 0 3px rgba(239, 68, 68, 0.25)'
-                                                          : undefined,
-                                                      }}
-                                                    />
-                                                    <div className="flex-1 min-w-0">
-                                                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                                                        <span
-                                                          className="font-label text-label-md font-bold"
-                                                          style={{ color: dotColor }}
-                                                        >
-                                                          {actionTitle}
-                                                        </span>
-                                                        <span className="font-mono text-label-sm text-light-on-surface-variant tabular-nums">
-                                                          {formatDateTime(al.timestamp)}
-                                                        </span>
-                                                      </div>
-                                                      {notesText && (
-                                                        <div
-                                                          className={`font-body text-label-md mt-0.5 ${
-                                                            isRework
-                                                              ? 'text-stage-rose-text font-semibold'
-                                                              : 'text-light-on-surface-variant italic'
-                                                          }`}
-                                                        >
-                                                          {notesText}
-                                                        </div>
-                                                      )}
-                                                    </div>
-                                                  </div>
-                                                );
-                                              })}
-                                            </div>
-                                          )}
-                                        </BentoCard>
+                                      <td colSpan={5} className="p-3.5 bg-light-surface-container-low">
+                                        {renderProcessAuditCard(proc)}
                                       </td>
                                     </tr>
                                   )}
@@ -1432,6 +1463,114 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                           </tbody>
                         </table>
                       </div>
+
+                      {/* Mobile Stacked Process Cards (< md) */}
+                      <div className="md:hidden divide-y divide-hairline-border p-3 space-y-2.5">
+                        {sortedProcesses.map((proc, pIdx) => {
+                          const isExt = proc.processType === 'EXTERNAL_VERIFICATION';
+                          const isInt =
+                            proc.processType === 'INTERNAL_VERIFICATION' || proc.isVerification;
+                          const assignee = isExt
+                            ? proc.doctor?.name || currentWO.doctor?.name || '—'
+                            : proc.technician?.name || '—';
+                          const logsCount = proc.activityLogs?.length || 0;
+                          const isAuditExpanded = expandedAuditProcessId === proc.id;
+
+                          return (
+                            <div
+                              key={'mobile-proc-' + (proc.id || pIdx)}
+                              className="p-3.5 rounded-lg bg-light-surface-container-low border border-hairline-border flex flex-col gap-3"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="flex items-start gap-2.5 min-w-0">
+                                  <span className="w-6 h-6 rounded-full bg-stage-blue-bg text-stage-blue-text font-mono text-label-sm font-bold flex items-center justify-center shrink-0 mt-0.5">
+                                    {pIdx + 1}
+                                  </span>
+                                  <div className="min-w-0">
+                                    <div className="font-body text-body-md font-bold text-light-on-surface break-words">
+                                      {proc.processName}
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                      <VerificationBadge
+                                        type={proc.processType}
+                                        isVerification={proc.isVerification}
+                                      />
+                                      {proc.reworkActive && (
+                                        <StageBadge variant="rose" size="sm">
+                                          <span className="inline-flex items-center gap-1">
+                                            <AppIcon name="rotate_left" size="sm" />
+                                            {t('rework.activeAlertTitle', {
+                                              count: proc.reworkCount || 1,
+                                              defaultValue: `Rework Active (Cycle #${
+                                                proc.reworkCount || 1
+                                              })`,
+                                            })}
+                                          </span>
+                                        </StageBadge>
+                                      )}
+                                      {!proc.reworkActive && (proc.reworkCount || 0) > 0 && (
+                                        <StageBadge variant="amber" size="sm">
+                                          <span className="inline-flex items-center gap-1">
+                                            <AppIcon name="rotate_left" size="sm" />
+                                            {t('rework.repeatedBadge', {
+                                              count: proc.reworkCount,
+                                              defaultValue: `Reworked (${proc.reworkCount}x)`,
+                                            })}
+                                          </span>
+                                        </StageBadge>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                                <div className="shrink-0">
+                                  {getStepStatusBadge(proc.status, proc.reworkActive)}
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-hairline-border">
+                                <div className="min-w-0">
+                                  {assignee && assignee !== '—' ? (
+                                    <UserRoleBadge
+                                      role={isExt ? 'doctor' : isInt ? 'admin' : 'technician'}
+                                      name={assignee}
+                                    />
+                                  ) : (
+                                    <span className="text-label-md text-light-on-surface-variant">
+                                      —
+                                    </span>
+                                  )}
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedAuditProcessId(
+                                      isAuditExpanded ? null : proc.id || null,
+                                    )
+                                  }
+                                  className={`inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-md border font-label text-label-md font-semibold transition-colors ${
+                                    isAuditExpanded
+                                      ? 'bg-stage-blue-bg border-stage-blue-border text-stage-blue-text'
+                                      : 'bg-light-surface border-hairline-border text-light-on-surface hover:bg-slate-well'
+                                  }`}
+                                >
+                                  <AppIcon name="history" size="sm" />
+                                  <span>
+                                    {isAuditExpanded
+                                      ? t('workOrders.viewModal.processesTab.hideAudit', 'Hide Audit')
+                                      : t('workOrders.viewModal.processesTab.viewAudit', {
+                                          count: logsCount,
+                                          defaultValue: `View Audit (${logsCount})`,
+                                        })}
+                                  </span>
+                                </button>
+                              </div>
+
+                              {isAuditExpanded && renderProcessAuditCard(proc)}
+                            </div>
+                          );
+                        })}
+                      </div>
                     </BentoCard>
                   </div>
                 </div>
@@ -1439,7 +1578,7 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
 
               {/* TAB 3: REWORKS & REPETITIONS AUDIT TRAIL */}
               {activeTab === 'reworks' && hasReworkOrRepetition && (
-                <div className="flex flex-col gap-4.5">
+                <div className="flex flex-col gap-5">
                   <div className="flex items-center gap-2.5 flex-wrap">
                     <StageBadge variant="rose" size="md">
                       <span className="inline-flex items-center gap-1.5">
@@ -2014,13 +2153,13 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
 
               {/* TAB 4: PAYMENT HISTORY */}
               {activeTab === 'payments' && (
-                <div className="flex flex-col gap-4.5">
+                <div className="flex flex-col gap-5">
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                     <BentoCard padding="md">
                       <span className="font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant">
                         {t('workOrders.viewModal.paymentTab.totalPrice', 'TOTAL PRICE')}
                       </span>
-                      <div className="font-mono text-headline-sm font-bold text-light-on-surface mt-2 tabular-nums">
+                      <div className="font-mono text-headline-md font-bold text-light-on-surface mt-2 tabular-nums">
                         {formatCurrency(totalQuoteNum)}
                       </div>
                     </BentoCard>
@@ -2029,7 +2168,7 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                       <span className="font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant">
                         {t('workOrders.viewModal.paymentTab.receivedAmount', 'RECEIVED AMOUNT')}
                       </span>
-                      <div className="font-mono text-headline-sm font-bold text-stage-emerald-text mt-2 tabular-nums">
+                      <div className="font-mono text-headline-md font-bold text-stage-emerald-text mt-2 tabular-nums">
                         {formatCurrency(totalReceivedNum)}
                       </div>
                     </BentoCard>
@@ -2039,7 +2178,7 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                         {t('workOrders.viewModal.paymentTab.pendingAmount', 'PENDING AMOUNT')}
                       </span>
                       <div
-                        className={`font-mono text-headline-sm font-bold mt-2 tabular-nums ${
+                        className={`font-mono text-headline-md font-bold mt-2 tabular-nums ${
                           balancePendingNum > 0 ? 'text-light-error' : 'text-stage-emerald-text'
                         }`}
                       >
@@ -2265,7 +2404,7 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
               {t('labPaymentMethods.fieldMethod', 'Payment Method')}
             </label>
             <select
-              className="ui-select"
+              className="ui-select w-full"
               value={paymentMethod}
               onChange={(e) => setPaymentMethod(e.target.value)}
             >
@@ -2360,19 +2499,6 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
             fetchFullOrder(false);
             if (onOrderUpdated) onOrderUpdated();
             setIsEditModalOpen(false);
-          }}
-        />
-      )}
-
-      {isInitiateRepetitionOpen && currentWO && (
-        <InitiateRepetitionModal
-          isOpen={isInitiateRepetitionOpen}
-          onClose={() => setIsInitiateRepetitionOpen(false)}
-          workOrderId={currentWO.id}
-          onSuccess={() => {
-            fetchFullOrder(false);
-            if (onOrderUpdated) onOrderUpdated();
-            setIsInitiateRepetitionOpen(false);
           }}
         />
       )}

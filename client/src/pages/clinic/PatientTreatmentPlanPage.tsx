@@ -3586,7 +3586,7 @@ export const PatientTreatmentPlanPage: React.FC = () => {
           bodyClassName="!p-0 !overflow-hidden flex flex-col"
         >
           {/* Mobile Segmented Switcher (< 768px) */}
-          <div className="md:hidden px-3 py-2 border-b border-hairline-border bg-slate-well shrink-0">
+          <div className="md:hidden px-3 py-2 border-b border-hairline-border bg-light-surface-container-low shrink-0">
             <SegmentedTabs<'form' | 'slots'>
               fullWidth
               ariaLabel={t('patientTreatmentPlan.scheduleAppointmentModal', 'Schedule Appointment')}
