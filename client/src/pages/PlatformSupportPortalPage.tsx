@@ -15,6 +15,7 @@ import {
   AppIcon,
   PageHeader,
   KpiStatCard,
+  CountSummaryPill,
   TableFilterBar,
   DataTableShell,
   StageBadge,
@@ -167,7 +168,7 @@ export const PlatformSupportPortalPage: React.FC = () => {
       />
 
       {/* KPI Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <KpiStatCard
           label={t('support.metricTotal', 'Total Tickets')}
           value={metrics.total}
@@ -211,6 +212,13 @@ export const PlatformSupportPortalPage: React.FC = () => {
           setSelectedStatus(st);
           setPage(1);
         }}
+        topRightActions={
+          <CountSummaryPill
+            icon="support_agent"
+            label={t('support.metricTotal', 'Total Tickets')}
+            count={total}
+          />
+        }
         dropdownFilters={
           <div className="w-full sm:max-w-xs">
             <SearchableSelect

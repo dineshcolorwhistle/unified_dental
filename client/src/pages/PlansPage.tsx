@@ -17,10 +17,10 @@ import {
 } from 'lucide-react';
 import { Tooltip } from '../components/common/Tooltip';
 import { DeleteConfirmationModal } from '../components/common/DeleteConfirmationModal';
-import { Pagination } from '../components/common/Pagination';
 import {
   PageHeader,
   KpiStatCard,
+  CountSummaryPill,
   TableFilterBar,
   BentoCard,
   StageBadge,
@@ -68,10 +68,6 @@ export const PlansPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<PlanStatusFilter>('ALL');
-
-  // Pagination State (Rule 11)
-  const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
 
   // View Details Modal State
   const [viewingPlan, setViewingPlan] = useState<SubscriptionPlan | null>(null);
@@ -238,22 +234,6 @@ export const PlansPage: React.FC = () => {
     });
   }, [plans, search, statusFilter]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredPlans.length / pageSize));
-  const paginatedPlans = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
-    return filteredPlans.slice(start, start + pageSize);
-  }, [filteredPlans, currentPage, pageSize]);
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [search, statusFilter]);
-
-  useEffect(() => {
-    if (currentPage > totalPages) {
-      setCurrentPage(totalPages);
-    }
-  }, [currentPage, totalPages]);
-
   const stageFilterOptions: StageFilterOption<PlanStatusFilter>[] = [
     { key: 'ALL', label: t('common.all', 'All'), count: plans.length },
     { key: 'ACTIVE', label: t('common.statusActive', 'Active'), count: activeCount },
@@ -280,7 +260,7 @@ export const PlansPage: React.FC = () => {
       />
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <KpiStatCard
           label={t('plans.kpiTotalPlans', 'Total Plans')}
           value={plans.length}
@@ -316,9 +296,15 @@ export const PlansPage: React.FC = () => {
         activeStage={statusFilter}
         onStageChange={setStatusFilter}
         topRightActions={
-          <StageBadge variant="slate" size="sm">
-            {t('plans.showingCount', { shown: filteredPlans.length, total: plans.length })}
-          </StageBadge>
+          <CountSummaryPill
+            icon="credit_card"
+            label={t('plans.kpiTotalPlans', 'Total Plans')}
+            count={
+              filteredPlans.length !== plans.length
+                ? `${filteredPlans.length} / ${plans.length}`
+                : filteredPlans.length
+            }
+          />
         }
       />
 
@@ -365,9 +351,8 @@ export const PlansPage: React.FC = () => {
           />
         </BentoCard>
       ) : (
-        <>
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-            {paginatedPlans.map((plan) => (
+            {filteredPlans.map((plan) => (
               <BentoCard
                 key={plan.id}
                 padding="lg"
@@ -504,23 +489,6 @@ export const PlansPage: React.FC = () => {
               </BentoCard>
             ))}
           </div>
-
-          {/* Mandatory Rule 11 Pagination */}
-          <BentoCard padding="sm">
-            <Pagination
-              currentPage={currentPage}
-              totalPages={totalPages}
-              totalItems={filteredPlans.length}
-              pageSize={pageSize}
-              pageSizeOptions={[10, 25, 50, 100]}
-              onPageChange={setCurrentPage}
-              onPageSizeChange={(sz) => {
-                setPageSize(sz);
-                setCurrentPage(1);
-              }}
-            />
-          </BentoCard>
-        </>
       )}
 
       {/* View Subscription Plan Details Modal */}

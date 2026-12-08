@@ -14,6 +14,7 @@ import { Pagination } from '../components/common/Pagination';
 import {
   AppIcon,
   BentoCard,
+  CountSummaryPill,
   EmptyState,
   IconWell,
   PageHeader,
@@ -180,15 +181,15 @@ const SuperAdminDashboardView: React.FC = () => {
         {/* Left Main Column (8 cols): 3 KPI Cards + Tenant Organizations Directory */}
         <div className="lg:col-span-8 space-y-4 min-w-0">
           {/* 3-Column Platform KPI Strip */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <article className="bg-light-surface rounded-lg border border-hairline-border p-4 sm:p-5 shadow-bento space-y-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <article className="bg-light-surface rounded-lg border border-hairline-border p-3.5 sm:p-4 shadow-bento space-y-1.5 transition-colors hover:border-stage-emerald-border">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
                   {t('dashboard.totalTenants')}
                 </span>
                 <IconWell icon="apartment" variant="emerald" size="sm" iconSize="sm" />
               </div>
-              <div className="font-display text-display-lg text-light-on-surface tabular-nums leading-tight">
+              <div className="font-display text-headline-lg sm:text-display-lg text-light-on-surface tabular-nums leading-tight">
                 {loading ? '—' : tenants.length}
               </div>
               <div className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
@@ -199,14 +200,14 @@ const SuperAdminDashboardView: React.FC = () => {
               </div>
             </article>
 
-            <article className="bg-light-surface rounded-lg border border-hairline-border p-4 sm:p-5 shadow-bento space-y-2.5">
+            <article className="bg-light-surface rounded-lg border border-hairline-border p-3.5 sm:p-4 shadow-bento space-y-1.5 transition-colors hover:border-stage-blue-border">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
                   {t('dashboard.activeTenants')}
                 </span>
                 <IconWell icon="check_circle" variant="blue" size="sm" iconSize="sm" />
               </div>
-              <div className="font-display text-display-lg text-light-on-surface tabular-nums leading-tight">
+              <div className="font-display text-headline-lg sm:text-display-lg text-light-on-surface tabular-nums leading-tight">
                 {loading ? '—' : activeTenantsCount}
               </div>
               <div className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
@@ -214,14 +215,14 @@ const SuperAdminDashboardView: React.FC = () => {
               </div>
             </article>
 
-            <article className="bg-light-surface rounded-lg border border-hairline-border p-4 sm:p-5 shadow-bento space-y-2.5">
+            <article className="bg-light-surface rounded-lg border border-hairline-border p-3.5 sm:p-4 shadow-bento space-y-1.5 transition-colors hover:border-stage-amber-border">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
                   {t('dashboard.platformRole')}
                 </span>
                 <IconWell icon="verified_user" variant="amber" size="sm" iconSize="sm" />
               </div>
-              <div className="font-headline text-title-md text-light-on-surface pt-1 leading-snug">
+              <div className="font-headline text-title-md text-light-on-surface pt-0.5 leading-snug">
                 {t('dashboard.platformSuperAdmin')}
               </div>
               <div className="font-body text-body-sm text-light-on-surface-variant">
@@ -232,7 +233,7 @@ const SuperAdminDashboardView: React.FC = () => {
 
           {/* Active Tenant Organizations Card */}
           <BentoCard padding="none" className="overflow-hidden">
-            <div className="px-5 pt-5 pb-4 flex flex-wrap items-center justify-between gap-3 border-b border-hairline-border">
+            <div className="px-5 pt-4 pb-3.5 flex flex-wrap items-center justify-between gap-3 border-b border-hairline-border">
               <div className="flex items-center gap-2.5 min-w-0">
                 <IconWell icon="corporate_fare" variant="blue" size="md" />
                 <div className="min-w-0">
@@ -245,9 +246,11 @@ const SuperAdminDashboardView: React.FC = () => {
                 </div>
               </div>
 
-              <StageBadge variant="blue" mono bordered={false} size="md">
-                {t('dashboard.superAdmin.orgsCountPill', { count: tenants.length })}
-              </StageBadge>
+              <CountSummaryPill
+                icon="apartment"
+                label={t('tenants.totalOrganizations')}
+                count={tenants.length}
+              />
             </div>
 
             {loading ? (

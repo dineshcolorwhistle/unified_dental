@@ -11,6 +11,7 @@ import {
   AppIcon,
   PageHeader,
   KpiStatCard,
+  CountSummaryPill,
   TableFilterBar,
   DataTableShell,
   StageBadge,
@@ -203,7 +204,7 @@ export const QrInquiriesPage: React.FC = () => {
       />
 
       {/* KPI Metrics */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <KpiStatCard
           label={t('qrInquiries.stats.total', 'Total Inquiries')}
           value={totalCount}
@@ -241,6 +242,13 @@ export const QrInquiriesPage: React.FC = () => {
           setSelectedStatus(st);
           setCurrentPage(1);
         }}
+        topRightActions={
+          <CountSummaryPill
+            icon="inbox"
+            label={t('qrInquiries.stats.total', 'Total Inquiries')}
+            count={totalCount}
+          />
+        }
         dropdownFilters={
           isSuperAdmin ? (
             <div className="w-full sm:max-w-xs">

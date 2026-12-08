@@ -15,11 +15,11 @@ import {
 import { ClinicTypesTab } from '../components/clinic/ClinicTypesTab';
 import { Tooltip } from '../components/common/Tooltip';
 import { DeleteConfirmationModal } from '../components/common/DeleteConfirmationModal';
-import { Pagination } from '../components/common/Pagination';
 import {
   PageHeader,
   SegmentedTabs,
   KpiStatCard,
+  CountSummaryPill,
   TableFilterBar,
   BentoCard,
   StageBadge,
@@ -63,10 +63,6 @@ export const ModulesPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<ModuleStatusFilter>('ALL');
-
-  // Pagination State (Rule 11)
-  const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
 
   // View Details Modal State
   const [viewingModule, setViewingModule] = useState<SystemModule | null>(null);
@@ -213,22 +209,6 @@ export const ModulesPage: React.FC = () => {
     });
   }, [modules, search, statusFilter]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredModules.length / pageSize));
-  const paginatedModules = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
-    return filteredModules.slice(start, start + pageSize);
-  }, [filteredModules, currentPage, pageSize]);
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [search, statusFilter]);
-
-  useEffect(() => {
-    if (currentPage > totalPages) {
-      setCurrentPage(totalPages);
-    }
-  }, [currentPage, totalPages]);
-
   const stageFilterOptions: StageFilterOption<ModuleStatusFilter>[] = [
     { key: 'ALL', label: t('common.all', 'All'), count: modules.length },
     { key: 'ENABLED', label: t('common.statusActive', 'Active'), count: activeCount },
@@ -309,7 +289,7 @@ export const ModulesPage: React.FC = () => {
       ) : (
         <>
           {/* KPI Stat Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <KpiStatCard
               label={t('modules.totalModules')}
               value={modules.length}
@@ -339,9 +319,15 @@ export const ModulesPage: React.FC = () => {
             activeStage={statusFilter}
             onStageChange={setStatusFilter}
             topRightActions={
-              <StageBadge variant="slate" size="sm">
-                {t('modules.showingCount', { shown: filteredModules.length, total: modules.length })}
-              </StageBadge>
+              <CountSummaryPill
+                icon="extension"
+                label={t('modules.totalModules')}
+                count={
+                  filteredModules.length !== modules.length
+                    ? `${filteredModules.length} / ${modules.length}`
+                    : filteredModules.length
+                }
+              />
             }
           />
 
@@ -385,9 +371,8 @@ export const ModulesPage: React.FC = () => {
               />
             </BentoCard>
           ) : (
-            <>
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-                {paginatedModules.map((mod) => {
+                {filteredModules.map((mod) => {
                   const cannotDelete =
                     (mod.tenantCount || 0) > 0 ||
                     (mod.code === 'CLINIC' && (mod.clinicTypesCount || 0) > 0);
@@ -531,23 +516,6 @@ export const ModulesPage: React.FC = () => {
                   );
                 })}
               </div>
-
-              {/* Mandatory Rule 11 Pagination */}
-              <BentoCard padding="sm">
-                <Pagination
-                  currentPage={currentPage}
-                  totalPages={totalPages}
-                  totalItems={filteredModules.length}
-                  pageSize={pageSize}
-                  pageSizeOptions={[10, 25, 50, 100]}
-                  onPageChange={setCurrentPage}
-                  onPageSizeChange={(sz) => {
-                    setPageSize(sz);
-                    setCurrentPage(1);
-                  }}
-                />
-              </BentoCard>
-            </>
           )}
         </>
       )}

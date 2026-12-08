@@ -4,13 +4,13 @@ import api from '../../services/api';
 import { useToast } from '../../core/context/ToastContext';
 import { formatDate } from '../../core/utils/dateUtils';
 import { Tooltip } from '../common/Tooltip';
-import { Pagination } from '../common/Pagination';
 import { DeleteConfirmationModal } from '../common/DeleteConfirmationModal';
 import {
   ActionWellButton,
   AlertBanner,
   AppIcon,
   BentoCard,
+  CountSummaryPill,
   EmptyState,
   IconWell,
   KpiStatCard,
@@ -159,12 +159,6 @@ export const ClinicTypesTab: React.FC = () => {
   const [activeSubTab, setActiveSubTab] = useState<'profiles' | 'menus'>('profiles');
   const [menuSearch, setMenuSearch] = useState('');
 
-  // Pagination (Rule 11)
-  const [profilesPage, setProfilesPage] = useState(1);
-  const [profilesPageSize, setProfilesPageSize] = useState(10);
-  const [menusPage, setMenusPage] = useState(1);
-  const [menusPageSize, setMenusPageSize] = useState(10);
-
   // Modals
   const [viewingType, setViewingType] = useState<ClinicType | null>(null);
   const [showModal, setShowModal] = useState(false);
@@ -207,14 +201,6 @@ export const ClinicTypesTab: React.FC = () => {
   useEffect(() => {
     fetchClinicTypes();
   }, []);
-
-  useEffect(() => {
-    setProfilesPage(1);
-  }, [search]);
-
-  useEffect(() => {
-    setMenusPage(1);
-  }, [menuSearch]);
 
   const handleOpenCreate = () => {
     setEditingType(null);
@@ -388,12 +374,6 @@ export const ClinicTypesTab: React.FC = () => {
     );
   }, [clinicTypes, search]);
 
-  const totalProfilePages = Math.max(1, Math.ceil(filteredTypes.length / profilesPageSize));
-  const paginatedTypes = useMemo(() => {
-    const start = (profilesPage - 1) * profilesPageSize;
-    return filteredTypes.slice(start, start + profilesPageSize);
-  }, [filteredTypes, profilesPage, profilesPageSize]);
-
   const activeCount = clinicTypes.filter((c) => c.isActive).length;
   const totalTenantsUsing = clinicTypes.reduce((acc, c) => acc + (c.tenantCount || 0), 0);
 
@@ -421,12 +401,6 @@ export const ClinicTypesTab: React.FC = () => {
         m.description.toLowerCase().includes(q),
     );
   }, [menuSearch]);
-
-  const totalMenuPages = Math.max(1, Math.ceil(filteredConfigurableMenus.length / menusPageSize));
-  const paginatedMenus = useMemo(() => {
-    const start = (menusPage - 1) * menusPageSize;
-    return filteredConfigurableMenus.slice(start, start + menusPageSize);
-  }, [filteredConfigurableMenus, menusPage, menusPageSize]);
 
   const renderMenuIcon = (iconName: string, size = 18) => {
     switch (iconName) {
@@ -504,7 +478,7 @@ export const ClinicTypesTab: React.FC = () => {
       </div>
 
       {/* KPI Strip (4 Cards) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <KpiStatCard
           label={t('clinicTypes.totalTypes', 'Clinic Types')}
           value={clinicTypes.length}
@@ -545,6 +519,17 @@ export const ClinicTypesTab: React.FC = () => {
               'clinicTypes.searchPlaceholder',
               'Search clinic types by name or code...',
             )}
+            topRightActions={
+              <CountSummaryPill
+                icon={<Sliders size={14} />}
+                label={t('clinicTypes.totalTypes', 'Clinic Types')}
+                count={
+                  filteredTypes.length !== clinicTypes.length
+                    ? `${filteredTypes.length} / ${clinicTypes.length}`
+                    : filteredTypes.length
+                }
+              />
+            }
           />
 
           {loading ? (
@@ -576,9 +561,8 @@ export const ClinicTypesTab: React.FC = () => {
               />
             </BentoCard>
           ) : (
-            <>
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                {paginatedTypes.map((ct) => {
+                {filteredTypes.map((ct) => {
                   const hasTenants = (ct.tenantCount || 0) > 0;
                   const canDelete = !ct.isDefault && !hasTenants;
                   const enabledMenuKeys = (ct.features || []).filter((f) =>
@@ -744,22 +728,6 @@ export const ClinicTypesTab: React.FC = () => {
                   );
                 })}
               </div>
-
-              <BentoCard padding="none" className="overflow-hidden">
-                <Pagination
-                  currentPage={profilesPage}
-                  totalPages={totalProfilePages}
-                  totalItems={filteredTypes.length}
-                  pageSize={profilesPageSize}
-                  pageSizeOptions={[10, 25, 50, 100]}
-                  onPageChange={setProfilesPage}
-                  onPageSizeChange={(sz) => {
-                    setProfilesPageSize(sz);
-                    setProfilesPage(1);
-                  }}
-                />
-              </BentoCard>
-            </>
           )}
 
           {/* Quick Banner Linking to Configurable Menus Catalog */}
@@ -845,6 +813,17 @@ export const ClinicTypesTab: React.FC = () => {
               'clinicTypes.menuSearchPlaceholder',
               'Filter configurable menus by name or description...',
             )}
+            topRightActions={
+              <CountSummaryPill
+                icon={<ListChecks size={14} />}
+                label={t('clinicTypes.configurableMenusStat', 'Configurable Menus')}
+                count={
+                  filteredConfigurableMenus.length !== CONFIGURABLE_CLINIC_MENUS.length
+                    ? `${filteredConfigurableMenus.length} / ${CONFIGURABLE_CLINIC_MENUS.length}`
+                    : filteredConfigurableMenus.length
+                }
+              />
+            }
           />
 
           {filteredConfigurableMenus.length === 0 ? (
@@ -855,9 +834,8 @@ export const ClinicTypesTab: React.FC = () => {
               />
             </BentoCard>
           ) : (
-            <>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-                {paginatedMenus.map((feat) => {
+                {filteredConfigurableMenus.map((feat) => {
                   const enabledInTypes = clinicTypes.filter((ct) =>
                     (ct.features || []).includes(feat.key),
                   );
@@ -905,22 +883,6 @@ export const ClinicTypesTab: React.FC = () => {
                   );
                 })}
               </div>
-
-              <BentoCard padding="none" className="overflow-hidden">
-                <Pagination
-                  currentPage={menusPage}
-                  totalPages={totalMenuPages}
-                  totalItems={filteredConfigurableMenus.length}
-                  pageSize={menusPageSize}
-                  pageSizeOptions={[10, 25, 50, 100]}
-                  onPageChange={setMenusPage}
-                  onPageSizeChange={(sz) => {
-                    setMenusPageSize(sz);
-                    setMenusPage(1);
-                  }}
-                />
-              </BentoCard>
-            </>
           )}
         </div>
       )}

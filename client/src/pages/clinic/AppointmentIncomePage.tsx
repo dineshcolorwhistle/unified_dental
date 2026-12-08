@@ -26,6 +26,7 @@ import { Tooltip } from '../../components/common/Tooltip';
 import {
   PageHeader,
   BentoCard,
+  CountSummaryPill,
   StageBadge,
   SegmentedTabs,
   AlertBanner,
@@ -1106,9 +1107,11 @@ export const AppointmentIncomePage: React.FC = () => {
               <AppIcon name="history" size="md" className="text-light-primary" />
               <span>{t('income.auditSection', 'Audit History')}</span>
             </h2>
-            <StageBadge variant="slate" size="sm">
-              {auditTotal} {isSpanish ? 'registros' : 'records'}
-            </StageBadge>
+            <CountSummaryPill
+              icon="history"
+              label={t('common.records', 'Records')}
+              count={auditTotal}
+            />
           </div>
 
           <div className="p-4 sm:p-5">

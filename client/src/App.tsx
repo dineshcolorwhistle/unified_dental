@@ -259,14 +259,14 @@ export const App: React.FC = () => {
                     <Route
                       path="onboarding"
                       element={
-                        <ProtectedRoute blockClinicDoctor>
+                        <ProtectedRoute>
                           <OnboardingInstructionsPage />
                         </ProtectedRoute>
                       }
                     />
 
                     {/* Lab Module Routes */}
-                    <Route path="lab/onboarding" element={<ProtectedRoute blockClinicDoctor><OnboardingInstructionsPage /></ProtectedRoute>} />
+                    <Route path="lab/onboarding" element={<ProtectedRoute><OnboardingInstructionsPage /></ProtectedRoute>} />
                     <Route path="lab/staff" element={<ProtectedRoute blockClinicDoctor><LabStaffPage /></ProtectedRoute>} />
                     <Route path="lab/users/admin" element={<ProtectedRoute blockClinicDoctor><LabUsersAdminPage /></ProtectedRoute>} />
                     <Route path="lab/users/technicians" element={<ProtectedRoute blockClinicDoctor><LabUsersTechniciansPage /></ProtectedRoute>} />

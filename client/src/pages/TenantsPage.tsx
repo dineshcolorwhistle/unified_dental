@@ -32,6 +32,7 @@ import {
 import {
   PageHeader,
   KpiStatCard,
+  CountSummaryPill,
   TableFilterBar,
   DataTableShell,
   BentoCard,
@@ -680,8 +681,8 @@ export const TenantsPage: React.FC = () => {
         }
       />
 
-      {/* KPI Summary Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* Compact KPI Summary Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <KpiStatCard
           label={t('tenants.totalOrganizations')}
           value={tenants.length}
@@ -717,9 +718,15 @@ export const TenantsPage: React.FC = () => {
         activeStage={statusFilter}
         onStageChange={setStatusFilter}
         topRightActions={
-          <StageBadge variant="slate" size="sm">
-            {t('tenants.totalOrganizations')}: {filteredTenants.length}
-          </StageBadge>
+          <CountSummaryPill
+            icon="apartment"
+            label={t('tenants.totalOrganizations')}
+            count={
+              filteredTenants.length !== tenants.length
+                ? `${filteredTenants.length} / ${tenants.length}`
+                : filteredTenants.length
+            }
+          />
         }
       />
 

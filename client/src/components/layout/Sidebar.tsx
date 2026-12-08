@@ -20,7 +20,6 @@ import {
   CreditCard,
   MessageSquare,
   LifeBuoy,
-  Compass,
   FileSpreadsheet,
   CalendarCheck,
   Clock,
@@ -136,12 +135,12 @@ const SidebarNavItem: React.FC<SidebarNavItemProps> = ({
           isCollapsed
             ? `relative flex items-center justify-center w-10 h-10 mx-auto rounded-[10px] transition-all duration-state-change ease-state-change ${
                 isActive
-                  ? 'bg-light-primary text-white shadow-[0_4px_12px_-2px_rgba(37,99,235,0.4)]'
+                  ? 'bg-light-primary text-white hover:text-white shadow-[0_4px_12px_-2px_rgba(37,99,235,0.4)]'
                   : 'text-[#64748B] dark:text-[#94A3B8] hover:bg-slate-well hover:text-light-on-surface'
               }`
             : `group flex items-center justify-between gap-2.5 min-h-[38px] px-3 py-2 rounded-[10px] font-body text-[13.5px] leading-5 tracking-[-0.005em] transition-all duration-state-change ease-state-change ${
                 isActive
-                  ? 'bg-light-primary text-white font-semibold shadow-[0_4px_12px_-2px_rgba(37,99,235,0.35)]'
+                  ? 'bg-light-primary text-white hover:text-white font-semibold shadow-[0_4px_12px_-2px_rgba(37,99,235,0.35)]'
                   : 'text-[#475569] dark:text-[#94A3B8] hover:bg-slate-well hover:text-light-on-surface font-medium'
               }`
         }
@@ -152,7 +151,7 @@ const SidebarNavItem: React.FC<SidebarNavItemProps> = ({
               <span
                 className={`relative flex items-center justify-center shrink-0 transition-colors ${
                   isActive
-                    ? 'text-white'
+                    ? 'text-white group-hover:text-white'
                     : 'text-[#64748B] dark:text-[#64748B] group-hover:text-light-on-surface'
                 }`}
               >
@@ -223,7 +222,7 @@ const SidebarSubLink: React.FC<SidebarSubLinkProps> = ({
       const active = isActive || forceActive;
       return `group flex items-center gap-2.5 min-h-[34px] px-3 py-1.5 rounded-[8px] font-body text-[13px] transition-colors duration-state-change ${
         active
-          ? 'bg-light-primary-container text-light-on-primary-container font-semibold'
+          ? 'bg-light-primary-container text-light-on-primary-container hover:text-light-on-primary-container font-semibold'
           : 'text-[#475569] dark:text-[#94A3B8] hover:bg-slate-well hover:text-light-on-surface font-medium'
       }`;
     }}
@@ -235,7 +234,7 @@ const SidebarSubLink: React.FC<SidebarSubLinkProps> = ({
           <span
             className={`flex items-center justify-center shrink-0 transition-colors ${
               active
-                ? 'text-light-primary'
+                ? 'text-light-primary group-hover:text-light-primary'
                 : 'text-[#64748B] dark:text-[#64748B] group-hover:text-light-on-surface'
             }`}
           >
@@ -737,13 +736,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   category={t('nav.platformAdmin', 'Platform Admin')}
                   isCollapsed={isCollapsed}
                 />
-                <SidebarNavItem
-                  to="/onboarding"
-                  icon={<Compass {...iconProps} />}
-                  label={t('nav.onboardingGuide', 'Onboarding Instructions')}
-                  category={t('nav.platformAdmin', 'Platform Admin')}
-                  isCollapsed={isCollapsed}
-                />
               </div>
             ) : isLabTechnician ? (
               /* 2. Lab Technician */
@@ -781,13 +773,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   category={t('header.labModule')}
                   badgeCount={reminderBadgeCount}
                   badgeUrgent={hasOverdueReminders}
-                  isCollapsed={isCollapsed}
-                />
-                <SidebarNavItem
-                  to="/lab/onboarding"
-                  icon={<Compass {...iconProps} />}
-                  label={t('nav.onboardingGuide', 'Onboarding Instructions')}
-                  category={t('header.labModule')}
                   isCollapsed={isCollapsed}
                 />
               </div>
@@ -1001,13 +986,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     to="/lab/support"
                     icon={<LifeBuoy {...iconProps} />}
                     label={t('nav.supportPortal', 'Support Portal')}
-                    category={t('header.labModule')}
-                    isCollapsed={isCollapsed}
-                  />
-                  <SidebarNavItem
-                    to="/lab/onboarding"
-                    icon={<Compass {...iconProps} />}
-                    label={t('nav.onboardingGuide', 'Onboarding Instructions')}
                     category={t('header.labModule')}
                     isCollapsed={isCollapsed}
                   />
@@ -1373,12 +1351,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       isCollapsed={isCollapsed}
                     />
                   )}
-                <SidebarNavItem
-                  to="/onboarding"
-                  icon={<Compass {...iconProps} />}
-                  label={t('nav.onboardingGuide', 'Onboarding Instructions')}
-                  isCollapsed={isCollapsed}
-                />
               </div>
             )}
           </nav>

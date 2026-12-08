@@ -186,3 +186,77 @@ export const ActionWellButton: React.FC<ActionWellButtonProps> = ({
     </button>
   );
 };
+
+export interface CountSummaryPillProps {
+  icon?: string | React.ReactNode;
+  label: React.ReactNode;
+  count: React.ReactNode;
+  variant?: AlertOrStageVariant;
+  className?: string;
+}
+
+const COUNT_PILL_ACCENT: Record<StageVariant, { container: string; icon: string; badge: string }> = {
+  blue: {
+    container: 'bg-stage-blue-bg/75 border-stage-blue-border',
+    icon: 'text-light-primary',
+    badge: 'bg-light-primary text-light-on-primary',
+  },
+  emerald: {
+    container: 'bg-stage-emerald-bg/75 border-stage-emerald-border',
+    icon: 'text-stage-emerald-text',
+    badge: 'bg-success text-on-success',
+  },
+  violet: {
+    container: 'bg-stage-violet-bg/75 border-stage-violet-border',
+    icon: 'text-stage-violet-text',
+    badge: 'bg-light-secondary text-light-on-secondary',
+  },
+  amber: {
+    container: 'bg-stage-amber-bg/75 border-stage-amber-border',
+    icon: 'text-stage-amber-text',
+    badge: 'bg-warning text-on-warning',
+  },
+  rose: {
+    container: 'bg-stage-rose-bg/75 border-stage-rose-border',
+    icon: 'text-stage-rose-text',
+    badge: 'bg-light-error text-light-on-error',
+  },
+  slate: {
+    container: 'bg-stage-slate-bg border-stage-slate-border',
+    icon: 'text-light-on-surface-variant',
+    badge: 'bg-light-inverse-surface text-light-inverse-on-surface',
+  },
+};
+
+/**
+ * Compact modern pill displaying a label with an optional leading icon and high-contrast count badge.
+ */
+export const CountSummaryPill: React.FC<CountSummaryPillProps> = ({
+  icon,
+  label,
+  count,
+  variant = 'blue',
+  className = '',
+}) => {
+  const palette = COUNT_PILL_ACCENT[normalizeStageVariant(variant)];
+
+  return (
+    <div
+      className={`inline-flex items-center gap-2 min-h-[36px] px-3 py-1 rounded-full border text-light-on-surface ${palette.container} ${className}`.trim()}
+    >
+      {icon && (
+        <span className={`inline-flex items-center justify-center shrink-0 ${palette.icon}`}>
+          {typeof icon === 'string' ? <AppIcon name={icon} size="sm" /> : icon}
+        </span>
+      )}
+      <span className="font-label text-label-md font-semibold text-light-on-surface-variant whitespace-nowrap">
+        {label}
+      </span>
+      <span
+        className={`px-2 py-0.5 rounded-full font-mono text-label-sm font-bold tabular-nums leading-none ${palette.badge}`}
+      >
+        {count}
+      </span>
+    </div>
+  );
+};

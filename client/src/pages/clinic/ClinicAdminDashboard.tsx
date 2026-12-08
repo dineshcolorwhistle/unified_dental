@@ -16,6 +16,7 @@ import { Pagination } from '../../components/common/Pagination';
 import {
   AppIcon,
   BentoCard,
+  CountSummaryPill,
   EmptyState,
   IconWell,
   SegmentedTabs,
@@ -783,9 +784,12 @@ export const ClinicAdminDashboard: React.FC = () => {
                 </div>
               </div>
 
-              <StageBadge variant="slate" mono size="md" className="font-semibold">
-                {t('dashboard.clinicAdmin.activeChairsPill', { count: doctorSummary.length })}
-              </StageBadge>
+              <CountSummaryPill
+                icon="stethoscope"
+                variant="violet"
+                label={t('dashboard.clinicAdmin.activeChairsLabel', 'Active Chairs')}
+                count={doctorSummary.length}
+              />
             </div>
 
             {doctorSummary.length === 0 ? (

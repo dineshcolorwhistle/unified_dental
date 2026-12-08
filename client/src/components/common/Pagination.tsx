@@ -10,6 +10,7 @@ export interface PaginationProps {
   pageSizeOptions?: number[];
   onPageChange: (page: number) => void;
   onPageSizeChange?: (pageSize: number) => void;
+  variant?: 'attached' | 'standalone';
 }
 
 export const Pagination: React.FC<PaginationProps> = ({
@@ -20,6 +21,7 @@ export const Pagination: React.FC<PaginationProps> = ({
   pageSizeOptions = [10, 25, 50, 100],
   onPageChange,
   onPageSizeChange,
+  variant = 'attached',
 }) => {
   const { t } = useTranslation();
 
@@ -49,8 +51,13 @@ export const Pagination: React.FC<PaginationProps> = ({
 
   const pageNumbers = getPageNumbers();
 
+  const containerSurfaceClass =
+    variant === 'standalone'
+      ? 'border border-hairline-border bg-light-surface rounded-lg shadow-bento'
+      : 'border-t border-hairline-border bg-light-surface-container-low rounded-b-lg';
+
   return (
-    <div className="px-4 py-3 border-t border-hairline-border bg-light-surface-container-low rounded-b-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3 w-full">
+    <div className={`px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 w-full ${containerSurfaceClass}`}>
       {/* Range Info */}
       <div className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
         {t('common.paginationShowing', {
@@ -61,24 +68,22 @@ export const Pagination: React.FC<PaginationProps> = ({
         })}
       </div>
 
-      {/* Rows per page + Page Controls */}
-      <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3 sm:gap-4">
+      {/* Page Size Selector + Page Controls */}
+      <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5 sm:gap-3">
         {onPageSizeChange && (
-          <label className="inline-flex items-center gap-2 font-label text-label-md text-light-on-surface-variant">
-            <span>{t('common.rowsPerPage', 'Rows per page')}:</span>
-            <select
-              value={pageSize}
-              onChange={(e) => onPageSizeChange(Number(e.target.value))}
-              aria-label={t('common.rowsPerPage', 'Rows per page')}
-              className="ui-select !min-h-[34px] py-1 pl-2.5 pr-7 font-mono text-label-md font-semibold bg-light-surface"
-            >
-              {pageSizeOptions.map((opt) => (
-                <option key={opt} value={opt}>
-                  {opt}
-                </option>
-              ))}
-            </select>
-          </label>
+          <select
+            value={pageSize}
+            onChange={(e) => onPageSizeChange(Number(e.target.value))}
+            aria-label={t('common.rowsPerPage', 'Rows per page')}
+            title={t('common.rowsPerPage', 'Rows per page')}
+            className="ui-select w-auto min-w-[66px] min-h-[38px] sm:min-h-[32px] sm:h-8 py-0 pl-2.5 pr-7 font-mono text-label-md font-semibold bg-light-surface rounded-md"
+          >
+            {pageSizeOptions.map((opt) => (
+              <option key={opt} value={opt}>
+                {opt}
+              </option>
+            ))}
+          </select>
         )}
 
         <div className="inline-flex items-center gap-1">

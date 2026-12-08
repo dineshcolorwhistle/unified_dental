@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../core/context/AuthContext';
 import { useTranslation } from 'react-i18next';
 import { LanguageSwitcher } from './LanguageSwitcher';
@@ -35,6 +35,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   const { user, logout, isTenantAdmin } = useAuth();
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
   const [profileOpen, setProfileOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
 
@@ -58,6 +59,9 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   }, []);
 
   const tenant = user?.activeTenant;
+  const isSettingsActive = location.pathname === '/settings';
+  const isOnboardingActive =
+    location.pathname === '/onboarding' || location.pathname === '/lab/onboarding';
   const roleLabel =
     user?.roles?.[0] ||
     (user?.isTenantAdmin
@@ -153,7 +157,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           {profileOpen && (
             <div
               role="menu"
-              className="absolute top-[calc(100%+8px)] right-0 w-56 max-w-[calc(100vw-24px)] bg-bento-dropdown rounded-xl border border-hairline-border shadow-bento-lg p-1.5 z-[1100]"
+              className="absolute top-[calc(100%+8px)] right-0 w-60 max-w-[calc(100vw-24px)] bg-bento-dropdown rounded-xl border border-hairline-border shadow-bento-lg p-1.5 z-[1100]"
             >
               <div className="px-3 py-2.5 border-b border-hairline-border">
                 <div className="font-label text-body-sm font-semibold text-light-on-surface truncate">
@@ -167,8 +171,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                 </div>
               </div>
 
-              {tenant && (
-                <div className="py-1 border-b border-hairline-border">
+              <div className="py-1 border-b border-hairline-border space-y-0.5">
+                {tenant && (
                   <button
                     type="button"
                     role="menuitem"
@@ -176,20 +180,55 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                       navigate('/settings');
                       setProfileOpen(false);
                     }}
-                    className="w-full flex items-center gap-2.5 min-h-[38px] px-3 py-2 rounded-md text-light-on-surface hover:bg-slate-well font-label text-body-sm font-medium text-left transition-colors"
+                    className={`w-full flex items-center gap-2.5 min-h-[40px] px-3 py-2 rounded-md font-label text-body-sm text-left transition-colors ${
+                      isSettingsActive
+                        ? 'bg-light-primary-container text-light-on-primary-container font-semibold'
+                        : 'text-light-on-surface hover:bg-slate-well font-medium'
+                    }`}
                   >
-                    <AppIcon name="settings" size="md" className="text-light-on-surface-variant" />
-                    <span>{t('nav.settings', 'Settings')}</span>
+                    <AppIcon
+                      name="settings"
+                      size="md"
+                      className={
+                        isSettingsActive ? 'text-light-primary' : 'text-light-on-surface-variant'
+                      }
+                    />
+                    <span className="truncate">{t('nav.settings', 'Settings')}</span>
                   </button>
-                </div>
-              )}
+                )}
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    navigate('/onboarding');
+                    setProfileOpen(false);
+                  }}
+                  className={`w-full flex items-center gap-2.5 min-h-[40px] px-3 py-2 rounded-md font-label text-body-sm text-left transition-colors ${
+                    isOnboardingActive
+                      ? 'bg-light-primary-container text-light-on-primary-container font-semibold'
+                      : 'text-light-on-surface hover:bg-slate-well font-medium'
+                  }`}
+                >
+                  <AppIcon
+                    name="explore"
+                    size="md"
+                    className={
+                      isOnboardingActive ? 'text-light-primary' : 'text-light-on-surface-variant'
+                    }
+                  />
+                  <span className="truncate">
+                    {t('nav.onboardingGuide', 'Onboarding Instructions')}
+                  </span>
+                </button>
+              </div>
 
               <div className="pt-1">
                 <button
                   type="button"
                   role="menuitem"
                   onClick={logout}
-                  className="w-full flex items-center gap-2.5 min-h-[38px] px-3 py-2 rounded-md text-light-error hover:bg-light-error-container font-label text-body-sm font-semibold text-left transition-colors"
+                  className="w-full flex items-center gap-2.5 min-h-[40px] px-3 py-2 rounded-md text-light-error hover:bg-light-error-container font-label text-body-sm font-semibold text-left transition-colors"
                 >
                   <AppIcon name="logout" size="md" />
                   <span>{t('nav.logout')}</span>
