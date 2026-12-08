@@ -25,6 +25,7 @@ import { formatDateTime } from '../../core/utils/dateUtils';
 import {
   PageHeader,
   BentoCard,
+  IconWell,
   ModalShell,
   SegmentedTabs,
   StageBadge,
@@ -804,7 +805,7 @@ export const PatientOdontogramPage: React.FC = () => {
           data.patient.branch ? ` · ${data.patient.branch.name}` : ''
         } · ${t('patientOdontogram.lastSaved', 'Last saved:')} ${formatLastSaved(lastSavedTime)}`}
         badge={{ label: `#${data.patient.recordNumber}`, variant: 'blue' }}
-        leadingIcon={<ToothIcon size={24} />}
+        leadingIcon={<IconWell icon={<ToothIcon size={22} />} variant="blue" size="lg" />}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <button

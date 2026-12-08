@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthService } from './auth.service';
-import { ForgotPasswordDto, LoginDto, RefreshTokenDto, ResetPasswordDto, CreatePortalTokenDto, ExchangePortalTokenDto } from './dto/auth.dto';
+import { ForgotPasswordDto, LoginDto, LogoutDto, RefreshTokenDto, ResetPasswordDto, CreatePortalTokenDto, ExchangePortalTokenDto } from './dto/auth.dto';
 import { Public } from '../../shared/common/decorators/public.decorator';
 import { CurrentUser, AuthenticatedUser } from '../../shared/common/decorators/current-user.decorator';
 import { Request } from 'express';
@@ -37,7 +37,7 @@ export class AuthController {
   @Post('logout')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Logout and revoke refresh token' })
-  logout(@CurrentUser() user: AuthenticatedUser, @Body() dto: RefreshTokenDto) {
+  logout(@CurrentUser() user: AuthenticatedUser, @Body() dto: LogoutDto) {
     return this.authService.logout(user.id, dto?.refreshToken);
   }
 

@@ -324,6 +324,7 @@ export const BranchesPage: React.FC = () => {
         title={moduleTitle}
         subtitle={moduleSubtitle}
         leadingIcon={<AppIcon name={isLabMode ? 'biotech' : 'stethoscope'} size="lg" />}
+        iconVariant={isLabMode ? 'violet' : 'blue'}
         badge={{
           label: t('branches.countBadge', { count: branches.length, defaultValue: `${branches.length} branches` }),
           variant: isLabMode ? 'violet' : 'blue',

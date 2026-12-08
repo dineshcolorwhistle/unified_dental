@@ -34,6 +34,7 @@ import {
   ChevronLeft,
   ChevronRight,
   LogOut,
+  Loader2,
   X,
   FlaskConical,
 } from 'lucide-react';
@@ -286,7 +287,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const { t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, isTenantAdmin, isLabAdmin, isClinicAdmin, isClinicDoctor, logout } = useAuth();
+  const { user, isTenantAdmin, isLabAdmin, isClinicAdmin, isClinicDoctor, logout, loggingOut } = useAuth();
   const {
     isClinicEnabled,
     isLabEnabled,
@@ -1378,10 +1379,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 type="button"
                 onClick={logout}
-                className="w-full flex items-center justify-center gap-2 min-h-[38px] px-3 py-2 rounded-[10px] bg-transparent text-light-error hover:bg-light-error-container font-label text-label-md font-semibold transition-colors duration-state-change"
+                disabled={loggingOut}
+                className="w-full flex items-center justify-center gap-2 min-h-[40px] px-3 py-2 rounded-[10px] bg-transparent text-light-error hover:bg-light-error-container font-label text-label-md font-semibold transition-colors duration-state-change disabled:opacity-65 disabled:cursor-not-allowed"
               >
-                <LogOut size={16} strokeWidth={1.85} />
-                <span>{t('nav.logout', 'Logout')}</span>
+                {loggingOut ? (
+                  <Loader2 size={16} strokeWidth={1.85} className="animate-spin" />
+                ) : (
+                  <LogOut size={16} strokeWidth={1.85} />
+                )}
+                <span>{loggingOut ? t('nav.loggingOut') : t('nav.logout')}</span>
               </button>
             </>
           ) : (
@@ -1405,18 +1411,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 type="button"
                 onClick={logout}
-                aria-label={t('nav.logout', 'Logout')}
+                disabled={loggingOut}
+                aria-label={loggingOut ? t('nav.loggingOut') : t('nav.logout')}
                 onMouseEnter={(e) =>
                   setLogoutHover({ isHovered: true, rect: e.currentTarget.getBoundingClientRect() })
                 }
                 onMouseLeave={() => setLogoutHover({ isHovered: false, rect: null })}
-                className="w-10 h-10 rounded-[10px] bg-transparent text-light-error hover:bg-light-error-container flex items-center justify-center transition-colors"
+                className="w-10 h-10 rounded-[10px] bg-transparent text-light-error hover:bg-light-error-container flex items-center justify-center transition-colors disabled:opacity-65 disabled:cursor-not-allowed"
               >
-                <LogOut size={18} strokeWidth={1.85} />
+                {loggingOut ? (
+                  <Loader2 size={18} strokeWidth={1.85} className="animate-spin" />
+                ) : (
+                  <LogOut size={18} strokeWidth={1.85} />
+                )}
                 <SidebarPortalTooltip
                   visible={logoutHover.isHovered}
                   targetRect={logoutHover.rect}
-                  title={t('nav.logout', 'Logout')}
+                  title={loggingOut ? t('nav.loggingOut') : t('nav.logout')}
                   subtitle={t('nav.exitApp', 'Sign Out')}
                 />
               </button>

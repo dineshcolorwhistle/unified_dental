@@ -586,7 +586,7 @@ export const LabDoctorsPage: React.FC = () => {
       <PageHeader
         title={t('labDoctors.pageTitle')}
         subtitle={t('labDoctors.pageDesc')}
-        leadingIcon={<IconWell icon="stethoscope" variant="blue" size="md" />}
+        leadingIcon={<IconWell icon="stethoscope" variant="blue" size="lg" />}
         onRefresh={() => (activeTab === 'ALL_DOCTORS' ? fetchDoctors() : fetchGroups())}
         refreshing={loading || loadingLists}
         actions={

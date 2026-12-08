@@ -711,6 +711,7 @@ export interface AssigneeOccurrenceItem {
   scheduledAtUtc: Date;
   startDate: Date | string;
   moduleKey: string;
+  branch?: { id: string; name: string; code?: string | null } | null;
   isActive: boolean;
   status: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'WAITING_OTHERS' | 'CANCELLED';
   overallStatus: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
@@ -735,6 +736,7 @@ export function buildAssigneeOccurrences(
     description?: string | null;
     priority: string;
     moduleKey: string;
+    branch?: { id: string; name: string; code?: string | null } | null;
     isActive: boolean;
     status?: ReminderExecutionStatus | string | null;
     recurrence: ReminderRecurrence | string;
@@ -945,6 +947,7 @@ export function buildAssigneeOccurrences(
       scheduledAtUtc: pt.scheduledAtUtc,
       startDate: reminder.startDate,
       moduleKey: reminder.moduleKey,
+      branch: reminder.branch || null,
       isActive: reminder.isActive,
       status,
       overallStatus,

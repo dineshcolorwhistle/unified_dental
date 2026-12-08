@@ -6,6 +6,7 @@ import { useToast } from '../../core/context/ToastContext';
 import {
   PageHeader,
   BentoCard,
+  IconWell,
   StageBadge,
   DataTableShell,
   ModalShell,
@@ -29,7 +30,7 @@ import api from '../../services/api';
 export const ClinicIncomePage: React.FC = () => {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { isClinicDoctor } = useAuth();
+  const { isClinicDoctor, isTenantAdmin } = useAuth();
   const { error } = useToast();
 
   // List State
@@ -45,6 +46,8 @@ export const ClinicIncomePage: React.FC = () => {
   const [incomeTypeFilter, setIncomeTypeFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [doctorFilter, setDoctorFilter] = useState<string>('ALL');
+  const [branchFilter, setBranchFilter] = useState<string>('ALL');
+  const [branches, setBranches] = useState<Array<{ id: string; name: string; code?: string | null }>>([]);
   const [dateRange, setDateRange] = useState<DateRange>({
     startDate: '',
     endDate: '',
@@ -60,15 +63,31 @@ export const ClinicIncomePage: React.FC = () => {
     CreateInventoryIncomeResponse['lowStockAlerts']
   >([]);
 
+  useEffect(() => {
+    if (!isTenantAdmin) {
+      setBranches([]);
+      return;
+    }
+    api
+      .get('/branches', { params: { moduleKey: 'CLINIC' } })
+      .then((res) => {
+        const list = Array.isArray(res.data) ? res.data : res.data?.data || [];
+        setBranches(list.filter((b: any) => !b.status || b.status === 'ACTIVE'));
+      })
+      .catch(() => setBranches([]));
+  }, [isTenantAdmin]);
+
   const fetchDoctors = useCallback(async () => {
     try {
-      const res = await api.get('/clinic/appointments/working-hours/doctors');
+      const res = await api.get('/clinic/appointments/working-hours/doctors', {
+        params: isTenantAdmin && branchFilter !== 'ALL' ? { branchId: branchFilter } : undefined,
+      });
       const list = res.data?.doctors || (Array.isArray(res.data) ? res.data : []);
       setDoctors(list);
     } catch (err) {
       console.error('Failed to load clinic doctors', err);
     }
-  }, []);
+  }, [isTenantAdmin, branchFilter]);
 
   useEffect(() => {
     fetchDoctors();
@@ -85,6 +104,7 @@ export const ClinicIncomePage: React.FC = () => {
         incomeType: incomeTypeFilter !== 'ALL' ? incomeTypeFilter : undefined,
         status: statusFilter !== 'ALL' ? statusFilter : undefined,
         doctorId: doctorFilter !== 'ALL' ? doctorFilter : undefined,
+        branchId: isTenantAdmin && branchFilter !== 'ALL' ? branchFilter : undefined,
         startDate: dateRange.startDate || undefined,
         endDate: dateRange.endDate || undefined,
       });
@@ -99,7 +119,7 @@ export const ClinicIncomePage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [page, limit, search, incomeTypeFilter, statusFilter, doctorFilter, dateRange, error]);
+  }, [page, limit, search, incomeTypeFilter, statusFilter, doctorFilter, isTenantAdmin, branchFilter, dateRange, error]);
 
   useEffect(() => {
     fetchRecords();
@@ -111,6 +131,7 @@ export const ClinicIncomePage: React.FC = () => {
     setIncomeTypeFilter('ALL');
     setStatusFilter('ALL');
     setDoctorFilter('ALL');
+    setBranchFilter('ALL');
     setDateRange({ startDate: '', endDate: '', preset: 'all' });
     setPage(1);
   };
@@ -120,8 +141,20 @@ export const ClinicIncomePage: React.FC = () => {
       incomeTypeFilter !== 'ALL' ||
       statusFilter !== 'ALL' ||
       doctorFilter !== 'ALL' ||
+      (isTenantAdmin && branchFilter !== 'ALL') ||
       dateRange.startDate ||
       dateRange.endDate,
+  );
+
+  const branchOptions: SearchableSelectOption[] = useMemo(
+    () => [
+      { value: 'ALL', label: t('income.allBranches') },
+      ...branches.map((b) => ({
+        value: b.id,
+        label: b.code ? `${b.name} (${b.code})` : b.name,
+      })),
+    ],
+    [branches, t],
   );
 
   const doctorOptions: SearchableSelectOption[] = useMemo(() => {
@@ -243,11 +276,7 @@ export const ClinicIncomePage: React.FC = () => {
           'income.listingSubtitleUpdated',
           'Comprehensive log of appointment billing and direct inventory income transactions',
         )}
-        leadingIcon={
-          <div className="w-10 h-10 rounded-lg bg-stage-emerald-bg border border-stage-emerald-border text-stage-emerald-text flex items-center justify-center shrink-0">
-            <AppIcon name="payments" size="md" />
-          </div>
-        }
+        leadingIcon={<IconWell icon="payments" variant="emerald" size="lg" />}
         actions={
           !isClinicDoctor ? (
             <button
@@ -265,7 +294,11 @@ export const ClinicIncomePage: React.FC = () => {
       {/* Filter Toolbar */}
       <BentoCard padding="md" radius="xl">
         <div className="flex flex-col gap-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 items-center">
+          <div
+            className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 ${
+              isTenantAdmin ? 'xl:grid-cols-6' : 'xl:grid-cols-5'
+            } gap-3 items-center`}
+          >
             {/* Search Input */}
             <div className="relative">
               <AppIcon
@@ -287,6 +320,22 @@ export const ClinicIncomePage: React.FC = () => {
                 )}
               />
             </div>
+
+            {isTenantAdmin && (
+              <div>
+                <SearchableSelect
+                  options={branchOptions}
+                  value={branchFilter}
+                  onChange={(val) => {
+                    setBranchFilter(val);
+                    setDoctorFilter('ALL');
+                    setPage(1);
+                  }}
+                  placeholder={t('income.selectBranch')}
+                  icon={<AppIcon name="apartment" size="xs" />}
+                />
+              </div>
+            )}
 
             {/* Income Type Filter */}
             <div>

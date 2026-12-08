@@ -25,6 +25,12 @@ export class RefreshTokenDto {
   refreshToken: string;
 }
 
+export class LogoutDto {
+  @IsOptional()
+  @IsString()
+  refreshToken?: string;
+}
+
 export class ForgotPasswordDto {
   @IsNotEmpty()
   @IsEmail()

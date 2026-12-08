@@ -44,6 +44,7 @@ import {
 import { SearchableSelect } from '../common/SearchableSelect';
 import { DateRangePicker, type DateRange } from '../common/DateRangePicker';
 import { Pagination } from '../common/Pagination';
+import { IconWell, PageHeader } from '../ui';
 
 interface BranchOption {
   id: string;
@@ -438,118 +439,55 @@ export const ClinicFinanceView: React.FC = () => {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', width: '100%', minWidth: 0 }}>
-      {/* ────── Unified Header Card (Title + Branch/Date Controls Only) ────── */}
-      <div
-        className="card finance-header-card"
-        style={{
-          padding: '20px 24px',
-          borderRadius: '16px',
-          backgroundColor: 'var(--bg-card)',
-          border: '1px solid var(--border-color)',
-          boxShadow: 'var(--shadow-sm)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '14px',
+    <div className="flex flex-col gap-5 w-full min-w-0">
+      <PageHeader
+        title={t('finance.clinic.title')}
+        subtitle={`${headerBranchLabel} • ${t('finance.clinic.subtitle')}`}
+        leadingIcon={<IconWell icon="account_balance" variant="emerald" size="lg" />}
+        badge={{
+          label: t('finance.clinic.liveSync'),
+          variant: 'emerald',
+          showDot: true,
         }}
-      >
-        <div style={{ minWidth: 0, flex: '1 1 280px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-            <h1
-              className="text-xl sm:text-2xl"
-              style={{
-                margin: 0,
-                fontWeight: 800,
-                color: 'var(--text-heading)',
-                letterSpacing: '-0.02em',
-                lineHeight: 1.2,
+        actions={
+          <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+            {isTenantAdmin && (
+              <div className="w-full sm:w-[195px]">
+                <SearchableSelect
+                  options={branchOptions}
+                  value={selectedBranchId}
+                  onChange={(val) => {
+                    setSelectedBranchId(val);
+                    setPendingPage(1);
+                  }}
+                  icon={<Building2 size={15} style={{ color: '#2563eb' }} />}
+                  placeholder={t('finance.clinic.allBranches')}
+                />
+              </div>
+            )}
+
+            <DateRangePicker
+              value={dateRange}
+              align="right"
+              onChange={(range) => {
+                setDateRange(range);
+                setPendingPage(1);
               }}
-            >
-              {t('finance.clinic.title')}
-            </h1>
-            <span
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '4px 10px',
-                borderRadius: '999px',
-                backgroundColor: 'rgba(16, 185, 129, 0.12)',
-                color: '#059669',
-                fontSize: '11.5px',
-                fontWeight: 700,
-                whiteSpace: 'nowrap',
-              }}
-            >
-              <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#10b981' }} />
-              <span>{t('finance.clinic.liveSync')}</span>
-            </span>
+            />
+
+            {hasActiveGlobalFilters && (
+              <button
+                type="button"
+                onClick={handleResetGlobalFilters}
+                className="ui-btn-secondary !min-h-[40px]"
+              >
+                <RotateCcw size={13} />
+                <span>{t('finance.clinic.reset')}</span>
+              </button>
+            )}
           </div>
-          <p
-            style={{
-              margin: '6px 0 0',
-              fontSize: '13px',
-              color: 'var(--text-muted)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              flexWrap: 'wrap',
-            }}
-          >
-            <strong style={{ color: 'var(--text-main)' }}>{headerBranchLabel}</strong>
-            <span>•</span>
-            <span>{t('finance.clinic.subtitle')}</span>
-          </p>
-        </div>
-
-        <div className="finance-header-controls" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          {isTenantAdmin && (
-            <div style={{ minWidth: '185px' }}>
-              <SearchableSelect
-                options={branchOptions}
-                value={selectedBranchId}
-                onChange={(val) => {
-                  setSelectedBranchId(val);
-                  setPendingPage(1);
-                }}
-                icon={<Building2 size={15} style={{ color: '#2563eb' }} />}
-                placeholder={t('finance.clinic.allBranches')}
-              />
-            </div>
-          )}
-
-          <DateRangePicker
-            value={dateRange}
-            align="right"
-            onChange={(range) => {
-              setDateRange(range);
-              setPendingPage(1);
-            }}
-          />
-
-          {hasActiveGlobalFilters && (
-            <button
-              type="button"
-              onClick={handleResetGlobalFilters}
-              className="btn btn-secondary"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                minHeight: '40px',
-                padding: '0 12px',
-                fontSize: '12px',
-                fontWeight: 600,
-              }}
-            >
-              <RotateCcw size={13} />
-              <span>{t('finance.clinic.reset')}</span>
-            </button>
-          )}
-        </div>
-      </div>
+        }
+      />
 
       {/* ────── Section 1: Appointment Financial Summary Cards ────── */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>

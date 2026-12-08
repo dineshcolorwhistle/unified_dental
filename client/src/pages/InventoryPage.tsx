@@ -251,7 +251,13 @@ export const InventoryPage: React.FC = () => {
   };
 
   const handleOpenAddItem = async () => {
-    const defaultBranchId = user?.activeBranchId || availableBranches[0]?.id || '';
+    const defaultBranchId =
+      (selectedBranch !== 'all' ? selectedBranch : undefined) ||
+      (!isTenantAdmin && user?.activeBranchId && user.activeBranchId !== 'all'
+        ? user.activeBranchId
+        : undefined) ||
+      availableBranches[0]?.id ||
+      '';
     const suggestedSku = await generateNewSku();
 
     const initialQty = 0;
@@ -382,7 +388,13 @@ export const InventoryPage: React.FC = () => {
       productType: 'FOR_USE',
       status: 'ACTIVE',
       description: '',
-      branchId: user?.activeBranchId || availableBranches[0]?.id || '',
+      branchId:
+        (selectedBranch !== 'all' ? selectedBranch : undefined) ||
+        (!isTenantAdmin && user?.activeBranchId && user.activeBranchId !== 'all'
+          ? user.activeBranchId
+          : undefined) ||
+        availableBranches[0]?.id ||
+        '',
     });
     setIsCategoryModalOpen(true);
   };

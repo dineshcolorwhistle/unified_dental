@@ -285,11 +285,15 @@ export const ExpensesPage: React.FC = () => {
 
   useEffect(() => {
     const branchForPm =
-      selectedBranch !== 'all' ? selectedBranch : user?.activeBranchId || availableBranches[0]?.id;
+      (selectedBranch !== 'all' ? selectedBranch : undefined) ||
+      (!isTenantAdmin && user?.activeBranchId && user.activeBranchId !== 'all'
+        ? user.activeBranchId
+        : undefined) ||
+      availableBranches[0]?.id;
     if (branchForPm) {
       fetchPaymentMethods(branchForPm);
     }
-  }, [fetchPaymentMethods, selectedBranch, user?.activeBranchId, availableBranches]);
+  }, [fetchPaymentMethods, selectedBranch, isTenantAdmin, user?.activeBranchId, availableBranches]);
 
   useEffect(() => {
     fetchExpenses();
@@ -338,7 +342,13 @@ export const ExpensesPage: React.FC = () => {
           : configuredPaymentMethods.find(
               (pm) => !pm.type || pm.type === 'EXPENSE' || pm.type === 'BOTH',
             )?.name || '',
-      branchId: user?.activeBranchId || availableBranches[0]?.id || '',
+      branchId:
+        (selectedBranch !== 'all' ? selectedBranch : undefined) ||
+        (!isTenantAdmin && user?.activeBranchId && user.activeBranchId !== 'all'
+          ? user.activeBranchId
+          : undefined) ||
+        availableBranches[0]?.id ||
+        '',
     });
     setIsExpenseModalOpen(true);
   };
@@ -416,7 +426,13 @@ export const ExpensesPage: React.FC = () => {
     setCategoryForm({
       name: '',
       description: '',
-      branchId: user?.activeBranchId || availableBranches[0]?.id || '',
+      branchId:
+        (selectedBranch !== 'all' ? selectedBranch : undefined) ||
+        (!isTenantAdmin && user?.activeBranchId && user.activeBranchId !== 'all'
+          ? user.activeBranchId
+          : undefined) ||
+        availableBranches[0]?.id ||
+        '',
     });
     setIsCategoryModalOpen(true);
   };

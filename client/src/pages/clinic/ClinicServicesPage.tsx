@@ -44,7 +44,9 @@ export const ClinicServicesPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | ServiceStatus>('ALL');
-  const [selectedBranchFilter, setSelectedBranchFilter] = useState(user?.activeBranchId || '');
+  const [selectedBranchFilter, setSelectedBranchFilter] = useState(
+    isTenantAdmin ? 'all' : user?.activeBranchId || '',
+  );
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
@@ -82,7 +84,7 @@ export const ClinicServicesPage: React.FC = () => {
         const activeBranches = list.filter((b: any) => b.status === 'ACTIVE');
         setBranches(activeBranches);
         if (activeBranches.length > 0 && !selectedBranchFilter) {
-          const initBranch = user?.activeBranchId || activeBranches[0].id;
+          const initBranch = isTenantAdmin ? 'all' : user?.activeBranchId || activeBranches[0].id;
           setSelectedBranchFilter(initBranch);
         }
       } catch (err) {
@@ -91,12 +93,14 @@ export const ClinicServicesPage: React.FC = () => {
     };
 
     fetchBranches();
-  }, [user?.activeBranchId, selectedBranchFilter]);
+  }, [isTenantAdmin, user?.activeBranchId, selectedBranchFilter]);
 
   const fetchServices = async () => {
     setLoading(true);
     try {
-      const activeBranch = selectedBranchFilter || user?.activeBranchId || branches[0]?.id;
+      const activeBranch = isTenantAdmin
+        ? selectedBranchFilter
+        : selectedBranchFilter || user?.activeBranchId || branches[0]?.id;
       const params: any = {};
       if (activeBranch && activeBranch !== 'all') {
         params.branchId = activeBranch;

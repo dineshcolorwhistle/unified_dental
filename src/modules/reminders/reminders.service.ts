@@ -758,7 +758,7 @@ export class RemindersService {
 
     const skip = (Number(page) - 1) * Number(limit);
     const take = Number(limit);
-    const { isManager } = await this.getActorScopeFlags(actor, tenantId);
+    const { isManager, isTenantAdminUser } = await this.getActorScopeFlags(actor, tenantId);
 
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
@@ -775,7 +775,7 @@ export class RemindersService {
       where.moduleKey = moduleKey.toUpperCase();
     }
 
-    if (branchId && branchId !== 'all') {
+    if (isTenantAdminUser && branchId && branchId !== 'all' && branchId !== 'ALL') {
       where.branchId = branchId;
     }
 

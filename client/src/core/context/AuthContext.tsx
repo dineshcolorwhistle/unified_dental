@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import api from '../../services/api';
 import { getTenantSlug } from '../utils/tenantContext';
 import { setActiveTimezone, DEFAULT_TIMEZONE } from '../utils/dateUtils';
@@ -48,6 +48,7 @@ export interface UserProfile {
 interface AuthContextType {
   user: UserProfile | null;
   loading: boolean;
+  loggingOut: boolean;
   isTenantAdmin: boolean;
   isLabAdmin: boolean;
   isLabTechnician: boolean;
@@ -68,6 +69,17 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const loggingOutRef = useRef(false);
+
+  const clearSessionStorage = () => {
+    localStorage.removeItem('access_token');
+    localStorage.removeItem('refresh_token');
+    localStorage.removeItem('ud_last_activity');
+    localStorage.removeItem('active_branch_id');
+    localStorage.removeItem('active_tenant_slug');
+    localStorage.removeItem('ud_active_module_mode');
+  };
 
   // Synchronize global date/time utilities with the logged-in tenant's configured timezone
   useEffect(() => {
@@ -91,7 +103,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (profile.activeTenant?.slug) {
         localStorage.setItem('active_tenant_slug', profile.activeTenant.slug);
       }
-      if (profile.activeBranchId) {
+      if (profile.isTenantAdmin) {
+        localStorage.setItem('active_branch_id', 'all');
+      } else if (profile.activeBranchId) {
         localStorage.setItem('active_branch_id', profile.activeBranchId);
       }
     } catch (e) {
@@ -123,7 +137,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (profile.activeTenant?.slug) {
       localStorage.setItem('active_tenant_slug', profile.activeTenant.slug);
     }
-    if (profile.activeBranchId) {
+    if (profile.isTenantAdmin) {
+      localStorage.setItem('active_branch_id', 'all');
+    } else if (profile.activeBranchId) {
       localStorage.setItem('active_branch_id', profile.activeBranchId);
     }
 
@@ -132,15 +148,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = async () => {
+    if (loggingOutRef.current) return;
+    loggingOutRef.current = true;
+    setLoggingOut(true);
+
     try {
       const refreshToken = localStorage.getItem('refresh_token');
-      await api.post('/auth/logout', { refreshToken });
-    } catch (e) {
-      // Ignore
+      await api.post(
+        '/auth/logout',
+        refreshToken ? { refreshToken } : {},
+        { timeout: 2500 },
+      );
+    } catch {
+      // Ignore network/timeout errors so user is always logged out cleanly
     } finally {
-      localStorage.removeItem('access_token');
-      localStorage.removeItem('refresh_token');
-      localStorage.removeItem('ud_last_activity');
+      clearSessionStorage();
       setUser(null);
       window.location.href = '/login';
     }
@@ -175,9 +197,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (idleTime >= IDLE_TIMEOUT_MS) {
         console.warn('User session timed out after 30 minutes of inactivity.');
-        localStorage.removeItem('access_token');
-        localStorage.removeItem('refresh_token');
-        localStorage.removeItem(ACTIVITY_STORAGE_KEY);
+        clearSessionStorage();
         setUser(null);
         window.location.href = '/login';
       }
@@ -308,6 +328,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         user,
         loading,
+        loggingOut,
         isTenantAdmin,
         isLabAdmin,
         isLabTechnician,

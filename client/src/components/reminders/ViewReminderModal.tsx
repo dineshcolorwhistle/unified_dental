@@ -415,6 +415,13 @@ export const ViewReminderModal: React.FC<ViewReminderModalProps> = ({
           <StageBadge variant={getPriorityVariant(activeReminder.priority)} size="sm">
             {t(`reminders.priorities.${activeReminder.priority.toLowerCase()}`, activeReminder.priority)}
           </StageBadge>
+
+          {activeReminder.branch?.name && (
+            <StageBadge variant="slate" size="sm">
+              <AppIcon name="apartment" size="xs" />
+              <span>{activeReminder.branch.name}</span>
+            </StageBadge>
+          )}
         </div>
       }
       size="xl"

@@ -257,6 +257,8 @@ export const ClinicAppointmentsPage: React.FC = () => {
   const [search, setSearch] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [doctorFilter, setDoctorFilter] = useState<string>('ALL');
+  const [branchFilter, setBranchFilter] = useState<string>('ALL');
+  const [branches, setBranches] = useState<Array<{ id: string; name: string; code?: string | null }>>([]);
 
   const [dateRange, setDateRange] = useState<DateRange>({
     startDate: '',
@@ -326,24 +328,42 @@ export const ClinicAppointmentsPage: React.FC = () => {
 
   const fetchStats = useCallback(async () => {
     try {
-      const res = await api.get('/clinic/appointments/stats');
+      const res = await api.get('/clinic/appointments/stats', {
+        params: isTenantAdmin && branchFilter !== 'ALL' ? { branchId: branchFilter } : undefined,
+      });
       if (res.data) {
         setStats(res.data);
       }
     } catch (err) {
       // Non-blocking
     }
-  }, []);
+  }, [isTenantAdmin, branchFilter]);
 
   const fetchDoctors = useCallback(async () => {
     try {
-      const res = await api.get('/clinic/appointments/working-hours/doctors');
+      const res = await api.get('/clinic/appointments/working-hours/doctors', {
+        params: isTenantAdmin && branchFilter !== 'ALL' ? { branchId: branchFilter } : undefined,
+      });
       const docs = Array.isArray(res.data) ? res.data : res.data?.doctors || [];
       setDoctors(docs);
     } catch (err) {
       console.error('Failed to load doctors:', err);
     }
-  }, []);
+  }, [isTenantAdmin, branchFilter]);
+
+  useEffect(() => {
+    if (!isTenantAdmin) {
+      setBranches([]);
+      return;
+    }
+    api
+      .get('/branches', { params: { moduleKey: 'CLINIC' } })
+      .then((res) => {
+        const list = Array.isArray(res.data) ? res.data : res.data?.data || [];
+        setBranches(list.filter((b: any) => !b.status || b.status === 'ACTIVE'));
+      })
+      .catch(() => setBranches([]));
+  }, [isTenantAdmin]);
 
   const fetchPatients = useCallback(async (query: string = '') => {
     try {
@@ -386,6 +406,16 @@ export const ClinicAppointmentsPage: React.FC = () => {
     ];
   }, [doctors, isSpanish]);
 
+  const branchFilterOptions: SearchableSelectOption[] = useMemo(() => {
+    return [
+      { value: 'ALL', label: t('clinicAppointments.allBranches') },
+      ...branches.map((b) => ({
+        value: b.id,
+        label: b.code ? `${b.name} (${b.code})` : b.name,
+      })),
+    ];
+  }, [branches, t]);
+
   const durationOptions: SearchableSelectOption[] = useMemo(() => {
     return [15, 30, 45, 60, 90].map((m) => ({
       value: String(m),
@@ -409,6 +439,7 @@ export const ClinicAppointmentsPage: React.FC = () => {
       if (search.trim()) params.append('search', search.trim());
       if (statusFilter !== 'ALL') params.append('status', statusFilter);
       if (doctorFilter !== 'ALL') params.append('doctorId', doctorFilter);
+      if (isTenantAdmin && branchFilter !== 'ALL') params.append('branchId', branchFilter);
       if (dateRange.startDate) params.append('startDate', dateRange.startDate);
       if (dateRange.endDate) params.append('endDate', dateRange.endDate);
 
@@ -421,7 +452,7 @@ export const ClinicAppointmentsPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [page, limit, search, statusFilter, doctorFilter, dateRange]);
+  }, [page, limit, search, statusFilter, doctorFilter, isTenantAdmin, branchFilter, dateRange]);
 
   const fetchCalendarAppointments = useCallback(async () => {
     try {
@@ -455,13 +486,14 @@ export const ClinicAppointmentsPage: React.FC = () => {
       params.append('sortBy', 'date');
       params.append('sortOrder', 'asc');
       if (doctorFilter !== 'ALL') params.append('doctorId', doctorFilter);
+      if (isTenantAdmin && branchFilter !== 'ALL') params.append('branchId', branchFilter);
 
       const res = await api.get(`/clinic/appointments?${params.toString()}`);
       setCalendarAppointments(res.data?.appointments || []);
     } catch (err) {
       console.error('Failed to load calendar appointments:', err);
     }
-  }, [currentDate, calendarSubMode, doctorFilter]);
+  }, [currentDate, calendarSubMode, doctorFilter, isTenantAdmin, branchFilter]);
 
   useEffect(() => {
     fetchStats();
@@ -473,6 +505,7 @@ export const ClinicAppointmentsPage: React.FC = () => {
     setSearch('');
     setDoctorFilter('ALL');
     setStatusFilter('ALL');
+    setBranchFilter('ALL');
     setDateRange({ startDate: '', endDate: '', preset: 'all' });
     setPage(1);
   };
@@ -643,8 +676,13 @@ export const ClinicAppointmentsPage: React.FC = () => {
         email: quickPatientData.email.trim() || undefined,
         gender: quickPatientData.gender || undefined,
         notes: quickPatientData.notes.trim() || undefined,
-        branchId:
-          user?.activeBranchId && user.activeBranchId !== 'all' ? user.activeBranchId : undefined,
+        branchId: isTenantAdmin
+          ? branchFilter !== 'ALL'
+            ? branchFilter
+            : undefined
+          : user?.activeBranchId && user.activeBranchId !== 'all'
+            ? user.activeBranchId
+            : undefined,
       });
       const newPatient = res.data;
       if (newPatient && newPatient.id) {
@@ -1197,6 +1235,22 @@ export const ClinicAppointmentsPage: React.FC = () => {
           }}
           dropdownFilters={
             <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+              {isTenantAdmin && (
+                <div className="w-full sm:w-[210px]">
+                  <SearchableSelect
+                    options={branchFilterOptions}
+                    value={branchFilter}
+                    onChange={(val) => {
+                      setBranchFilter(val);
+                      setDoctorFilter('ALL');
+                      setPage(1);
+                    }}
+                    placeholder={t('clinicAppointments.selectBranch')}
+                    icon={<AppIcon name="apartment" size="xs" />}
+                  />
+                </div>
+              )}
+
               <div className="w-full sm:w-[210px]">
                 <SearchableSelect
                   options={doctorFilterOptions}
@@ -1234,18 +1288,36 @@ export const ClinicAppointmentsPage: React.FC = () => {
       ) : (
         <BentoCard padding="sm">
           <div className="flex flex-wrap items-center justify-between gap-3 p-1">
-            <div className="w-full sm:w-[230px]">
-              <SearchableSelect
-                options={doctorFilterOptions}
-                value={doctorFilter}
-                onChange={(val) => {
-                  setDoctorFilter(val);
-                  setPage(1);
-                }}
-                placeholder={isSpanish ? 'Filtrar por doctor...' : 'Filter doctor...'}
-                searchPlaceholder={isSpanish ? 'Buscar doctor...' : 'Search doctor...'}
-                icon={<AppIcon name="person" size="xs" />}
-              />
+            <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+              {isTenantAdmin && (
+                <div className="w-full sm:w-[210px]">
+                  <SearchableSelect
+                    options={branchFilterOptions}
+                    value={branchFilter}
+                    onChange={(val) => {
+                      setBranchFilter(val);
+                      setDoctorFilter('ALL');
+                      setPage(1);
+                    }}
+                    placeholder={t('clinicAppointments.selectBranch')}
+                    icon={<AppIcon name="apartment" size="xs" />}
+                  />
+                </div>
+              )}
+
+              <div className="w-full sm:w-[230px]">
+                <SearchableSelect
+                  options={doctorFilterOptions}
+                  value={doctorFilter}
+                  onChange={(val) => {
+                    setDoctorFilter(val);
+                    setPage(1);
+                  }}
+                  placeholder={isSpanish ? 'Filtrar por doctor...' : 'Filter doctor...'}
+                  searchPlaceholder={isSpanish ? 'Buscar doctor...' : 'Search doctor...'}
+                  icon={<AppIcon name="person" size="xs" />}
+                />
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-3">

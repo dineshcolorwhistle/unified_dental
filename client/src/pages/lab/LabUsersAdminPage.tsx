@@ -267,7 +267,7 @@ export const LabUsersAdminPage: React.FC = () => {
       <PageHeader
         title={t('labAdmin.pageTitle')}
         subtitle={t('labAdmin.pageDesc')}
-        leadingIcon={<IconWell icon="verified_user" variant="emerald" size="md" />}
+        leadingIcon={<IconWell icon="verified_user" variant="emerald" size="lg" />}
         onRefresh={loadData}
         refreshing={loading}
         actions={

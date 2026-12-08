@@ -10,7 +10,7 @@ export const LabStaffPage: React.FC = () => {
       <PageHeader
         title={t('modulePage.labStaffTitle')}
         subtitle={t('modulePage.labStaffDesc')}
-        leadingIcon={<IconWell icon="groups" variant="blue" size="md" />}
+        leadingIcon={<IconWell icon="groups" variant="blue" size="lg" />}
       />
 
       <BentoCard padding="lg" radius="xl">

@@ -148,7 +148,7 @@ export const AddInventoryIncomeModal: React.FC<AddInventoryIncomeModalProps> = (
     if (!isOpen) return;
     const today = getTodayString();
     const defaultBranch =
-      user?.activeBranchId && clinicBranches.some((b) => b.id === user.activeBranchId)
+      !isTenantAdmin && user?.activeBranchId && clinicBranches.some((b) => b.id === user.activeBranchId)
         ? user.activeBranchId
         : clinicBranches[0]?.id || '';
 

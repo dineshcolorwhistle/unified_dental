@@ -88,8 +88,8 @@ const computeDailyHours = (
 };
 
 export const ClinicWorkingHoursPage: React.FC = () => {
-  const { i18n } = useTranslation();
-  const { isClinicAdmin } = useAuth();
+  const { t, i18n } = useTranslation();
+  const { isClinicAdmin, isTenantAdmin } = useAuth();
   const { success, error } = useToast();
 
   const isSpanish = i18n.language?.startsWith('es');
@@ -98,6 +98,10 @@ export const ClinicWorkingHoursPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'clinic' | 'doctors'>('clinic');
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
+  const [branches, setBranches] = useState<
+    Array<{ id: string; name: string; code?: string | null; isDefault?: boolean }>
+  >([]);
+  const [selectedBranchId, setSelectedBranchId] = useState<string>('');
 
   // Clinic Hours State
   const [clinicSchedule, setClinicSchedule] = useState<DaySchedule[]>(DEFAULT_SCHEDULE);
@@ -109,11 +113,34 @@ export const ClinicWorkingHoursPage: React.FC = () => {
   const [doctorSchedule, setDoctorSchedule] = useState<DaySchedule[]>(DEFAULT_SCHEDULE);
   const [doctorLoading, setDoctorLoading] = useState<boolean>(false);
 
+  useEffect(() => {
+    if (!isTenantAdmin) {
+      setBranches([]);
+      setSelectedBranchId('');
+      return;
+    }
+    api
+      .get('/branches', { params: { moduleKey: 'CLINIC' } })
+      .then((res) => {
+        const list = Array.isArray(res.data) ? res.data : res.data?.data || [];
+        const activeList = list.filter((b: any) => !b.status || b.status === 'ACTIVE');
+        setBranches(activeList);
+        if (activeList.length > 0) {
+          const def = activeList.find((b: any) => b.isDefault)?.id || activeList[0].id;
+          setSelectedBranchId((prev) => (prev && activeList.some((b: any) => b.id === prev) ? prev : def));
+        }
+      })
+      .catch(() => setBranches([]));
+  }, [isTenantAdmin]);
+
   // Fetch Clinic Schedule
   const fetchClinicSchedule = useCallback(async () => {
+    if (isTenantAdmin && !selectedBranchId) return;
     try {
       setLoading(true);
-      const res = await api.get('/clinic/appointments/working-hours/clinic');
+      const res = await api.get('/clinic/appointments/working-hours/clinic', {
+        params: isTenantAdmin && selectedBranchId ? { branchId: selectedBranchId } : undefined,
+      });
       const raw = res.data;
       const data = Array.isArray(raw) ? raw : raw?.schedule || [];
 
@@ -137,35 +164,43 @@ export const ClinicWorkingHoursPage: React.FC = () => {
         if (data[0]?.slotDurationMinutes) {
           setSlotDuration(data[0].slotDurationMinutes);
         }
+      } else {
+        setClinicSchedule(DEFAULT_SCHEDULE);
       }
     } catch (err: any) {
       console.error('Failed to load clinic working hours:', err);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isTenantAdmin, selectedBranchId]);
 
   // Fetch Doctors List
   const fetchDoctors = useCallback(async () => {
+    if (isTenantAdmin && !selectedBranchId) return;
     try {
-      const res = await api.get('/clinic/appointments/working-hours/doctors');
+      const res = await api.get('/clinic/appointments/working-hours/doctors', {
+        params: isTenantAdmin && selectedBranchId ? { branchId: selectedBranchId } : undefined,
+      });
       const raw = res.data;
       const docs = Array.isArray(raw) ? raw : raw?.doctors || [];
       setDoctors(docs);
-      if (docs.length > 0 && !selectedDoctorId) {
-        setSelectedDoctorId(docs[0].id);
-      }
+      setSelectedDoctorId((prev) => {
+        if (prev && docs.some((d: any) => d.id === prev)) return prev;
+        return docs[0]?.id || '';
+      });
     } catch (err: any) {
       console.error('Failed to load doctors list:', err);
     }
-  }, [selectedDoctorId]);
+  }, [isTenantAdmin, selectedBranchId]);
 
   // Fetch Specific Doctor Schedule
   const fetchDoctorSchedule = useCallback(async (docId: string) => {
     if (!docId) return;
     try {
       setDoctorLoading(true);
-      const res = await api.get(`/clinic/appointments/working-hours/doctors/${docId}`);
+      const res = await api.get(`/clinic/appointments/working-hours/doctors/${docId}`, {
+        params: isTenantAdmin && selectedBranchId ? { branchId: selectedBranchId } : undefined,
+      });
       const raw = res.data;
       const data = Array.isArray(raw) ? raw : raw?.schedule || [];
 
@@ -191,7 +226,7 @@ export const ClinicWorkingHoursPage: React.FC = () => {
     } finally {
       setDoctorLoading(false);
     }
-  }, []);
+  }, [isTenantAdmin, selectedBranchId]);
 
   useEffect(() => {
     fetchClinicSchedule();
@@ -280,6 +315,15 @@ export const ClinicWorkingHoursPage: React.FC = () => {
       setSaving(false);
     }
   };
+
+  const branchOptions: SearchableSelectOption[] = useMemo(
+    () =>
+      branches.map((b) => ({
+        value: b.id,
+        label: b.code ? `${b.name} (${b.code})` : b.name,
+      })),
+    [branches],
+  );
 
   const doctorOptions: SearchableSelectOption[] = useMemo(() => {
     return doctors.map((doc) => ({
@@ -411,8 +455,8 @@ export const ClinicWorkingHoursPage: React.FC = () => {
         />
       )}
 
-      {/* Navigation Tabs */}
-      <div className="flex">
+      {/* Navigation Tabs + Tenant Admin Branch Selector */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <SegmentedTabs<'clinic' | 'doctors'>
           value={activeTab}
           onChange={setActiveTab}
@@ -431,6 +475,21 @@ export const ClinicWorkingHoursPage: React.FC = () => {
             },
           ]}
         />
+
+        {isTenantAdmin && branches.length > 0 && (
+          <div className="w-full sm:w-64">
+            <SearchableSelect
+              options={branchOptions}
+              value={selectedBranchId}
+              onChange={(val) => {
+                setSelectedBranchId(val);
+                setSelectedDoctorId('');
+              }}
+              placeholder={t('clinicAppointments.workingHoursSelectBranch')}
+              icon={<AppIcon name="apartment" size="xs" />}
+            />
+          </div>
+        )}
       </div>
 
       {/* TAB 1: CLINIC OPERATING HOURS */}

@@ -142,7 +142,7 @@ export const LabProcessesPage: React.FC = () => {
         const branchForModal =
           formData.branchId ||
           branches[0]?.id ||
-          user?.activeBranchId ||
+          (!isTenantAdmin ? user?.activeBranchId : undefined) ||
           user?.availableBranches?.[0]?.id;
 
         if (!branchForModal) return;

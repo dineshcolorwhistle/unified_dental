@@ -493,7 +493,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
       <PageHeader
         title={t('labTechnicians.pageTitle')}
         subtitle={t('labTechnicians.pageDesc')}
-        leadingIcon={<IconWell icon="engineering" variant="blue" size="md" />}
+        leadingIcon={<IconWell icon="engineering" variant="blue" size="lg" />}
         onRefresh={loadData}
         refreshing={loading}
         actions={

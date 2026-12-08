@@ -43,6 +43,7 @@ import { ViewWorkOrderModal } from '../components/lab/ViewWorkOrderModal';
 import { SearchableSelect } from '../components/common/SearchableSelect';
 import { DateRangePicker, type DateRange } from '../components/common/DateRangePicker';
 import { Pagination } from '../components/common/Pagination';
+import { BentoCard, IconWell, PageHeader } from '../components/ui';
 import api from '../services/api';
 
 type TabKey = 'overview' | 'doctorBalances' | 'doctorLists';
@@ -609,90 +610,20 @@ export const FinancePage: React.FC = () => {
   // LAB MODULE VIEW
   // ════════════════════════════════════════════════════════════════════════
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', width: '100%', minWidth: 0 }}>
-      {/* ────── Unified Header Card & Tab Bar ────── */}
-      <div
-        className="card finance-header-card"
-        style={{
-          padding: '20px 24px',
-          borderRadius: '16px',
-          backgroundColor: 'var(--bg-card)',
-          border: '1px solid var(--border-color)',
-          boxShadow: 'var(--shadow-sm)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '16px',
+    <div className="flex flex-col gap-5 w-full min-w-0">
+      <PageHeader
+        title={t('finance.overviewTitle')}
+        subtitle={`${headerBranchLabel} • ${t('finance.overviewSubtitle')}`}
+        leadingIcon={<IconWell icon="account_balance" variant="blue" size="lg" />}
+        badge={{
+          label: t('finance.liveSync'),
+          variant: 'blue',
+          showDot: true,
         }}
-      >
-        {/* Top Row: Title + Live Sync + Branch/Date Controls */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '14px',
-          }}
-        >
-          <div style={{ minWidth: 0, flex: '1 1 280px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <h1
-                className="text-xl sm:text-2xl"
-                style={{
-                  margin: 0,
-                  fontWeight: 800,
-                  color: 'var(--text-heading)',
-                  letterSpacing: '-0.02em',
-                  lineHeight: 1.2,
-                }}
-              >
-                {t('finance.overviewTitle')}
-              </h1>
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '4px 10px',
-                  borderRadius: '999px',
-                  backgroundColor: 'rgba(37, 99, 235, 0.1)',
-                  color: '#2563eb',
-                  fontSize: '11.5px',
-                  fontWeight: 700,
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                <span
-                  style={{
-                    width: '6px',
-                    height: '6px',
-                    borderRadius: '50%',
-                    backgroundColor: '#2563eb',
-                  }}
-                />
-                <span>{t('finance.liveSync')}</span>
-              </span>
-            </div>
-            <p
-              style={{
-                margin: '6px 0 0',
-                fontSize: '13px',
-                color: 'var(--text-muted)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                flexWrap: 'wrap',
-              }}
-            >
-              <strong style={{ color: 'var(--text-main)' }}>{headerBranchLabel}</strong>
-              <span>•</span>
-              <span>{t('finance.overviewSubtitle')}</span>
-            </p>
-          </div>
-
-          <div className="finance-header-controls" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+        actions={
+          <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
             {isTenantAdmin && (
-              <div style={{ minWidth: '170px' }}>
+              <div className="w-full sm:w-[190px]">
                 <SearchableSelect
                   options={branchOptions}
                   value={selectedBranchId}
@@ -723,116 +654,107 @@ export const FinancePage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleResetFilters}
-                className="btn btn-secondary"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  height: '38px',
-                  padding: '0 12px',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                }}
+                className="ui-btn-secondary !min-h-[40px]"
               >
                 <RotateCcw size={13} />
                 <span>{t('finance.controls.reset')}</span>
               </button>
             )}
           </div>
-        </div>
+        }
+      />
 
-        {/* Bottom Row: Segmented Tabs Track */}
-        <div style={{ paddingTop: '14px', borderTop: '1px solid var(--border-subtle, var(--border-color))' }}>
-          <div
-            className="finance-tabs-track"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              backgroundColor: 'var(--bg-surface-muted, var(--bg-app))',
-              padding: '4px',
-              borderRadius: '12px',
-              border: '1px solid var(--border-subtle, var(--border-color))',
-              gap: '4px',
-              maxWidth: '100%',
-            }}
-          >
-            {[
-              {
-                key: 'overview' as TabKey,
-                label: t('finance.tabs.overview'),
-                icon: <TrendingUp size={14} />,
-                badge: null as number | null,
-                badgeType: 'neutral' as const,
-              },
-              {
-                key: 'doctorBalances' as TabKey,
-                label: t('finance.tabs.doctorBalances'),
-                icon: <Users size={14} />,
-                badge: doctorBadgeCount > 0 ? doctorBadgeCount : null,
-                badgeType: 'danger' as const,
-              },
-              {
-                key: 'doctorLists' as TabKey,
-                label: t('finance.tabs.doctorLists'),
-                icon: <ListFilter size={14} />,
-                badge: listsBadgeCount > 0 ? listsBadgeCount : null,
-                badgeType: 'neutral' as const,
-              },
-            ].map((tab) => {
-              const isActive = activeTab === tab.key;
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  onClick={() => setActiveTab(tab.key)}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '7px',
-                    padding: '8px 14px',
-                    minHeight: '38px',
-                    borderRadius: '9px',
-                    fontSize: '13px',
-                    fontWeight: isActive ? 700 : 600,
-                    cursor: 'pointer',
-                    border: 'none',
-                    whiteSpace: 'nowrap',
-                    flexShrink: 0,
-                    backgroundColor: isActive ? 'var(--bg-card)' : 'transparent',
-                    color: isActive ? '#2563eb' : 'var(--text-muted)',
-                    boxShadow: isActive ? 'var(--shadow-sm)' : 'none',
-                    transition: 'all 0.15s ease',
-                  }}
-                >
-                  {tab.icon}
-                  <span style={{ color: isActive ? 'var(--text-heading)' : 'var(--text-muted)' }}>
-                    {tab.label}
+      {/* Segmented Tabs Track */}
+      <BentoCard padding="sm" className="overflow-x-auto">
+        <div
+          className="finance-tabs-track"
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            backgroundColor: 'var(--bg-surface-muted, var(--bg-app))',
+            padding: '4px',
+            borderRadius: '12px',
+            border: '1px solid var(--border-subtle, var(--border-color))',
+            gap: '4px',
+            maxWidth: '100%',
+          }}
+        >
+          {[
+            {
+              key: 'overview' as TabKey,
+              label: t('finance.tabs.overview'),
+              icon: <TrendingUp size={14} />,
+              badge: null as number | null,
+              badgeType: 'neutral' as const,
+            },
+            {
+              key: 'doctorBalances' as TabKey,
+              label: t('finance.tabs.doctorBalances'),
+              icon: <Users size={14} />,
+              badge: doctorBadgeCount > 0 ? doctorBadgeCount : null,
+              badgeType: 'danger' as const,
+            },
+            {
+              key: 'doctorLists' as TabKey,
+              label: t('finance.tabs.doctorLists'),
+              icon: <ListFilter size={14} />,
+              badge: listsBadgeCount > 0 ? listsBadgeCount : null,
+              badgeType: 'neutral' as const,
+            },
+          ].map((tab) => {
+            const isActive = activeTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setActiveTab(tab.key)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '7px',
+                  padding: '8px 14px',
+                  minHeight: '38px',
+                  borderRadius: '9px',
+                  fontSize: '13px',
+                  fontWeight: isActive ? 700 : 600,
+                  cursor: 'pointer',
+                  border: 'none',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
+                  backgroundColor: isActive ? 'var(--bg-card)' : 'transparent',
+                  color: isActive ? '#2563eb' : 'var(--text-muted)',
+                  boxShadow: isActive ? 'var(--shadow-sm)' : 'none',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                {tab.icon}
+                <span style={{ color: isActive ? 'var(--text-heading)' : 'var(--text-muted)' }}>
+                  {tab.label}
+                </span>
+                {tab.badge !== null && (
+                  <span
+                    style={{
+                      backgroundColor:
+                        tab.badgeType === 'danger'
+                          ? 'rgba(239, 68, 68, 0.12)'
+                          : 'rgba(100, 116, 139, 0.14)',
+                      color: tab.badgeType === 'danger' ? '#dc2626' : 'var(--text-main)',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      padding: '1px 7px',
+                      borderRadius: '999px',
+                      minWidth: '20px',
+                      textAlign: 'center',
+                    }}
+                  >
+                    {tab.badge}
                   </span>
-                  {tab.badge !== null && (
-                    <span
-                      style={{
-                        backgroundColor:
-                          tab.badgeType === 'danger'
-                            ? 'rgba(239, 68, 68, 0.12)'
-                            : 'rgba(100, 116, 139, 0.14)',
-                        color: tab.badgeType === 'danger' ? '#dc2626' : 'var(--text-main)',
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        padding: '1px 7px',
-                        borderRadius: '999px',
-                        minWidth: '20px',
-                        textAlign: 'center',
-                      }}
-                    >
-                      {tab.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+                )}
+              </button>
+            );
+          })}
         </div>
-      </div>
+      </BentoCard>
 
       {/* ══════════════════════════════════════════════════════════════════ */}
       {/* TAB 1: OVERVIEW                                                  */}

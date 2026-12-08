@@ -20,6 +20,7 @@ import {
   DataTableShell,
   ModalShell,
   StageBadge,
+  IconWell,
   ActionWellButton,
   type StageFilterOption,
 } from '../../components/ui';
@@ -243,7 +244,8 @@ export const LabClinicsPage: React.FC = () => {
   const handleOpenCreateModal = () => {
     const defaultBranch =
       (selectedBranchFilter !== 'all' ? selectedBranchFilter : undefined) ||
-      (user?.activeBranchId &&
+      (!isTenantAdmin &&
+      user?.activeBranchId &&
       user.activeBranchId !== 'all' &&
       branches.some((b) => b.id === user.activeBranchId)
         ? user.activeBranchId
@@ -523,6 +525,7 @@ export const LabClinicsPage: React.FC = () => {
       <PageHeader
         title={t('labClinics.pageTitle')}
         subtitle={t('labClinics.pageSubtitle')}
+        leadingIcon={<IconWell icon="apartment" variant="blue" size="lg" />}
         onRefresh={fetchClinics}
         refreshing={loading}
         actions={

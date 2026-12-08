@@ -41,7 +41,9 @@ export const ClinicPaymentMethodsPage: React.FC = () => {
   const [branches, setBranches] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [selectedBranchFilter, setSelectedBranchFilter] = useState(user?.activeBranchId || '');
+  const [selectedBranchFilter, setSelectedBranchFilter] = useState(
+    isTenantAdmin ? 'all' : user?.activeBranchId || '',
+  );
   const [selectedTypeFilter, setSelectedTypeFilter] = useState<'ALL' | PaymentMethodType>('ALL');
 
   // Pagination
@@ -82,7 +84,7 @@ export const ClinicPaymentMethodsPage: React.FC = () => {
         const activeBranches = list.filter((b: any) => b.status === 'ACTIVE');
         setBranches(activeBranches);
         if (activeBranches.length > 0 && !selectedBranchFilter) {
-          const initBranch = user?.activeBranchId || activeBranches[0].id;
+          const initBranch = isTenantAdmin ? 'all' : user?.activeBranchId || activeBranches[0].id;
           setSelectedBranchFilter(initBranch);
         }
       } catch (err) {
@@ -91,16 +93,18 @@ export const ClinicPaymentMethodsPage: React.FC = () => {
     };
 
     fetchBranches();
-  }, [user?.activeBranchId, selectedBranchFilter]);
+  }, [isTenantAdmin, user?.activeBranchId, selectedBranchFilter]);
 
   const fetchMethods = async () => {
     setLoading(true);
     try {
-      const activeBranch = selectedBranchFilter || user?.activeBranchId || branches[0]?.id;
+      const activeBranch = isTenantAdmin
+        ? selectedBranchFilter
+        : selectedBranchFilter || user?.activeBranchId || branches[0]?.id;
       const params: any = {
         moduleKey: 'CLINIC',
       };
-      if (activeBranch) {
+      if (activeBranch && activeBranch !== 'all') {
         params.branchId = activeBranch;
       }
       if (search.trim()) {
@@ -130,7 +134,11 @@ export const ClinicPaymentMethodsPage: React.FC = () => {
       description: '',
       isIncome: true,
       isExpense: true,
-      branchId: selectedBranchFilter || user?.activeBranchId || branches[0]?.id || '',
+      branchId:
+        (selectedBranchFilter && selectedBranchFilter !== 'all' ? selectedBranchFilter : undefined) ||
+        (!isTenantAdmin ? user?.activeBranchId : undefined) ||
+        branches[0]?.id ||
+        '',
       isActive: true,
     });
     setFormErrors({});
@@ -426,7 +434,10 @@ export const ClinicPaymentMethodsPage: React.FC = () => {
             {isTenantAdmin && branches.length > 0 && (
               <div className="w-full sm:w-[220px]">
                 <SearchableSelect
-                  options={branches.map((b) => ({ value: b.id, label: b.name }))}
+                  options={[
+                    { value: 'all', label: t('common.allBranches', 'All Branches') },
+                    ...branches.map((b) => ({ value: b.id, label: b.name })),
+                  ]}
                   value={selectedBranchFilter}
                   onChange={(val) => {
                     setSelectedBranchFilter(val);

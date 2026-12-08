@@ -13,7 +13,6 @@ import {
 import { SubscriptionPlanCard } from '../../components/dashboard/SubscriptionPlanCard';
 import { TenantAdminLabSection } from '../../components/dashboard/TenantAdminLabSection';
 import { ClinicComingSoonView } from '../../components/clinic/ClinicComingSoonView';
-import { BranchSwitcher } from '../../components/layout/BranchSwitcher';
 import { Pagination } from '../../components/common/Pagination';
 import {
   AppIcon,
@@ -137,23 +136,21 @@ export const TenantAdminDashboard: React.FC = () => {
           name: user?.name || 'Administrator',
         })}
         subtitle={t('dashboard.tenantAdmin.pageSubtitle')}
+        leadingIcon={<IconWell icon="corporate_fare" variant="blue" size="lg" />}
         badge={{
           label: t('dashboard.tenantAdmin.orgScopeBadge'),
           variant: 'blue',
           showDot: true,
         }}
         actions={
-          <>
-            <BranchSwitcher />
-            <button
-              type="button"
-              onClick={() => navigate('/branches')}
-              className="ui-btn-primary"
-            >
-              <AppIcon name="add" size="md" />
-              <span>{t('dashboard.tenantAdmin.addBranchBtn')}</span>
-            </button>
-          </>
+          <button
+            type="button"
+            onClick={() => navigate('/branches')}
+            className="ui-btn-primary"
+          >
+            <AppIcon name="apartment" size="md" />
+            <span>{t('dashboard.tenantAdmin.branchesBtn')}</span>
+          </button>
         }
         onRefresh={() => fetchDashboard(true)}
         refreshing={refreshing}

@@ -32,7 +32,9 @@ export const LabPaymentMethodsPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<PaymentStatusFilter>('all');
-  const [selectedBranchFilter, setSelectedBranchFilter] = useState(user?.activeBranchId || '');
+  const [selectedBranchFilter, setSelectedBranchFilter] = useState(
+    isTenantAdmin ? 'all' : user?.activeBranchId || '',
+  );
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
@@ -62,7 +64,7 @@ export const LabPaymentMethodsPage: React.FC = () => {
         const list = Array.isArray(res.data) ? res.data : res.data?.data || [];
         setBranches(list);
         if (list.length > 0 && !selectedBranchFilter) {
-          const initBranch = user?.activeBranchId || list[0].id;
+          const initBranch = isTenantAdmin ? 'all' : user?.activeBranchId || list[0].id;
           setSelectedBranchFilter(initBranch);
         }
       } catch (err) {
@@ -71,15 +73,17 @@ export const LabPaymentMethodsPage: React.FC = () => {
     };
 
     fetchBranches();
-  }, [user?.activeBranchId, selectedBranchFilter]);
+  }, [isTenantAdmin, user?.activeBranchId, selectedBranchFilter]);
 
   // Fetch Payment Methods
   const fetchMethods = async () => {
     setLoading(true);
     try {
-      const activeBranch = selectedBranchFilter || user?.activeBranchId || branches[0]?.id;
+      const activeBranch = isTenantAdmin
+        ? selectedBranchFilter
+        : selectedBranchFilter || user?.activeBranchId || branches[0]?.id;
       const params: any = {};
-      if (activeBranch) {
+      if (activeBranch && activeBranch !== 'all') {
         params.branchId = activeBranch;
       }
       if (search.trim()) {
@@ -108,7 +112,11 @@ export const LabPaymentMethodsPage: React.FC = () => {
     setFormData({
       name: '',
       description: '',
-      branchId: selectedBranchFilter || user?.activeBranchId || branches[0]?.id || '',
+      branchId:
+        (selectedBranchFilter && selectedBranchFilter !== 'all' ? selectedBranchFilter : undefined) ||
+        (!isTenantAdmin ? user?.activeBranchId : undefined) ||
+        branches[0]?.id ||
+        '',
       isActive: true,
     });
     setFormErrors({});
@@ -260,11 +268,14 @@ export const LabPaymentMethodsPage: React.FC = () => {
   }, [filteredMethods, currentPage, pageSize]);
 
   const branchOptions = useMemo(() => {
-    return branches.map((b) => ({
-      value: b.id,
-      label: b.code ? `${b.name} (${b.code})` : b.name,
-    }));
-  }, [branches]);
+    return [
+      { value: 'all', label: t('common.allBranches', 'All Branches') },
+      ...branches.map((b) => ({
+        value: b.id,
+        label: b.code ? `${b.name} (${b.code})` : b.name,
+      })),
+    ];
+  }, [branches, t]);
 
   const modalBranchOptions = useMemo(() => {
     return branches.map((b) => ({

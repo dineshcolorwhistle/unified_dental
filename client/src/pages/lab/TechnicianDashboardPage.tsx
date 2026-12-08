@@ -184,6 +184,7 @@ export const TechnicianDashboardPage: React.FC = () => {
         elevated
         title={t('technician.dashboard.greeting', { name: firstName })}
         subtitle={t('technician.dashboard.subtitle')}
+        leadingIcon={<IconWell icon="engineering" variant="blue" size="lg" />}
         badge={{
           label: t('technician.dashboard.workbenchBadge'),
           variant: 'blue',

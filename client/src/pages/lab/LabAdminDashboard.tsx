@@ -350,6 +350,7 @@ export const LabAdminDashboard: React.FC = () => {
       <PageHeader
         elevated
         title={greetingText}
+        leadingIcon={<IconWell icon="biotech" variant="blue" size="lg" />}
         badge={{
           label: data?.branch
             ? t('dashboard.labAdmin.branchScoped')

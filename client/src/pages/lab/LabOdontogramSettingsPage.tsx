@@ -120,18 +120,10 @@ export const LabOdontogramSettingsPage: React.FC = () => {
           if (cancelled) return;
           setLabBranches(activeLabList);
 
-          const headerLabBranch =
-            user?.activeBranchId &&
-            user.activeBranchId !== 'all' &&
-            activeLabList.some((b) => b.id === user.activeBranchId)
-              ? user.activeBranchId
-              : null;
-
           const fallbackBranch =
             activeLabList.find((b) => b.isDefault)?.id || activeLabList[0]?.id || '';
 
           setSelectedBranchId((prev) => {
-            if (headerLabBranch) return headerLabBranch;
             if (prev && activeLabList.some((b) => b.id === prev)) return prev;
             return fallbackBranch;
           });

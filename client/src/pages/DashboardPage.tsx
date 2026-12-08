@@ -157,6 +157,7 @@ const SuperAdminDashboardView: React.FC = () => {
       <PageHeader
         title={t('dashboard.welcomeTitle', { name: user?.name || 'Administrator' })}
         subtitle={t('dashboard.superAdminSubtitle')}
+        leadingIcon={<IconWell icon="space_dashboard" variant="blue" size="lg" />}
         badge={{
           label: t('dashboard.superAdmin.platformAdminBadge'),
           variant: 'blue',

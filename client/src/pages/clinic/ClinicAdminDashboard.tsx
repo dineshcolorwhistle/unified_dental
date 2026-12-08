@@ -19,6 +19,7 @@ import {
   CountSummaryPill,
   EmptyState,
   IconWell,
+  PageHeader,
   SegmentedTabs,
   StageBadge,
   type StageVariant,
@@ -250,30 +251,20 @@ export const ClinicAdminDashboard: React.FC = () => {
 
   return (
     <div className="flex flex-col gap-4 w-full pb-4">
-      {/* 1. Unified Clinic Hero Card + Integrated 5-Metric Chair Strip */}
-      <BentoCard padding="md" className="space-y-5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-start gap-3.5 min-w-0">
-            <IconWell icon="stethoscope" variant="blue" size="lg" />
-            <div className="space-y-1 min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="font-headline text-headline-md sm:text-headline-lg text-light-on-surface leading-tight">
-                  {greetingText}
-                </h1>
-                <StageBadge variant="blue" showDot size="md" bordered={false}>
-                  {branchCode ? `${branchLabel} (${branchCode})` : branchLabel}
-                </StageBadge>
-                <StageBadge variant="emerald" showDot size="md" bordered={false}>
-                  {t('dashboard.clinicAdmin.realtimeSyncBadge')}
-                </StageBadge>
-              </div>
-              <p className="font-body text-body-sm text-light-on-surface-variant">
-                {t('dashboard.clinicAdmin.consoleSubtitle', { branch: branchLabel })}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+      {/* 1. Unified Command Header */}
+      <PageHeader
+        title={greetingText}
+        subtitle={`${t('dashboard.clinicAdmin.consoleSubtitle', { branch: branchLabel })} • ${t('dashboard.clinicAdmin.realtimeSyncBadge')}`}
+        leadingIcon={<IconWell icon="stethoscope" variant="blue" size="lg" />}
+        badge={{
+          label: branchCode ? `${branchLabel} (${branchCode})` : branchLabel,
+          variant: 'blue',
+          showDot: true,
+        }}
+        onRefresh={() => fetchDashboard(true)}
+        refreshing={refreshing}
+        actions={
+          <>
             {canAppointments && (
               <button
                 type="button"
@@ -304,25 +295,13 @@ export const ClinicAdminDashboard: React.FC = () => {
                 <span>{t('nav.income')}</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => fetchDashboard(true)}
-              disabled={refreshing}
-              aria-label={t('common.refresh')}
-              title={t('common.refresh')}
-              className="ui-btn-icon shrink-0"
-            >
-              <AppIcon
-                name="refresh"
-                size="lg"
-                className={refreshing ? 'animate-spin' : ''}
-              />
-            </button>
-          </div>
-        </div>
+          </>
+        }
+      />
 
-        {/* Integrated 5-Metric Chair & Patient Strip */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-4 border-t border-hairline-border">
+      {/* 2. Integrated 5-Metric Chair & Patient Strip */}
+      <BentoCard padding="md">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           <div
             onClick={canPatients ? () => navigate('/clinic/patients') : undefined}
             className={`rounded-md bg-slate-well border border-hairline-border p-3.5 space-y-1.5 ${

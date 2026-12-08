@@ -5,7 +5,6 @@ import { useTranslation } from 'react-i18next';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { NotificationDropdown } from './NotificationDropdown';
 import { ThemeSwitcher } from './ThemeSwitcher';
-import { BranchSwitcher } from './BranchSwitcher';
 import { HeaderLiveClock } from './HeaderLiveClock';
 import { getPlatformRootUrl } from '../../core/utils/tenantContext';
 import { AppIcon } from '../ui/AppIcon';
@@ -32,7 +31,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   onToggleMobileSidebar,
   isSidebarCollapsed = false,
 }) => {
-  const { user, logout, isTenantAdmin } = useAuth();
+  const { user, logout, loggingOut } = useAuth();
   const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
@@ -115,10 +114,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         )}
       </div>
 
-      {/* Header Right: Branch Switcher (Tenant Admin), Language, Theme, Notifications, Profile */}
+      {/* Header Right: Language, Theme, Notifications, Profile */}
       <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-        {tenant && isTenantAdmin && <BranchSwitcher />}
-
         <LanguageSwitcher />
 
         <ThemeSwitcher />
@@ -228,10 +225,15 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                   type="button"
                   role="menuitem"
                   onClick={logout}
-                  className="w-full flex items-center gap-2.5 min-h-[40px] px-3 py-2 rounded-md text-light-error hover:bg-light-error-container font-label text-body-sm font-semibold text-left transition-colors"
+                  disabled={loggingOut}
+                  className="w-full flex items-center gap-2.5 min-h-[40px] px-3 py-2 rounded-md text-light-error hover:bg-light-error-container font-label text-body-sm font-semibold text-left transition-colors disabled:opacity-65 disabled:cursor-not-allowed"
                 >
-                  <AppIcon name="logout" size="md" />
-                  <span>{t('nav.logout')}</span>
+                  <AppIcon
+                    name={loggingOut ? 'progress_activity' : 'logout'}
+                    size="md"
+                    className={loggingOut ? 'animate-spin' : ''}
+                  />
+                  <span>{loggingOut ? t('nav.loggingOut') : t('nav.logout')}</span>
                 </button>
               </div>
             </div>

@@ -1,12 +1,11 @@
 import React, { useState } from 'react';
-import { Outlet, useLocation } from 'react-router-dom';
+import { Outlet } from 'react-router-dom';
 import { AppHeader } from './AppHeader';
 import { Sidebar } from './Sidebar';
 import { useModule } from '../../core/context/ModuleContext';
 
 export const AppLayout: React.FC = () => {
   const { activeModuleMode } = useModule();
-  const location = useLocation();
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [isDesktopCollapsed, setIsDesktopCollapsed] = useState<boolean>(() => {
     return typeof window !== 'undefined'
@@ -48,8 +47,6 @@ export const AppLayout: React.FC = () => {
     });
   }, []);
 
-  const isFinanceRoute = location.pathname.startsWith('/finance');
-
   return (
     <div className="min-h-screen lg:h-screen lg:overflow-hidden w-full max-w-full flex flex-col lg:flex-row bg-light-background text-light-on-surface font-body antialiased transition-colors duration-state-change">
       <div className="lg:py-3 lg:pl-3 lg:h-full shrink-0">
@@ -70,13 +67,7 @@ export const AppLayout: React.FC = () => {
           isSidebarCollapsed={isDesktopCollapsed}
         />
 
-        <main
-          className={
-            isFinanceRoute
-              ? 'page-container w-full min-w-0'
-              : 'w-full min-w-0 pb-6'
-          }
-        >
+        <main className="w-full min-w-0 pb-6">
           <Outlet />
         </main>
       </div>

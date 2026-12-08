@@ -161,6 +161,7 @@ export interface AssignedOccurrenceItem {
   scheduledAtUtc: string;
   startDate: string;
   moduleKey?: string;
+  branch?: { id: string; name: string; code?: string | null } | null;
   isActive?: boolean;
   status: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'WAITING_OTHERS' | 'CANCELLED';
   overallStatus: ReminderExecutionStatus;

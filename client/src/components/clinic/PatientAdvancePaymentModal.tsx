@@ -39,7 +39,7 @@ export const PatientAdvancePaymentModal: React.FC<PatientAdvancePaymentModalProp
   patientsList = DEFAULT_PATIENTS_LIST,
 }) => {
   const { t } = useTranslation();
-  const { user } = useAuth();
+  const { user, isTenantAdmin } = useAuth();
   const { success, error } = useToast();
 
   const [allPatients, setAllPatients] = useState<PatientOptionItem[]>(patientsList);
@@ -83,7 +83,12 @@ export const PatientAdvancePaymentModal: React.FC<PatientAdvancePaymentModalProp
     async (targetBranchId?: string | null) => {
       setLoadingMethods(true);
       try {
-        const branch = targetBranchId || user?.activeBranchId || undefined;
+        const branch =
+          targetBranchId ||
+          (!isTenantAdmin && user?.activeBranchId && user.activeBranchId !== 'all'
+            ? user.activeBranchId
+            : undefined) ||
+          undefined;
         const res = await paymentMethodService.getAll({
           moduleKey: 'CLINIC',
           branchId: branch,
@@ -138,7 +143,13 @@ export const PatientAdvancePaymentModal: React.FC<PatientAdvancePaymentModalProp
       setActiveMobileTab('form');
 
       const matched = allPatients.find((p) => p.id === (initialPatientId || patientId));
-      const initialBranch = matched?.branchId || patientBranchId || user?.activeBranchId || null;
+      const initialBranch =
+        matched?.branchId ||
+        patientBranchId ||
+        (!isTenantAdmin && user?.activeBranchId && user.activeBranchId !== 'all'
+          ? user.activeBranchId
+          : null) ||
+        null;
       fetchPaymentMethods(initialBranch);
     }
   }, [isOpen, initialPatientId, fetchPaymentMethods]);

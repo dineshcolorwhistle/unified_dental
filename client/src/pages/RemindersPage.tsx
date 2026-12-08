@@ -85,6 +85,10 @@ export const RemindersPage: React.FC = () => {
   const [priorityFilter, setPriorityFilter] = useState('ALL');
   const [recurrenceFilter, setRecurrenceFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState<ReminderStatusFilter>('ALL');
+  const [branchFilter, setBranchFilter] = useState('ALL');
+  const [branches, setBranches] = useState<
+    Array<{ id: string; name: string; code?: string | null; status?: string }>
+  >([]);
 
   // Modals state
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -103,6 +107,27 @@ export const RemindersPage: React.FC = () => {
   useEffect(() => {
     setScopeTab(isManager ? 'all' : 'assigned_to_me');
   }, [isManager]);
+
+  useEffect(() => {
+    if (!isTenantAdmin) {
+      setBranches([]);
+      return;
+    }
+    let cancelled = false;
+    api
+      .get('/branches', { params: { moduleKey: currentModuleKey } })
+      .then((res) => {
+        if (cancelled) return;
+        const list = Array.isArray(res.data) ? res.data : (res.data as any)?.data || [];
+        setBranches(list.filter((b: any) => !b.status || b.status === 'ACTIVE'));
+      })
+      .catch(() => {
+        if (!cancelled) setBranches([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isTenantAdmin, currentModuleKey]);
 
   const fetchMyOverdue = useCallback(async () => {
     try {
@@ -128,6 +153,7 @@ export const RemindersPage: React.FC = () => {
         if (!isAssignedToMeView && priorityFilter !== 'ALL') params.priority = priorityFilter;
         if (recurrenceFilter !== 'ALL') params.recurrence = recurrenceFilter;
         if (statusFilter !== 'ALL') params.status = statusFilter;
+        if (isTenantAdmin && branchFilter !== 'ALL') params.branchId = branchFilter;
 
         const res = await api.get('/reminders', { params });
         const items = Array.isArray(res.data)
@@ -158,6 +184,8 @@ export const RemindersPage: React.FC = () => {
       priorityFilter,
       recurrenceFilter,
       statusFilter,
+      branchFilter,
+      isTenantAdmin,
       currentModuleKey,
       isManager,
       scopeTab,
@@ -173,6 +201,7 @@ export const RemindersPage: React.FC = () => {
     setPriorityFilter('ALL');
     setRecurrenceFilter('ALL');
     setStatusFilter('ALL');
+    setBranchFilter('ALL');
   }, [currentModuleKey]);
 
   useEffect(() => {
@@ -256,6 +285,7 @@ export const RemindersPage: React.FC = () => {
     setPriorityFilter('ALL');
     setRecurrenceFilter('ALL');
     setStatusFilter('ALL');
+    setBranchFilter('ALL');
     setHighlightedOccurrenceId(null);
     setPage(1);
   };
@@ -379,6 +409,17 @@ export const RemindersPage: React.FC = () => {
       { value: 'YEARLY', label: t('reminders.yearly', 'Yearly') },
     ],
     [t],
+  );
+
+  const branchOptions = useMemo(
+    () => [
+      { value: 'ALL', label: t('reminders.filters.allBranches') },
+      ...branches.map((b) => ({
+        value: b.id,
+        label: b.code ? `${b.name} (${b.code})` : b.name,
+      })),
+    ],
+    [branches, t],
   );
 
   const statusStageFilters: StageFilterOption<ReminderStatusFilter>[] = useMemo(
@@ -532,7 +573,8 @@ export const RemindersPage: React.FC = () => {
     search ||
       (!isAssignedToMeView && priorityFilter !== 'ALL') ||
       recurrenceFilter !== 'ALL' ||
-      statusFilter !== 'ALL',
+      statusFilter !== 'ALL' ||
+      (isTenantAdmin && branchFilter !== 'ALL'),
   );
 
   return (
@@ -674,6 +716,19 @@ export const RemindersPage: React.FC = () => {
             }
             dropdownFilters={
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 w-full">
+                {isTenantAdmin && (
+                  <SearchableSelect
+                    options={branchOptions}
+                    value={branchFilter}
+                    onChange={(val) => {
+                      setBranchFilter(val);
+                      setPage(1);
+                    }}
+                    placeholder={t('reminders.filters.selectBranch')}
+                    icon={<AppIcon name="apartment" size="xs" />}
+                  />
+                )}
+
                 {!isAssignedToMeView && (
                   <SearchableSelect
                     options={priorityOptions}
@@ -753,8 +808,16 @@ export const RemindersPage: React.FC = () => {
                               : ''
                         }`}
                       >
-                        <div className="font-headline font-bold text-title-md text-light-on-surface">
-                          {occ.title}
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="font-headline font-bold text-title-md text-light-on-surface">
+                            {occ.title}
+                          </div>
+                          {isTenantAdmin && occ.branch?.name && (
+                            <StageBadge variant="slate" size="sm">
+                              <AppIcon name="apartment" size="xs" />
+                              <span>{occ.branch.name}</span>
+                            </StageBadge>
+                          )}
                         </div>
 
                         {renderOccurrenceStatusCluster(occ)}
@@ -803,11 +866,19 @@ export const RemindersPage: React.FC = () => {
                             >
                               {item.title}
                             </button>
-                            {item.category && (
-                              <div className="font-label text-label-sm text-light-on-surface-variant mt-0.5">
-                                {item.category}
-                              </div>
-                            )}
+                            <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                              {item.category && (
+                                <span className="font-label text-label-sm text-light-on-surface-variant">
+                                  {item.category}
+                                </span>
+                              )}
+                              {isTenantAdmin && item.branch?.name && (
+                                <StageBadge variant="slate" size="sm">
+                                  <AppIcon name="apartment" size="xs" />
+                                  <span>{item.branch.name}</span>
+                                </StageBadge>
+                              )}
+                            </div>
                           </div>
 
                           <StageBadge variant={getPriorityVariant(item.priority)} size="sm">
@@ -956,8 +1027,18 @@ export const RemindersPage: React.FC = () => {
                                 : 'hover:bg-light-surface-container-low/70'
                           }`}
                         >
-                          <td className="px-4 py-3.5 align-middle font-semibold text-body-md text-light-on-surface">
-                            {occ.title}
+                          <td className="px-4 py-3.5 align-middle">
+                            <div className="font-semibold text-body-md text-light-on-surface">
+                              {occ.title}
+                            </div>
+                            {isTenantAdmin && occ.branch?.name && (
+                              <div className="mt-1">
+                                <StageBadge variant="slate" size="sm">
+                                  <AppIcon name="apartment" size="xs" />
+                                  <span>{occ.branch.name}</span>
+                                </StageBadge>
+                              </div>
+                            )}
                           </td>
                           <td className="px-4 py-3.5 align-middle">
                             {occ.description ? (
@@ -1018,11 +1099,19 @@ export const RemindersPage: React.FC = () => {
                             >
                               {item.title}
                             </button>
-                            {item.category && (
-                              <div className="text-label-sm text-light-on-surface-variant mt-0.5">
-                                {item.category}
-                              </div>
-                            )}
+                            <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                              {item.category && (
+                                <span className="text-label-sm text-light-on-surface-variant">
+                                  {item.category}
+                                </span>
+                              )}
+                              {isTenantAdmin && item.branch?.name && (
+                                <StageBadge variant="slate" size="sm">
+                                  <AppIcon name="apartment" size="xs" />
+                                  <span>{item.branch.name}</span>
+                                </StageBadge>
+                              )}
+                            </div>
                           </td>
 
                           <td className="px-4 py-3.5 align-middle">
@@ -1300,18 +1389,34 @@ export const RemindersPage: React.FC = () => {
           }}
           searchPlaceholder={t('calendar.searchReminders', 'Search reminders...')}
           filterControls={
-            !isAssignedToMeView ? (
+            isTenantAdmin || !isAssignedToMeView ? (
               <div className="flex flex-wrap gap-2">
-                <div className="min-w-[160px]">
-                  <SearchableSelect
-                    options={priorityOptions}
-                    value={priorityFilter}
-                    onChange={(val) => {
-                      setPriorityFilter(val);
-                      setPage(1);
-                    }}
-                  />
-                </div>
+                {isTenantAdmin && (
+                  <div className="w-full sm:w-[200px]">
+                    <SearchableSelect
+                      options={branchOptions}
+                      value={branchFilter}
+                      onChange={(val) => {
+                        setBranchFilter(val);
+                        setPage(1);
+                      }}
+                      placeholder={t('reminders.filters.selectBranch')}
+                      icon={<AppIcon name="apartment" size="xs" />}
+                    />
+                  </div>
+                )}
+                {!isAssignedToMeView && (
+                  <div className="w-full sm:w-[170px]">
+                    <SearchableSelect
+                      options={priorityOptions}
+                      value={priorityFilter}
+                      onChange={(val) => {
+                        setPriorityFilter(val);
+                        setPage(1);
+                      }}
+                    />
+                  </div>
+                )}
               </div>
             ) : undefined
           }

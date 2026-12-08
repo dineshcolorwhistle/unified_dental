@@ -24,6 +24,8 @@ import { formatDateTime } from '../../core/utils/dateUtils';
 import { getApiErrorMessage } from '../../core/utils/apiError';
 import {
   BentoCard,
+  IconWell,
+  PageHeader,
   StageBadge,
   SegmentedTabs,
   AlertBanner,
@@ -730,48 +732,29 @@ export const WorkOrderOdontogramPage: React.FC = () => {
   return (
     <div className="flex flex-col gap-5 pb-6">
       {/* Top Header Card */}
-      <BentoCard padding="md" className="shadow-bento-lg">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
-            <div className="w-12 h-12 rounded-md bg-stage-blue-bg text-stage-blue-text border border-stage-blue-border flex items-center justify-center shrink-0">
-              <ToothIcon size={24} />
-            </div>
-
-            <div className="min-w-0">
-              <div className="flex items-center gap-2.5 flex-wrap">
-                <h1 className="font-display text-headline-sm sm:text-headline-md font-semibold text-light-on-surface tracking-tight m-0">
-                  {t('workOrderOdontogram.pageTitle')}
-                </h1>
-                <StageBadge variant="blue" size="md" mono>
-                  #{wo.folioNumber}
-                </StageBadge>
-                {isDirty && (
-                  <StageBadge variant="amber" size="sm" showDot>
-                    {t('workOrderOdontogram.unsavedChangesBadge')}
-                  </StageBadge>
-                )}
-              </div>
-
-              <div className="flex items-center gap-x-4 gap-y-1 mt-1.5 font-body text-body-sm text-light-on-surface-variant flex-wrap">
-                <span>
-                  {t('workOrderOdontogram.patient')}{' '}
-                  <strong className="text-light-on-surface">{wo.patient || '—'}</strong>
-                </span>
-                <span>
-                  {t('workOrderOdontogram.doctor')}{' '}
-                  <strong className="text-light-on-surface">{wo.doctor?.name || '—'}</strong>
-                </span>
-                {wo.branch?.name && (
-                  <span className="text-light-primary font-semibold">{wo.branch.name}</span>
-                )}
-                <span className="font-mono text-label-md tabular-nums">
-                  {t('workOrderOdontogram.lastSaved')} {formatLastSaved(lastSavedTime)}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+      <PageHeader
+        title={`${t('workOrderOdontogram.pageTitle')} #${wo.folioNumber}`}
+        subtitle={`${t('workOrderOdontogram.patient')} ${wo.patient || '—'} · ${t(
+          'workOrderOdontogram.doctor',
+        )} ${wo.doctor?.name || '—'}${wo.branch?.name ? ` · ${wo.branch.name}` : ''} · ${t(
+          'workOrderOdontogram.lastSaved',
+        )} ${formatLastSaved(lastSavedTime)}`}
+        leadingIcon={<IconWell icon={<ToothIcon size={22} />} variant="blue" size="lg" />}
+        badge={
+          isDirty
+            ? {
+                label: t('workOrderOdontogram.unsavedChangesBadge'),
+                variant: 'amber',
+                showDot: true,
+              }
+            : {
+                label: `#${wo.folioNumber}`,
+                variant: 'blue',
+                showDot: false,
+              }
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-2.5">
             <SegmentedTabs<LabTeethModel>
               value={localTeethModel}
               onChange={(nextModel) => {
@@ -817,8 +800,8 @@ export const WorkOrderOdontogramPage: React.FC = () => {
               </button>
             )}
           </div>
-        </div>
-      </BentoCard>
+        }
+      />
 
       {/* Read-only Notice */}
       {!canModify && (

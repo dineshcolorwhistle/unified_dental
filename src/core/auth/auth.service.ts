@@ -10,6 +10,7 @@ import { PrismaService } from '../../shared/prisma/prisma.service';
 import { MailService } from '../mail/mail.service';
 import { LoginDto, ResetPasswordDto } from './dto/auth.dto';
 import * as bcrypt from 'bcrypt';
+import * as crypto from 'crypto';
 import { v4 as uuidv4 } from 'uuid';
 import { DEFAULT_TIMEZONE, DEFAULT_CURRENCY } from '../../shared/common/utils/timezone.util';
 
@@ -115,6 +116,30 @@ export class AuthService {
     };
   }
 
+  private hashRefreshToken(rawToken: string): string {
+    return crypto.createHash('sha256').update(rawToken).digest('hex');
+  }
+
+  private async findMatchingLegacyBcryptToken(userId: string, rawToken: string) {
+    const legacyTokens = await this.prisma.refreshToken.findMany({
+      where: {
+        userId,
+        revoked: false,
+        expiresAt: { gt: new Date() },
+        tokenHash: { startsWith: '$2' },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 5,
+    });
+
+    for (const token of legacyTokens) {
+      if (await bcrypt.compare(rawToken, token.tokenHash)) {
+        return token;
+      }
+    }
+    return null;
+  }
+
   async generateTokens(
     userId: string,
     email: string,
@@ -134,7 +159,7 @@ export class AuthService {
       expiresIn: process.env.JWT_EXPIRES_IN || '24h',
     });
     const rawRefreshToken = `${uuidv4()}-${uuidv4()}`;
-    const tokenHash = await bcrypt.hash(rawRefreshToken, 10);
+    const tokenHash = this.hashRefreshToken(rawRefreshToken);
 
     const expiresAt = new Date();
     expiresAt.setDate(expiresAt.getDate() + 7); // 7 days
@@ -146,6 +171,11 @@ export class AuthService {
         expiresAt,
       },
     });
+
+    // Opportunistically purge expired tokens without blocking token issuance
+    this.prisma.refreshToken
+      .deleteMany({ where: { userId, expiresAt: { lt: new Date() } } })
+      .catch(() => {});
 
     return {
       accessToken,
@@ -159,21 +189,18 @@ export class AuthService {
       throw new UnauthorizedException('Invalid refresh token format');
     }
 
-    const tokens = await this.prisma.refreshToken.findMany({
+    const tokenHash = this.hashRefreshToken(rawToken);
+    let matchedTokenRecord = await this.prisma.refreshToken.findFirst({
       where: {
         userId,
+        tokenHash,
         revoked: false,
         expiresAt: { gt: new Date() },
       },
     });
 
-    let matchedTokenRecord = null;
-    for (const record of tokens) {
-      const match = await bcrypt.compare(rawToken, record.tokenHash);
-      if (match) {
-        matchedTokenRecord = record;
-        break;
-      }
+    if (!matchedTokenRecord) {
+      matchedTokenRecord = await this.findMatchingLegacyBcryptToken(userId, rawToken);
     }
 
     if (!matchedTokenRecord) {
@@ -203,19 +230,29 @@ export class AuthService {
     if (refreshTokenStr) {
       const [, rawToken] = refreshTokenStr.split(':');
       if (rawToken) {
-        const tokens = await this.prisma.refreshToken.findMany({
-          where: { userId, revoked: false },
+        const tokenHash = this.hashRefreshToken(rawToken);
+        const revokedFast = await this.prisma.refreshToken.updateMany({
+          where: { userId, tokenHash, revoked: false },
+          data: { revoked: true },
         });
-        for (const token of tokens) {
-          if (await bcrypt.compare(rawToken, token.tokenHash)) {
+
+        if (revokedFast.count === 0) {
+          const legacyToken = await this.findMatchingLegacyBcryptToken(userId, rawToken);
+          if (legacyToken) {
             await this.prisma.refreshToken.update({
-              where: { id: token.id },
+              where: { id: legacyToken.id },
               data: { revoked: true },
             });
           }
         }
       }
     }
+
+    // Non-blocking cleanup of expired tokens so stale rows never accumulate
+    this.prisma.refreshToken
+      .deleteMany({ where: { userId, expiresAt: { lt: new Date() } } })
+      .catch(() => {});
+
     return { success: true, message: 'Logged out successfully' };
   }
 
