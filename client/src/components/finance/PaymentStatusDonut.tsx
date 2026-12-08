@@ -15,11 +15,11 @@ export const PaymentStatusDonut: React.FC<Props> = ({
   onFilterUnpaidAccounts,
 }) => {
   const { t } = useTranslation();
-  const size = 148;
+  const size = 128;
   const cx = size / 2;
   const cy = size / 2;
-  const outerR = 64;
-  const innerR = 46;
+  const outerR = 54;
+  const innerR = 40;
 
   const total = data.totalOrders || 0;
   const safeTotal = total > 0 ? total : 1;
@@ -63,8 +63,8 @@ export const PaymentStatusDonut: React.FC<Props> = ({
       </div>
 
       {/* Centered Donut */}
-      <div className="flex items-center justify-center py-1">
-        <div className="relative w-36 h-36 flex items-center justify-center shrink-0">
+      <div className="flex flex-col items-center justify-center py-2">
+        <div className="relative w-32 h-32 flex items-center justify-center shrink-0">
           <svg
             viewBox={`0 0 ${size} ${size}`}
             role="img"
@@ -92,14 +92,14 @@ export const PaymentStatusDonut: React.FC<Props> = ({
             )}
           </svg>
 
-          <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-4">
-            <span className="font-label text-[10px] font-bold uppercase tracking-wider text-light-on-surface-variant">
-              {t('finance.overview.totalCases')}
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-3">
+            <span className="font-label text-[11px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
+              {t('finance.overview.casesShortUpper')}
             </span>
             <span className="font-headline text-headline-md text-light-on-surface tabular-nums leading-tight">
               {data.totalOrders}
             </span>
-            <span className="font-mono text-label-sm font-bold text-light-primary tabular-nums">
+            <span className="font-mono text-label-sm font-semibold text-light-primary tabular-nums">
               {collectionPercentage}%
             </span>
           </div>
@@ -108,29 +108,25 @@ export const PaymentStatusDonut: React.FC<Props> = ({
 
       {/* Breakdown Rows */}
       <div className="space-y-2 font-body text-body-sm">
-        <div className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-md bg-stage-slate-bg border border-hairline-border">
+        <div className="flex items-center justify-between gap-2">
           <span className="flex items-center gap-2 text-light-on-surface min-w-0 truncate">
             <span className="w-2 h-2 rounded-full bg-light-error shrink-0" />
-            <span className="truncate font-medium">{t('finance.overview.pendingPayment')}</span>
+            <span className="truncate">{t('finance.overview.pendingPayment')}</span>
           </span>
-          <span className="font-mono font-semibold text-light-on-surface tabular-nums shrink-0 text-label-md">
-            {t('finance.overview.casesWithPercent', {
-              count: data.pendingCount,
-              percent: data.pendingPercentage,
-            })}
+          <span className="font-mono text-light-on-surface-variant tabular-nums shrink-0">
+            <strong className="text-light-on-surface font-semibold">{data.pendingCount}</strong> (
+            {data.pendingPercentage}%)
           </span>
         </div>
 
-        <div className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-md bg-stage-slate-bg border border-hairline-border">
+        <div className="flex items-center justify-between gap-2">
           <span className="flex items-center gap-2 text-light-on-surface min-w-0 truncate">
             <span className="w-2 h-2 rounded-full bg-light-primary shrink-0" />
-            <span className="truncate font-medium">{t('finance.overview.paidWorkOrders')}</span>
+            <span className="truncate">{t('finance.overview.paidWorkOrders')}</span>
           </span>
-          <span className="font-mono font-semibold text-light-on-surface tabular-nums shrink-0 text-label-md">
-            {t('finance.overview.casesWithPercent', {
-              count: data.paidCount,
-              percent: data.paidPercentage,
-            })}
+          <span className="font-mono text-light-on-surface-variant tabular-nums shrink-0">
+            <strong className="text-light-on-surface font-semibold">{data.paidCount}</strong> (
+            {data.paidPercentage}%)
           </span>
         </div>
       </div>

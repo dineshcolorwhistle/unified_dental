@@ -8,11 +8,14 @@ import {
   BentoCard,
   IconWell,
   StageBadge,
+  ActionWellButton,
+  TableFilterBar,
   DataTableShell,
   ModalShell,
   AppIcon,
 } from '../../components/ui';
 import type { StageVariant } from '../../components/ui';
+import { formatCurrency } from '../../core/utils/dateUtils';
 import { SearchableSelect, SearchableSelectOption } from '../../components/common/SearchableSelect';
 import { DateRangePicker, DateRange } from '../../components/common/DateRangePicker';
 import { Tooltip } from '../../components/common/Tooltip';
@@ -28,10 +31,17 @@ import {
 import api from '../../services/api';
 
 export const ClinicIncomePage: React.FC = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
-  const { isClinicDoctor, isTenantAdmin } = useAuth();
+  const { isClinicDoctor, isTenantAdmin, user } = useAuth();
   const { error } = useToast();
+
+  const currency = user?.activeTenant?.settings?.currency || 'MXN';
+  const currencyLocale = i18n.language?.startsWith('en') ? 'en' : 'es-MX';
+  const fmtMoney = useCallback(
+    (val: number | string | null | undefined) => formatCurrency(val, currency, currencyLocale),
+    [currency, currencyLocale],
+  );
 
   // List State
   const [records, setRecords] = useState<IncomeRecordSummary[]>([]);
@@ -176,21 +186,24 @@ export const ClinicIncomePage: React.FC = () => {
     [t],
   );
 
-  const statusOptions: SearchableSelectOption[] = useMemo(
+  const statusStageFilters = useMemo(
     () => [
-      { value: 'ALL', label: t('income.allStatuses', 'All Statuses') },
-      { value: 'NOT_STARTED', label: t('income.statusNotStarted', 'Not Started') },
-      { value: 'IN_PROGRESS', label: t('income.statusInProgress', 'In Progress') },
-      { value: 'PENDING', label: t('income.statusPending', 'Pending') },
-      { value: 'PARTIAL', label: t('income.statusPartiallyPaid', 'Partially Paid') },
-      { value: 'PAID', label: t('income.statusPaid', 'Paid') },
+      { key: 'ALL', label: t('income.allStatuses'), variant: 'slate' as const },
+      { key: 'NOT_STARTED', label: t('income.statusNotStarted'), variant: 'slate' as const },
+      { key: 'IN_PROGRESS', label: t('income.statusInProgress'), variant: 'violet' as const },
+      { key: 'PENDING', label: t('income.statusPending'), variant: 'amber' as const },
+      { key: 'PARTIAL', label: t('income.statusPartiallyPaid'), variant: 'blue' as const },
+      { key: 'PAID', label: t('income.statusPaid'), variant: 'emerald' as const },
     ],
     [t],
   );
 
   const handleInventoryIncomeCreated = (res: CreateInventoryIncomeResponse) => {
-    setPage(1);
-    fetchRecords();
+    if (page !== 1) {
+      setPage(1);
+    } else {
+      fetchRecords();
+    }
     if (res?.lowStockAlerts && res.lowStockAlerts.length > 0) {
       setLowStockAlerts(res.lowStockAlerts);
     }
@@ -271,12 +284,21 @@ export const ClinicIncomePage: React.FC = () => {
     <div className="flex flex-col gap-5">
       {/* Page Header */}
       <PageHeader
-        title={t('income.listingTitle', 'Income Records')}
-        subtitle={t(
-          'income.listingSubtitleUpdated',
-          'Comprehensive log of appointment billing and direct inventory income transactions',
-        )}
+        elevated
+        title={t('income.listingTitle')}
+        subtitle={t('income.listingSubtitleUpdated')}
+        badge={
+          totalCount > 0
+            ? {
+                label: t('income.recordsCount', { count: totalCount }),
+                variant: 'emerald',
+                showDot: true,
+              }
+            : undefined
+        }
         leadingIcon={<IconWell icon="payments" variant="emerald" size="lg" />}
+        onRefresh={fetchRecords}
+        refreshing={loading}
         actions={
           !isClinicDoctor ? (
             <button
@@ -285,42 +307,44 @@ export const ClinicIncomePage: React.FC = () => {
               className="ui-btn-primary w-full sm:w-auto"
             >
               <AppIcon name="add" size="sm" />
-              <span>{t('income.addIncome', 'Add Income')}</span>
+              <span>{t('income.addIncome')}</span>
             </button>
           ) : undefined
         }
       />
 
-      {/* Filter Toolbar */}
-      <BentoCard padding="md" radius="xl">
-        <div className="flex flex-col gap-3">
+      {/* Filter Toolbar (Standardized Crisp Clinical TableFilterBar) */}
+      <TableFilterBar<string>
+        searchValue={search}
+        onSearchChange={(val) => {
+          setSearch(val);
+          setPage(1);
+        }}
+        searchPlaceholder={t('income.searchPlaceholderUpdated')}
+        stageFilters={statusStageFilters}
+        activeStage={statusFilter}
+        onStageChange={(stage) => {
+          setStatusFilter(stage);
+          setPage(1);
+        }}
+        topRightActions={
+          hasActiveFilters ? (
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="ui-btn-secondary !min-h-[40px]"
+            >
+              <AppIcon name="restart_alt" size="xs" />
+              <span>{t('income.resetFilters')}</span>
+            </button>
+          ) : undefined
+        }
+        dropdownFilters={
           <div
-            className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 ${
-              isTenantAdmin ? 'xl:grid-cols-6' : 'xl:grid-cols-5'
-            } gap-3 items-center`}
+            className={`grid grid-cols-1 sm:grid-cols-2 ${
+              isTenantAdmin ? 'xl:grid-cols-4' : 'xl:grid-cols-3'
+            } gap-3 w-full items-center`}
           >
-            {/* Search Input */}
-            <div className="relative">
-              <AppIcon
-                name="search"
-                size="xs"
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-light-on-surface-variant pointer-events-none"
-              />
-              <input
-                type="text"
-                className="ui-input !pl-9"
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setPage(1);
-                }}
-                placeholder={t(
-                  'income.searchPlaceholderUpdated',
-                  'Search patient, ref/appointment #, product, or doctor...',
-                )}
-              />
-            </div>
-
             {isTenantAdmin && (
               <div>
                 <SearchableSelect
@@ -331,13 +355,12 @@ export const ClinicIncomePage: React.FC = () => {
                     setDoctorFilter('ALL');
                     setPage(1);
                   }}
-                  placeholder={t('income.selectBranch')}
+                  placeholder={t('income.filterBranch')}
                   icon={<AppIcon name="apartment" size="xs" />}
                 />
               </div>
             )}
 
-            {/* Income Type Filter */}
             <div>
               <SearchableSelect
                 options={incomeTypeOptions}
@@ -346,11 +369,11 @@ export const ClinicIncomePage: React.FC = () => {
                   setIncomeTypeFilter(val);
                   setPage(1);
                 }}
-                placeholder={t('income.incomeTypeFilter', 'Income Type')}
+                placeholder={t('income.incomeTypeFilter')}
+                icon={<AppIcon name="category" size="xs" />}
               />
             </div>
 
-            {/* Doctor Filter */}
             <div>
               <SearchableSelect
                 options={doctorOptions}
@@ -359,24 +382,11 @@ export const ClinicIncomePage: React.FC = () => {
                   setDoctorFilter(val);
                   setPage(1);
                 }}
-                placeholder={t('income.doctorFilter', 'Doctor')}
+                placeholder={t('income.doctorFilter')}
+                icon={<AppIcon name="person" size="xs" />}
               />
             </div>
 
-            {/* Status Filter */}
-            <div>
-              <SearchableSelect
-                options={statusOptions}
-                value={statusFilter}
-                onChange={(val) => {
-                  setStatusFilter(val);
-                  setPage(1);
-                }}
-                placeholder={t('income.statusFilter', 'Status')}
-              />
-            </div>
-
-            {/* Date Range Picker */}
             <div>
               <DateRangePicker
                 value={dateRange}
@@ -387,25 +397,13 @@ export const ClinicIncomePage: React.FC = () => {
               />
             </div>
           </div>
-
-          {/* Reset Filter Button */}
-          {hasActiveFilters && (
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={handleResetFilters}
-                className="ui-btn-secondary !min-h-[36px] !px-3 !py-1.5 !text-label-md"
-              >
-                <AppIcon name="restart_alt" size="xs" />
-                <span>{t('income.resetFilters', 'Reset Filters')}</span>
-              </button>
-            </div>
-          )}
-        </div>
-      </BentoCard>
+        }
+      />
 
       {/* Income Records List / Table */}
       <DataTableShell
+        tableBreakpoint="lg"
+        disableHorizontalScroll
         loading={loading}
         isEmpty={!loading && records.length === 0}
         emptyState={{
@@ -440,7 +438,7 @@ export const ClinicIncomePage: React.FC = () => {
         mobileCards={records.map((rec) => {
           const meta = getRecordMeta(rec);
           return (
-            <div key={rec.id} className="p-3.5 flex flex-col gap-2.5 bg-light-surface">
+            <div key={rec.id} className="rounded-lg border border-hairline-border p-3.5 flex flex-col gap-2.5 bg-light-surface">
               {/* Top Row: Type Badge & Status Badge */}
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <StageBadge
@@ -498,7 +496,7 @@ export const ClinicIncomePage: React.FC = () => {
                     {t('income.grandTotal', 'Grand Total')}
                   </span>
                   <span className="font-mono font-bold text-light-on-surface">
-                    ${meta.grandTotal.toFixed(2)}
+                    {fmtMoney(meta.grandTotal)}
                   </span>
                 </div>
                 <div>
@@ -506,7 +504,7 @@ export const ClinicIncomePage: React.FC = () => {
                     {t('income.totalPaid', 'Total Paid')}
                   </span>
                   <span className="font-mono font-bold text-stage-emerald-text">
-                    ${meta.paid.toFixed(2)}
+                    {fmtMoney(meta.paid)}
                   </span>
                 </div>
                 <div>
@@ -518,7 +516,7 @@ export const ClinicIncomePage: React.FC = () => {
                       meta.balDue > 0 ? 'text-stage-rose-text' : 'text-stage-emerald-text'
                     }`}
                   >
-                    ${meta.balDue.toFixed(2)}
+                    {fmtMoney(meta.balDue)}
                   </span>
                 </div>
               </div>
@@ -547,34 +545,31 @@ export const ClinicIncomePage: React.FC = () => {
           );
         })}
       >
-        <table className="w-full min-w-[920px] border-collapse text-left text-body-sm">
+        <table className="w-full table-fixed border-collapse text-left text-body-sm">
           <thead>
             <tr className="bg-slate-well border-b border-hairline-border">
-              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+              <th className="w-[17%] px-3.5 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
                 {t('income.colPatient', 'Patient Name')}
               </th>
-              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
-                {t('income.colIncomeType', 'Type')}
+              <th className="w-[21%] px-3 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                {t('income.colReference', 'Reference #')}
               </th>
-              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
-                {t('income.colReference', 'Reference / Appointment #')}
-              </th>
-              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+              <th className="w-[11%] px-3 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
                 {t('income.colDoctor', 'Doctor')}
               </th>
-              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right">
+              <th className="w-[10%] px-2.5 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right">
                 {t('income.grandTotal', 'Grand Total')}
               </th>
-              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right">
+              <th className="w-[10%] px-2.5 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right">
                 {t('income.totalPaid', 'Total Paid')}
               </th>
-              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right">
+              <th className="w-[11%] px-2.5 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right">
                 {t('income.colPendingAmount', 'Pending Amount')}
               </th>
-              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center">
+              <th className="w-[12%] px-2 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center">
                 {t('income.colStatus', 'Status')}
               </th>
-              <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right">
+              <th className="w-[8%] px-2 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center">
                 {t('income.colActions', 'Actions')}
               </th>
             </tr>
@@ -588,94 +583,104 @@ export const ClinicIncomePage: React.FC = () => {
                   className="hover:bg-slate-well/50 transition-colors duration-state-change"
                 >
                   {/* 1. Patient Name */}
-                  <td className="px-4 py-3.5 align-middle">
-                    <div className="font-semibold text-light-on-surface">
+                  <td className="px-3.5 py-3.5 align-middle min-w-0">
+                    <div className="font-semibold text-light-on-surface truncate" title={meta.patientFullName || '—'}>
                       {meta.patientFullName || '—'}
                     </div>
                     {rec.patient?.recordNumber && (
-                      <div className="font-mono text-[11px] text-light-on-surface-variant mt-0.5">
+                      <div className="font-mono text-[11px] text-light-on-surface-variant mt-0.5 truncate">
                         Exp: {rec.patient.recordNumber}
                       </div>
                     )}
                   </td>
 
-                  {/* 2. Income Type Badge */}
-                  <td className="px-4 py-3.5 align-middle whitespace-nowrap">
-                    <StageBadge
-                      variant={meta.isInventory ? 'emerald' : 'violet'}
-                      size="sm"
-                    >
-                      <AppIcon
-                        name={meta.isInventory ? 'inventory_2' : 'calendar_today'}
-                        size="xs"
-                        className="mr-1"
-                      />
-                      {meta.isInventory
-                        ? t('income.typeInventory', 'Inventory Income')
-                        : t('income.typeAppointment', 'Appointment Income')}
-                    </StageBadge>
+                  {/* 2. Reference # + Date + Income Type Badge */}
+                  <td className="px-3 py-3.5 align-middle min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span
+                        className={`font-mono font-semibold text-[12px] whitespace-nowrap ${
+                          meta.isInventory ? 'text-stage-emerald-text' : 'text-light-primary'
+                        }`}
+                      >
+                        {meta.refNumber}
+                      </span>
+                      <span className="text-[11px] text-light-on-surface-variant whitespace-nowrap">
+                        • {meta.displayDate}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                      <StageBadge
+                        variant={meta.isInventory ? 'emerald' : 'violet'}
+                        size="sm"
+                        className="whitespace-nowrap"
+                      >
+                        <AppIcon
+                          name={meta.isInventory ? 'inventory_2' : 'calendar_today'}
+                          size="xs"
+                          className="mr-1"
+                        />
+                        {meta.isInventory
+                          ? t('income.typeInventory', 'Inventory Income')
+                          : t('income.typeAppointment', 'Appointment Income')}
+                      </StageBadge>
+                      {meta.isInventory && meta.productCount > 0 && (
+                        <span className="text-[10.5px] text-light-on-surface-variant font-mono whitespace-nowrap">
+                          ({t('income.itemsCountLabel', '{{count}} item(s)', {
+                            count: meta.productCount,
+                          })})
+                        </span>
+                      )}
+                    </div>
                   </td>
 
-                  {/* 3. Reference / Appointment Number + Date */}
-                  <td className="px-4 py-3.5 align-middle">
-                    <div
-                      className={`font-semibold ${
-                        meta.isInventory ? 'text-stage-emerald-text' : 'text-light-primary'
-                      }`}
-                    >
-                      {meta.refNumber}
-                    </div>
-                    <div className="text-[11px] text-light-on-surface-variant mt-0.5">
-                      {meta.displayDate}
-                      {meta.isInventory &&
-                        meta.productCount > 0 &&
-                        ` • ${t('income.itemsCountLabel', '{{count}} item(s)', {
-                          count: meta.productCount,
-                        })}`}
-                    </div>
-                  </td>
-
-                  {/* 4. Doctor */}
-                  <td className="px-4 py-3.5 align-middle">
-                    <div className="flex items-center gap-1.5">
+                  {/* 3. Doctor */}
+                  <td className="px-3 py-3.5 align-middle min-w-0">
+                    <div className="flex items-center gap-1.5 min-w-0">
                       <span
                         className="w-2 h-2 rounded-full inline-block shrink-0"
                         style={{ backgroundColor: meta.docColor }}
                       />
-                      <span className="font-medium text-light-on-surface">{meta.docName}</span>
+                      <span className="font-medium text-light-on-surface truncate" title={meta.docName}>
+                        {meta.docName}
+                      </span>
                     </div>
                   </td>
 
-                  {/* 5. Grand Total */}
-                  <td className="px-4 py-3.5 align-middle text-right font-mono font-semibold text-light-on-surface">
-                    ${meta.grandTotal.toFixed(2)}
+                  {/* 4. Grand Total */}
+                  <td className="px-2.5 py-3.5 align-middle text-right font-mono text-[13px] font-semibold text-light-on-surface tabular-nums whitespace-nowrap">
+                    {fmtMoney(meta.grandTotal)}
                   </td>
 
-                  {/* 6. Total Paid */}
-                  <td className="px-4 py-3.5 align-middle text-right font-mono font-semibold text-stage-emerald-text">
-                    ${meta.paid.toFixed(2)}
+                  {/* 5. Total Paid */}
+                  <td className="px-2.5 py-3.5 align-middle text-right font-mono text-[13px] font-semibold text-stage-emerald-text tabular-nums whitespace-nowrap">
+                    {fmtMoney(meta.paid)}
                   </td>
 
-                  {/* 7. Pending Amount */}
-                  <td className="px-4 py-3.5 align-middle text-right font-mono">
+                  {/* 6. Pending Amount */}
+                  <td className="px-2.5 py-3.5 align-middle text-right font-mono text-[13px] tabular-nums whitespace-nowrap">
                     {meta.balDue > 0 ? (
                       <span className="font-bold text-stage-rose-text">
-                        ${meta.balDue.toFixed(2)}
+                        {fmtMoney(meta.balDue)}
                       </span>
                     ) : (
-                      <span className="font-medium text-stage-emerald-text">$0.00</span>
+                      <span className="font-medium text-stage-emerald-text">{fmtMoney(0)}</span>
                     )}
                   </td>
 
-                  {/* 8. Status */}
-                  <td className="px-4 py-3.5 align-middle text-center">
-                    <StageBadge variant={meta.statusVariant} size="sm" showDot>
+                  {/* 7. Status */}
+                  <td className="px-2 py-3.5 align-middle text-center">
+                    <StageBadge
+                      variant={meta.statusVariant}
+                      size="sm"
+                      showDot
+                      className="whitespace-nowrap"
+                    >
                       {meta.statusLabel}
                     </StageBadge>
                   </td>
 
-                  {/* 9. Actions */}
-                  <td className="px-4 py-3.5 align-middle text-right">
+                  {/* 8. Actions */}
+                  <td className="px-2.5 py-3.5 align-middle text-center">
                     {meta.isScheduled ? (
                       <Tooltip
                         content={t(
@@ -684,28 +689,23 @@ export const ClinicIncomePage: React.FC = () => {
                         )}
                       >
                         <span className="inline-flex">
-                          <button
-                            type="button"
+                          <ActionWellButton
+                            variant="slate"
+                            icon="attach_money"
+                            label={t('income.statusNotStarted', 'Not Started')}
                             disabled
-                            className="ui-btn-secondary !min-h-[36px] !px-3 !py-1.5 !text-[12px] opacity-50 cursor-not-allowed pointer-events-none"
-                            aria-label={t('income.statusNotStarted', 'Not Started')}
-                          >
-                            <AppIcon name="attach_money" size="xs" />
-                            <span>{t('income.statusNotStarted', 'Not Started')}</span>
-                          </button>
+                            className="opacity-50 cursor-not-allowed pointer-events-none"
+                          />
                         </span>
                       </Tooltip>
                     ) : (
                       <Tooltip content={t('income.manageIncomeTooltip', 'Manage Income')}>
-                        <button
-                          type="button"
+                        <ActionWellButton
+                          variant="blue"
+                          icon="attach_money"
+                          label={t('income.manageIncomeTooltip', 'Manage Income')}
                           onClick={() => navigate(meta.detailUrl)}
-                          className="ui-btn-primary !min-h-[36px] !px-3 !py-1.5 !text-[12px]"
-                          aria-label={t('income.manageIncomeTooltip', 'Manage Income')}
-                        >
-                          <AppIcon name="attach_money" size="xs" />
-                          <span>{t('income.manageIncome', 'Manage')}</span>
-                        </button>
+                        />
                       </Tooltip>
                     )}
                   </td>

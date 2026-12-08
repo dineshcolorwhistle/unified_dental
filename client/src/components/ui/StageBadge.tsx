@@ -105,7 +105,7 @@ export const StageBadge: React.FC<StageBadgeProps> = ({
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full ${tokens.bg} ${tokens.text} ${
+      className={`inline-flex items-center gap-1.5 rounded-full whitespace-nowrap ${tokens.bg} ${tokens.text} ${
         bordered ? `border ${tokens.border}` : ''
       } ${mono ? 'font-mono tabular-nums' : 'font-label'} ${sizeClass} ${className}`.trim()}
     >

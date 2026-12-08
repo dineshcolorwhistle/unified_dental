@@ -496,13 +496,15 @@ export const ClinicFinanceView: React.FC = () => {
       <PageHeader
         elevated
         title={t('finance.clinic.title')}
-        titleBadge={
-          <StageBadge variant="emerald" size="sm" showDot>
-            {t('finance.clinic.liveSync')}
-          </StageBadge>
-        }
+        badge={{
+          label: t('finance.clinic.liveSync'),
+          variant: 'emerald',
+          showDot: true,
+        }}
         subtitle={`${headerBranchLabel} • ${t('finance.clinic.subtitle')}`}
         leadingIcon={<IconWell icon="account_balance" variant="emerald" size="lg" />}
+        onRefresh={handleRefreshAll}
+        refreshing={overviewLoading || pendingLoading}
         actions={
           <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
             {isTenantAdmin && (
@@ -541,17 +543,6 @@ export const ClinicFinanceView: React.FC = () => {
                 <span>{t('finance.clinic.reset')}</span>
               </button>
             )}
-
-            <Tooltip content={t('common.refresh', 'Refresh')}>
-              <button
-                type="button"
-                onClick={handleRefreshAll}
-                aria-label={t('common.refresh', 'Refresh')}
-                className="ui-btn-secondary !px-3 !min-h-[42px]"
-              >
-                <AppIcon name="refresh" size="md" />
-              </button>
-            </Tooltip>
           </div>
         }
       />
@@ -595,10 +586,10 @@ export const ClinicFinanceView: React.FC = () => {
                 </div>
 
                 <p className="font-body text-body-sm text-light-on-surface-variant">
-                  {invExpSummary.directInventorySalesCollected > 0
+                  {apptSummary.directInventorySalesCollected > 0
                     ? t('finance.clinic.kpis.collectedTotalFoot', {
                         collected: fmtMoney(invExpSummary.totalRevenueCollected),
-                        invSales: fmtMoney(invExpSummary.directInventorySalesCollected),
+                        invSales: fmtMoney(apptSummary.directInventorySalesCollected),
                       })
                     : t('finance.clinic.kpis.collectedOnlyApptFoot', {
                         collected: fmtMoney(invExpSummary.totalRevenueCollected),

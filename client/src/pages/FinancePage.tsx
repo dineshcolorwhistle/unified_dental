@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ClinicFinanceView } from '../components/finance/ClinicFinanceView';
+import { formatCompactAxisValue } from '../components/finance/chartUtils';
 import { useAuth } from '../core/context/AuthContext';
 import { useModule } from '../core/context/ModuleContext';
 import { useToast } from '../core/context/ToastContext';
@@ -14,11 +15,7 @@ import {
   type PendingOrdersResponse,
   type TrendRange,
 } from '../services/finance.service';
-import {
-  KpiStatCard,
-  MiniProgressRing,
-  MiniSparkline,
-} from '../components/finance/KpiStatCard';
+import { KpiStatCard } from '../components/finance/KpiStatCard';
 import { MonthlyTrendChart } from '../components/finance/MonthlyTrendChart';
 import { PaymentStatusDonut } from '../components/finance/PaymentStatusDonut';
 import { DoctorOrdersModal } from '../components/finance/DoctorOrdersModal';
@@ -454,161 +451,15 @@ export const FinancePage: React.FC = () => {
     if (activeTab === 'doctorLists') fetchDoctorLists(true);
   };
 
-  // Multi-Branch Bar Chart Helper
-  const BranchBarChart = ({
-    data,
-    title,
-    iconName,
-    mode,
-  }: {
-    data: { branchName: string; revenue?: number; collected?: number; outstanding?: number }[];
-    title: string;
-    iconName: string;
-    mode: 'revenue' | 'collectionsVsOutstanding';
-  }) => {
-    const width = 460;
-    const height = 210;
-    const pad = { top: 20, right: 20, bottom: 28, left: 70 };
-    const chartW = width - pad.left - pad.right;
-    const chartH = height - pad.top - pad.bottom;
-    const baselineY = pad.top + chartH;
-    const barW = Math.min(48, Math.max(16, (chartW / Math.max(data.length, 1)) * 0.45));
-
-    const maxVal =
-      mode === 'revenue'
-        ? Math.max(...data.map((d) => d.revenue || 0), 1)
-        : Math.max(...data.flatMap((d) => [d.collected || 0, d.outstanding || 0]), 1);
-
-    const yTicks = 4;
-    const yLabels = Array.from({ length: yTicks + 1 }, (_, i) => {
-      const val = (maxVal / yTicks) * i;
-      const y = baselineY - (val / maxVal) * chartH;
-      return { val, y };
-    });
-
-    return (
-      <BentoCard padding="md" className="flex flex-col justify-between gap-4 min-w-0 h-full">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <IconWell icon={iconName} variant="blue" size="sm" iconSize="md" />
-          <h3 className="font-headline text-title-md text-light-on-surface truncate">{title}</h3>
-        </div>
-
-        <div className="flex-1 flex items-center justify-center overflow-x-auto no-scrollbar">
-          <svg
-            viewBox={`0 0 ${width} ${height}`}
-            role="img"
-            aria-label={title}
-            className="w-full min-w-[320px] sm:min-w-0 h-auto block"
-          >
-            {yLabels.map((yl, i) => (
-              <g key={i}>
-                <line
-                  x1={pad.left}
-                  y1={yl.y}
-                  x2={width - pad.right}
-                  y2={yl.y}
-                  stroke="var(--ui-border-hairline)"
-                  strokeWidth={1}
-                  strokeDasharray="3,3"
-                />
-                <text
-                  x={pad.left - 8}
-                  y={yl.y + 3.5}
-                  textAnchor="end"
-                  fontFamily="JetBrains Mono, monospace"
-                  fontSize="9"
-                  fill="var(--ui-text-muted)"
-                >
-                  {fmtMoney(yl.val)}
-                </text>
-              </g>
-            ))}
-            {data.map((d, i) => {
-              const slotW = chartW / Math.max(data.length, 1);
-              const groupCenterX = pad.left + slotW * i + slotW / 2;
-              const displayName =
-                d.branchName.length > 14 ? `${d.branchName.slice(0, 13)}…` : d.branchName;
-
-              if (mode === 'revenue') {
-                const barH = ((d.revenue || 0) / maxVal) * chartH;
-                const barX = groupCenterX - barW / 2;
-                return (
-                  <g key={i}>
-                    <rect
-                      x={barX}
-                      y={baselineY - barH}
-                      width={barW}
-                      height={barH}
-                      rx={3}
-                      fill="rgb(var(--ui-primary-rgb))"
-                    />
-                    <text
-                      x={groupCenterX}
-                      y={baselineY + 16}
-                      textAnchor="middle"
-                      fontSize="9.5"
-                      fontWeight={500}
-                      fill="var(--ui-text-muted)"
-                    >
-                      {displayName}
-                    </text>
-                  </g>
-                );
-              }
-
-              const collH = ((d.collected || 0) / maxVal) * chartH;
-              const outH = ((d.outstanding || 0) / maxVal) * chartH;
-              const halfBar = barW * 0.9;
-              const groupLeft = groupCenterX - halfBar - 2;
-
-              return (
-                <g key={i}>
-                  <rect
-                    x={groupLeft}
-                    y={baselineY - collH}
-                    width={halfBar}
-                    height={collH}
-                    rx={2.5}
-                    fill="var(--ui-success)"
-                  />
-                  <rect
-                    x={groupLeft + halfBar + 4}
-                    y={baselineY - outH}
-                    width={halfBar}
-                    height={outH}
-                    rx={2.5}
-                    fill="var(--ui-warning)"
-                  />
-                  <text
-                    x={groupCenterX}
-                    y={baselineY + 16}
-                    textAnchor="middle"
-                    fontSize="9.5"
-                    fontWeight={500}
-                    fill="var(--ui-text-muted)"
-                  >
-                    {displayName}
-                  </text>
-                </g>
-              );
-            })}
-          </svg>
-        </div>
-
-        {mode === 'collectionsVsOutstanding' && (
-          <div className="flex flex-wrap items-center justify-center gap-5 pt-1 font-body text-body-sm text-light-on-surface-variant">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-success shrink-0" />
-              <span>{t('finance.overview.paidCollections')}</span>
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-warning shrink-0" />
-              <span>{t('finance.overview.outstandingLabel')}</span>
-            </span>
-          </div>
-        )}
-      </BentoCard>
-    );
+  const handleManualRefresh = () => {
+    if (activeTab === 'overview') {
+      fetchOverview();
+      fetchPendingOrders();
+    } else if (activeTab === 'doctorBalances') {
+      fetchDoctorBalances();
+    } else if (activeTab === 'doctorLists') {
+      fetchDoctorLists();
+    }
   };
 
   // Tab badge counts
@@ -636,7 +487,7 @@ export const FinancePage: React.FC = () => {
     {
       key: 'overview' as TabKey,
       label: t('finance.tabs.overview'),
-      icon: 'trending_up',
+      icon: 'monitoring',
     },
     {
       key: 'doctorBalances' as TabKey,
@@ -654,8 +505,149 @@ export const FinancePage: React.FC = () => {
     },
   ];
 
+  // Compact Dual Branch Comparison Card (5 cols) matching Lab Finance HTML design
+  const renderBranchComparisonCard = () => {
+    if (!overviewData?.branchCharts) return null;
+    const revData = overviewData.branchCharts.revenueByBranch || [];
+    const collOutData = overviewData.branchCharts.collectionsVsOutstandingByBranch || [];
+    if (!revData.length && !collOutData.length) return null;
+
+    const revMax = Math.max(...revData.map((d) => d.revenue || 0), 1);
+    const collMax = Math.max(
+      ...collOutData.flatMap((d) => [d.collected || 0, d.outstanding || 0]),
+      1,
+    );
+    const totalCollectedSum = collOutData.reduce((s, d) => s + (d.collected || 0), 0);
+    const totalOutstandingSum = collOutData.reduce((s, d) => s + (d.outstanding || 0), 0);
+
+    return (
+      <BentoCard padding="md" className="lg:col-span-5 flex flex-col justify-between gap-4 min-w-0">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-headline text-title-md text-light-on-surface truncate">
+            {t('finance.overview.branchRevenueAndCollections')}
+          </h2>
+          <span className="px-2.5 py-0.5 rounded-full bg-stage-slate-bg border border-hairline-border font-mono text-label-sm text-light-on-surface-variant shrink-0">
+            {t('finance.overview.branchesCount', { count: branchTotalItems })}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1">
+          {/* Panel 1: Revenue by Branch */}
+          <div className="rounded-md bg-stage-slate-bg border border-hairline-border p-3 flex flex-col justify-between gap-2.5">
+            <div className="font-label text-label-sm text-light-on-surface-variant">
+              {t('finance.overview.revenueByBranch')}
+            </div>
+
+            <div className="overflow-x-auto no-scrollbar">
+              <div className="h-28 flex items-end justify-center gap-4 border-b border-hairline-border pb-2 px-1 min-w-fit">
+                {revData.map((row) => {
+                  const val = row.revenue || 0;
+                  const barH = val > 0 ? Math.max(10, Math.round((val / revMax) * 96)) : 4;
+                  return (
+                    <div
+                      key={row.branchName}
+                      className="flex flex-col items-center gap-1 shrink-0"
+                    >
+                      <div
+                        className={`w-8 rounded-t-sm transition-all duration-300 ${
+                          val > 0 ? 'bg-light-primary' : 'bg-light-surface-container-highest'
+                        }`}
+                        style={{ height: `${barH}px` }}
+                        title={`${row.branchName} ${fmtMoney(val)}`}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 font-body text-label-sm tabular-nums">
+              {revData.map((row) => {
+                const shortName =
+                  row.branchName.length > 8 ? `${row.branchName.slice(0, 7)}…` : row.branchName;
+                const val = row.revenue || 0;
+                return (
+                  <span
+                    key={`lbl-${row.branchName}`}
+                    className={
+                      val > 0 ? 'text-light-primary font-medium' : 'text-light-on-surface-variant'
+                    }
+                    title={`${row.branchName}: ${fmtMoney(val)}`}
+                  >
+                    {shortName}: {formatCompactAxisValue(val)}
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Panel 2: Paid vs Outstanding */}
+          <div className="rounded-md bg-stage-slate-bg border border-hairline-border p-3 flex flex-col justify-between gap-2.5">
+            <div className="font-label text-label-sm text-light-on-surface-variant">
+              {t('finance.overview.paidVsOutstanding')}
+            </div>
+
+            <div className="overflow-x-auto no-scrollbar">
+              <div className="h-28 flex items-end justify-center gap-4 border-b border-hairline-border pb-2 px-1 min-w-fit">
+                {collOutData.map((row) => {
+                  const collVal = row.collected || 0;
+                  const outVal = row.outstanding || 0;
+                  const collH = collVal > 0 ? Math.max(6, Math.round((collVal / collMax) * 96)) : 4;
+                  const outH = outVal > 0 ? Math.max(6, Math.round((outVal / collMax) * 96)) : 4;
+                  return (
+                    <div
+                      key={row.branchName}
+                      className="flex flex-col items-center gap-1 shrink-0"
+                    >
+                      <div className="flex items-end gap-2 h-24">
+                        <div
+                          className="w-7 rounded-t-sm bg-success transition-all duration-300"
+                          style={{ height: `${collH}px` }}
+                          title={`${row.branchName} ${t('finance.overview.paidCollections')}: ${fmtMoney(collVal)}`}
+                        />
+                        <div
+                          className="w-7 rounded-t-sm bg-warning transition-all duration-300"
+                          style={{ height: `${outH}px` }}
+                          title={`${row.branchName} ${t('finance.overview.outstandingLabel')}: ${fmtMoney(outVal)}`}
+                        />
+                      </div>
+                      {collOutData.length > 1 && (
+                        <span className="font-mono text-[10px] text-light-on-surface-variant font-semibold">
+                          {row.branchName.length > 8
+                            ? `${row.branchName.slice(0, 7)}…`
+                            : row.branchName}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 font-body text-body-sm tabular-nums">
+              <span className="inline-flex items-center gap-1.5 text-stage-emerald-text font-medium">
+                <span className="w-2 h-2 rounded-full bg-success shrink-0" />
+                <span>{formatCompactAxisValue(totalCollectedSum)}</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-stage-amber-text font-medium">
+                <span className="w-2 h-2 rounded-full bg-warning shrink-0" />
+                <span>{formatCompactAxisValue(totalOutstandingSum)}</span>
+              </span>
+            </div>
+          </div>
+        </div>
+      </BentoCard>
+    );
+  };
+
+  const collectionEffClamped = Math.min(
+    100,
+    Math.max(0, overviewData?.kpis?.collectionPercentage ?? 0),
+  );
+
   return (
     <div className="flex flex-col gap-5 w-full min-w-0">
+      {/* Unified Page Header + Integrated Sub-View Tabs */}
       <PageHeader
         elevated
         title={t('finance.overviewTitle')}
@@ -663,9 +655,11 @@ export const FinancePage: React.FC = () => {
         leadingIcon={<IconWell icon="account_balance" variant="blue" size="lg" />}
         badge={{
           label: t('finance.liveSync'),
-          variant: 'blue',
+          variant: 'emerald',
           showDot: true,
         }}
+        onRefresh={handleManualRefresh}
+        refreshing={overviewLoading || pendingLoading || doctorLoading || listsLoading}
         actions={
           <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
             {isTenantAdmin && (
@@ -709,17 +703,15 @@ export const FinancePage: React.FC = () => {
             )}
           </div>
         }
+        footer={
+          <SegmentedTabs<TabKey>
+            items={tabItems}
+            value={activeTab}
+            onChange={setActiveTab}
+            ariaLabel={t('finance.overviewTitle')}
+          />
+        }
       />
-
-      {/* Segmented Tabs Track */}
-      <div>
-        <SegmentedTabs<TabKey>
-          items={tabItems}
-          value={activeTab}
-          onChange={setActiveTab}
-          ariaLabel={t('finance.overviewTitle')}
-        />
-      </div>
 
       {/* ══════════════════════════════════════════════════════════════════ */}
       {/* TAB 1: OVERVIEW                                                  */}
@@ -727,118 +719,198 @@ export const FinancePage: React.FC = () => {
       {activeTab === 'overview' && (
         <div className="flex flex-col gap-5 min-w-0">
           {overviewLoading && !overviewData ? (
-            <BentoCard padding="lg" className="py-14 flex flex-col items-center justify-center gap-3 text-light-on-surface-variant">
+            <BentoCard
+              padding="lg"
+              className="py-14 flex flex-col items-center justify-center gap-3 text-light-on-surface-variant"
+            >
               <AppIcon name="progress_activity" size="xl" className="animate-spin text-light-primary" />
               <span className="font-body text-body-sm">{t('common.loading', 'Loading...')}</span>
             </BentoCard>
           ) : overviewData ? (
             <>
-              {/* 5 KPI Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 items-stretch">
-                <KpiStatCard
-                  label={t('finance.overview.totalRevenue')}
-                  value={fmtMoney(overviewData.kpis.totalRevenue)}
-                  icon={<AppIcon name="trending_up" size="md" />}
-                  iconVariant="blue"
-                  footerLeft={
-                    <span className="text-light-on-surface-variant font-medium">
+              {/* Hero Revenue Card (4 cols) + 2×2 Lab KPI Grid (8 cols) */}
+              <section
+                aria-label={t('finance.overviewTitle')}
+                className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch"
+              >
+                {/* Left Hero Revenue & Collection Efficiency Card */}
+                <BentoCard
+                  radius="xl"
+                  padding="md"
+                  className="lg:col-span-4 flex flex-col justify-between gap-4 min-w-0"
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider font-semibold">
+                        {t('finance.overview.totalRevenue')}
+                      </span>
+                      <IconWell icon="trending_up" variant="blue" size="md" />
+                    </div>
+                    <div className="font-display text-display-lg text-light-on-surface tabular-nums leading-tight break-words">
+                      {fmtMoney(overviewData.kpis.totalRevenue)}
+                    </div>
+                    <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
                       {t('finance.overview.avgPerMonth')}:{' '}
-                      <strong className="text-light-on-surface font-mono">
+                      <strong className="font-mono text-light-on-surface">
                         {fmtMoney(overviewData.kpis.avgMonthlyRevenue)}
                       </strong>
-                    </span>
-                  }
-                  footerRight={
-                    <MiniSparkline
-                      values={overviewData.monthlyTrend.map((m) => m.quoted)}
-                      color="rgb(var(--ui-primary-rgb))"
-                    />
-                  }
-                />
+                    </p>
+                  </div>
 
-                <KpiStatCard
-                  label={t('finance.overview.totalCollected')}
-                  value={fmtMoney(overviewData.kpis.totalCollected)}
-                  icon={<AppIcon name="payments" size="md" />}
-                  iconVariant="emerald"
-                  footerLeft={
-                    <StageBadge variant="emerald" size="sm">
-                      {t('finance.overview.paidOrdersBadge', {
-                        count: overviewData.kpis.paidCount,
-                      })}
-                    </StageBadge>
-                  }
-                  footerRight={
-                    <MiniSparkline
-                      values={overviewData.monthlyTrend.map((m) => m.collected)}
-                      color="var(--ui-success)"
-                    />
-                  }
-                />
+                  <div className="space-y-2 pt-3 border-t border-hairline-border">
+                    <div className="flex items-center justify-between font-body text-body-sm">
+                      <span className="text-light-on-surface-variant">
+                        {t('finance.overview.totalWorkOrders')}
+                      </span>
+                      <span className="font-mono font-semibold text-light-on-surface tabular-nums">
+                        {t('finance.overview.casesShort', {
+                          count: overviewData.kpis.totalOrders,
+                        })}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between font-body text-body-sm">
+                      <span className="text-light-on-surface-variant">
+                        {t('finance.overview.settledCasesLabel')}
+                      </span>
+                      <span className="font-mono font-semibold text-stage-emerald-text tabular-nums">
+                        {overviewData.kpis.paidCount} / {overviewData.kpis.totalOrders}
+                      </span>
+                    </div>
+                  </div>
 
-                <KpiStatCard
-                  label={t('finance.overview.outstanding')}
-                  value={fmtMoney(overviewData.kpis.outstanding)}
-                  valueClassName="text-light-error"
-                  icon={<AppIcon name="error" size="md" />}
-                  iconVariant="rose"
-                  footerLeft={
-                    <StageBadge variant="rose" size="sm">
-                      {t('finance.overview.pendingBadge', {
-                        count: overviewData.kpis.pendingPayments,
-                      })}
-                    </StageBadge>
-                  }
-                  footerRight={
-                    <span className="font-mono text-label-md font-semibold text-light-on-surface tabular-nums">
-                      {t('finance.overview.percentOfTotal', {
-                        percent: overviewData.kpis.outstandingPercentage,
-                      })}
-                    </span>
-                  }
-                />
+                  <div className="space-y-1.5 pt-1">
+                    <div className="flex items-center justify-between font-label text-label-sm">
+                      <span className="text-light-on-surface-variant">
+                        {t('finance.overview.collectionEfficiency')}
+                      </span>
+                      <span className="font-mono text-light-primary font-semibold tabular-nums">
+                        {overviewData.kpis.collectionPercentage}%
+                      </span>
+                    </div>
+                    <div className="w-full h-2 rounded-full bg-slate-well overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-light-primary transition-all duration-300"
+                        style={{ width: `${collectionEffClamped}%` }}
+                      />
+                    </div>
+                  </div>
+                </BentoCard>
 
-                <KpiStatCard
-                  label={t('finance.overview.completedWoOutstanding')}
-                  value={fmtMoney(overviewData.kpis.completedWoOutstanding)}
-                  valueClassName="text-stage-amber-text"
-                  icon={<AppIcon name="check_circle" size="md" />}
-                  iconVariant="amber"
-                  onClick={handleFocusCompletedPendingTracker}
-                  footerLeft={
-                    <StageBadge variant="amber" size="sm">
-                      {t('finance.overview.actionReq')}
-                    </StageBadge>
-                  }
-                  footerRight={
-                    <span className="font-mono text-label-md font-semibold text-light-on-surface tabular-nums">
-                      {t('finance.overview.percentOfOutstanding', {
-                        percent: overviewData.kpis.completedOutstandingPercentage,
-                      })}
-                    </span>
-                  }
-                />
+                {/* Right 2×2 KPI Breakdown Grid */}
+                <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-4 items-stretch">
+                  {/* 1. Total Collected */}
+                  <BentoCard padding="md" className="flex flex-col justify-between gap-3 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider font-semibold truncate">
+                        {t('finance.overview.totalCollected')}
+                      </span>
+                      <IconWell icon="payments" variant="emerald" size="md" />
+                    </div>
+                    <div className="font-display text-display-lg text-stage-emerald-text tabular-nums leading-tight break-words">
+                      {fmtMoney(overviewData.kpis.totalCollected)}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-hairline-border font-body text-body-sm">
+                      <StageBadge variant="emerald" size="sm">
+                        {t('finance.overview.paidOrdersBadge', {
+                          count: overviewData.kpis.paidCount,
+                        })}
+                      </StageBadge>
+                      <span className="text-light-on-surface-variant tabular-nums">
+                        {t('finance.overview.percentOfQuoted', {
+                          percent: overviewData.kpis.collectionPercentage,
+                        })}
+                      </span>
+                    </div>
+                  </BentoCard>
 
-                <KpiStatCard
-                  label={t('finance.overview.collectionPercent')}
-                  value={`${overviewData.kpis.collectionPercentage}%`}
-                  icon={<AppIcon name="percent" size="md" />}
-                  iconVariant="violet"
-                  footerLeft={
-                    <span className="text-light-on-surface-variant font-medium tabular-nums">
-                      {t('finance.overview.settledCount', {
-                        paid: overviewData.kpis.paidCount,
-                        total: overviewData.kpis.totalOrders,
-                      })}
-                    </span>
-                  }
-                  footerRight={
-                    <MiniProgressRing percentage={overviewData.kpis.collectionPercentage} />
-                  }
-                />
-              </div>
+                  {/* 2. Outstanding */}
+                  <BentoCard padding="md" className="flex flex-col justify-between gap-3 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider font-semibold truncate">
+                        {t('finance.overview.outstanding')}
+                      </span>
+                      <IconWell icon="error_outline" variant="rose" size="md" />
+                    </div>
+                    <div className="font-display text-display-lg text-light-error tabular-nums leading-tight break-words">
+                      {fmtMoney(overviewData.kpis.outstanding)}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-hairline-border font-body text-body-sm">
+                      <StageBadge variant="rose" size="sm">
+                        {t('finance.overview.pendingBadge', {
+                          count: overviewData.kpis.pendingPayments,
+                        })}
+                      </StageBadge>
+                      <span className="text-light-on-surface-variant tabular-nums">
+                        {t('finance.overview.percentOfTotal', {
+                          percent: overviewData.kpis.outstandingPercentage,
+                        })}
+                      </span>
+                    </div>
+                  </BentoCard>
 
-              {/* Asymmetric 2-Column Analytics Row */}
+                  {/* 3. Completed WO Outstanding (Interactive drilldown to Pending Tracker) */}
+                  <article
+                    role="button"
+                    tabIndex={0}
+                    onClick={handleFocusCompletedPendingTracker}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleFocusCompletedPendingTracker();
+                      }
+                    }}
+                    className="bg-light-surface rounded-lg border border-hairline-border p-5 shadow-bento flex flex-col justify-between gap-3 min-w-0 cursor-pointer hover:border-light-primary/50 hover:shadow-md transition-all duration-state-change ease-state-change active:scale-[0.99]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider font-semibold truncate">
+                        {t('finance.overview.completedWoOutstanding')}
+                      </span>
+                      <IconWell icon="task_alt" variant="amber" size="md" />
+                    </div>
+                    <div className="font-display text-display-lg text-stage-amber-text tabular-nums leading-tight break-words">
+                      {fmtMoney(overviewData.kpis.completedWoOutstanding)}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-hairline-border font-body text-body-sm">
+                      <StageBadge variant="amber" size="sm">
+                        {t('finance.overview.actionReq')}
+                      </StageBadge>
+                      <span className="text-light-on-surface-variant tabular-nums">
+                        {t('finance.overview.percentOfOutstanding', {
+                          percent: overviewData.kpis.completedOutstandingPercentage,
+                        })}
+                      </span>
+                    </div>
+                  </article>
+
+                  {/* 4. Collection % */}
+                  <BentoCard padding="md" className="flex flex-col justify-between gap-3 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider font-semibold truncate">
+                        {t('finance.overview.collectionPercent')}
+                      </span>
+                      <IconWell icon="percent" variant="violet" size="md" />
+                    </div>
+                    <div className="font-display text-display-lg text-light-on-surface tabular-nums leading-tight break-words">
+                      {overviewData.kpis.collectionPercentage}%
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-hairline-border font-body text-body-sm">
+                      <span className="text-light-on-surface-variant tabular-nums">
+                        {t('finance.overview.settledCount', {
+                          paid: overviewData.kpis.paidCount,
+                          total: overviewData.kpis.totalOrders,
+                        })}
+                      </span>
+                      <span className="font-semibold text-stage-violet-text tabular-nums">
+                        {t('finance.overview.activeCount', {
+                          count: overviewData.kpis.pendingPayments,
+                        })}
+                      </span>
+                    </div>
+                  </BentoCard>
+                </div>
+              </section>
+
+              {/* Revenue Trend & Payment Distribution Split (8 + 4) */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
                 <div className="lg:col-span-8 min-w-0">
                   <MonthlyTrendChart
@@ -861,207 +933,175 @@ export const FinancePage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Multi-Branch Comparison Section */}
-              {overviewData.isAllBranches && overviewData.branchCharts && (
-                <div className="flex flex-col gap-5">
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
-                    <BranchBarChart
-                      data={overviewData.branchCharts.revenueByBranch}
-                      title={t('finance.overview.revenueByBranch')}
-                      iconName="apartment"
-                      mode="revenue"
-                    />
-                    <BranchBarChart
-                      data={overviewData.branchCharts.collectionsVsOutstandingByBranch}
-                      title={t('finance.overview.collectionsVsOutstanding')}
-                      iconName="bar_chart"
-                      mode="collectionsVsOutstanding"
-                    />
-                  </div>
+              {/* Branch Visual Comparison (5 cols) & Financial Performance Table Split (7 cols) */}
+              {overviewData.isAllBranches && overviewData.branchCharts && branchTotalItems > 0 && (
+                <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+                  {renderBranchComparisonCard()}
 
-                  {branchTotalItems > 0 && (
-                    <BentoCard padding="none" className="overflow-hidden">
-                      <div className="px-5 py-4 border-b border-hairline-border flex items-center gap-2.5">
-                        <IconWell icon="apartment" variant="blue" size="sm" iconSize="md" />
-                        <h3 className="font-headline text-title-md text-light-on-surface">
-                          {t('finance.overview.branchFinancialPerf')}
-                        </h3>
-                      </div>
+                  <BentoCard
+                    padding="none"
+                    className="lg:col-span-7 flex flex-col justify-between overflow-hidden min-w-0"
+                  >
+                    <div className="px-5 py-4 border-b border-hairline-border flex items-center gap-2.5">
+                      <IconWell icon="apartment" variant="blue" size="sm" iconSize="md" />
+                      <h2 className="font-headline text-title-md text-light-on-surface">
+                        {t('finance.overview.branchFinancialPerf')}
+                      </h2>
+                    </div>
 
-                      {/* Desktop Table (>= md) */}
-                      <div className="hidden md:block overflow-x-auto">
-                        <table className="w-full min-w-[760px] border-collapse text-left">
-                          <thead>
-                            <tr className="bg-slate-well border-b border-hairline-border">
-                              <th className="py-3 px-4 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
-                                {t('finance.overview.branch')}
-                              </th>
-                              <th className="py-3 px-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-right">
-                                {t('finance.overview.quotedRevenue')}
-                              </th>
-                              <th className="py-3 px-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-right">
-                                {t('finance.overview.collectedPaid')}
-                              </th>
-                              <th className="py-3 px-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-right">
-                                {t('finance.overview.outstandingLabel')}
-                              </th>
-                              <th className="py-3 px-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-right">
-                                {t('finance.overview.completedWoOutstandingCol')}
-                              </th>
-                              <th className="py-3 px-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-right">
-                                {t('finance.overview.collectionPercentCol')}
-                              </th>
-                              <th className="py-3 px-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-center">
-                                {t('finance.overview.paidWO')}
-                              </th>
-                              <th className="py-3 px-4 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-center">
-                                {t('finance.overview.pendingWO')}
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-hairline-border font-body text-body-sm">
-                            {paginatedBranchRows.map((bp) => (
-                              <tr
-                                key={bp.branchId}
-                                className="hover:bg-slate-well/50 transition-colors duration-state-change"
-                              >
-                                <td className="py-3.5 px-4 align-middle font-semibold text-light-on-surface">
-                                  {bp.branchName}
-                                </td>
-                                <td className="py-3.5 px-3 align-middle text-right font-mono tabular-nums text-light-on-surface">
-                                  {fmtMoney(bp.quoted)}
-                                </td>
-                                <td className="py-3.5 px-3 align-middle text-right font-mono tabular-nums text-stage-emerald-text font-semibold">
-                                  {fmtMoney(bp.collected)}
-                                </td>
-                                <td
-                                  className={`py-3.5 px-3 align-middle text-right font-mono font-semibold tabular-nums ${
-                                    bp.outstanding > 0 ? 'text-light-error' : 'text-stage-emerald-text'
-                                  }`}
-                                >
-                                  {fmtMoney(bp.outstanding)}
-                                </td>
-                                <td
-                                  className={`py-3.5 px-3 align-middle text-right font-mono font-semibold tabular-nums ${
-                                    bp.completedWoOutstanding > 0
-                                      ? 'text-stage-amber-text'
-                                      : 'text-light-on-surface-variant'
-                                  }`}
-                                >
-                                  {fmtMoney(bp.completedWoOutstanding)}
-                                </td>
-                                <td
-                                  className={`py-3.5 px-3 align-middle text-right font-mono font-bold tabular-nums ${
-                                    bp.collectionPercentage > 50
-                                      ? 'text-stage-emerald-text'
-                                      : 'text-stage-amber-text'
-                                  }`}
-                                >
-                                  {bp.collectionPercentage}%
-                                </td>
-                                <td className="py-3.5 px-3 align-middle text-center font-mono text-light-on-surface tabular-nums">
-                                  {bp.paidCount}
-                                </td>
-                                <td className="py-3.5 px-4 align-middle text-center font-mono text-light-on-surface tabular-nums">
-                                  {bp.pendingCount}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-
-                      {/* Mobile Stacked Cards (< md) */}
-                      <div className="md:hidden divide-y divide-hairline-border">
-                        {paginatedBranchRows.map((bp) => (
-                          <div key={`m-bp-${bp.branchId}`} className="p-4 flex flex-col gap-2.5">
-                            <div className="flex items-center justify-between gap-2">
-                              <strong className="font-headline text-body-md text-light-on-surface">
+                    {/* Desktop Table (>= md) */}
+                    <div className="hidden md:block overflow-x-auto flex-1">
+                      <table className="w-full min-w-[540px] border-collapse text-left">
+                        <thead>
+                          <tr className="border-b border-hairline-border bg-stage-slate-bg">
+                            <th className="py-2.5 px-4 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                              {t('finance.overview.branch')}
+                            </th>
+                            <th className="py-2.5 px-2.5 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                              {t('finance.overview.quoted')}
+                            </th>
+                            <th className="py-2.5 px-2.5 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                              {t('finance.overview.collectedPaid')}
+                            </th>
+                            <th className="py-2.5 px-2.5 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                              {t('finance.overview.outstandingLabel')}
+                            </th>
+                            <th className="py-2.5 px-2.5 text-center font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                              {t('finance.overview.collectionPercentCol')}
+                            </th>
+                            <th className="py-2.5 px-4 text-right font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                              {t('finance.overview.paidSlashPendingCol')}
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-hairline-border font-body text-body-sm">
+                          {paginatedBranchRows.map((bp) => (
+                            <tr
+                              key={bp.branchId}
+                              className="hover:bg-slate-well/50 transition-colors duration-state-change"
+                            >
+                              <td className="py-3 px-4 align-middle font-semibold text-light-on-surface">
                                 {bp.branchName}
-                              </strong>
-                              <StageBadge
-                                variant={bp.collectionPercentage > 50 ? 'emerald' : 'amber'}
-                                size="sm"
+                              </td>
+                              <td className="py-3 px-2.5 align-middle font-mono font-medium tabular-nums text-light-on-surface">
+                                {fmtMoney(bp.quoted)}
+                              </td>
+                              <td className="py-3 px-2.5 align-middle font-mono font-semibold tabular-nums text-stage-emerald-text">
+                                {fmtMoney(bp.collected)}
+                              </td>
+                              <td
+                                className={`py-3 px-2.5 align-middle font-mono font-semibold tabular-nums ${
+                                  bp.outstanding > 0
+                                    ? 'text-light-error'
+                                    : 'text-stage-emerald-text'
+                                }`}
+                              >
+                                {fmtMoney(bp.outstanding)}
+                              </td>
+                              <td
+                                className={`py-3 px-2.5 align-middle text-center font-mono font-semibold tabular-nums ${
+                                  bp.collectionPercentage > 50
+                                    ? 'text-stage-emerald-text'
+                                    : 'text-stage-amber-text'
+                                }`}
                               >
                                 {bp.collectionPercentage}%
-                              </StageBadge>
+                              </td>
+                              <td className="py-3 px-4 align-middle text-right font-mono tabular-nums text-light-on-surface">
+                                {bp.paidCount} / {bp.pendingCount}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Mobile Stacked Cards (< md) */}
+                    <div className="md:hidden divide-y divide-hairline-border">
+                      {paginatedBranchRows.map((bp) => (
+                        <div key={`m-bp-${bp.branchId}`} className="p-4 flex flex-col gap-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <strong className="font-headline text-body-md text-light-on-surface">
+                              {bp.branchName}
+                            </strong>
+                            <StageBadge
+                              variant={bp.collectionPercentage > 50 ? 'emerald' : 'amber'}
+                              size="sm"
+                            >
+                              {bp.collectionPercentage}%
+                            </StageBadge>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2 p-2.5 rounded-md bg-stage-slate-bg border border-hairline-border text-label-sm">
+                            <div>
+                              <span className="text-light-on-surface-variant block">
+                                {t('finance.overview.quoted')}
+                              </span>
+                              <span className="font-mono font-bold text-light-on-surface tabular-nums">
+                                {fmtMoney(bp.quoted)}
+                              </span>
                             </div>
-                            <div className="grid grid-cols-2 gap-2 p-2.5 rounded-md bg-stage-slate-bg border border-hairline-border text-label-sm">
-                              <div>
-                                <span className="text-light-on-surface-variant block">
-                                  {t('finance.overview.quotedRevenue')}
-                                </span>
-                                <span className="font-mono font-bold text-light-on-surface tabular-nums">
-                                  {fmtMoney(bp.quoted)}
-                                </span>
-                              </div>
-                              <div>
-                                <span className="text-light-on-surface-variant block">
-                                  {t('finance.overview.collectedPaid')}
-                                </span>
-                                <span className="font-mono font-bold text-stage-emerald-text tabular-nums">
-                                  {fmtMoney(bp.collected)}
-                                </span>
-                              </div>
-                              <div>
-                                <span className="text-light-on-surface-variant block">
-                                  {t('finance.overview.outstandingLabel')}
-                                </span>
-                                <span
-                                  className={`font-mono font-bold tabular-nums ${
-                                    bp.outstanding > 0 ? 'text-light-error' : 'text-stage-emerald-text'
-                                  }`}
-                                >
-                                  {fmtMoney(bp.outstanding)}
-                                </span>
-                              </div>
-                              <div>
-                                <span className="text-light-on-surface-variant block">
-                                  {t('finance.overview.completedWoOutstandingCol')}
-                                </span>
-                                <span
-                                  className={`font-mono font-bold tabular-nums ${
-                                    bp.completedWoOutstanding > 0
-                                      ? 'text-stage-amber-text'
-                                      : 'text-light-on-surface-variant'
-                                  }`}
-                                >
-                                  {fmtMoney(bp.completedWoOutstanding)}
-                                </span>
-                              </div>
+                            <div>
+                              <span className="text-light-on-surface-variant block">
+                                {t('finance.overview.collectedPaid')}
+                              </span>
+                              <span className="font-mono font-bold text-stage-emerald-text tabular-nums">
+                                {fmtMoney(bp.collected)}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-light-on-surface-variant block">
+                                {t('finance.overview.outstandingLabel')}
+                              </span>
+                              <span
+                                className={`font-mono font-bold tabular-nums ${
+                                  bp.outstanding > 0
+                                    ? 'text-light-error'
+                                    : 'text-stage-emerald-text'
+                                }`}
+                              >
+                                {fmtMoney(bp.outstanding)}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-light-on-surface-variant block">
+                                {t('finance.overview.paidSlashPendingCol')}
+                              </span>
+                              <span className="font-mono font-bold text-light-on-surface tabular-nums">
+                                {bp.paidCount} / {bp.pendingCount}
+                              </span>
                             </div>
                           </div>
-                        ))}
-                      </div>
+                        </div>
+                      ))}
+                    </div>
 
-                      {branchTotalItems > 0 && (
-                        <Pagination
-                          currentPage={safeBranchPage}
-                          totalPages={branchTotalPages}
-                          totalItems={branchTotalItems}
-                          pageSize={branchPageSize}
-                          pageSizeOptions={[10, 25, 50, 100]}
-                          onPageChange={(p) => setBranchPage(p)}
-                          onPageSizeChange={(sz) => {
-                            setBranchPageSize(sz);
-                            setBranchPage(1);
-                          }}
-                        />
-                      )}
-                    </BentoCard>
-                  )}
-                </div>
+                    {branchTotalItems > 0 && (
+                      <Pagination
+                        currentPage={safeBranchPage}
+                        totalPages={branchTotalPages}
+                        totalItems={branchTotalItems}
+                        pageSize={branchPageSize}
+                        pageSizeOptions={[10, 25, 50, 100]}
+                        onPageChange={(p) => setBranchPage(p)}
+                        onPageSizeChange={(sz) => {
+                          setBranchPageSize(sz);
+                          setBranchPage(1);
+                        }}
+                      />
+                    )}
+                  </BentoCard>
+                </section>
               )}
 
               {/* Pending Payment Work Orders Tracker */}
               <div ref={trackerSectionRef} id="pending-orders-tracker">
                 <BentoCard padding="none" className="overflow-hidden">
                   <div className="p-5 border-b border-hairline-border flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                    <div className="flex items-start gap-3 min-w-0">
-                      <IconWell icon="receipt_long" variant="rose" size="md" />
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <IconWell icon="assignment_late" variant="rose" size="md" />
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <h2 className="font-headline text-headline-md text-light-on-surface">
+                          <h2 className="font-headline text-title-md text-light-on-surface">
                             {t('finance.tracker.title')}
                           </h2>
                           <StageBadge variant="rose" size="sm" className="font-mono">
@@ -1089,7 +1129,7 @@ export const FinancePage: React.FC = () => {
                         />
                       </div>
 
-                      <div className="relative w-full sm:w-[240px]">
+                      <div className="relative w-full sm:w-[250px]">
                         <AppIcon
                           name="search"
                           size="lg"
@@ -1126,7 +1166,7 @@ export const FinancePage: React.FC = () => {
                       <div className="hidden md:block overflow-x-auto">
                         <table className="w-full min-w-[880px] border-collapse text-left">
                           <thead>
-                            <tr className="bg-slate-well border-b border-hairline-border">
+                            <tr className="bg-light-surface-container-low border-b border-hairline-border">
                               <th className="py-3 px-4 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
                                 {t('finance.tracker.folio')}
                               </th>
@@ -1151,7 +1191,7 @@ export const FinancePage: React.FC = () => {
                               <th className="py-3 px-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
                                 {t('finance.tracker.estDueDate')}
                               </th>
-                              <th className="py-3 px-4 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                              <th className="py-3 px-4 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-right">
                                 {t('finance.tracker.status')}
                               </th>
                             </tr>
@@ -1161,21 +1201,23 @@ export const FinancePage: React.FC = () => {
                               <tr
                                 key={item.id}
                                 onClick={() => setSelectedWorkOrderId(item.id)}
-                                className="hover:bg-slate-well/50 transition-colors duration-state-change cursor-pointer"
+                                className="hover:bg-stage-slate-bg transition-colors duration-state-change cursor-pointer"
                               >
                                 <td className="py-3.5 px-4 align-middle">
-                                  <div className="flex items-center gap-2.5 min-w-0">
-                                    <IconWell icon="description" variant="blue" size="sm" iconSize="sm" />
-                                    <span className="font-mono font-bold text-light-on-surface">
+                                  <span className="inline-flex items-center gap-2 min-w-0">
+                                    <span className="w-7 h-7 rounded-md bg-light-primary text-light-on-primary inline-flex items-center justify-center shrink-0">
+                                      <AppIcon name="description" size="sm" />
+                                    </span>
+                                    <span className="font-mono font-semibold text-light-on-surface tabular-nums">
                                       {item.folioNumber}
                                     </span>
-                                  </div>
+                                  </span>
                                 </td>
-                                <td className="py-3.5 px-3 align-middle font-semibold text-light-on-surface">
+                                <td className="py-3.5 px-3 align-middle font-medium text-light-on-surface">
                                   {item.patient}
                                 </td>
                                 <td className="py-3.5 px-3 align-middle">
-                                  <div className="font-semibold text-light-on-surface">
+                                  <div className="font-medium text-light-on-surface">
                                     {item.doctorName}
                                   </div>
                                   {item.clinicName && (
@@ -1184,8 +1226,10 @@ export const FinancePage: React.FC = () => {
                                     </div>
                                   )}
                                 </td>
-                                <td className="py-3.5 px-3 align-middle font-medium text-light-on-surface-variant">
-                                  {item.branchCode || item.branchName}
+                                <td className="py-3.5 px-3 align-middle">
+                                  <span className="font-mono font-semibold text-light-on-surface">
+                                    {item.branchCode || item.branchName}
+                                  </span>
                                 </td>
                                 <td className="py-3.5 px-3 align-middle text-right font-mono font-semibold tabular-nums text-light-on-surface">
                                   {fmtMoney(item.quoted)}
@@ -1193,7 +1237,7 @@ export const FinancePage: React.FC = () => {
                                 <td className="py-3.5 px-3 align-middle text-right font-mono font-semibold tabular-nums text-stage-emerald-text">
                                   {fmtMoney(item.collected)}
                                 </td>
-                                <td className="py-3.5 px-3 align-middle text-right font-mono font-bold tabular-nums text-light-error">
+                                <td className="py-3.5 px-3 align-middle text-right font-mono font-semibold tabular-nums text-light-error">
                                   {fmtMoney(item.outstanding)}
                                 </td>
                                 <td className="py-3.5 px-3 align-middle text-light-on-surface-variant tabular-nums">
@@ -1201,7 +1245,7 @@ export const FinancePage: React.FC = () => {
                                     ? formatDate(item.deliveryDate, { format: 'medium' })
                                     : '—'}
                                 </td>
-                                <td className="py-3.5 px-4 align-middle">
+                                <td className="py-3.5 px-4 align-middle text-right">
                                   <StageBadge
                                     variant={getOrderStageVariant(item.status)}
                                     size="sm"
@@ -1222,13 +1266,15 @@ export const FinancePage: React.FC = () => {
                           <div
                             key={`m-tracker-${item.id}`}
                             onClick={() => setSelectedWorkOrderId(item.id)}
-                            className="p-4 flex flex-col gap-3 cursor-pointer hover:bg-slate-well/40 transition-colors"
+                            className="p-4 flex flex-col gap-3 cursor-pointer hover:bg-stage-slate-bg transition-colors"
                           >
                             <div className="flex items-start justify-between gap-2 flex-wrap">
                               <div className="flex items-center gap-2.5 min-w-0">
-                                <IconWell icon="description" variant="blue" size="sm" iconSize="sm" />
+                                <span className="w-7 h-7 rounded-md bg-light-primary text-light-on-primary inline-flex items-center justify-center shrink-0">
+                                  <AppIcon name="description" size="sm" />
+                                </span>
                                 <div className="min-w-0">
-                                  <div className="font-mono font-bold text-body-md text-light-on-surface">
+                                  <div className="font-mono font-bold text-body-md text-light-on-surface tabular-nums">
                                     {item.folioNumber}
                                   </div>
                                   <div className="text-label-sm text-light-on-surface-variant">
@@ -1317,7 +1363,10 @@ export const FinancePage: React.FC = () => {
       {activeTab === 'doctorBalances' && (
         <div className="flex flex-col gap-5 min-w-0">
           {doctorLoading && !doctorData ? (
-            <BentoCard padding="lg" className="py-14 flex flex-col items-center justify-center gap-3 text-light-on-surface-variant">
+            <BentoCard
+              padding="lg"
+              className="py-14 flex flex-col items-center justify-center gap-3 text-light-on-surface-variant"
+            >
               <AppIcon name="progress_activity" size="xl" className="animate-spin text-light-primary" />
               <span className="font-body text-body-sm">{t('common.loading')}</span>
             </BentoCard>
@@ -1344,6 +1393,7 @@ export const FinancePage: React.FC = () => {
                 <KpiStatCard
                   label={t('finance.doctorBalances.totalCollected')}
                   value={fmtMoney(doctorData.kpis.totalCollected)}
+                  valueClassName="text-stage-emerald-text"
                   icon={<AppIcon name="payments" size="md" />}
                   iconVariant="emerald"
                   footerLeft={
@@ -1359,7 +1409,7 @@ export const FinancePage: React.FC = () => {
                   label={t('finance.doctorBalances.totalOutstandingBalance')}
                   value={fmtMoney(doctorData.kpis.totalOutstandingBalance)}
                   valueClassName="text-light-error"
-                  icon={<AppIcon name="error" size="md" />}
+                  icon={<AppIcon name="error_outline" size="md" />}
                   iconVariant="rose"
                   footerLeft={
                     <StageBadge variant="rose" size="sm">
@@ -1374,7 +1424,7 @@ export const FinancePage: React.FC = () => {
                   label={t('finance.doctorBalances.completedWoOutstanding')}
                   value={fmtMoney(doctorData.kpis.completedWoOutstanding)}
                   valueClassName="text-stage-amber-text"
-                  icon={<AppIcon name="check_circle" size="md" />}
+                  icon={<AppIcon name="task_alt" size="md" />}
                   iconVariant="amber"
                   footerLeft={
                     <span className="text-light-on-surface-variant font-medium">
@@ -1457,7 +1507,7 @@ export const FinancePage: React.FC = () => {
                     <div className="hidden md:block overflow-x-auto">
                       <table className="w-full min-w-[920px] border-collapse text-left">
                         <thead>
-                          <tr className="bg-slate-well border-b border-hairline-border">
+                          <tr className="bg-light-surface-container-low border-b border-hairline-border">
                             <th className="py-3 px-4 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
                               {t('finance.doctorBalances.doctor')}
                             </th>
@@ -1491,14 +1541,15 @@ export const FinancePage: React.FC = () => {
                           {doctorData.items.map((doc) => (
                             <tr
                               key={doc.id}
-                              className="hover:bg-slate-well/50 transition-colors duration-state-change"
+                              className="hover:bg-stage-slate-bg transition-colors duration-state-change"
                             >
                               <td className="py-3.5 px-4 align-middle">
                                 <div className="flex items-center gap-2.5 min-w-0">
                                   <span
                                     className="w-8 h-8 rounded-md text-light-on-primary text-label-sm font-bold inline-flex items-center justify-center shrink-0"
                                     style={{
-                                      backgroundColor: doc.colorCode || 'rgb(var(--ui-primary-rgb))',
+                                      backgroundColor:
+                                        doc.colorCode || 'rgb(var(--ui-primary-rgb))',
                                     }}
                                   >
                                     {getDoctorInitials(doc.name)}
@@ -1534,7 +1585,9 @@ export const FinancePage: React.FC = () => {
                               </td>
                               <td
                                 className={`py-3.5 px-3 align-middle text-right font-mono font-bold tabular-nums ${
-                                  doc.outstanding > 0 ? 'text-light-error' : 'text-stage-emerald-text'
+                                  doc.outstanding > 0
+                                    ? 'text-light-error'
+                                    : 'text-stage-emerald-text'
                                 }`}
                               >
                                 {fmtMoney(doc.outstanding)}
@@ -1613,8 +1666,12 @@ export const FinancePage: React.FC = () => {
                             >
                               {fmtMoney(doctorData.subtotal.completedWoOutstanding)}
                             </td>
-                            <td className="py-3.5 px-3 text-center text-light-on-surface-variant">—</td>
-                            <td className="py-3.5 px-4 text-right text-light-on-surface-variant">—</td>
+                            <td className="py-3.5 px-3 text-center text-light-on-surface-variant">
+                              —
+                            </td>
+                            <td className="py-3.5 px-4 text-right text-light-on-surface-variant">
+                              —
+                            </td>
                           </tr>
                         </tbody>
                       </table>
@@ -1681,7 +1738,9 @@ export const FinancePage: React.FC = () => {
                               </span>
                               <span
                                 className={`font-mono font-bold tabular-nums ${
-                                  doc.outstanding > 0 ? 'text-light-error' : 'text-stage-emerald-text'
+                                  doc.outstanding > 0
+                                    ? 'text-light-error'
+                                    : 'text-stage-emerald-text'
                                 }`}
                               >
                                 {fmtMoney(doc.outstanding)}
@@ -1797,7 +1856,10 @@ export const FinancePage: React.FC = () => {
       {activeTab === 'doctorLists' && (
         <div className="flex flex-col gap-5 min-w-0">
           {listsLoading && !listsData ? (
-            <BentoCard padding="lg" className="py-14 flex flex-col items-center justify-center gap-3 text-light-on-surface-variant">
+            <BentoCard
+              padding="lg"
+              className="py-14 flex flex-col items-center justify-center gap-3 text-light-on-surface-variant"
+            >
               <AppIcon name="progress_activity" size="xl" className="animate-spin text-light-primary" />
               <span className="font-body text-body-sm">{t('common.loading')}</span>
             </BentoCard>
@@ -1824,6 +1886,7 @@ export const FinancePage: React.FC = () => {
                 <KpiStatCard
                   label={t('finance.doctorLists.totalCollected')}
                   value={fmtMoney(listsData.kpis.totalCollected)}
+                  valueClassName="text-stage-emerald-text"
                   icon={<AppIcon name="payments" size="md" />}
                   iconVariant="emerald"
                   footerLeft={
@@ -1839,7 +1902,7 @@ export const FinancePage: React.FC = () => {
                   label={t('finance.doctorLists.totalOutstandingBalance')}
                   value={fmtMoney(listsData.kpis.totalOutstandingBalance)}
                   valueClassName="text-light-error"
-                  icon={<AppIcon name="error" size="md" />}
+                  icon={<AppIcon name="error_outline" size="md" />}
                   iconVariant="rose"
                   footerLeft={
                     <StageBadge variant="rose" size="sm">
@@ -1858,7 +1921,7 @@ export const FinancePage: React.FC = () => {
                       ? 'text-stage-amber-text'
                       : 'text-light-on-surface'
                   }
-                  icon={<AppIcon name="check_circle" size="md" />}
+                  icon={<AppIcon name="task_alt" size="md" />}
                   iconVariant="amber"
                   footerLeft={
                     <span className="text-light-on-surface-variant font-medium">
@@ -1923,7 +1986,7 @@ export const FinancePage: React.FC = () => {
                     <div className="hidden md:block overflow-x-auto">
                       <table className="w-full min-w-[920px] border-collapse text-left">
                         <thead>
-                          <tr className="bg-slate-well border-b border-hairline-border">
+                          <tr className="bg-light-surface-container-low border-b border-hairline-border">
                             <th className="py-3 px-4 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
                               {t('finance.doctorLists.listName')}
                             </th>
@@ -1957,7 +2020,7 @@ export const FinancePage: React.FC = () => {
                           {listsData.items.map((item) => (
                             <tr
                               key={item.id}
-                              className="hover:bg-slate-well/50 transition-colors duration-state-change"
+                              className="hover:bg-stage-slate-bg transition-colors duration-state-change"
                             >
                               <td className="py-3.5 px-4 align-middle">
                                 <div className="flex items-center gap-2.5 min-w-0">
@@ -2077,8 +2140,12 @@ export const FinancePage: React.FC = () => {
                             >
                               {fmtMoney(listsData.subtotal.completedWoOutstanding)}
                             </td>
-                            <td className="py-3.5 px-3 text-center text-light-on-surface-variant">—</td>
-                            <td className="py-3.5 px-4 text-right text-light-on-surface-variant">—</td>
+                            <td className="py-3.5 px-3 text-center text-light-on-surface-variant">
+                              —
+                            </td>
+                            <td className="py-3.5 px-4 text-right text-light-on-surface-variant">
+                              —
+                            </td>
                           </tr>
                         </tbody>
                       </table>
@@ -2259,7 +2326,7 @@ export const FinancePage: React.FC = () => {
         </div>
       )}
 
-      {/* ────── Modals ────── */}
+      {/* Modals */}
       {viewOrdersDoctor && (
         <DoctorOrdersModal
           doctorId={viewOrdersDoctor.id}

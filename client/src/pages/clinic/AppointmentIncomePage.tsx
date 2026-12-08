@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { useAuth } from '../../core/context/AuthContext';
 import { useToast } from '../../core/context/ToastContext';
+import { formatCurrency } from '../../core/utils/dateUtils';
 import api from '../../services/api';
 import {
   incomeService,
@@ -27,7 +29,9 @@ import {
   PageHeader,
   BentoCard,
   CountSummaryPill,
+  IconWell,
   StageBadge,
+  ActionWellButton,
   SegmentedTabs,
   AlertBanner,
   EmptyState,
@@ -41,7 +45,23 @@ export const AppointmentIncomePage: React.FC = () => {
   const navigate = useNavigate();
   const { t, i18n } = useTranslation();
   const isSpanish = i18n.language?.startsWith('es');
+  const { user } = useAuth();
   const { success, error: toastError } = useToast();
+
+  const currency = user?.activeTenant?.settings?.currency || 'MXN';
+  const currencyLocale = i18n.language?.startsWith('en') ? 'en' : 'es-MX';
+  const fmtMoney = useCallback(
+    (val: number | string | null | undefined) => formatCurrency(val, currency, currencyLocale),
+    [currency, currencyLocale],
+  );
+  const fmtAllocation = useCallback(
+    (alloc?: string) => {
+      if (alloc === 'SERVICES') return t('income.allocBadgeServices', 'Services');
+      if (alloc === 'PRODUCTS') return t('income.allocBadgeProducts', 'Products');
+      return t('income.allocBadgeBoth', 'Both');
+    },
+    [t],
+  );
 
   // Primary Data State
   const [record, setRecord] = useState<IncomeRecordDetail | null>(null);
@@ -55,7 +75,19 @@ export const AppointmentIncomePage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'income' | 'audit'>('income');
   const [productsExpanded, setProductsExpanded] = useState<boolean>(true);
+  const [servicesPage, setServicesPage] = useState<number>(1);
+  const [servicesPageSize, setServicesPageSize] = useState<number>(10);
+  const [productsPage, setProductsPage] = useState<number>(1);
+  const [productsPageSize, setProductsPageSize] = useState<number>(10);
+  const [paymentsPage, setPaymentsPage] = useState<number>(1);
+  const [paymentsPageSize, setPaymentsPageSize] = useState<number>(10);
   const [patientAdvanceBalance, setPatientAdvanceBalance] = useState<number>(0);
+
+  useEffect(() => {
+    setServicesPage(1);
+    setProductsPage(1);
+    setPaymentsPage(1);
+  }, [appointmentId, incomeId]);
 
   // Modals & Action States
   const [showAddServiceModal, setShowAddServiceModal] = useState(false);
@@ -595,8 +627,8 @@ export const AppointmentIncomePage: React.FC = () => {
           'income.paymentExceedsBalance',
           'Total payment ({{paying}}) cannot exceed the remaining balance due ({{balance}}).',
           {
-            paying: `$${totalPay.toFixed(2)}`,
-            balance: `$${currentBalanceDue.toFixed(2)}`,
+            paying: fmtMoney(totalPay),
+            balance: fmtMoney(currentBalanceDue),
           },
         ),
       );
@@ -613,7 +645,7 @@ export const AppointmentIncomePage: React.FC = () => {
         allocation: paymentForm.allocation,
         notes: paymentForm.notes.trim() || undefined,
       });
-      success(isSpanish ? 'Pago registrado exitosamente' : 'Payment recorded successfully');
+      success(t('income.paymentRecordedSuccess', 'Payment recorded successfully'));
       setShowPaymentModal(false);
       await loadIncomeDetails();
     } catch (err: any) {
@@ -646,9 +678,9 @@ export const AppointmentIncomePage: React.FC = () => {
     return availableServices.map((svc) => ({
       value: svc.id,
       label: svc.name,
-      sublabel: `$${Number(svc.price).toFixed(2)}`,
+      sublabel: fmtMoney(svc.price),
     }));
-  }, [availableServices]);
+  }, [availableServices, fmtMoney]);
 
   // Dropdown options for Add Product modal
   const productOptions: SearchableSelectOption[] = useMemo(() => {
@@ -660,13 +692,13 @@ export const AppointmentIncomePage: React.FC = () => {
         value: prod.id,
         label: `${prod.name} (Stock: ${prod.quantity})`,
         selectedLabel: `${prod.name} (Stock: ${prod.quantity})`,
-        sublabel: `SKU: ${prod.sku || 'N/A'} • ${isSpanish ? 'Stock disponible' : 'Available Stock'}: ${prod.quantity} ${prod.unit || ''} • $${Number(prod.unitPrice).toFixed(2)}`,
+        sublabel: `SKU: ${prod.sku || 'N/A'} • ${isSpanish ? 'Stock disponible' : 'Available Stock'}: ${prod.quantity} ${prod.unit || ''} • ${fmtMoney(prod.unitPrice)}`,
         badge: stockBadge,
         badgeBg: isLow ? 'var(--badge-warning-bg, #fef3c7)' : 'var(--badge-success-bg, #d1fae5)',
         badgeColor: isLow ? 'var(--badge-warning-text, #92400e)' : 'var(--badge-success-text, #065f46)',
       };
     });
-  }, [availableProducts, isSpanish]);
+  }, [availableProducts, isSpanish, fmtMoney]);
 
   // Dropdown options for Payment Method modal
   const paymentMethodOptions: SearchableSelectOption[] = useMemo(() => {
@@ -711,12 +743,36 @@ export const AppointmentIncomePage: React.FC = () => {
     return pendingServicesAmount + pendingProductsAmount;
   }, [pendingServicesAmount, pendingProductsAmount]);
 
+  const servicesList = record?.serviceLines || [];
+  const servicesTotalPages = Math.max(1, Math.ceil(servicesList.length / servicesPageSize));
+  const safeServicesPage = Math.min(servicesPage, servicesTotalPages);
+  const paginatedServices = useMemo(() => {
+    const start = (safeServicesPage - 1) * servicesPageSize;
+    return servicesList.slice(start, start + servicesPageSize);
+  }, [servicesList, safeServicesPage, servicesPageSize]);
+
+  const productsList = record?.productLines || [];
+  const productsTotalPages = Math.max(1, Math.ceil(productsList.length / productsPageSize));
+  const safeProductsPage = Math.min(productsPage, productsTotalPages);
+  const paginatedProducts = useMemo(() => {
+    const start = (safeProductsPage - 1) * productsPageSize;
+    return productsList.slice(start, start + productsPageSize);
+  }, [productsList, safeProductsPage, productsPageSize]);
+
+  const paymentsList = record?.payments || [];
+  const paymentsTotalPages = Math.max(1, Math.ceil(paymentsList.length / paymentsPageSize));
+  const safePaymentsPage = Math.min(paymentsPage, paymentsTotalPages);
+  const paginatedPayments = useMemo(() => {
+    const start = (safePaymentsPage - 1) * paymentsPageSize;
+    return paymentsList.slice(start, start + paymentsPageSize);
+  }, [paymentsList, safePaymentsPage, paymentsPageSize]);
+
   if (loading) {
     return (
       <div className="min-h-[400px] flex flex-col items-center justify-center gap-3 p-8 text-light-on-surface-variant">
         <AppIcon name="progress_activity" size="xl" className="animate-spin text-light-primary" />
         <p className="font-body text-body-md font-medium m-0">
-          {isSpanish ? 'Cargando registro de ingresos...' : 'Loading income record...'}
+          {t('income.loadingIncomeRecord', 'Loading income record...')}
         </p>
       </div>
     );
@@ -729,7 +785,7 @@ export const AppointmentIncomePage: React.FC = () => {
         <BentoCard padding="lg" radius="xl">
           <EmptyState
             icon="error"
-            title={isSpanish ? 'Registro no encontrado' : 'Record Not Found'}
+            title={t('income.recordNotFoundTitle', 'Record Not Found')}
             description={t('income.recordNotFoundDesc', 'Could not find the requested income record.')}
             action={
               <button
@@ -828,6 +884,7 @@ export const AppointmentIncomePage: React.FC = () => {
     <div className="flex flex-col gap-5 pb-8">
       {/* Top Header */}
       <PageHeader
+        elevated
         title={
           isInventoryIncome
             ? t('income.inventoryIncomeDetailTitle', 'Inventory Income & Billing')
@@ -857,71 +914,77 @@ export const AppointmentIncomePage: React.FC = () => {
             </button>
           </Tooltip>
         }
+        onRefresh={loadIncomeDetails}
+        refreshing={loading}
         actions={
-          <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
-            {!isInventoryIncome && isAppointmentInProgress && (
-              <button
-                type="button"
-                onClick={() => setShowEndModal(true)}
-                className="ui-btn-primary !bg-success flex-1 sm:flex-initial"
-              >
-                <AppIcon name="check_circle" size="sm" />
-                <span>{t('income.endAppointment', 'End Appointment')}</span>
-              </button>
-            )}
-            <SegmentedTabs<'income' | 'audit'>
-              ariaLabel={t('income.viewSwitcher', 'Income View')}
-              value={activeTab}
-              onChange={(nextTab) => {
-                setActiveTab(nextTab);
-                if (nextTab === 'audit' && record?.id) {
-                  fetchAuditLogs(record.id, auditPage, auditLimit);
-                }
-              }}
-              items={[
-                {
-                  key: 'income',
-                  label: t('income.viewBilling', 'Billing'),
-                  icon: <AppIcon name="receipt_long" size="xs" />,
-                },
-                {
-                  key: 'audit',
-                  label: t('income.auditSection', 'Audit History'),
-                  icon: <AppIcon name="history" size="xs" />,
-                },
-              ]}
-            />
-          </div>
+          !isInventoryIncome && isAppointmentInProgress ? (
+            <button
+              type="button"
+              onClick={() => setShowEndModal(true)}
+              className="ui-btn-primary !bg-success w-full sm:w-auto"
+            >
+              <AppIcon name="check_circle" size="sm" />
+              <span>{t('income.endAppointment', 'End Appointment')}</span>
+            </button>
+          ) : undefined
+        }
+        footer={
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <StageBadge variant={isInventoryIncome ? 'emerald' : 'violet'} size="sm" className="whitespace-nowrap">
+                <AppIcon
+                  name={isInventoryIncome ? 'inventory_2' : 'calendar_today'}
+                  size="xs"
+                  className="mr-1"
+                />
+                {isInventoryIncome
+                  ? t('income.typeInventory', 'Inventory Income')
+                  : t('income.typeAppointment', 'Appointment Income')}
+              </StageBadge>
+              <StageBadge variant="slate" size="sm" mono className="whitespace-nowrap">
+                {isInventoryIncome
+                  ? record.incomeNumber || 'INC'
+                  : `#${record.appointment?.appointmentNumber || ''}`}
+              </StageBadge>
+            </div>
+
+            <div className="w-full sm:w-auto sm:ml-auto flex justify-end">
+              <SegmentedTabs<'income' | 'audit'>
+                ariaLabel={t('income.viewSwitcher', 'Income View')}
+                value={activeTab}
+                onChange={(nextTab) => {
+                  setActiveTab(nextTab);
+                  if (nextTab === 'audit' && record?.id) {
+                    fetchAuditLogs(record.id, auditPage, auditLimit);
+                  }
+                }}
+                items={[
+                  {
+                    key: 'income',
+                    label: t('income.viewBilling', 'Billing'),
+                    icon: <AppIcon name="receipt_long" size="xs" />,
+                  },
+                  {
+                    key: 'audit',
+                    label: t('income.auditSection', 'Audit History'),
+                    icon: <AppIcon name="history" size="xs" />,
+                  },
+                ]}
+              />
+            </div>
+          </>
         }
       />
-
-      {/* Context Pills Row (Type + Reference #) */}
-      <div className="flex flex-wrap items-center gap-2 px-1 -mt-2">
-        <StageBadge variant={isInventoryIncome ? 'emerald' : 'violet'} size="sm">
-          <AppIcon
-            name={isInventoryIncome ? 'inventory_2' : 'calendar_today'}
-            size="xs"
-            className="mr-1"
-          />
-          {isInventoryIncome
-            ? t('income.typeInventory', 'Inventory Income')
-            : t('income.typeAppointment', 'Appointment Income')}
-        </StageBadge>
-        <StageBadge variant="slate" size="sm" mono>
-          {isInventoryIncome ? record.incomeNumber || 'INC' : record.appointment?.appointmentNumber}
-        </StageBadge>
-      </div>
 
       {/* Appointment Scheduled (Not Started) Warning Banner */}
       {isAppointmentScheduled && (
         <AlertBanner
           variant="warning"
-          title={isSpanish ? 'Cita No Iniciada' : 'Appointment Not Started'}
-          message={
-            isSpanish
-              ? 'Esta cita está en estado Programada. No se permite agregar, editar ni completar servicios o productos, ni registrar pagos hasta que la cita sea iniciada desde la lista de citas.'
-              : 'This appointment has not started yet. Managing services, products, and recording payments is disabled until the appointment is started from the appointment list.'
-          }
+          title={t('income.appointmentNotStartedTitle', 'Appointment Not Started')}
+          message={t(
+            'income.appointmentNotStartedDesc',
+            'This appointment has not started yet. Managing services, products, and recording payments is disabled until the appointment is started from the appointment list.',
+          )}
         />
       )}
 
@@ -941,24 +1004,20 @@ export const AppointmentIncomePage: React.FC = () => {
       {!isInventoryIncome && isAppointmentEnded && (
         <AlertBanner
           variant="info"
-          title={isSpanish ? 'Cita Finalizada' : 'Appointment Completed'}
+          title={t('income.appointmentCompletedTitle', 'Appointment Completed')}
           message={t(
             'income.appointmentEndedLocked',
-            isSpanish
-              ? 'La cita ha finalizado. No se pueden agregar, editar ni eliminar servicios o productos. Solo se permite liquidar el saldo pendiente.'
-              : 'Appointment ended. Services and products cannot be added, edited, or deleted. Only pending balance settlement is permitted.',
+            'Appointment ended. Services and products cannot be added, edited, or deleted. Only pending balance settlement is permitted.',
           )}
         />
       )}
 
-      {/* Appointment & Patient Info Card (5 Columns) */}
+      {/* Appointment & Patient Info Card (Responsive 1 / 2 / 3 / 5 Columns) */}
       <BentoCard padding="md" radius="xl">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
           {/* Patient */}
           <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-full bg-light-primary/10 text-light-primary flex items-center justify-center shrink-0">
-              <AppIcon name="person" size="md" />
-            </div>
+            <IconWell icon={<AppIcon name="person" size="md" />} variant="blue" size="md" />
             <div className="min-w-0">
               <span className="font-label text-[11px] text-light-on-surface-variant uppercase font-semibold tracking-wider block">
                 {t('income.colPatient', 'Patient Name')}
@@ -966,7 +1025,7 @@ export const AppointmentIncomePage: React.FC = () => {
               <div className="font-headline text-body-md font-bold text-light-on-surface mt-0.5 truncate">
                 {patientFullName}
               </div>
-              <div className="font-mono text-[12px] text-light-on-surface-variant mt-0.5">
+              <div className="font-mono text-[12px] text-light-on-surface-variant mt-0.5 truncate">
                 {record.patient.recordNumber}
                 {record.patient.phoneNumber && ` • ${record.patient.phoneNumber}`}
               </div>
@@ -996,9 +1055,7 @@ export const AppointmentIncomePage: React.FC = () => {
 
           {/* Date & Schedule */}
           <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-full bg-stage-amber-bg text-stage-amber-text flex items-center justify-center shrink-0">
-              <AppIcon name="calendar_today" size="md" />
-            </div>
+            <IconWell icon={<AppIcon name="calendar_today" size="md" />} variant="amber" size="md" />
             <div className="min-w-0">
               <span className="font-label text-[11px] text-light-on-surface-variant uppercase font-semibold tracking-wider block">
                 {isInventoryIncome
@@ -1031,9 +1088,7 @@ export const AppointmentIncomePage: React.FC = () => {
 
           {/* Expected Amount (Appointment) or Inventory Total */}
           <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-full bg-stage-emerald-bg text-stage-emerald-text flex items-center justify-center shrink-0">
-              <AppIcon name="attach_money" size="md" />
-            </div>
+            <IconWell icon={<AppIcon name="attach_money" size="md" />} variant="emerald" size="md" />
             <div className="min-w-0">
               <span className="font-label text-[11px] text-light-on-surface-variant uppercase font-semibold tracking-wider block">
                 {isInventoryIncome
@@ -1041,12 +1096,11 @@ export const AppointmentIncomePage: React.FC = () => {
                   : t('income.expectedAmount', 'Expected Amount')}
               </span>
               <div className="font-mono text-title-md font-bold text-light-on-surface mt-0.5">
-                $
-                {Number(
+                {fmtMoney(
                   isInventoryIncome
                     ? record.totalProducts || 0
                     : record.appointment?.expectedAmount || 0,
-                ).toFixed(2)}
+                )}
               </div>
               <div className="text-[12px] text-light-on-surface-variant mt-0.5">
                 {isInventoryIncome ? (
@@ -1057,11 +1111,10 @@ export const AppointmentIncomePage: React.FC = () => {
                       : t('income.productItemPlural', 'items')}
                   </>
                 ) : (
-                  <>
-                    {record.serviceLines.filter((l) => l.isCompleted).length} /{' '}
-                    {record.serviceLines.length}{' '}
-                    {isSpanish ? 'servicios completados' : 'services completed'}
-                  </>
+                  t('income.servicesCompletedCount', '{{done}} / {{total}} services completed', {
+                    done: record.serviceLines.filter((l) => l.isCompleted).length,
+                    total: record.serviceLines.length,
+                  })
                 )}
               </div>
             </div>
@@ -1069,9 +1122,11 @@ export const AppointmentIncomePage: React.FC = () => {
 
           {/* Patient Available Advance Balance */}
           <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-full bg-stage-emerald-bg text-stage-emerald-text flex items-center justify-center shrink-0">
-              <AppIcon name="account_balance_wallet" size="md" />
-            </div>
+            <IconWell
+              icon={<AppIcon name="account_balance_wallet" size="md" />}
+              variant={patientAdvanceBalance > 0 ? 'emerald' : 'slate'}
+              size="md"
+            />
             <div className="min-w-0">
               <span className="font-label text-[11px] text-light-on-surface-variant uppercase font-semibold tracking-wider block">
                 {isInventoryIncome
@@ -1083,16 +1138,14 @@ export const AppointmentIncomePage: React.FC = () => {
                   patientAdvanceBalance > 0 ? 'text-stage-emerald-text' : 'text-light-on-surface'
                 }`}
               >
-                ${patientAdvanceBalance.toFixed(2)}
+                {fmtMoney(patientAdvanceBalance)}
               </div>
               <div className="text-[12px] text-light-on-surface-variant mt-0.5">
                 {patientAdvanceBalance > 0
                   ? isInventoryIncome
                     ? t('income.generalAdvanceEligibleHint')
                     : t('income.doctorAdvanceEligibleHint', { doctor: record.doctor?.name || '' })
-                  : isSpanish
-                  ? 'Sin saldo a favor'
-                  : 'No advance credit'}
+                  : t('income.noAdvanceCredit', 'No advance credit')}
               </div>
             </div>
           </div>
@@ -1202,16 +1255,16 @@ export const AppointmentIncomePage: React.FC = () => {
             >
               <div className="flex flex-wrap justify-between items-center gap-4">
                 <div className="flex items-start gap-3">
-                  <AppIcon
-                    name={variance.hasVariation ? 'warning' : 'check_circle'}
-                    size="lg"
-                    className={`shrink-0 mt-0.5 ${
+                  <IconWell
+                    icon={<AppIcon name={variance.hasVariation ? 'warning' : 'check_circle'} size="md" />}
+                    variant={
                       variance.hasVariation
                         ? variance.variationType === 'HIGHER'
-                          ? 'text-stage-blue-text'
-                          : 'text-stage-amber-text'
-                        : 'text-stage-emerald-text'
-                    }`}
+                          ? 'blue'
+                          : 'amber'
+                        : 'emerald'
+                    }
+                    size="md"
                   />
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
@@ -1234,28 +1287,34 @@ export const AppointmentIncomePage: React.FC = () => {
                         mono
                       >
                         {variance.difference >= 0
-                          ? `+$${variance.difference.toFixed(2)}`
-                          : `-$${Math.abs(variance.difference).toFixed(2)}`}
+                          ? `+${fmtMoney(variance.difference)}`
+                          : `-${fmtMoney(Math.abs(variance.difference))}`}
                       </StageBadge>
                     </div>
                     <p className="font-body text-body-sm text-light-on-surface-variant mt-1 mb-0">
-                      {isSpanish
-                        ? `Monto Planeado: $${variance.expectedAmount.toFixed(2)} | Monto Completado: $${variance.actualCompletedTotal.toFixed(2)}`
-                        : `Planned Amount: $${variance.expectedAmount.toFixed(2)} | Completed Amount: $${variance.actualCompletedTotal.toFixed(2)}`}
+                      {t('income.plannedVsCompletedSummary', 'Planned: {{expected}} | Completed: {{completed}}', {
+                        expected: fmtMoney(variance.expectedAmount),
+                        completed: fmtMoney(variance.actualCompletedTotal),
+                      })}
                       {variance.pendingServicesCount > 0 && (
                         <span className="block text-stage-amber-text mt-0.5 font-semibold">
-                          • {variance.pendingServicesCount}{' '}
-                          {isSpanish
-                            ? `servicio(s) aún pendiente(s) ($${variance.pendingTotal.toFixed(2)})`
-                            : `service(s) still pending ($${variance.pendingTotal.toFixed(2)})`}
+                          •{' '}
+                          {t(
+                            'income.pendingServicesAmountHint',
+                            '{{count}} service(s) still pending ({{amount}})',
+                            {
+                              count: variance.pendingServicesCount,
+                              amount: fmtMoney(variance.pendingTotal),
+                            },
+                          )}
                         </span>
                       )}
                       {variance.addedServicesCount > 0 && (
                         <span className="block text-light-primary mt-0.5 font-semibold">
-                          • {variance.addedServicesCount}{' '}
-                          {isSpanish
-                            ? 'servicio(s) adicional(es) agregado(s)'
-                            : 'additional service(s) added'}
+                          •{' '}
+                          {t('income.addedServicesCountHint', '{{count}} additional service(s) added', {
+                            count: variance.addedServicesCount,
+                          })}
                         </span>
                       )}
                     </p>
@@ -1267,7 +1326,7 @@ export const AppointmentIncomePage: React.FC = () => {
                     {t('income.actualCompletedAmount', 'Actual Completed Amount')}
                   </span>
                   <span className="font-mono text-headline-md font-extrabold text-light-on-surface">
-                    ${variance.actualCompletedTotal.toFixed(2)}
+                    {fmtMoney(variance.actualCompletedTotal)}
                   </span>
                 </div>
               </div>
@@ -1278,16 +1337,37 @@ export const AppointmentIncomePage: React.FC = () => {
           {!isInventoryIncome && (
             <BentoCard padding="none" radius="xl" className="overflow-hidden">
               <div className="px-4 sm:px-5 py-4 border-b border-hairline-border flex flex-wrap justify-between items-center gap-3">
-                <div>
-                  <h2 className="font-headline text-title-md font-bold text-light-on-surface flex items-center gap-2 m-0">
-                    <AppIcon name="description" size="md" className="text-light-primary" />
-                    <span>{t('income.servicesSection', 'Services')}</span>
-                  </h2>
-                  <p className="font-body text-[12px] text-light-on-surface-variant mt-0.5 mb-0">
-                    {isSpanish
-                      ? 'Los servicios completados se integran al total general a facturar.'
-                      : 'Completed services contribute to billable ledger calculations.'}
-                  </p>
+                <div className="flex items-start gap-3">
+                  <IconWell
+                    icon={<AppIcon name="description" size="md" />}
+                    variant="blue"
+                    size="sm"
+                    className="mt-0.5"
+                  />
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="font-headline text-title-md font-bold text-light-on-surface m-0">
+                        {t('income.servicesSection', 'Services')}
+                      </h2>
+                      <StageBadge
+                        variant={servicesList.length > 0 ? 'blue' : 'slate'}
+                        size="sm"
+                      >
+                        {servicesList.length}{' '}
+                        {servicesList.length === 1
+                          ? t('income.productItemSingular', 'item')
+                          : t('income.productItemPlural', 'items')}
+                        {Number(record.totalServices || 0) > 0 &&
+                          ` • ${fmtMoney(record.totalServices)}`}
+                      </StageBadge>
+                    </div>
+                    <p className="font-body text-[12px] text-light-on-surface-variant mt-0.5 mb-0">
+                      {t(
+                        'income.servicesSubtitle',
+                        'Completed services contribute to billable ledger calculations.',
+                      )}
+                    </p>
+                  </div>
                 </div>
 
                 {canManageServicesAndProducts && (
@@ -1302,7 +1382,7 @@ export const AppointmentIncomePage: React.FC = () => {
                 )}
               </div>
 
-              {record.serviceLines.length === 0 ? (
+              {servicesList.length === 0 ? (
                 <div className="p-5">
                   <EmptyState
                     icon="description"
@@ -1311,22 +1391,22 @@ export const AppointmentIncomePage: React.FC = () => {
                 </div>
               ) : (
                 <>
-                  {/* Mobile Service Cards (< md) */}
-                  <div className="md:hidden divide-y divide-hairline-border">
-                    {record.serviceLines.map((line) => {
+                  {/* Mobile & Tablet Service Cards (< lg) */}
+                  <div className="lg:hidden grid grid-cols-1 md:grid-cols-2 gap-3 p-3.5 bg-light-surface-container-low/40">
+                    {paginatedServices.map((line) => {
                       const canDelete = !line.isCompleted && line.paymentStatus !== 'PAID' && canManageServicesAndProducts;
                       const canEdit = !line.isCompleted && line.paymentStatus !== 'PAID' && canManageServicesAndProducts;
                       return (
                         <div
                           key={line.id}
-                          className={`p-3.5 flex flex-col gap-2.5 ${
+                          className={`rounded-lg border border-hairline-border p-3.5 flex flex-col gap-2.5 ${
                             line.isCompleted ? 'bg-light-surface' : 'bg-stage-amber-bg/15'
                           }`}
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div className="flex items-center gap-2.5 min-w-0">
                               {line.isCompleted ? (
-                                <span className="w-6 h-6 rounded-full bg-success text-white inline-flex items-center justify-center shrink-0">
+                                <span className="w-7 h-7 rounded-full bg-success text-white inline-flex items-center justify-center shrink-0">
                                   <AppIcon name="check" size="xs" />
                                 </span>
                               ) : canManageServicesAndProducts ? (
@@ -1338,7 +1418,7 @@ export const AppointmentIncomePage: React.FC = () => {
                                   aria-label={t('income.markAsCompleted', 'Mark as Completed')}
                                 />
                               ) : (
-                                <span className="w-6 h-6 rounded-full border-2 border-hairline-border opacity-40 inline-flex shrink-0" />
+                                <span className="w-7 h-7 rounded-full border-2 border-hairline-border opacity-40 inline-flex shrink-0" />
                               )}
                               <div className="min-w-0">
                                 <div className="font-semibold text-body-md text-light-on-surface truncate">
@@ -1346,42 +1426,40 @@ export const AppointmentIncomePage: React.FC = () => {
                                 </div>
                                 {line.isFromAppointment && (
                                   <span className="text-[10px] uppercase tracking-wider text-light-on-surface-variant">
-                                    {isSpanish ? 'Desde Cita' : 'From Appointment'}
+                                    {t('income.fromAppointmentTag', 'From Appointment')}
                                   </span>
                                 )}
                               </div>
                             </div>
                             <div className="flex items-center gap-1.5 shrink-0">
                               {canEdit && (
-                                <button
-                                  type="button"
+                                <ActionWellButton
+                                  variant="blue"
                                   onClick={() => handleOpenEditService(line)}
-                                  className="ui-action-well-blue !w-10 !h-10"
-                                  aria-label={t('income.editService', 'Edit Service')}
-                                >
-                                  <AppIcon name="edit" size="xs" />
-                                </button>
+                                  icon={<AppIcon name="edit" size="xs" />}
+                                  label={t('income.editService', 'Edit Service')}
+                                  className="!w-10 !h-10"
+                                />
                               )}
                               {canDelete && (
-                                <button
-                                  type="button"
+                                <ActionWellButton
+                                  variant="rose"
                                   onClick={() => setDeletingServiceLine(line)}
-                                  className="ui-action-well-rose !w-10 !h-10"
-                                  aria-label={isSpanish ? 'Eliminar servicio' : 'Delete service'}
-                                >
-                                  <AppIcon name="delete" size="xs" />
-                                </button>
+                                  icon={<AppIcon name="delete" size="xs" />}
+                                  label={t('income.deleteServiceLabel', 'Delete service')}
+                                  className="!w-10 !h-10"
+                                />
                               )}
                             </div>
                           </div>
 
                           <div className="flex items-center justify-between flex-wrap gap-2 text-body-sm">
                             <span className="font-mono text-light-on-surface-variant">
-                              {line.quantity} × ${Number(line.unitPrice).toFixed(2)}
+                              {line.quantity} × {fmtMoney(line.unitPrice)}
                               {Number(line.discountValue) > 0 && ` (-${Number(line.discountValue)}%)`}
                             </span>
                             <span className="font-mono font-bold text-light-on-surface">
-                              ${Number(line.lineTotal).toFixed(2)}
+                              {fmtMoney(line.lineTotal)}
                             </span>
                           </div>
 
@@ -1402,42 +1480,40 @@ export const AppointmentIncomePage: React.FC = () => {
                     })}
                   </div>
 
-                  {/* Desktop Services Table (>= md) */}
-                  <div className="hidden md:block overflow-x-auto">
-                    <table className="w-full min-w-[820px] border-collapse text-left text-body-sm">
+                  {/* Desktop Services Table (>= lg, zero horizontal scroll) */}
+                  <div className="hidden lg:block w-full">
+                    <table className="w-full table-fixed border-collapse text-left text-body-sm">
                       <thead>
                         <tr className="bg-slate-well border-b border-hairline-border">
-                          <th className="px-3.5 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center w-[70px]">
-                            {t('income.colComplete', 'Complete')}
+                          <th className="px-2.5 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center w-[56px]">
+                            <Tooltip content={t('income.colComplete', 'Complete')}>
+                              <span className="inline-flex items-center justify-center">
+                                <AppIcon name="check_circle_outline" size="sm" />
+                              </span>
+                            </Tooltip>
                           </th>
-                          <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                          <th className="px-3.5 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
                             {t('income.colService', 'Service')}
                           </th>
-                          <th className="px-3 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center">
-                            {t('income.colQuantity', 'Qty')}
+                          <th className="px-3 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant w-[148px]">
+                            {t('income.colQtyRate', 'Qty & Rate')}
                           </th>
-                          <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right">
-                            {t('income.colAmount', 'Amount')}
-                          </th>
-                          <th className="px-3 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center">
-                            {t('income.colDiscount', 'Discount (%)')}
-                          </th>
-                          <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right">
+                          <th className="px-3 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right w-[104px]">
                             {t('income.colTotal', 'Total')}
                           </th>
-                          <th className="px-3.5 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center">
+                          <th className="px-2.5 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center w-[108px]">
                             {t('income.colStatus', 'Status')}
                           </th>
-                          <th className="px-3.5 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center">
-                            {t('income.colPaymentStatus', 'Payment Status')}
+                          <th className="px-2.5 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center w-[108px]">
+                            {t('income.colPaymentStatus', 'Payment')}
                           </th>
-                          <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right w-[100px]">
+                          <th className="px-3.5 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right w-[88px]">
                             {t('income.colActions', 'Actions')}
                           </th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-hairline-border">
-                        {record.serviceLines.map((line) => {
+                        {paginatedServices.map((line) => {
                           const canDelete = !line.isCompleted && line.paymentStatus !== 'PAID' && canManageServicesAndProducts;
                           const canEdit = !line.isCompleted && line.paymentStatus !== 'PAID' && canManageServicesAndProducts;
 
@@ -1448,7 +1524,7 @@ export const AppointmentIncomePage: React.FC = () => {
                                 line.isCompleted ? 'hover:bg-slate-well/40' : 'bg-stage-amber-bg/15 hover:bg-stage-amber-bg/25'
                               }`}
                             >
-                              <td className="px-3.5 py-3 text-center align-middle">
+                              <td className="px-2.5 py-3 text-center align-middle">
                                 {line.isCompleted ? (
                                   <Tooltip content={t('income.serviceCompleted', 'Completed')}>
                                     <div className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-success text-white mx-auto">
@@ -1459,9 +1535,7 @@ export const AppointmentIncomePage: React.FC = () => {
                                   <Tooltip
                                     content={
                                       isAppointmentScheduled
-                                        ? isSpanish
-                                          ? 'Cita no iniciada'
-                                          : 'Appointment not started'
+                                        ? t('income.statusNotStarted', 'Not Started')
                                         : t('income.appointmentEndedBadge', 'Appointment Ended')
                                     }
                                   >
@@ -1480,34 +1554,33 @@ export const AppointmentIncomePage: React.FC = () => {
                                 )}
                               </td>
 
-                              <td className="px-4 py-3 align-middle">
-                                <div className="font-semibold text-light-on-surface">
+                              <td className="px-3.5 py-3 align-middle min-w-0">
+                                <div className="font-semibold text-light-on-surface truncate" title={line.serviceName}>
                                   {line.serviceName}
                                 </div>
                                 {line.isFromAppointment && (
-                                  <span className="text-[10px] uppercase tracking-wider text-light-on-surface-variant">
-                                    {isSpanish ? 'Desde Cita' : 'From Appointment'}
+                                  <span className="text-[10px] uppercase tracking-wider text-light-on-surface-variant block truncate">
+                                    {t('income.fromAppointmentTag', 'From Appointment')}
                                   </span>
                                 )}
                               </td>
 
-                              <td className="px-3 py-3 text-center font-mono align-middle text-light-on-surface">
-                                {line.quantity}
+                              <td className="px-3 py-3 align-middle">
+                                <div className="font-mono text-[12px] text-light-on-surface whitespace-nowrap">
+                                  {line.quantity} × {fmtMoney(line.unitPrice)}
+                                </div>
+                                {Number(line.discountValue) > 0 && (
+                                  <span className="inline-block mt-0.5 text-[10px] font-mono font-semibold text-stage-amber-text bg-stage-amber-bg/70 px-1.5 py-0.5 rounded">
+                                    -{Number(line.discountValue)}%
+                                  </span>
+                                )}
                               </td>
 
-                              <td className="px-4 py-3 text-right font-mono align-middle text-light-on-surface">
-                                ${Number(line.unitPrice).toFixed(2)}
+                              <td className="px-3 py-3 text-right font-mono font-bold text-light-on-surface align-middle whitespace-nowrap">
+                                {fmtMoney(line.lineTotal)}
                               </td>
 
-                              <td className="px-3 py-3 text-center font-mono align-middle text-light-on-surface-variant">
-                                {Number(line.discountValue) > 0 ? `${Number(line.discountValue)}%` : '0%'}
-                              </td>
-
-                              <td className="px-4 py-3 text-right font-mono font-bold text-light-on-surface align-middle">
-                                ${Number(line.lineTotal).toFixed(2)}
-                              </td>
-
-                              <td className="px-3.5 py-3 text-center align-middle">
+                              <td className="px-2.5 py-3 text-center align-middle">
                                 <StageBadge variant={line.isCompleted ? 'emerald' : 'amber'} size="sm">
                                   <AppIcon
                                     name={line.isCompleted ? 'check' : 'schedule'}
@@ -1520,7 +1593,7 @@ export const AppointmentIncomePage: React.FC = () => {
                                 </StageBadge>
                               </td>
 
-                              <td className="px-3.5 py-3 text-center align-middle">
+                              <td className="px-2.5 py-3 text-center align-middle">
                                 <StageBadge variant={line.paymentStatus === 'PAID' ? 'emerald' : 'amber'} size="sm">
                                   {line.paymentStatus === 'PAID'
                                     ? t('income.statusPaid', 'Paid')
@@ -1528,30 +1601,26 @@ export const AppointmentIncomePage: React.FC = () => {
                                 </StageBadge>
                               </td>
 
-                              <td className="px-4 py-3 text-right align-middle">
-                                <div className="inline-flex items-center gap-1.5">
+                              <td className="px-3.5 py-3 text-right align-middle">
+                                <div className="inline-flex items-center justify-end gap-1.5">
                                   {canEdit && (
                                     <Tooltip content={t('income.editService', 'Edit Service')}>
-                                      <button
-                                        type="button"
+                                      <ActionWellButton
+                                        variant="blue"
                                         onClick={() => handleOpenEditService(line)}
-                                        className="ui-action-well-blue"
-                                        aria-label={t('income.editService', 'Edit Service')}
-                                      >
-                                        <AppIcon name="edit" size="xs" />
-                                      </button>
+                                        icon={<AppIcon name="edit" size="xs" />}
+                                        label={t('income.editService', 'Edit Service')}
+                                      />
                                     </Tooltip>
                                   )}
                                   {canDelete ? (
-                                    <Tooltip content={isSpanish ? 'Eliminar servicio' : 'Delete service'}>
-                                      <button
-                                        type="button"
+                                    <Tooltip content={t('income.deleteServiceLabel', 'Delete service')}>
+                                      <ActionWellButton
+                                        variant="rose"
                                         onClick={() => setDeletingServiceLine(line)}
-                                        className="ui-action-well-rose"
-                                        aria-label={isSpanish ? 'Eliminar servicio' : 'Delete service'}
-                                      >
-                                        <AppIcon name="delete" size="xs" />
-                                      </button>
+                                        icon={<AppIcon name="delete" size="xs" />}
+                                        label={t('income.deleteServiceLabel', 'Delete service')}
+                                      />
                                     </Tooltip>
                                   ) : (
                                     <Tooltip
@@ -1564,7 +1633,7 @@ export const AppointmentIncomePage: React.FC = () => {
                                           : t('income.cannotDeleteCompletedOrPaid', 'Completed or paid items cannot be deleted')
                                       }
                                     >
-                                      <span className="ui-action-well-slate opacity-40 cursor-not-allowed">
+                                      <span className="inline-flex items-center justify-center w-8 h-8 rounded-md bg-slate-well text-light-on-surface-variant opacity-40 cursor-not-allowed">
                                         <AppIcon name="delete" size="xs" />
                                       </span>
                                     </Tooltip>
@@ -1576,6 +1645,22 @@ export const AppointmentIncomePage: React.FC = () => {
                         })}
                       </tbody>
                     </table>
+                  </div>
+
+                  {/* Mandatory Table Pagination Standard (Rule 11) */}
+                  <div className="border-t border-hairline-border">
+                    <Pagination
+                      currentPage={safeServicesPage}
+                      totalPages={servicesTotalPages}
+                      totalItems={servicesList.length}
+                      pageSize={servicesPageSize}
+                      pageSizeOptions={[10, 25, 50, 100]}
+                      onPageChange={setServicesPage}
+                      onPageSizeChange={(sz) => {
+                        setServicesPageSize(sz);
+                        setServicesPage(1);
+                      }}
+                    />
                   </div>
                 </>
               )}
@@ -1599,32 +1684,40 @@ export const AppointmentIncomePage: React.FC = () => {
                 productsExpanded ? 'border-b border-hairline-border' : ''
               }`}
             >
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h2 className="font-headline text-title-md font-bold text-light-on-surface flex items-center gap-2 m-0">
-                    <AppIcon name="inventory_2" size="md" className="text-light-primary" />
-                    <span>{t('income.productsSection', 'Products & Inventory')}</span>
-                  </h2>
-                  <StageBadge
-                    variant={record.productLines.length > 0 ? 'emerald' : 'slate'}
-                    size="sm"
-                  >
-                    {record.productLines.length}{' '}
-                    {record.productLines.length === 1
-                      ? t('income.productItemSingular', 'item')
-                      : t('income.productItemPlural', 'items')}
-                    {Number(record.totalProducts || 0) > 0 &&
-                      ` • $${Number(record.totalProducts).toFixed(2)}`}
-                  </StageBadge>
+              <div className="flex items-start gap-3">
+                <IconWell
+                  icon={<AppIcon name="inventory_2" size="md" />}
+                  variant="emerald"
+                  size="sm"
+                  className="mt-0.5"
+                />
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="font-headline text-title-md font-bold text-light-on-surface m-0">
+                      {t('income.productsSection', 'Products & Inventory')}
+                    </h2>
+                    <StageBadge
+                      variant={productsList.length > 0 ? 'emerald' : 'slate'}
+                      size="sm"
+                    >
+                      {productsList.length}{' '}
+                      {productsList.length === 1
+                        ? t('income.productItemSingular', 'item')
+                        : t('income.productItemPlural', 'items')}
+                      {Number(record.totalProducts || 0) > 0 &&
+                        ` • ${fmtMoney(record.totalProducts)}`}
+                    </StageBadge>
+                  </div>
+                  <p className="font-body text-[12px] text-light-on-surface-variant mt-0.5 mb-0">
+                    {t(
+                      'income.productsSubtitle',
+                      'Adding products automatically deducts Clinic Inventory stock.',
+                    )}
+                  </p>
                 </div>
-                <p className="font-body text-[12px] text-light-on-surface-variant mt-0.5 mb-0">
-                  {isSpanish
-                    ? 'Los productos reducen automáticamente el stock del inventario de la clínica.'
-                    : 'Adding products automatically deducts Clinic Inventory stock.'}
-                </p>
               </div>
 
-              <div className="flex items-center gap-2.5 flex-wrap">
+              <div className="flex items-center gap-2.5 flex-wrap w-full sm:w-auto justify-end">
                 {canManageServicesAndProducts && (
                   <button
                     type="button"
@@ -1632,7 +1725,7 @@ export const AppointmentIncomePage: React.FC = () => {
                       e.stopPropagation();
                       handleOpenAddProduct();
                     }}
-                    className="ui-btn-primary !min-h-[40px]"
+                    className="ui-btn-primary !min-h-[40px] flex-1 sm:flex-initial"
                   >
                     <AppIcon name="add" size="sm" />
                     <span>{t('income.addProduct', 'Add Product')}</span>
@@ -1645,7 +1738,7 @@ export const AppointmentIncomePage: React.FC = () => {
                     e.stopPropagation();
                     setProductsExpanded((prev) => !prev);
                   }}
-                  className="ui-btn-secondary !min-h-[40px]"
+                  className="ui-btn-secondary !min-h-[40px] flex-1 sm:flex-initial"
                   aria-label={
                     productsExpanded
                       ? t('income.collapseProducts', 'Collapse Products & Inventory')
@@ -1667,7 +1760,7 @@ export const AppointmentIncomePage: React.FC = () => {
             </div>
 
             {productsExpanded && (
-              record.productLines.length === 0 ? (
+              productsList.length === 0 ? (
                 <div className="p-5">
                   <EmptyState
                     icon="inventory_2"
@@ -1676,13 +1769,13 @@ export const AppointmentIncomePage: React.FC = () => {
                 </div>
               ) : (
                 <>
-                  {/* Mobile Product Cards (< md) */}
-                  <div className="md:hidden divide-y divide-hairline-border">
-                    {record.productLines.map((prod) => {
+                  {/* Mobile & Tablet Product Cards (< lg) */}
+                  <div className="lg:hidden grid grid-cols-1 md:grid-cols-2 gap-3 p-3.5 bg-light-surface-container-low/40">
+                    {paginatedProducts.map((prod) => {
                       const canDelete = prod.paymentStatus !== 'PAID' && canManageServicesAndProducts;
                       const canEdit = prod.paymentStatus !== 'PAID' && canManageServicesAndProducts;
                       return (
-                        <div key={prod.id} className="p-3.5 flex flex-col gap-2 bg-light-surface">
+                        <div key={prod.id} className="rounded-lg border border-hairline-border p-3.5 flex flex-col gap-2 bg-light-surface">
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
                               <div className="font-semibold text-body-md text-light-on-surface truncate">
@@ -1696,35 +1789,29 @@ export const AppointmentIncomePage: React.FC = () => {
                             </div>
                             <div className="flex items-center gap-1.5 shrink-0">
                               {canEdit && (
-                                <button
-                                  type="button"
+                                <ActionWellButton
+                                  variant="blue"
                                   onClick={() => handleOpenEditProduct(prod)}
-                                  className="ui-action-well-blue !w-10 !h-10"
-                                  aria-label={t('income.editProduct', 'Edit Product Quantity')}
-                                >
-                                  <AppIcon name="edit" size="xs" />
-                                </button>
+                                  icon={<AppIcon name="edit" size="xs" />}
+                                  label={t('income.editProduct', 'Edit Product Quantity')}
+                                  className="!w-10 !h-10"
+                                />
                               )}
                               {canDelete && (
-                                <button
-                                  type="button"
+                                <ActionWellButton
+                                  variant="rose"
                                   onClick={() => setDeletingProductLine(prod)}
-                                  className="ui-action-well-rose !w-10 !h-10"
-                                  aria-label={
-                                    isSpanish
-                                      ? 'Eliminar producto y restaurar stock'
-                                      : 'Remove product & restore stock'
-                                  }
-                                >
-                                  <AppIcon name="delete" size="xs" />
-                                </button>
+                                  icon={<AppIcon name="delete" size="xs" />}
+                                  label={t('income.removeProductRestoreStock', 'Remove product & restore stock')}
+                                  className="!w-10 !h-10"
+                                />
                               )}
                             </div>
                           </div>
 
                           <div className="flex items-center justify-between flex-wrap gap-2 text-body-sm">
                             <span className="font-mono text-light-on-surface-variant">
-                              {prod.quantity} × ${Number(prod.unitPrice).toFixed(2)}
+                              {prod.quantity} × {fmtMoney(prod.unitPrice)}
                             </span>
                             <div className="flex items-center gap-2">
                               <StageBadge
@@ -1736,7 +1823,7 @@ export const AppointmentIncomePage: React.FC = () => {
                                   : t('income.statusUnpaid', 'Pending')}
                               </StageBadge>
                               <span className="font-mono font-bold text-light-on-surface">
-                                ${Number(prod.lineTotal).toFixed(2)}
+                                {fmtMoney(prod.lineTotal)}
                               </span>
                             </div>
                           </div>
@@ -1745,33 +1832,33 @@ export const AppointmentIncomePage: React.FC = () => {
                     })}
                   </div>
 
-                  {/* Desktop Products Table (>= md) */}
-                  <div className="hidden md:block overflow-x-auto">
-                    <table className="w-full min-w-[680px] border-collapse text-left text-body-sm">
+                  {/* Desktop Products Table (>= lg, zero horizontal scroll) */}
+                  <div className="hidden lg:block w-full">
+                    <table className="w-full table-fixed border-collapse text-left text-body-sm">
                       <thead>
                         <tr className="bg-slate-well border-b border-hairline-border">
                           <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
                             {t('income.colProduct', 'Product')}
                           </th>
-                          <th className="px-3 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center">
+                          <th className="px-3 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center w-[72px]">
                             {t('income.colQuantity', 'Qty')}
                           </th>
-                          <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right">
-                            {t('income.colAmount', 'Unit Price')}
+                          <th className="px-3 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right w-[116px]">
+                            {t('income.unitPriceShort', 'Unit Price')}
                           </th>
-                          <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right">
+                          <th className="px-3 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right w-[116px]">
                             {t('income.colTotal', 'Total')}
                           </th>
-                          <th className="px-3.5 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center">
-                            {t('income.colPaymentStatus', 'Payment Status')}
+                          <th className="px-3 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center w-[112px]">
+                            {t('income.colPaymentStatus', 'Payment')}
                           </th>
-                          <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right w-[100px]">
+                          <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right w-[88px]">
                             {t('income.colActions', 'Actions')}
                           </th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-hairline-border">
-                        {record.productLines.map((prod) => {
+                        {paginatedProducts.map((prod) => {
                           const canDelete = prod.paymentStatus !== 'PAID' && canManageServicesAndProducts;
                           const canEdit = prod.paymentStatus !== 'PAID' && canManageServicesAndProducts;
 
@@ -1780,12 +1867,12 @@ export const AppointmentIncomePage: React.FC = () => {
                               key={prod.id}
                               className="hover:bg-slate-well/40 transition-colors duration-state-change"
                             >
-                              <td className="px-4 py-3 align-middle">
-                                <div className="font-semibold text-light-on-surface">
+                              <td className="px-4 py-3 align-middle min-w-0">
+                                <div className="font-semibold text-light-on-surface truncate" title={prod.productName}>
                                   {prod.productName}
                                 </div>
                                 {prod.inventoryItem?.sku && (
-                                  <span className="font-mono text-[11px] text-light-on-surface-variant">
+                                  <span className="font-mono text-[11px] text-light-on-surface-variant block truncate">
                                     SKU: {prod.inventoryItem.sku}
                                   </span>
                                 )}
@@ -1793,14 +1880,14 @@ export const AppointmentIncomePage: React.FC = () => {
                               <td className="px-3 py-3 text-center font-mono align-middle text-light-on-surface">
                                 {prod.quantity}
                               </td>
-                              <td className="px-4 py-3 text-right font-mono align-middle text-light-on-surface">
-                                ${Number(prod.unitPrice).toFixed(2)}
+                              <td className="px-3 py-3 text-right font-mono align-middle text-light-on-surface whitespace-nowrap">
+                                {fmtMoney(prod.unitPrice)}
                               </td>
-                              <td className="px-4 py-3 text-right font-mono font-bold text-light-on-surface align-middle">
-                                ${Number(prod.lineTotal).toFixed(2)}
+                              <td className="px-3 py-3 text-right font-mono font-bold text-light-on-surface align-middle whitespace-nowrap">
+                                {fmtMoney(prod.lineTotal)}
                               </td>
 
-                              <td className="px-3.5 py-3 text-center align-middle">
+                              <td className="px-3 py-3 text-center align-middle">
                                 <StageBadge
                                   variant={prod.paymentStatus === 'PAID' ? 'emerald' : 'amber'}
                                   size="sm"
@@ -1812,39 +1899,25 @@ export const AppointmentIncomePage: React.FC = () => {
                               </td>
 
                               <td className="px-4 py-3 text-right align-middle">
-                                <div className="inline-flex items-center gap-1.5">
+                                <div className="inline-flex items-center justify-end gap-1.5">
                                   {canEdit && (
                                     <Tooltip content={t('income.editProduct', 'Edit Product Quantity')}>
-                                      <button
-                                        type="button"
+                                      <ActionWellButton
+                                        variant="blue"
                                         onClick={() => handleOpenEditProduct(prod)}
-                                        className="ui-action-well-blue"
-                                        aria-label={t('income.editProduct', 'Edit Product Quantity')}
-                                      >
-                                        <AppIcon name="edit" size="xs" />
-                                      </button>
+                                        icon={<AppIcon name="edit" size="xs" />}
+                                        label={t('income.editProduct', 'Edit Product Quantity')}
+                                      />
                                     </Tooltip>
                                   )}
                                   {canDelete ? (
-                                    <Tooltip
-                                      content={
-                                        isSpanish
-                                          ? 'Eliminar producto y restaurar stock'
-                                          : 'Remove product & restore stock'
-                                      }
-                                    >
-                                      <button
-                                        type="button"
+                                    <Tooltip content={t('income.removeProductRestoreStock', 'Remove product & restore stock')}>
+                                      <ActionWellButton
+                                        variant="rose"
                                         onClick={() => setDeletingProductLine(prod)}
-                                        className="ui-action-well-rose"
-                                        aria-label={
-                                          isSpanish
-                                            ? 'Eliminar producto y restaurar stock'
-                                            : 'Remove product & restore stock'
-                                        }
-                                      >
-                                        <AppIcon name="delete" size="xs" />
-                                      </button>
+                                        icon={<AppIcon name="delete" size="xs" />}
+                                        label={t('income.removeProductRestoreStock', 'Remove product & restore stock')}
+                                      />
                                     </Tooltip>
                                   ) : (
                                     <Tooltip
@@ -1860,7 +1933,7 @@ export const AppointmentIncomePage: React.FC = () => {
                                             )
                                       }
                                     >
-                                      <span className="ui-action-well-slate opacity-40 cursor-not-allowed">
+                                      <span className="inline-flex items-center justify-center w-8 h-8 rounded-md bg-slate-well text-light-on-surface-variant opacity-40 cursor-not-allowed">
                                         <AppIcon name="delete" size="xs" />
                                       </span>
                                     </Tooltip>
@@ -1873,25 +1946,50 @@ export const AppointmentIncomePage: React.FC = () => {
                       </tbody>
                     </table>
                   </div>
+
+                  {/* Mandatory Table Pagination Standard (Rule 11) */}
+                  <div className="border-t border-hairline-border">
+                    <Pagination
+                      currentPage={safeProductsPage}
+                      totalPages={productsTotalPages}
+                      totalItems={productsList.length}
+                      pageSize={productsPageSize}
+                      pageSizeOptions={[10, 25, 50, 100]}
+                      onPageChange={setProductsPage}
+                      onPageSizeChange={(sz) => {
+                        setProductsPageSize(sz);
+                        setProductsPage(1);
+                      }}
+                    />
+                  </div>
                 </>
               )
             )}
           </BentoCard>
 
-          {/* Section 3: Financial Summary & Payments */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {/* Section 3: Financial Summary (4 cols) & Payment History (8 cols on xl) */}
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
             {/* Financial Ledger Card */}
-            <BentoCard padding="md" radius="xl" className="flex flex-col gap-4 justify-between">
+            <BentoCard padding="md" radius="xl" className="xl:col-span-4 flex flex-col gap-4 justify-between">
               <div className="flex flex-col gap-4">
-                <h3 className="font-headline text-title-md font-bold text-light-on-surface m-0">
-                  {isSpanish ? 'Resumen Financiero' : 'Financial Summary'}
-                </h3>
-                <div className="flex flex-col gap-2.5 text-body-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <IconWell icon={<AppIcon name="payments" size="md" />} variant="blue" size="sm" />
+                    <h3 className="font-headline text-title-md font-bold text-light-on-surface m-0">
+                      {t('income.financialSummary', 'Financial Summary')}
+                    </h3>
+                  </div>
+                  <StageBadge variant={incomeStatusVariant} size="sm">
+                    {incomeStatusLabel}
+                  </StageBadge>
+                </div>
+
+                <div className="rounded-lg border border-hairline-border bg-light-surface-container-low/60 p-3.5 flex flex-col gap-2.5 text-body-sm">
                   {!isInventoryIncome && (
                     <div className="flex justify-between text-light-on-surface-variant">
                       <span>{t('income.pendingServicesTotal', 'Pending Services')}</span>
                       <span className="font-mono font-semibold text-light-on-surface">
-                        ${pendingServicesAmount.toFixed(2)}
+                        {fmtMoney(pendingServicesAmount)}
                       </span>
                     </div>
                   )}
@@ -1899,7 +1997,7 @@ export const AppointmentIncomePage: React.FC = () => {
                   <div className="flex justify-between text-light-on-surface-variant">
                     <span>{t('income.pendingProductsTotal', 'Pending Products')}</span>
                     <span className="font-mono font-semibold text-light-on-surface">
-                      ${pendingProductsAmount.toFixed(2)}
+                      {fmtMoney(pendingProductsAmount)}
                     </span>
                   </div>
 
@@ -1907,7 +2005,7 @@ export const AppointmentIncomePage: React.FC = () => {
 
                   <div className="flex justify-between font-bold text-title-md text-light-on-surface">
                     <span>{t('income.totalPendingCombined', 'Total')}</span>
-                    <span className="font-mono">${totalPendingAmount.toFixed(2)}</span>
+                    <span className="font-mono">{fmtMoney(totalPendingAmount)}</span>
                   </div>
 
                   <div className="border-t border-hairline-border my-0.5" />
@@ -1915,13 +2013,13 @@ export const AppointmentIncomePage: React.FC = () => {
                   {!isInventoryIncome && (
                     <div className="text-[11px] text-light-on-surface-variant flex justify-between">
                       <span>{t('income.completedServiceAmount', 'Completed Service Amount')}</span>
-                      <span className="font-mono">${settledServicesAmount.toFixed(2)}</span>
+                      <span className="font-mono">{fmtMoney(settledServicesAmount)}</span>
                     </div>
                   )}
 
                   <div className="text-[11px] text-light-on-surface-variant flex justify-between">
                     <span>{t('income.completedProductAmount', 'Completed Product Amount')}</span>
-                    <span className="font-mono">${completedProductsAmount.toFixed(2)}</span>
+                    <span className="font-mono">{fmtMoney(completedProductsAmount)}</span>
                   </div>
 
                   {paid > 0 && balDue > 0 && (
@@ -1929,11 +2027,11 @@ export const AppointmentIncomePage: React.FC = () => {
                       <div className="border-t border-hairline-border my-0.5" />
                       <div className="text-[12px] text-stage-emerald-text flex justify-between font-semibold">
                         <span>{t('income.alreadyPaidAmount', 'Total Paid')}</span>
-                        <span className="font-mono">-${paid.toFixed(2)}</span>
+                        <span className="font-mono">-{fmtMoney(paid)}</span>
                       </div>
                       <div className="text-body-sm text-stage-amber-text flex justify-between font-bold">
                         <span>{t('income.remainingBalanceDue', 'Remaining Balance Due')}</span>
-                        <span className="font-mono">${balDue.toFixed(2)}</span>
+                        <span className="font-mono">{fmtMoney(balDue)}</span>
                       </div>
                     </>
                   )}
@@ -1955,175 +2053,197 @@ export const AppointmentIncomePage: React.FC = () => {
             </BentoCard>
 
             {/* Payment History Card */}
-            <BentoCard padding="none" radius="xl" className="overflow-hidden flex flex-col">
-              <div className="px-4 sm:px-5 py-4 border-b border-hairline-border">
-                <h3 className="font-headline text-title-md font-bold text-light-on-surface flex items-center gap-2 m-0">
-                  <AppIcon name="credit_card" size="md" className="text-light-primary" />
-                  <span>{t('income.paymentHistory', 'Payment History')}</span>
-                </h3>
+            <BentoCard padding="none" radius="xl" className="xl:col-span-8 overflow-hidden flex flex-col justify-between">
+              <div>
+                <div className="px-4 sm:px-5 py-4 border-b border-hairline-border flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <IconWell icon={<AppIcon name="credit_card" size="md" />} variant="emerald" size="sm" />
+                    <h3 className="font-headline text-title-md font-bold text-light-on-surface m-0">
+                      {t('income.paymentHistory', 'Payment History')}
+                    </h3>
+                  </div>
+                  <StageBadge variant={paymentsList.length > 0 ? 'emerald' : 'slate'} size="sm">
+                    {t('income.recordsCount', '{{count}} Records', { count: paymentsList.length })}
+                  </StageBadge>
+                </div>
+
+                {paymentsList.length === 0 ? (
+                  <div className="p-5">
+                    <EmptyState
+                      icon="credit_card"
+                      title={t('income.noPaymentsYet', 'No payments have been recorded yet.')}
+                    />
+                  </div>
+                ) : (
+                  <>
+                    {/* Mobile & Tablet Payment Cards (< lg) */}
+                    <div className="lg:hidden grid grid-cols-1 md:grid-cols-2 gap-3 p-3.5 bg-light-surface-container-low/40">
+                      {paginatedPayments.map((p) => {
+                        const directCash = Number(p.amount || 0);
+                        const advAdjusted = Number(p.advanceUsed || 0);
+                        return (
+                          <div key={p.id} className="rounded-lg border border-hairline-border p-3.5 flex flex-col gap-2 bg-light-surface">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-[12px] text-light-on-surface-variant">
+                                {new Date(p.paymentDate).toLocaleDateString()}
+                              </span>
+                              <StageBadge variant="blue" size="sm">
+                                {fmtAllocation(p.allocation)}
+                              </StageBadge>
+                            </div>
+                            <div className="font-semibold text-body-sm text-light-on-surface">
+                              {p.paymentMethodName}
+                            </div>
+                            {p.notes && (
+                              <div className="text-[11px] text-light-on-surface-variant">
+                                {p.notes}
+                              </div>
+                            )}
+                            <div className="flex justify-between text-body-sm font-mono pt-1 border-t border-hairline-border">
+                              <span>
+                                {t('income.colDirectPayment', 'Payment Amount')}:{' '}
+                                <strong className="text-light-on-surface">{fmtMoney(directCash)}</strong>
+                              </span>
+                              {advAdjusted > 0 && (
+                                <span className="text-light-primary font-bold">
+                                  +{t('income.colAdvanceAdjusted', 'Adv')}: {fmtMoney(advAdjusted)}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Desktop Payments Table (>= lg, 4-col compact layout with ZERO horizontal scroll) */}
+                    <div className="hidden lg:block w-full">
+                      <table className="w-full table-fixed border-collapse text-left text-body-sm">
+                        <thead>
+                          <tr className="bg-slate-well border-b border-hairline-border">
+                            <th className="px-3.5 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant w-[104px]">
+                              {t('income.colDate', 'Date')}
+                            </th>
+                            <th className="px-3.5 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                              {t('income.colMethod', 'Method')}
+                            </th>
+                            <th className="px-3 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right w-[124px]">
+                              {t('income.colDirectPayment', 'Payment Amount')}
+                            </th>
+                            <th className="px-3.5 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right w-[138px]">
+                              {t('income.colAdvanceAdjusted', 'Advance Adjusted')}
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-hairline-border">
+                          {paginatedPayments.map((p) => {
+                            const directCash = Number(p.amount || 0);
+                            const advAdjusted = Number(p.advanceUsed || 0);
+
+                            return (
+                              <tr
+                                key={p.id}
+                                className="hover:bg-slate-well/40 transition-colors duration-state-change"
+                              >
+                                <td className="px-3.5 py-3 font-mono text-[12px] text-light-on-surface-variant align-top whitespace-nowrap">
+                                  {new Date(p.paymentDate).toLocaleDateString()}
+                                </td>
+                                <td className="px-3.5 py-3 align-top min-w-0">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="font-semibold text-light-on-surface truncate">
+                                      {p.paymentMethodName}
+                                    </span>
+                                    <StageBadge variant="blue" size="sm">
+                                      {fmtAllocation(p.allocation)}
+                                    </StageBadge>
+                                  </div>
+                                  {p.notes && (
+                                    <div className="text-[11px] text-light-on-surface-variant mt-0.5 line-clamp-2">
+                                      {p.notes}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="px-3 py-3 text-right font-mono font-semibold text-light-on-surface align-top whitespace-nowrap">
+                                  {fmtMoney(directCash)}
+                                </td>
+                                <td
+                                  className={`px-3.5 py-3 text-right font-mono align-top ${
+                                    advAdjusted > 0
+                                      ? 'text-light-primary'
+                                      : 'text-light-on-surface-variant'
+                                  }`}
+                                >
+                                  {advAdjusted > 0 ? (
+                                    <div className="flex flex-col items-end gap-0.5">
+                                      <span className="font-bold whitespace-nowrap">{fmtMoney(advAdjusted)}</span>
+                                      {p.advanceUsages && p.advanceUsages.length > 0 ? (
+                                        <div className="flex flex-col gap-0.5 text-[11px] text-light-on-surface-variant">
+                                          {p.advanceUsages.map((u) => {
+                                            const dt = u.advancePayment?.paymentDate
+                                              ? new Date(
+                                                  u.advancePayment.paymentDate,
+                                                ).toLocaleDateString(
+                                                  isSpanish ? 'es-MX' : 'en-US',
+                                                  {
+                                                    day: 'numeric',
+                                                    month: 'short',
+                                                    year: 'numeric',
+                                                    timeZone: 'UTC',
+                                                  },
+                                                )
+                                              : '';
+                                            return (
+                                              <span key={u.id}>
+                                                {dt ? `${dt}: ` : ''}{fmtMoney(u.amountUsed)}
+                                              </span>
+                                            );
+                                          })}
+                                        </div>
+                                      ) : p.advancePayment?.paymentDate ? (
+                                        <span className="text-[11px] text-light-on-surface-variant">
+                                          {new Date(
+                                            p.advancePayment.paymentDate,
+                                          ).toLocaleDateString(
+                                            isSpanish ? 'es-MX' : 'en-US',
+                                            {
+                                              day: 'numeric',
+                                              month: 'short',
+                                              year: 'numeric',
+                                              timeZone: 'UTC',
+                                            },
+                                          )}
+                                        </span>
+                                      ) : null}
+                                    </div>
+                                  ) : (
+                                    '—'
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                )}
               </div>
 
-              {record.payments.length === 0 ? (
-                <div className="p-5">
-                  <EmptyState
-                    icon="credit_card"
-                    title={t('income.noPaymentsYet', 'No payments have been recorded yet.')}
+              {/* Mandatory Table Pagination Standard (Rule 11) */}
+              {paymentsList.length > 0 && (
+                <div className="border-t border-hairline-border">
+                  <Pagination
+                    currentPage={safePaymentsPage}
+                    totalPages={paymentsTotalPages}
+                    totalItems={paymentsList.length}
+                    pageSize={paymentsPageSize}
+                    pageSizeOptions={[10, 25, 50, 100]}
+                    onPageChange={setPaymentsPage}
+                    onPageSizeChange={(sz) => {
+                      setPaymentsPageSize(sz);
+                      setPaymentsPage(1);
+                    }}
                   />
                 </div>
-              ) : (
-                <>
-                  {/* Mobile Payment Cards (< md) */}
-                  <div className="md:hidden divide-y divide-hairline-border">
-                    {record.payments.map((p) => {
-                      const directCash = Number(p.amount || 0);
-                      const advAdjusted = Number(p.advanceUsed || 0);
-                      return (
-                        <div key={p.id} className="p-3.5 flex flex-col gap-2 bg-light-surface">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono text-[12px] text-light-on-surface-variant">
-                              {new Date(p.paymentDate).toLocaleDateString()}
-                            </span>
-                            <StageBadge variant="blue" size="sm">
-                              {p.allocation}
-                            </StageBadge>
-                          </div>
-                          <div className="font-semibold text-body-sm text-light-on-surface">
-                            {p.paymentMethodName}
-                          </div>
-                          {p.notes && (
-                            <div className="text-[11px] text-light-on-surface-variant">
-                              {p.notes}
-                            </div>
-                          )}
-                          <div className="flex justify-between text-body-sm font-mono pt-1 border-t border-hairline-border">
-                            <span>
-                              {t('income.colDirectPayment', 'Payment Amount')}:{' '}
-                              <strong className="text-light-on-surface">${directCash.toFixed(2)}</strong>
-                            </span>
-                            {advAdjusted > 0 && (
-                              <span className="text-light-primary font-bold">
-                                +{t('income.colAdvanceAdjusted', 'Adv')}: ${advAdjusted.toFixed(2)}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {/* Desktop Payments Table (>= md) */}
-                  <div className="hidden md:block overflow-x-auto">
-                    <table className="w-full border-collapse text-left text-body-sm">
-                      <thead>
-                        <tr className="bg-slate-well border-b border-hairline-border">
-                          <th className="px-3.5 py-2.5 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
-                            {t('income.colDate', 'Date')}
-                          </th>
-                          <th className="px-3.5 py-2.5 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
-                            {t('income.colMethod', 'Method')}
-                          </th>
-                          <th className="px-2.5 py-2.5 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center">
-                            {t('income.colAllocation', 'Allocation')}
-                          </th>
-                          <th className="px-3.5 py-2.5 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right">
-                            {t('income.colDirectPayment', 'Payment Amount')}
-                          </th>
-                          <th className="px-3.5 py-2.5 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right">
-                            {t('income.colAdvanceAdjusted', 'Advance Adjusted')}
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-hairline-border">
-                        {record.payments.map((p) => {
-                          const directCash = Number(p.amount || 0);
-                          const advAdjusted = Number(p.advanceUsed || 0);
-
-                          return (
-                            <tr
-                              key={p.id}
-                              className="hover:bg-slate-well/40 transition-colors duration-state-change"
-                            >
-                              <td className="px-3.5 py-2.5 font-mono text-[12px] text-light-on-surface-variant">
-                                {new Date(p.paymentDate).toLocaleDateString()}
-                              </td>
-                              <td className="px-3.5 py-2.5">
-                                <div className="font-semibold text-light-on-surface">
-                                  {p.paymentMethodName}
-                                </div>
-                                {p.notes && (
-                                  <div className="text-[11px] text-light-on-surface-variant">
-                                    {p.notes}
-                                  </div>
-                                )}
-                              </td>
-                              <td className="px-2.5 py-2.5 text-center">
-                                <StageBadge variant="blue" size="sm">
-                                  {p.allocation}
-                                </StageBadge>
-                              </td>
-                              <td className="px-3.5 py-2.5 text-right font-mono text-light-on-surface">
-                                ${directCash.toFixed(2)}
-                              </td>
-                              <td
-                                className={`px-3.5 py-2.5 text-right font-mono ${
-                                  advAdjusted > 0
-                                    ? 'text-light-primary'
-                                    : 'text-light-on-surface-variant'
-                                }`}
-                              >
-                                {advAdjusted > 0 ? (
-                                  <div className="flex flex-col items-end gap-0.5">
-                                    <span className="font-bold">${advAdjusted.toFixed(2)}</span>
-                                    {p.advanceUsages && p.advanceUsages.length > 0 ? (
-                                      <div className="flex flex-col gap-0.5 text-[11px] text-light-on-surface-variant">
-                                        {p.advanceUsages.map((u) => {
-                                          const dt = u.advancePayment?.paymentDate
-                                            ? new Date(
-                                                u.advancePayment.paymentDate,
-                                              ).toLocaleDateString(
-                                                isSpanish ? 'es-MX' : 'en-US',
-                                                {
-                                                  day: 'numeric',
-                                                  month: 'short',
-                                                  year: 'numeric',
-                                                  timeZone: 'UTC',
-                                                },
-                                              )
-                                            : '';
-                                          return (
-                                            <span key={u.id}>
-                                              {dt ? `${dt}: ` : ''}${`$${Number(u.amountUsed).toFixed(2)}`}
-                                            </span>
-                                          );
-                                        })}
-                                      </div>
-                                    ) : p.advancePayment?.paymentDate ? (
-                                      <span className="text-[11px] text-light-on-surface-variant">
-                                        {new Date(
-                                          p.advancePayment.paymentDate,
-                                        ).toLocaleDateString(
-                                          isSpanish ? 'es-MX' : 'en-US',
-                                          {
-                                            day: 'numeric',
-                                            month: 'short',
-                                            year: 'numeric',
-                                            timeZone: 'UTC',
-                                          },
-                                        )}
-                                      </span>
-                                    ) : null}
-                                  </div>
-                                ) : (
-                                  '—'
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </>
               )}
             </BentoCard>
           </div>
@@ -2652,8 +2772,8 @@ export const AppointmentIncomePage: React.FC = () => {
                 {confirmCompleteServiceLine.serviceName}
               </div>
               <div className="text-light-on-surface-variant text-[12px] mt-0.5 font-mono">
-                Qty: {confirmCompleteServiceLine.quantity} • Total: $
-                {Number(confirmCompleteServiceLine.lineTotal).toFixed(2)}
+                {t('income.colQuantity', 'Qty')}: {confirmCompleteServiceLine.quantity} •{' '}
+                {t('income.colTotal', 'Total')}: {fmtMoney(confirmCompleteServiceLine.lineTotal)}
               </div>
             </div>
           </div>
@@ -2826,7 +2946,7 @@ export const AppointmentIncomePage: React.FC = () => {
         title={isSpanish ? 'Eliminar Servicio' : 'Delete Service'}
         entityName={
           deletingServiceLine
-            ? `${deletingServiceLine.serviceName} ($${Number(deletingServiceLine.lineTotal).toFixed(2)})`
+            ? `${deletingServiceLine.serviceName} (${fmtMoney(deletingServiceLine.lineTotal)})`
             : undefined
         }
         message={t(
@@ -2899,13 +3019,15 @@ export const AppointmentIncomePage: React.FC = () => {
               </StageBadge>
             </div>
             <div className="text-[12px] text-light-on-surface-variant">
-              {record.doctor.name} • {record.serviceLines.filter((l) => l.isCompleted).length} /{' '}
-              {record.serviceLines.length}{' '}
-              {isSpanish ? 'servicios completados' : 'services completed'}
+              {record.doctor.name} •{' '}
+              {t('income.servicesCompletedCount', '{{done}} / {{total}} services completed', {
+                done: record.serviceLines.filter((l) => l.isCompleted).length,
+                total: record.serviceLines.length,
+              })}
             </div>
             {balDue > 0 && (
               <div className="text-[12px] font-bold text-stage-amber-text mt-1">
-                {t('income.remainingBalanceDue', 'Remaining Balance Due')}: ${balDue.toFixed(2)}
+                {t('income.remainingBalanceDue', 'Remaining Balance Due')}: {fmtMoney(balDue)}
               </div>
             )}
           </div>

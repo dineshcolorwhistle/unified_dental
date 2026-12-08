@@ -6,8 +6,12 @@ import { EmptyState, type EmptyStateProps } from './AlertBanner';
 
 export interface DataTableShellProps {
   children: React.ReactNode;
-  /** Optional mobile stacked card layout rendered below `md` breakpoint (< 768px) */
+  /** Optional mobile/tablet card layout rendered below tableBreakpoint */
   mobileCards?: React.ReactNode;
+  /** Breakpoint at which desktop table appears (`md` = 768px, `lg` = 1024px) */
+  tableBreakpoint?: 'md' | 'lg';
+  /** Disable overflow-x-auto wrapper when desktop table already fits 100% cleanly */
+  disableHorizontalScroll?: boolean;
   loading?: boolean;
   isEmpty?: boolean;
   emptyState?: EmptyStateProps;
@@ -21,6 +25,8 @@ export interface DataTableShellProps {
 export const DataTableShell: React.FC<DataTableShellProps> = ({
   children,
   mobileCards,
+  tableBreakpoint = 'md',
+  disableHorizontalScroll = false,
   loading = false,
   isEmpty = false,
   emptyState,
@@ -28,6 +34,16 @@ export const DataTableShell: React.FC<DataTableShellProps> = ({
   className = '',
 }) => {
   const { t } = useTranslation();
+  const desktopVisibilityClass = mobileCards
+    ? tableBreakpoint === 'lg'
+      ? 'hidden lg:block'
+      : 'hidden md:block'
+    : 'block';
+  const scrollClass = disableHorizontalScroll ? 'w-full' : 'overflow-x-auto';
+  const mobileWrapClass =
+    tableBreakpoint === 'lg'
+      ? 'lg:hidden grid grid-cols-1 md:grid-cols-2 gap-3 p-3.5 bg-light-surface-container-low/40'
+      : 'md:hidden divide-y divide-hairline-border';
 
   return (
     <section
@@ -49,12 +65,10 @@ export const DataTableShell: React.FC<DataTableShellProps> = ({
         </div>
       ) : (
         <>
-          <div className={mobileCards ? 'hidden md:block overflow-x-auto' : 'overflow-x-auto'}>
+          <div className={`${desktopVisibilityClass} ${scrollClass}`.trim()}>
             {children}
           </div>
-          {mobileCards && (
-            <div className="md:hidden divide-y divide-hairline-border">{mobileCards}</div>
-          )}
+          {mobileCards && <div className={mobileWrapClass}>{mobileCards}</div>}
         </>
       )}
 

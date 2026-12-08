@@ -4,6 +4,7 @@ import { ModalShell, AlertBanner, AppIcon } from '../ui';
 import api from '../../services/api';
 import { useAuth } from '../../core/context/AuthContext';
 import { useToast } from '../../core/context/ToastContext';
+import { formatCurrency } from '../../core/utils/dateUtils';
 import {
   incomeService,
   CreateInventoryIncomeResponse,
@@ -90,6 +91,13 @@ export const AddInventoryIncomeModal: React.FC<AddInventoryIncomeModalProps> = (
   const isSpanish = i18n.language?.startsWith('es');
   const { user, isTenantAdmin } = useAuth();
   const { success, error: toastError } = useToast();
+
+  const currency = user?.activeTenant?.settings?.currency || 'MXN';
+  const currencyLocale = i18n.language?.startsWith('en') ? 'en' : 'es-MX';
+  const fmtMoney = useCallback(
+    (val: number | string | null | undefined) => formatCurrency(val, currency, currencyLocale),
+    [currency, currencyLocale],
+  );
 
   // Tenant Admin without operational clinic role cannot create patients directly
   const canCreatePatient = !isTenantAdmin || Boolean(user?.isSuperAdmin);
@@ -397,7 +405,7 @@ export const AddInventoryIncomeModal: React.FC<AddInventoryIncomeModalProps> = (
           value: prod.id,
           label: `${prod.name} (Stock: ${prod.quantity})`,
           selectedLabel: prod.name,
-          sublabel: `SKU: ${prod.sku || 'N/A'} • $${prod.unitPrice.toFixed(2)}`,
+          sublabel: `SKU: ${prod.sku || 'N/A'} • ${fmtMoney(prod.unitPrice)}`,
           badge: `Stock: ${prod.quantity}`,
           badgeBg: isLow ? 'var(--badge-warning-bg, #fef3c7)' : 'var(--badge-success-bg, #d1fae5)',
           badgeColor: isLow ? 'var(--badge-warning-text, #92400e)' : 'var(--badge-success-text, #065f46)',
@@ -405,7 +413,7 @@ export const AddInventoryIncomeModal: React.FC<AddInventoryIncomeModalProps> = (
         };
       });
     },
-    [inventoryItems, itemLines],
+    [inventoryItems, itemLines, fmtMoney],
   );
 
   // Item Row Handlers
@@ -565,8 +573,8 @@ export const AddInventoryIncomeModal: React.FC<AddInventoryIncomeModalProps> = (
             'income.paymentExceedsBalance',
             'Total payment ({{paying}}) cannot exceed the remaining balance due ({{balance}}).',
             {
-              paying: `$${totalPay.toFixed(2)}`,
-              balance: `$${grandTotal.toFixed(2)}`,
+              paying: fmtMoney(totalPay),
+              balance: fmtMoney(grandTotal),
             },
           ),
         );
@@ -888,7 +896,7 @@ export const AddInventoryIncomeModal: React.FC<AddInventoryIncomeModalProps> = (
                           {t('income.lineSubtotal', 'Subtotal')}
                         </span>
                         <span className="font-mono font-bold text-body-md text-light-on-surface">
-                          ${lineTotal.toFixed(2)}
+                          {fmtMoney(lineTotal)}
                         </span>
                       </div>
 
@@ -963,7 +971,7 @@ export const AddInventoryIncomeModal: React.FC<AddInventoryIncomeModalProps> = (
                 )
               </span>
               <span className="font-mono text-headline-md font-extrabold text-stage-emerald-text">
-                ${grandTotal.toFixed(2)}
+                {fmtMoney(grandTotal)}
               </span>
             </div>
           </div>
@@ -1105,8 +1113,8 @@ export const AddInventoryIncomeModal: React.FC<AddInventoryIncomeModalProps> = (
                     />
                     {remainingPreview > 0.01 && grandTotal > 0 && (
                       <div className="text-[11.5px] text-stage-amber-text mt-1 font-semibold">
-                        {t('income.remainingBalanceDue', 'Remaining Balance Due')}: $
-                        {remainingPreview.toFixed(2)}
+                        {t('income.remainingBalanceDue', 'Remaining Balance Due')}:{' '}
+                        {fmtMoney(remainingPreview)}
                       </div>
                     )}
                   </div>
