@@ -1,7 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Filter, Percent } from 'lucide-react';
 import type { ClinicPaymentDistribution } from '../../services/finance.service';
+import { AppIcon, BentoCard, IconWell } from '../ui';
 
 interface Props {
   data: ClinicPaymentDistribution;
@@ -17,11 +17,11 @@ export const ClinicPaymentDonut: React.FC<Props> = ({
   onJumpToCompletedPending,
 }) => {
   const { t } = useTranslation();
-  const size = 166;
+  const size = 128;
   const cx = size / 2;
   const cy = size / 2;
-  const outerR = 72;
-  const innerR = 51;
+  const outerR = 54;
+  const innerR = 40;
 
   const total = data.totalAppointments || 0;
   const safeTotal = total > 0 ? total : 1;
@@ -31,28 +31,32 @@ export const ClinicPaymentDonut: React.FC<Props> = ({
       key: 'paid',
       count: data.paidCount,
       pct: data.paidPercentage,
-      color: '#10b981',
+      svgColor: 'var(--ui-success)',
+      dotClass: 'bg-success',
       label: t('finance.clinic.charts.paidSettled'),
     },
     {
       key: 'partial',
       count: data.partialCount,
       pct: data.partialPercentage,
-      color: '#f59e0b',
+      svgColor: 'var(--ui-warning)',
+      dotClass: 'bg-warning',
       label: t('finance.clinic.charts.partiallyPaid'),
     },
     {
       key: 'unpaid',
       count: data.pendingUnpaidCount,
       pct: data.pendingUnpaidPercentage,
-      color: '#ef4444',
+      svgColor: 'rgb(var(--ui-error-rgb))',
+      dotClass: 'bg-light-error',
       label: t('finance.clinic.charts.completedUnpaid'),
     },
     {
       key: 'scheduled',
       count: data.scheduledOrActiveCount,
       pct: data.scheduledPercentage,
-      color: '#6366f1',
+      svgColor: 'rgb(var(--ui-secondary-rgb))',
+      dotClass: 'bg-light-secondary',
       label: t('finance.clinic.charts.scheduledOrActive'),
     },
   ];
@@ -92,163 +96,83 @@ export const ClinicPaymentDonut: React.FC<Props> = ({
   });
 
   return (
-    <div
-      className="card chart-card-responsive"
-      style={{
-        padding: '20px 22px',
-        borderRadius: '16px',
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'space-between',
-        gap: '14px',
-        minWidth: 0,
-      }}
+    <BentoCard
+      padding="md"
+      className="flex flex-col justify-between gap-4 min-w-0 h-full"
     >
       {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-        <div
-          style={{
-            width: '32px',
-            height: '32px',
-            borderRadius: '9px',
-            backgroundColor: 'rgba(139, 92, 246, 0.12)',
-            color: '#7c3aed',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            flexShrink: 0,
-          }}
-        >
-          <Percent size={15} />
-        </div>
-        <span style={{ fontSize: '15px', fontWeight: 800, color: 'var(--text-heading)' }}>
+      <div className="flex items-center gap-2.5 min-w-0">
+        <IconWell icon="donut_large" variant="violet" size="md" />
+        <h2 className="font-headline text-title-md text-light-on-surface leading-snug truncate">
           {t('finance.clinic.charts.paymentDistributionTitle')}
-        </span>
+        </h2>
       </div>
 
-      {/* Centered Donut */}
-      <div style={{ display: 'flex', justifyContent: 'center', padding: '4px 0' }}>
-        <div style={{ position: 'relative', width: `${size}px`, height: `${size}px`, flexShrink: 0 }}>
-          <svg viewBox={`0 0 ${size} ${size}`} style={{ width: '100%', height: '100%' }}>
+      {/* Centered Ring Donut */}
+      <div className="flex flex-col items-center justify-center py-2">
+        <div className="relative w-32 h-32 flex items-center justify-center shrink-0">
+          <svg
+            viewBox={`0 0 ${size} ${size}`}
+            role="img"
+            aria-label={`${collectionRate}% ${t('finance.clinic.charts.collectionRate')}`}
+            className="w-full h-full"
+          >
             <circle
               cx={cx}
               cy={cy}
               r={(outerR + innerR) / 2}
               fill="none"
-              stroke="var(--border-subtle, #f1f5f9)"
+              stroke="var(--ui-bg-well)"
               strokeWidth={outerR - innerR}
             />
             {total > 0 &&
               arcPaths.map((seg) =>
-                seg.d ? <path key={seg.key} d={seg.d} fill={seg.color} /> : null,
+                seg.d ? <path key={seg.key} d={seg.d} fill={seg.svgColor} /> : null,
               )}
           </svg>
 
-          <div
-            style={{
-              position: 'absolute',
-              inset: 0,
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              textAlign: 'center',
-              pointerEvents: 'none',
-            }}
-          >
-            <span style={{ fontSize: '21px', fontWeight: 800, color: 'var(--text-heading)', lineHeight: 1.1 }}>
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
+            <span className="font-headline text-headline-md text-light-on-surface tabular-nums leading-none">
               {collectionRate}%
             </span>
-            <span style={{ fontSize: '10.5px', fontWeight: 600, color: 'var(--text-muted)', marginTop: '2px' }}>
+            <span className="font-label text-label-sm text-light-on-surface-variant mt-1">
               {t('finance.clinic.charts.collectionRate')}
             </span>
           </div>
         </div>
       </div>
 
-      {/* Segment Legend */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+      {/* Breakdown Rows */}
+      <div className="space-y-2 font-body text-body-sm">
         {segments.map((seg) => (
-          <div
-            key={seg.key}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              fontSize: '12.5px',
-              gap: '8px',
-            }}
-          >
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', minWidth: 0 }}>
-              <span
-                style={{
-                  width: '9px',
-                  height: '9px',
-                  borderRadius: '50%',
-                  backgroundColor: seg.color,
-                  flexShrink: 0,
-                }}
-              />
-              <span
-                style={{
-                  color: 'var(--text-main)',
-                  fontWeight: 600,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {seg.label}
-              </span>
-            </div>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-              <strong style={{ color: 'var(--text-heading)' }}>{seg.count}</strong>
-              <span style={{ color: 'var(--text-muted)', fontSize: '11.5px' }}>({seg.pct}%)</span>
-            </div>
+          <div key={seg.key} className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-2 text-light-on-surface min-w-0 truncate">
+              <span className={`w-2 h-2 rounded-full ${seg.dotClass} shrink-0`} />
+              <span className="truncate">{seg.label}</span>
+            </span>
+            <span className="font-mono text-light-on-surface-variant tabular-nums shrink-0">
+              <strong className="text-light-on-surface font-semibold">{seg.count}</strong> ({seg.pct}%)
+            </span>
           </div>
         ))}
       </div>
 
-      {/* Action Footer */}
+      {/* Filter Pending CTA */}
       {onJumpToCompletedPending && (
         <button
           type="button"
           onClick={onJumpToCompletedPending}
-          style={{
-            width: '100%',
-            minHeight: '40px',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '6px',
-            padding: '8px 12px',
-            borderRadius: '10px',
-            border: '1px solid rgba(239, 68, 68, 0.28)',
-            backgroundColor: 'rgba(239, 68, 68, 0.08)',
-            color: '#ef4444',
-            fontSize: '12.5px',
-            fontWeight: 700,
-            cursor: 'pointer',
-          }}
+          className="w-full min-h-[40px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-md bg-stage-rose-bg border border-stage-rose-border text-light-on-error-container font-label text-label-md font-semibold hover:opacity-90 transition-opacity duration-state-change"
         >
-          <Filter size={13} />
+          <AppIcon name="filter_alt" size="sm" />
           <span>{t('finance.clinic.charts.filterCompletedPending')}</span>
           {completedPendingCount > 0 && (
-            <span
-              style={{
-                padding: '1px 7px',
-                borderRadius: '999px',
-                backgroundColor: '#ef4444',
-                color: '#fff',
-                fontSize: '11px',
-                fontWeight: 800,
-              }}
-            >
+            <span className="px-2 py-0.5 rounded-full bg-light-error text-light-on-error font-mono text-label-sm font-bold leading-none tabular-nums">
               {completedPendingCount}
             </span>
           )}
         </button>
       )}
-    </div>
+    </BentoCard>
   );
 };

@@ -1,10 +1,18 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { X, Users, CreditCard, CheckCircle2 } from 'lucide-react';
 import { financeService, type DoctorOrdersResponse } from '../../services/finance.service';
 import { formatCurrency } from '../../core/utils/dateUtils';
 import { useToast } from '../../core/context/ToastContext';
 import { useAuth } from '../../core/context/AuthContext';
+import { Pagination } from '../common/Pagination';
+import {
+  AppIcon,
+  EmptyState,
+  ModalShell,
+  SegmentedTabs,
+  StageBadge,
+  type StageVariant,
+} from '../ui';
 
 interface Props {
   doctorId: string;
@@ -14,8 +22,25 @@ interface Props {
   moduleKey?: string;
   startDate?: string;
   endDate?: string;
+  zIndex?: number;
   onClose: () => void;
   onRefresh?: () => void;
+}
+
+function getWorkOrderStageVariant(woStatus: string): StageVariant {
+  switch (woStatus) {
+    case 'COMPLETED':
+      return 'emerald';
+    case 'IN_PROGRESS':
+      return 'amber';
+    case 'INTERNAL_VERIFICATION':
+    case 'EXTERNAL_VERIFICATION':
+      return 'violet';
+    case 'ASSIGNED':
+      return 'blue';
+    default:
+      return 'slate';
+  }
 }
 
 export const DoctorOrdersModal: React.FC<Props> = ({
@@ -26,6 +51,7 @@ export const DoctorOrdersModal: React.FC<Props> = ({
   moduleKey,
   startDate,
   endDate,
+  zIndex = 1050,
   onClose,
   onRefresh,
 }) => {
@@ -36,6 +62,8 @@ export const DoctorOrdersModal: React.FC<Props> = ({
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<'pending' | 'completedPending' | 'all'>('pending');
   const [markingId, setMarkingId] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const currency = user?.activeTenant?.settings?.currency || 'MXN';
   const localeCode = i18n.language?.startsWith('en') ? 'en' : 'es-MX';
@@ -52,6 +80,7 @@ export const DoctorOrdersModal: React.FC<Props> = ({
         endDate,
       });
       setData(result);
+      setPage(1);
     } catch {
       toast.error(t('finance.doctorOrders.loadFailed'));
     } finally {
@@ -77,422 +106,322 @@ export const DoctorOrdersModal: React.FC<Props> = ({
     }
   };
 
-  const renderWoStatusBadge = (woStatus: string) => {
-    const isCompleted = woStatus === 'COMPLETED';
-    const isInProgress = woStatus === 'IN_PROGRESS';
-    const isVerif = woStatus === 'INTERNAL_VERIFICATION' || woStatus === 'EXTERNAL_VERIFICATION';
-    const bg = isCompleted
-      ? 'rgba(16, 185, 129, 0.12)'
-      : isInProgress
-        ? 'rgba(245, 158, 11, 0.12)'
-        : isVerif
-          ? 'rgba(139, 92, 246, 0.12)'
-          : 'rgba(100, 116, 139, 0.12)';
-    const color = isCompleted
-      ? '#059669'
-      : isInProgress
-        ? '#d97706'
-        : isVerif
-          ? '#7c3aed'
-          : 'var(--text-muted)';
+  const tabItems = useMemo(
+    () =>
+      data
+        ? [
+            {
+              key: 'pending' as const,
+              label: t('finance.doctorOrders.pending'),
+              count: data.counts.pending,
+              countVariant: 'blue' as const,
+            },
+            {
+              key: 'completedPending' as const,
+              label: t('finance.doctorOrders.completedPending'),
+              count: data.counts.completedPending,
+              countVariant: 'amber' as const,
+            },
+            {
+              key: 'all' as const,
+              label: t('finance.doctorOrders.all'),
+              count: data.counts.all,
+              countVariant: 'slate' as const,
+            },
+          ]
+        : [],
+    [data, t],
+  );
 
-    return (
-      <span
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: '5px',
-          padding: '3px 8px',
-          borderRadius: '999px',
-          fontSize: '11px',
-          fontWeight: 700,
-          backgroundColor: bg,
-          color,
-        }}
-      >
-        <span style={{ width: '5px', height: '5px', borderRadius: '50%', backgroundColor: color, flexShrink: 0 }} />
-        <span>{t(`enums.workOrderStatus.${woStatus}`, woStatus)}</span>
-      </span>
-    );
-  };
+  const totalItems = data?.orders?.length || 0;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paginatedOrders = useMemo(
+    () => (data?.orders || []).slice((safePage - 1) * pageSize, safePage * pageSize),
+    [data?.orders, safePage, pageSize],
+  );
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        backgroundColor: 'rgba(0, 0, 0, 0.55)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        zIndex: 1050,
-        padding: '16px',
-      }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        className="card"
-        style={{
-          width: '100%',
-          maxWidth: '900px',
-          padding: 0,
-          overflow: 'hidden',
-          borderRadius: '16px',
-          border: '1px solid var(--border-color)',
-          backgroundColor: 'var(--bg-modal, var(--bg-card))',
-          boxShadow: '0 20px 40px rgba(0, 0, 0, 0.25)',
-          maxHeight: '90vh',
-          display: 'flex',
-          flexDirection: 'column',
-        }}
-      >
-        {/* Header */}
-        <div
-          style={{
-            padding: '18px 24px',
-            borderBottom: '1px solid var(--border-color)',
-            display: 'flex',
-            alignItems: 'flex-start',
-            justifyContent: 'space-between',
-            gap: '12px',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
-            <div
-              style={{
-                width: '38px',
-                height: '38px',
-                borderRadius: '10px',
-                backgroundColor: 'rgba(37, 99, 235, 0.1)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#2563eb',
-                flexShrink: 0,
-              }}
-            >
-              <Users size={18} />
-            </div>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-heading)', wordBreak: 'break-word' }}>
-                {doctorName}
-              </div>
-              <div style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                {clinicName || '—'}
-              </div>
-            </div>
-          </div>
+    <ModalShell
+      isOpen
+      onClose={onClose}
+      title={doctorName}
+      subtitle={clinicName || '—'}
+      icon={<AppIcon name="group" size="md" />}
+      iconVariant="blue"
+      size="2xl"
+      zIndex={zIndex}
+      footer={
+        <div className="flex justify-end w-full">
           <button
             type="button"
             onClick={onClose}
-            className="btn-icon"
-            style={{
-              width: '36px',
-              height: '36px',
-              borderRadius: '8px',
-              border: '1px solid var(--border-color)',
-              backgroundColor: 'var(--bg-card)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              cursor: 'pointer',
-              flexShrink: 0,
-            }}
+            className="ui-btn-secondary w-full sm:w-auto justify-center min-h-[42px]"
           >
-            <X size={18} />
+            {t('finance.doctorOrders.close')}
           </button>
         </div>
-
-        {/* 4-Card Summary Banner */}
+      }
+    >
+      <div className="flex flex-col gap-5">
+        {/* 4-Card Summary Strip */}
         {data && (
-          <div
-            className="rg-4"
-            style={{
-              margin: '16px 24px 0',
-              padding: '14px 18px',
-              borderRadius: '12px',
-              backgroundColor: 'var(--bg-surface-muted, var(--bg-app))',
-              border: '1px solid var(--border-subtle, var(--border-color))',
-              gap: '12px',
-            }}
-          >
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 rounded-lg bg-stage-slate-bg border border-hairline-border">
             <div>
-              <div style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+              <div className="font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant">
                 {t('finance.doctorOrders.quotedRevenue')}
               </div>
-              <div style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text-heading)', marginTop: '4px', fontVariantNumeric: 'tabular-nums' }}>
+              <div className="font-mono text-headline-md font-bold text-light-on-surface tabular-nums mt-1">
                 {fmtMoney(data.summary.quoted)}
               </div>
             </div>
             <div>
-              <div style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+              <div className="font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant">
                 {t('finance.doctorOrders.totalCollected')}
               </div>
-              <div style={{ fontSize: '18px', fontWeight: 800, color: '#059669', marginTop: '4px', fontVariantNumeric: 'tabular-nums' }}>
+              <div className="font-mono text-headline-md font-bold text-stage-emerald-text tabular-nums mt-1">
                 {fmtMoney(data.summary.collected)}
               </div>
             </div>
             <div>
-              <div style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+              <div className="font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant">
                 {t('finance.doctorOrders.totalOutstandingBalance')}
               </div>
-              <div style={{ fontSize: '18px', fontWeight: 800, color: data.summary.outstanding > 0 ? '#dc2626' : '#059669', marginTop: '4px', fontVariantNumeric: 'tabular-nums' }}>
+              <div
+                className={`font-mono text-headline-md font-bold tabular-nums mt-1 ${
+                  data.summary.outstanding > 0 ? 'text-light-error' : 'text-stage-emerald-text'
+                }`}
+              >
                 {fmtMoney(data.summary.outstanding)}
               </div>
             </div>
             <div>
-              <div style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+              <div className="font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant">
                 {t('finance.doctorOrders.completedWoOutstanding')}
               </div>
-              <div style={{ fontSize: '18px', fontWeight: 800, color: data.summary.completedWoOutstanding > 0 ? '#d97706' : 'var(--text-muted)', marginTop: '4px', fontVariantNumeric: 'tabular-nums' }}>
+              <div
+                className={`font-mono text-headline-md font-bold tabular-nums mt-1 ${
+                  data.summary.completedWoOutstanding > 0
+                    ? 'text-stage-amber-text'
+                    : 'text-light-on-surface-variant'
+                }`}
+              >
                 {fmtMoney(data.summary.completedWoOutstanding)}
               </div>
             </div>
           </div>
         )}
 
-        {/* Filter Pills */}
+        {/* Filter Tabs */}
         {data && (
-          <div style={{ padding: '14px 24px 0', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              onClick={() => setFilter('pending')}
-              style={{
-                padding: '7px 14px',
-                minHeight: '36px',
-                borderRadius: '20px',
-                fontSize: '12px',
-                fontWeight: 600,
-                border: 'none',
-                cursor: 'pointer',
-                backgroundColor: filter === 'pending' ? '#2563eb' : 'var(--bg-surface-muted, #f1f5f9)',
-                color: filter === 'pending' ? '#fff' : 'var(--text-muted)',
-                transition: 'all 0.15s ease',
-              }}
-            >
-              {t('finance.doctorOrders.pending')} ({data.counts.pending})
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilter('completedPending')}
-              style={{
-                padding: '7px 14px',
-                minHeight: '36px',
-                borderRadius: '20px',
-                fontSize: '12px',
-                fontWeight: 600,
-                border: 'none',
-                cursor: 'pointer',
-                backgroundColor: filter === 'completedPending' ? '#d97706' : 'var(--bg-surface-muted, #f1f5f9)',
-                color: filter === 'completedPending' ? '#fff' : 'var(--text-muted)',
-                transition: 'all 0.15s ease',
-              }}
-            >
-              {t('finance.doctorOrders.completedPending')} ({data.counts.completedPending})
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilter('all')}
-              style={{
-                padding: '7px 14px',
-                minHeight: '36px',
-                borderRadius: '20px',
-                fontSize: '12px',
-                fontWeight: 600,
-                border: 'none',
-                cursor: 'pointer',
-                backgroundColor: filter === 'all' ? '#2563eb' : 'var(--bg-surface-muted, #f1f5f9)',
-                color: filter === 'all' ? '#fff' : 'var(--text-muted)',
-                transition: 'all 0.15s ease',
-              }}
-            >
-              {t('finance.doctorOrders.all')} ({data.counts.all})
-            </button>
-          </div>
+          <SegmentedTabs<'pending' | 'completedPending' | 'all'>
+            items={tabItems}
+            value={filter}
+            onChange={setFilter}
+            ariaLabel={doctorName}
+          />
         )}
 
-        {/* Orders List (Desktop Fixed Table >= 768px / Stacked Cards < 768px — Zero Horizontal Scroll) */}
-        <div style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', padding: '16px 24px' }}>
-          <div className="view-wo-desktop-table">
-            <table className="finance-table">
-              <colgroup>
-                <col style={{ width: '13%' }} />
-                <col style={{ width: '19%' }} />
-                <col style={{ width: '15%' }} />
-                <col style={{ width: '12%' }} />
-                <col style={{ width: '12%' }} />
-                <col style={{ width: '13%' }} />
-                <col style={{ width: '16%' }} />
-              </colgroup>
-              <thead>
-                <tr style={{ backgroundColor: 'var(--table-th-bg)', borderBottom: '1px solid var(--border-color)' }}>
-                  <th>{t('finance.doctorOrders.folio')}</th>
-                  <th>{t('finance.doctorOrders.patient')}</th>
-                  <th>{t('finance.doctorOrders.workOrderStatus')}</th>
-                  <th>{t('finance.doctorOrders.quoted')}</th>
-                  <th>{t('finance.doctorOrders.collected')}</th>
-                  <th>{t('finance.doctorOrders.outstanding')}</th>
-                  <th style={{ textAlign: 'right' }}>{t('finance.doctorOrders.actions')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {loading ? (
-                  <tr>
-                    <td colSpan={7} style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                      {t('common.loading')}
-                    </td>
-                  </tr>
-                ) : !data || data.orders.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                      {t('common.noData', 'No data available')}
-                    </td>
-                  </tr>
-                ) : (
-                  data.orders.map((order) => (
-                    <tr key={order.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                      <td style={{ fontWeight: 700, fontFamily: 'monospace' }}>{order.folioNumber}</td>
-                      <td>{order.patient}</td>
-                      <td>{renderWoStatusBadge(order.workOrderStatus)}</td>
-                      <td style={{ fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(order.quoted)}</td>
-                      <td style={{ color: '#059669', fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(order.collected)}</td>
-                      <td
-                        style={{
-                          color:
-                            order.completedWoOutstanding > 0
-                              ? '#d97706'
-                              : order.outstanding > 0
-                                ? '#dc2626'
-                                : '#059669',
-                          fontWeight: 700,
-                          fontVariantNumeric: 'tabular-nums',
-                        }}
-                      >
-                        {fmtMoney(order.outstanding)}
-                      </td>
-                      <td style={{ textAlign: 'right' }}>
-                        {order.status === 'PENDING' ? (
-                          <button
-                            type="button"
-                            className="btn btn-primary"
-                            disabled={markingId === order.id}
-                            onClick={() => handleMarkAsPaid(order.id)}
-                            style={{
-                              padding: '6px 10px',
-                              fontSize: '11px',
-                              fontWeight: 600,
-                              borderRadius: '8px',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              opacity: markingId === order.id ? 0.6 : 1,
-                            }}
-                          >
-                            <CreditCard size={12} />
-                            <span>{t('finance.doctorOrders.markAsPaid')}</span>
-                          </button>
-                        ) : (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '12px', fontWeight: 600, color: '#059669' }}>
-                            <CheckCircle2 size={14} />
-                            {t('finance.doctorOrders.settled')}
-                          </span>
-                        )}
-                      </td>
+        {/* Orders Table / Mobile Cards */}
+        <div className="rounded-lg border border-hairline-border bg-light-surface overflow-hidden">
+          {loading ? (
+            <div className="py-12 px-4 flex flex-col items-center justify-center gap-2.5 text-light-on-surface-variant">
+              <AppIcon name="progress_activity" size="xl" className="animate-spin text-light-primary" />
+              <span className="font-body text-body-sm">{t('common.loading', 'Loading...')}</span>
+            </div>
+          ) : !data || data.orders.length === 0 ? (
+            <div className="p-4">
+              <EmptyState
+                icon="receipt_long"
+                title={t('common.noData', 'No data available')}
+                className="py-6"
+              />
+            </div>
+          ) : (
+            <>
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full min-w-[720px] border-collapse text-left">
+                  <thead>
+                    <tr className="bg-slate-well border-b border-hairline-border">
+                      <th className="py-3 px-4 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                        {t('finance.doctorOrders.folio')}
+                      </th>
+                      <th className="py-3 px-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                        {t('finance.doctorOrders.patient')}
+                      </th>
+                      <th className="py-3 px-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                        {t('finance.doctorOrders.workOrderStatus')}
+                      </th>
+                      <th className="py-3 px-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-right">
+                        {t('finance.doctorOrders.quoted')}
+                      </th>
+                      <th className="py-3 px-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-right">
+                        {t('finance.doctorOrders.collected')}
+                      </th>
+                      <th className="py-3 px-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-right">
+                        {t('finance.doctorOrders.outstanding')}
+                      </th>
+                      <th className="py-3 px-4 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-right">
+                        {t('finance.doctorOrders.actions')}
+                      </th>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                  </thead>
+                  <tbody className="divide-y divide-hairline-border font-body text-body-sm">
+                    {paginatedOrders.map((order) => (
+                      <tr
+                        key={order.id}
+                        className="hover:bg-slate-well/50 transition-colors duration-state-change"
+                      >
+                        <td className="py-3 px-4 align-middle font-mono font-bold text-light-on-surface">
+                          {order.folioNumber}
+                        </td>
+                        <td className="py-3 px-3 align-middle text-light-on-surface font-medium">
+                          {order.patient}
+                        </td>
+                        <td className="py-3 px-3 align-middle">
+                          <StageBadge
+                            variant={getWorkOrderStageVariant(order.workOrderStatus)}
+                            size="sm"
+                            showDot
+                          >
+                            {t(`enums.workOrderStatus.${order.workOrderStatus}`, order.workOrderStatus)}
+                          </StageBadge>
+                        </td>
+                        <td className="py-3 px-3 align-middle text-right font-mono tabular-nums text-light-on-surface">
+                          {fmtMoney(order.quoted)}
+                        </td>
+                        <td className="py-3 px-3 align-middle text-right font-mono tabular-nums text-stage-emerald-text font-semibold">
+                          {fmtMoney(order.collected)}
+                        </td>
+                        <td
+                          className={`py-3 px-3 align-middle text-right font-mono font-bold tabular-nums ${
+                            order.completedWoOutstanding > 0
+                              ? 'text-stage-amber-text'
+                              : order.outstanding > 0
+                                ? 'text-light-error'
+                                : 'text-stage-emerald-text'
+                          }`}
+                        >
+                          {fmtMoney(order.outstanding)}
+                        </td>
+                        <td className="py-3 px-4 align-middle text-right">
+                          {order.status === 'PENDING' ? (
+                            <button
+                              type="button"
+                              disabled={markingId === order.id}
+                              onClick={() => handleMarkAsPaid(order.id)}
+                              className="ui-btn-primary !min-h-[36px] !px-3 !py-1.5 !text-[12px]"
+                            >
+                              <AppIcon name="credit_card" size="xs" />
+                              <span>{t('finance.doctorOrders.markAsPaid')}</span>
+                            </button>
+                          ) : (
+                            <StageBadge variant="emerald" size="sm" showDot>
+                              {t('finance.doctorOrders.settled')}
+                            </StageBadge>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
 
-          {/* Mobile Stacked Cards (< 768px) */}
-          <div className="view-wo-mobile-cards">
-            {loading ? (
-              <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                {t('common.loading')}
-              </div>
-            ) : !data || data.orders.length === 0 ? (
-              <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                {t('common.noData', 'No data available')}
-              </div>
-            ) : (
-              data.orders.map((order) => (
-                <div
-                  key={`m-order-${order.id}`}
-                  style={{
-                    padding: '12px 14px',
-                    borderRadius: '10px',
-                    border: '1px solid var(--border-color)',
-                    backgroundColor: 'var(--bg-surface)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '10px',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
-                    <span style={{ fontFamily: 'monospace', fontWeight: 700, fontSize: '13.5px', color: 'var(--text-heading)' }}>
-                      {order.folioNumber}
-                    </span>
-                    {renderWoStatusBadge(order.workOrderStatus)}
-                  </div>
-                  <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)' }}>{order.patient}</div>
-                  <div className="rg-3" style={{ gap: '8px', fontSize: '12px' }}>
-                    <div>
-                      <div style={{ fontSize: '10px', color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('finance.doctorOrders.quoted')}</div>
-                      <div style={{ fontWeight: 700 }}>{fmtMoney(order.quoted)}</div>
+              {/* Mobile Stacked Cards (< md) */}
+              <div className="md:hidden divide-y divide-hairline-border">
+                {paginatedOrders.map((order) => (
+                  <div key={`m-order-${order.id}`} className="p-4 flex flex-col gap-2.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="font-mono font-bold text-body-md text-light-on-surface">
+                        {order.folioNumber}
+                      </span>
+                      <StageBadge
+                        variant={getWorkOrderStageVariant(order.workOrderStatus)}
+                        size="sm"
+                        showDot
+                      >
+                        {t(`enums.workOrderStatus.${order.workOrderStatus}`, order.workOrderStatus)}
+                      </StageBadge>
                     </div>
-                    <div>
-                      <div style={{ fontSize: '10px', color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('finance.doctorOrders.collected')}</div>
-                      <div style={{ fontWeight: 700, color: '#059669' }}>{fmtMoney(order.collected)}</div>
+
+                    <div className="font-body text-body-sm font-semibold text-light-on-surface">
+                      {order.patient}
                     </div>
-                    <div>
-                      <div style={{ fontSize: '10px', color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('finance.doctorOrders.outstanding')}</div>
-                      <div style={{ fontWeight: 700, color: order.completedWoOutstanding > 0 ? '#d97706' : order.outstanding > 0 ? '#dc2626' : '#059669' }}>
-                        {fmtMoney(order.outstanding)}
+
+                    <div className="grid grid-cols-3 gap-2 p-2.5 rounded-md bg-stage-slate-bg border border-hairline-border text-label-sm">
+                      <div>
+                        <span className="text-light-on-surface-variant block">
+                          {t('finance.doctorOrders.quoted')}
+                        </span>
+                        <span className="font-mono font-bold text-light-on-surface tabular-nums">
+                          {fmtMoney(order.quoted)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-light-on-surface-variant block">
+                          {t('finance.doctorOrders.collected')}
+                        </span>
+                        <span className="font-mono font-bold text-stage-emerald-text tabular-nums">
+                          {fmtMoney(order.collected)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-light-on-surface-variant block">
+                          {t('finance.doctorOrders.outstanding')}
+                        </span>
+                        <span
+                          className={`font-mono font-bold tabular-nums ${
+                            order.completedWoOutstanding > 0
+                              ? 'text-stage-amber-text'
+                              : order.outstanding > 0
+                                ? 'text-light-error'
+                                : 'text-stage-emerald-text'
+                          }`}
+                        >
+                          {fmtMoney(order.outstanding)}
+                        </span>
                       </div>
                     </div>
-                  </div>
-                  <div>
+
                     {order.status === 'PENDING' ? (
                       <button
                         type="button"
-                        className="btn btn-primary"
                         disabled={markingId === order.id}
                         onClick={() => handleMarkAsPaid(order.id)}
-                        style={{ width: '100%', minHeight: '40px', fontSize: '12.5px', fontWeight: 600, justifyContent: 'center' }}
+                        className="ui-btn-primary w-full !min-h-[42px]"
                       >
-                        <CreditCard size={14} />
+                        <AppIcon name="credit_card" size="sm" />
                         <span>{t('finance.doctorOrders.markAsPaid')}</span>
                       </button>
                     ) : (
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12.5px', fontWeight: 600, color: '#059669' }}>
-                        <CheckCircle2 size={14} />
-                        <span>{t('finance.doctorOrders.settled')}</span>
+                      <div className="flex justify-start">
+                        <StageBadge variant="emerald" size="md" showDot>
+                          {t('finance.doctorOrders.settled')}
+                        </StageBadge>
                       </div>
                     )}
                   </div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
+                ))}
+              </div>
+            </>
+          )}
 
-        {/* Footer */}
-        <div
-          style={{
-            padding: '14px 24px',
-            borderTop: '1px solid var(--border-color)',
-            display: 'flex',
-            justifyContent: 'flex-end',
-          }}
-        >
-          <button type="button" className="btn btn-secondary" style={{ minHeight: '40px' }} onClick={onClose}>
-            {t('finance.doctorOrders.close')}
-          </button>
+          {totalItems > 0 && (
+            <Pagination
+              currentPage={safePage}
+              totalPages={totalPages}
+              totalItems={totalItems}
+              pageSize={pageSize}
+              pageSizeOptions={[10, 25, 50, 100]}
+              onPageChange={(p) => setPage(p)}
+              onPageSizeChange={(sz) => {
+                setPageSize(sz);
+                setPage(1);
+              }}
+            />
+          )}
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

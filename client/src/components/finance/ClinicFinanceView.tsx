@@ -1,26 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import {
-  AlertCircle,
-  ArrowUpRight,
-  Banknote,
-  BarChart3,
-  Building2,
-  CheckCircle2,
-  CreditCard,
-  ExternalLink,
-  Eye,
-  Layers,
-  Package,
-  Receipt,
-  RotateCcw,
-  Scale,
-  Search,
-  TrendingUp,
-  Users,
-  Wallet,
-} from 'lucide-react';
 import { useAuth } from '../../core/context/AuthContext';
 import { useToast } from '../../core/context/ToastContext';
 import { useNotifications } from '../../core/context/NotificationContext';
@@ -33,7 +13,6 @@ import {
   type ClinicPendingPaymentsResponse,
   type TrendRange,
 } from '../../services/finance.service';
-import { KpiStatCard, MiniProgressRing, MiniSparkline } from './KpiStatCard';
 import { ClinicMonthlyTrendChart } from './ClinicMonthlyTrendChart';
 import { ClinicPaymentDonut } from './ClinicPaymentDonut';
 import { ClinicCategoryBreakdownChart } from './ClinicCategoryBreakdownChart';
@@ -41,10 +20,22 @@ import {
   ClinicAppointmentFinanceModal,
   type AppointmentFinanceSummaryPreview,
 } from './ClinicAppointmentFinanceModal';
+import { formatCompactAxisValue } from './chartUtils';
 import { SearchableSelect } from '../common/SearchableSelect';
 import { DateRangePicker, type DateRange } from '../common/DateRangePicker';
 import { Pagination } from '../common/Pagination';
-import { IconWell, PageHeader } from '../ui';
+import { Tooltip } from '../common/Tooltip';
+import {
+  ActionWellButton,
+  AppIcon,
+  BentoCard,
+  EmptyState,
+  IconWell,
+  PageHeader,
+  SegmentedTabs,
+  StageBadge,
+  type StageVariant,
+} from '../ui';
 
 interface BranchOption {
   id: string;
@@ -52,41 +43,27 @@ interface BranchOption {
   code?: string | null;
 }
 
-const CHART_PALETTE = ['#2563eb', '#7c3aed', '#10b981', '#f59e0b', '#ec4899', '#06b6d4', '#64748b'];
+const BREAKDOWN_BAR_CLASSES = [
+  'bg-light-primary',
+  'bg-success',
+  'bg-light-secondary',
+  'bg-warning',
+  'bg-light-error',
+];
 
-function getPaymentBadgeStyle(state: ClinicAppointmentPaymentState | string): {
-  bg: string;
-  color: string;
-  border: string;
-} {
+function getPaymentBadgeVariant(state: ClinicAppointmentPaymentState | string): StageVariant {
   switch (state) {
     case 'PAID':
     case 'COMPLETED':
-      return {
-        bg: 'rgba(16, 185, 129, 0.12)',
-        color: '#059669',
-        border: 'rgba(16, 185, 129, 0.25)',
-      };
+      return 'emerald';
     case 'PARTIAL':
     case 'IN_PROGRESS':
-      return {
-        bg: 'rgba(245, 158, 11, 0.12)',
-        color: '#d97706',
-        border: 'rgba(245, 158, 11, 0.25)',
-      };
+      return 'amber';
     case 'PENDING':
     case 'UNPAID':
-      return {
-        bg: 'rgba(239, 68, 68, 0.12)',
-        color: '#ef4444',
-        border: 'rgba(239, 68, 68, 0.25)',
-      };
+      return 'rose';
     default:
-      return {
-        bg: 'rgba(99, 102, 241, 0.12)',
-        color: '#4f46e5',
-        border: 'rgba(99, 102, 241, 0.25)',
-      };
+      return 'blue';
   }
 }
 
@@ -105,7 +82,7 @@ export const ClinicFinanceView: React.FC = () => {
     [currency, currencyLocale],
   );
 
-  // ──── Global Header Controls ────
+  // Global Header Controls
   const [branches, setBranches] = useState<BranchOption[]>([]);
   const [selectedBranchId, setSelectedBranchId] = useState<string>('all');
   const [dateRange, setDateRange] = useState<DateRange>({
@@ -118,10 +95,13 @@ export const ClinicFinanceView: React.FC = () => {
   const startDate = dateRange.startDate || undefined;
   const endDate = dateRange.endDate || undefined;
 
-  // ──── Overview & Pending Payments State ────
+  // Overview & Branch Performance Pagination State
   const [overviewData, setOverviewData] = useState<ClinicFinanceOverviewResponse | null>(null);
   const [overviewLoading, setOverviewLoading] = useState(false);
+  const [branchPage, setBranchPage] = useState(1);
+  const [branchPageSize, setBranchPageSize] = useState(10);
 
+  // Pending Payments State
   const [pendingData, setPendingData] = useState<ClinicPendingPaymentsResponse | null>(null);
   const [pendingLoading, setPendingLoading] = useState(false);
   const [pendingStateFilter, setPendingStateFilter] = useState<'ALL' | 'UNPAID' | 'PARTIAL'>('ALL');
@@ -131,7 +111,7 @@ export const ClinicFinanceView: React.FC = () => {
   const [pendingPage, setPendingPage] = useState(1);
   const [pendingPageSize, setPendingPageSize] = useState(10);
 
-  // ──── Modal & Scroll Ref ────
+  // Modal & Scroll Anchor
   const [previewAppt, setPreviewAppt] = useState<AppointmentFinanceSummaryPreview | null>(null);
   const pendingSectionRef = useRef<HTMLDivElement | null>(null);
 
@@ -143,7 +123,7 @@ export const ClinicFinanceView: React.FC = () => {
     return () => clearTimeout(id);
   }, [pendingSearch]);
 
-  // Load Clinic Branches for Tenant Admin dropdown
+  // Load Clinic Branches for Tenant Admin filter
   useEffect(() => {
     if (!isTenantAdmin) return;
     let cancelled = false;
@@ -241,7 +221,7 @@ export const ClinicFinanceView: React.FC = () => {
     };
   }, [socket, fetchOverview, fetchPendingPayments]);
 
-  // ──── Derived Options ────
+  // Derived Header & Dropdown Options
   const headerBranchLabel = useMemo(() => {
     if (overviewData?.scope?.branchCode && overviewData?.scope?.branchName) {
       return `${overviewData.scope.branchCode} • ${overviewData.scope.branchName}`;
@@ -257,7 +237,9 @@ export const ClinicFinanceView: React.FC = () => {
 
   const branchOptions = useMemo(() => {
     const opts = [{ value: 'all', label: t('finance.clinic.allBranches') }];
-    branches.forEach((b) => opts.push({ value: b.id, label: b.code ? `${b.code} • ${b.name}` : b.name }));
+    branches.forEach((b) =>
+      opts.push({ value: b.id, label: b.code ? `${b.name} (${b.code})` : b.name }),
+    );
     return opts;
   }, [branches, t]);
 
@@ -275,26 +257,37 @@ export const ClinicFinanceView: React.FC = () => {
     if (isTenantAdmin) setSelectedBranchId('all');
     setDateRange({ startDate: '', endDate: '', preset: 'all' });
     setPendingPage(1);
+    setBranchPage(1);
+  };
+
+  const handleRefreshAll = () => {
+    fetchOverview();
+    fetchPendingPayments();
   };
 
   const jumpToPendingSection = () => {
     pendingSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  // ──── Derived Summary Data ────
+  // Summary Derived Data
   const apptSummary = overviewData?.appointmentSummary;
   const invExpSummary = overviewData?.inventoryExpenseSummary;
+  const branchPerformance = overviewData?.branchPerformance || [];
   const isMultiBranchMode = Boolean(
-    isTenantAdmin && overviewData?.scope?.isAllBranches && overviewData.branchPerformance.length > 0,
+    isTenantAdmin && overviewData?.scope?.isAllBranches && branchPerformance.length > 0,
   );
 
-  const quotedSpark = useMemo(
-    () => (overviewData?.monthlyTrend || []).map((m) => m.quoted),
-    [overviewData],
-  );
-  const collectedSpark = useMemo(
-    () => (overviewData?.monthlyTrend || []).map((m) => m.collected),
-    [overviewData],
+  // Branch Performance client-side pagination (Rule 11)
+  const branchTotalItems = branchPerformance.length;
+  const branchTotalPages = Math.max(1, Math.ceil(branchTotalItems / branchPageSize));
+  const safeBranchPage = Math.min(branchPage, branchTotalPages);
+  const paginatedBranches = useMemo(
+    () =>
+      branchPerformance.slice(
+        (safeBranchPage - 1) * branchPageSize,
+        safeBranchPage * branchPageSize,
+      ),
+    [branchPerformance, safeBranchPage, branchPageSize],
   );
 
   const expensesBreakdownItems = useMemo(
@@ -305,7 +298,7 @@ export const ClinicFinanceView: React.FC = () => {
         amount: c.amount,
         percentage: c.percentage,
         sublabel: t('finance.clinic.charts.entriesCount', { count: c.count }),
-        color: CHART_PALETTE[idx % CHART_PALETTE.length],
+        barClass: BREAKDOWN_BAR_CLASSES[idx % BREAKDOWN_BAR_CLASSES.length],
       })),
     [overviewData?.expensesByCategory, t],
   );
@@ -317,894 +310,931 @@ export const ClinicFinanceView: React.FC = () => {
         label: t(`finance.clinic.productTypes.${pt.productType}`, pt.productType),
         amount: pt.stockInCost > 0 ? pt.stockInCost : pt.currentStockValue,
         percentage: pt.percentage,
-        sublabel: t('finance.clinic.charts.stockInVsConsumed', {
+        caption: t('finance.clinic.charts.stockInVsConsumed', {
           stockIn: fmtMoney(pt.stockInCost),
           consumed: fmtMoney(pt.consumedCost),
           onHand: fmtMoney(pt.currentStockValue),
         }),
-        color: CHART_PALETTE[(idx + 2) % CHART_PALETTE.length],
+        barClass: idx % 2 === 0 ? 'bg-success' : 'bg-light-secondary',
       })),
     [overviewData?.inventoryByProductType, fmtMoney, t],
   );
 
-  const renderBranchComparisonChart = (
-    title: string,
-    mode: 'revVsOutflow' | 'collVsPending',
-  ) => {
-    const raw =
-      mode === 'revVsOutflow'
-        ? overviewData?.branchCharts?.revenueVsOutflowsByBranch || []
-        : overviewData?.branchCharts?.collectionsVsPendingByBranch || [];
-    if (!raw.length) return null;
+  // Branch Bar Comparison Panel Builder (Dual mini bar comparisons matching design mockup)
+  const renderBranchComparisonCard = () => {
+    const revOutData = overviewData?.branchCharts?.revenueVsOutflowsByBranch || [];
+    const collPendData = overviewData?.branchCharts?.collectionsVsPendingByBranch || [];
+    if (!revOutData.length && !collPendData.length) return null;
 
-    const width = 460;
-    const height = 220;
-    const pad = { top: 18, right: 16, bottom: 40, left: 54 };
-    const chartW = width - pad.left - pad.right;
-    const chartH = height - pad.top - pad.bottom;
-    const baselineY = pad.top + chartH;
-
-    const maxVal = Math.max(
-      ...raw.flatMap((d: any) =>
-        mode === 'revVsOutflow' ? [d.collected || 0, d.outflows || 0] : [d.collected || 0, d.pending || 0],
-      ),
-      100,
+    const revMax = Math.max(
+      ...revOutData.flatMap((d) => [d.collected || 0, d.outflows || 0]),
+      1,
     );
-    const ySteps = [0, 0.25, 0.5, 0.75, 1].map((f) => ({
-      val: maxVal * f,
-      y: pad.top + chartH - f * chartH,
-    }));
-    const slotW = chartW / Math.max(raw.length, 1);
-    const barW = Math.min(20, slotW * 0.28);
-
-    const fmtCompact = (val: number) => {
-      if (val === 0) return '$0';
-      if (val >= 1_000_000) return `$${(val / 1_000_000).toFixed(1)}M`;
-      if (val >= 1_000) return `$${(val / 1_000).toFixed(0)}k`;
-      return `$${Math.round(val)}`;
-    };
-
-    const primaryColor = mode === 'revVsOutflow' ? '#10b981' : '#2563eb';
-    const secondaryColor = mode === 'revVsOutflow' ? '#ef4444' : '#f59e0b';
+    const collMax = Math.max(
+      ...collPendData.flatMap((d) => [d.collected || 0, d.pending || 0]),
+      1,
+    );
+    const badgeText =
+      branchPerformance.length === 1
+        ? branchPerformance[0].branchCode || branchPerformance[0].branchName
+        : t('finance.clinic.charts.branchesCount', { count: branchPerformance.length });
 
     return (
-      <div
-        className="card chart-card-responsive"
-        style={{
-          padding: '20px 22px',
-          borderRadius: '16px',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '10px',
-          minWidth: 0,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <BarChart3 size={16} style={{ color: primaryColor, flexShrink: 0 }} />
-          <span style={{ fontSize: '14px', fontWeight: 800, color: 'var(--text-heading)' }}>{title}</span>
+      <BentoCard padding="md" className="lg:col-span-5 flex flex-col justify-between gap-4 min-w-0">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-headline text-headline-md text-light-on-surface truncate">
+            {t('finance.clinic.charts.branchRevenueVsOutflows')}
+          </h2>
+          <span className="px-2.5 py-0.5 rounded-full bg-stage-slate-bg border border-hairline-border font-mono text-label-sm text-light-on-surface-variant shrink-0">
+            {badgeText}
+          </span>
         </div>
 
-        <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height: 'auto', display: 'block' }}>
-          {ySteps.map((yl, i) => (
-            <g key={i}>
-              <line
-                x1={pad.left}
-                y1={yl.y}
-                x2={width - pad.right}
-                y2={yl.y}
-                stroke="var(--border-subtle, #e2e8f0)"
-                strokeWidth={0.6}
-                strokeDasharray="3,3"
-              />
-              <text x={pad.left - 6} y={yl.y + 3.5} textAnchor="end" fontSize="9" fill="var(--text-muted)">
-                {fmtCompact(yl.val)}
-              </text>
-            </g>
-          ))}
-          {raw.map((d: any, i: number) => {
-            const centerX = pad.left + slotW * i + slotW / 2;
-            const label = d.branchName.length > 13 ? `${d.branchName.slice(0, 12)}…` : d.branchName;
-            const firstH = ((d.collected || 0) / maxVal) * chartH;
-            const secondVal = mode === 'revVsOutflow' ? d.outflows || 0 : d.pending || 0;
-            const secondH = (secondVal / maxVal) * chartH;
-            const leftX = centerX - barW - 2;
-            return (
-              <g key={i}>
-                <rect x={leftX} y={baselineY - firstH} width={barW} height={firstH} rx={3} fill={primaryColor} />
-                <rect x={leftX + barW + 4} y={baselineY - secondH} width={barW} height={secondH} rx={3} fill={secondaryColor} />
-                <text x={centerX} y={baselineY + 16} textAnchor="middle" fontSize="9" fontWeight={600} fill="var(--text-muted)">
-                  {label}
-                </text>
-              </g>
-            );
-          })}
-        </svg>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 flex-1">
+          {/* Collected vs Outflows */}
+          <div className="rounded-md bg-stage-slate-bg border border-hairline-border p-3.5 flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-label text-label-sm text-light-on-surface-variant font-semibold">
+                {t('finance.clinic.charts.collectedVsOutflowsShort')}
+              </span>
+            </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '18px', flexWrap: 'wrap' }}>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-            <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: primaryColor }} />
-            <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>
-              {t('finance.clinic.charts.collected')}
-            </span>
+            <div className="overflow-x-auto no-scrollbar">
+              <div className="h-28 flex items-end justify-center gap-4 border-b border-hairline-border pb-2 px-1 min-w-fit">
+                {revOutData.map((row) => {
+                  const collH = Math.max(4, Math.round(((row.collected || 0) / revMax) * 96));
+                  const outH = Math.max(4, Math.round(((row.outflows || 0) / revMax) * 96));
+                  return (
+                    <div
+                      key={row.branchName}
+                      className="flex flex-col items-center gap-1 shrink-0"
+                    >
+                      <div className="flex items-end gap-2 h-24">
+                        <div
+                          className="w-6 rounded-t-sm bg-success transition-all duration-300"
+                          style={{ height: `${row.collected > 0 ? collH : 3}px` }}
+                          title={`${row.branchName}: ${fmtMoney(row.collected)}`}
+                        />
+                        <div
+                          className="w-6 rounded-t-sm bg-light-error transition-all duration-300"
+                          style={{ height: `${row.outflows > 0 ? outH : 3}px` }}
+                          title={`${row.branchName}: ${fmtMoney(row.outflows)}`}
+                        />
+                      </div>
+                      {revOutData.length > 1 && (
+                        <span className="font-mono text-[10px] text-light-on-surface-variant font-semibold">
+                          {row.branchName}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 font-body text-body-sm tabular-nums">
+              <span className="inline-flex items-center gap-1.5 text-stage-emerald-text font-medium">
+                <span className="w-2 h-2 rounded-full bg-success shrink-0" />
+                <span>
+                  {formatCompactAxisValue(
+                    revOutData.reduce((s, d) => s + (d.collected || 0), 0),
+                  )}
+                </span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-light-error font-medium">
+                <span className="w-2 h-2 rounded-full bg-light-error shrink-0" />
+                <span>
+                  {formatCompactAxisValue(
+                    revOutData.reduce((s, d) => s + (d.outflows || 0), 0),
+                  )}
+                </span>
+              </span>
+            </div>
           </div>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-            <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: secondaryColor }} />
-            <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>
-              {mode === 'revVsOutflow' ? t('finance.clinic.charts.outflows') : t('finance.clinic.columns.pending')}
-            </span>
+
+          {/* Collected vs Pending */}
+          <div className="rounded-md bg-stage-slate-bg border border-hairline-border p-3.5 flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-label text-label-sm text-light-on-surface-variant font-semibold">
+                {t('finance.clinic.charts.collectedVsPendingShort')}
+              </span>
+            </div>
+
+            <div className="overflow-x-auto no-scrollbar">
+              <div className="h-28 flex items-end justify-center gap-4 border-b border-hairline-border pb-2 px-1 min-w-fit">
+                {collPendData.map((row) => {
+                  const collH = Math.max(4, Math.round(((row.collected || 0) / collMax) * 96));
+                  const pendH = Math.max(4, Math.round(((row.pending || 0) / collMax) * 96));
+                  return (
+                    <div
+                      key={row.branchName}
+                      className="flex flex-col items-center gap-1 shrink-0"
+                    >
+                      <div className="flex items-end gap-2 h-24">
+                        <div
+                          className="w-6 rounded-t-sm bg-light-primary transition-all duration-300"
+                          style={{ height: `${row.collected > 0 ? collH : 3}px` }}
+                          title={`${row.branchName}: ${fmtMoney(row.collected)}`}
+                        />
+                        <div
+                          className="w-6 rounded-t-sm bg-warning transition-all duration-300"
+                          style={{ height: `${row.pending > 0 ? pendH : 3}px` }}
+                          title={`${row.branchName}: ${fmtMoney(row.pending)}`}
+                        />
+                      </div>
+                      {collPendData.length > 1 && (
+                        <span className="font-mono text-[10px] text-light-on-surface-variant font-semibold">
+                          {row.branchName}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 font-body text-body-sm tabular-nums">
+              <span className="inline-flex items-center gap-1.5 text-light-primary font-medium">
+                <span className="w-2 h-2 rounded-full bg-light-primary shrink-0" />
+                <span>
+                  {formatCompactAxisValue(
+                    collPendData.reduce((s, d) => s + (d.collected || 0), 0),
+                  )}
+                </span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-stage-amber-text font-medium">
+                <span className="w-2 h-2 rounded-full bg-warning shrink-0" />
+                <span>
+                  {formatCompactAxisValue(
+                    collPendData.reduce((s, d) => s + (d.pending || 0), 0),
+                  )}
+                </span>
+              </span>
+            </div>
           </div>
         </div>
-      </div>
+      </BentoCard>
     );
   };
 
+  const pendingStateTabItems = useMemo(
+    () => [
+      { key: 'ALL' as const, label: t('finance.clinic.pending.allPending') },
+      { key: 'UNPAID' as const, label: t('finance.clinic.pending.unpaidOnly') },
+      { key: 'PARTIAL' as const, label: t('finance.clinic.pending.partialOnly') },
+    ],
+    [t],
+  );
+
+  const netBalance = invExpSummary?.netClinicBalance ?? 0;
+  const isNetSurplus = netBalance >= 0;
+  const collectionPctClamped = Math.min(100, Math.max(0, apptSummary?.collectionRate ?? 0));
+
   return (
-    <div className="flex flex-col gap-5 w-full min-w-0">
+    <div className="flex flex-col gap-5">
+      {/* ────── Page Header & Scope Selectors ────── */}
       <PageHeader
+        elevated
         title={t('finance.clinic.title')}
+        titleBadge={
+          <StageBadge variant="emerald" size="sm" showDot>
+            {t('finance.clinic.liveSync')}
+          </StageBadge>
+        }
         subtitle={`${headerBranchLabel} • ${t('finance.clinic.subtitle')}`}
         leadingIcon={<IconWell icon="account_balance" variant="emerald" size="lg" />}
-        badge={{
-          label: t('finance.clinic.liveSync'),
-          variant: 'emerald',
-          showDot: true,
-        }}
         actions={
           <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
             {isTenantAdmin && (
-              <div className="w-full sm:w-[195px]">
+              <div className="w-full sm:w-[210px]">
                 <SearchableSelect
                   options={branchOptions}
                   value={selectedBranchId}
                   onChange={(val) => {
-                    setSelectedBranchId(val);
+                    setSelectedBranchId(val || 'all');
                     setPendingPage(1);
+                    setBranchPage(1);
                   }}
-                  icon={<Building2 size={15} style={{ color: '#2563eb' }} />}
                   placeholder={t('finance.clinic.allBranches')}
                 />
               </div>
             )}
 
-            <DateRangePicker
-              value={dateRange}
-              align="right"
-              onChange={(range) => {
-                setDateRange(range);
-                setPendingPage(1);
-              }}
-            />
+            <div className="w-full sm:w-auto">
+              <DateRangePicker
+                value={dateRange}
+                onChange={(r) => {
+                  setDateRange(r);
+                  setPendingPage(1);
+                  setBranchPage(1);
+                }}
+              />
+            </div>
 
             {hasActiveGlobalFilters && (
               <button
                 type="button"
                 onClick={handleResetGlobalFilters}
-                className="ui-btn-secondary !min-h-[40px]"
+                className="ui-btn-secondary !min-h-[42px]"
               >
-                <RotateCcw size={13} />
+                <AppIcon name="restart_alt" size="sm" />
                 <span>{t('finance.clinic.reset')}</span>
               </button>
             )}
+
+            <Tooltip content={t('common.refresh', 'Refresh')}>
+              <button
+                type="button"
+                onClick={handleRefreshAll}
+                aria-label={t('common.refresh', 'Refresh')}
+                className="ui-btn-secondary !px-3 !min-h-[42px]"
+              >
+                <AppIcon name="refresh" size="md" />
+              </button>
+            </Tooltip>
           </div>
         }
       />
 
-      {/* ────── Section 1: Appointment Financial Summary Cards ────── */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
-          <div>
-            <h2 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: 'var(--text-heading)' }}>
-              {t('finance.clinic.sections.appointmentSummary')}
-            </h2>
-            <p style={{ margin: '2px 0 0', fontSize: '12px', color: 'var(--text-muted)' }}>
-              {t('finance.clinic.sections.appointmentSummaryDesc')}
-            </p>
-          </div>
-          {overviewLoading && (
-            <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-              {t('common.loading', 'Loading...')}
-            </span>
-          )}
-        </div>
+      {/* ────── Executive Net Position + 2×2 Financial Breakdown Grid ────── */}
+      {overviewLoading && !overviewData ? (
+        <BentoCard padding="lg" className="py-14 flex flex-col items-center justify-center gap-3 text-light-on-surface-variant">
+          <AppIcon name="progress_activity" size="xl" className="animate-spin text-light-primary" />
+          <span className="font-body text-body-sm">{t('common.loading', 'Loading...')}</span>
+        </BentoCard>
+      ) : overviewData && apptSummary && invExpSummary ? (
+        <>
+          <section
+            aria-label={t('finance.clinic.sections.appointmentSummary')}
+            className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch"
+          >
+            {/* Left Hero Ledger Card (4 cols) */}
+            <BentoCard
+              radius="xl"
+              padding="md"
+              className="lg:col-span-4 flex flex-col justify-between gap-4 min-w-0"
+            >
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider font-semibold">
+                    {t('finance.clinic.kpis.netBalance')}
+                  </span>
+                  <StageBadge variant={isNetSurplus ? 'emerald' : 'rose'} size="sm">
+                    {isNetSurplus
+                      ? t('finance.clinic.kpis.netSurplus')
+                      : t('finance.clinic.kpis.netDeficit')}
+                  </StageBadge>
+                </div>
 
-        <div className="finance-kpi-grid-4">
-          <KpiStatCard
-            label={t('finance.clinic.kpis.totalQuoted')}
-            value={fmtMoney(apptSummary?.totalQuoted || 0)}
-            icon={<Banknote size={18} />}
-            iconColor="#2563eb"
-            iconBg="rgba(37, 99, 235, 0.12)"
-            footerLeft={
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                <span style={{ fontWeight: 700, color: 'var(--text-main)' }}>
-                  {t('finance.clinic.kpis.appointmentsCount', {
-                    count: apptSummary?.totalAppointments || 0,
-                  })}
-                </span>
-                <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                  {t('finance.clinic.kpis.plannedVsBilled', {
-                    planned: fmtMoney(apptSummary?.plannedExpectedTotal || 0),
-                    billed: fmtMoney(apptSummary?.actualBilledTotal || 0),
-                  })}
-                </span>
-              </div>
-            }
-            footerRight={<MiniSparkline values={quotedSpark} color="#2563eb" />}
-          />
-
-          <KpiStatCard
-            label={t('finance.clinic.kpis.collectedAmount')}
-            value={fmtMoney(apptSummary?.totalCollected || 0)}
-            valueColor="#10b981"
-            icon={<CheckCircle2 size={18} />}
-            iconColor="#10b981"
-            iconBg="rgba(16, 185, 129, 0.12)"
-            footerLeft={
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                <span style={{ fontWeight: 700, color: '#059669' }}>
-                  {t('finance.clinic.kpis.percentCollected', {
-                    percent: apptSummary?.collectionRate || 0,
-                  })}
-                </span>
-                <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                  {t('finance.clinic.kpis.directAndAdvance', {
-                    direct: fmtMoney(apptSummary?.directCollected || 0),
-                    advance: fmtMoney(apptSummary?.advanceCollected || 0),
-                  })}
-                </span>
-              </div>
-            }
-            footerRight={
-              <MiniProgressRing percentage={apptSummary?.collectionRate || 0} color="#10b981" />
-            }
-          />
-
-          <KpiStatCard
-            label={t('finance.clinic.kpis.pendingAmount')}
-            value={fmtMoney(apptSummary?.totalPending || 0)}
-            valueColor="#d97706"
-            icon={<Wallet size={18} />}
-            iconColor="#d97706"
-            iconBg="rgba(245, 158, 11, 0.14)"
-            footerLeft={
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                <span style={{ fontWeight: 700, color: '#d97706' }}>
-                  {t('finance.clinic.kpis.percentPending', {
-                    percent: apptSummary?.pendingRate || 0,
-                  })}
-                </span>
-                <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                  {t('finance.clinic.kpis.billedVsScheduled', {
-                    billed: fmtMoney(apptSummary?.billedPendingAmount || 0),
-                    scheduled: fmtMoney(apptSummary?.unbilledPendingAmount || 0),
-                  })}
-                </span>
-              </div>
-            }
-            footerRight={<MiniSparkline values={collectedSpark} color="#d97706" />}
-          />
-
-          <KpiStatCard
-            label={t('finance.clinic.kpis.completedPending')}
-            value={fmtMoney(apptSummary?.completedPendingAmount || 0)}
-            valueColor="#ef4444"
-            icon={<AlertCircle size={18} />}
-            iconColor="#ef4444"
-            iconBg="rgba(239, 68, 68, 0.12)"
-            onClick={jumpToPendingSection}
-            title={t('finance.clinic.kpis.jumpToPending')}
-            footerLeft={
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                <span style={{ fontWeight: 700, color: '#ef4444' }}>
-                  {t('finance.clinic.kpis.completedPendingCount', {
-                    count: apptSummary?.completedPendingCount || 0,
-                  })}
-                </span>
-                <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                  {t('finance.clinic.kpis.jumpToPending')}
-                </span>
-              </div>
-            }
-          />
-        </div>
-      </div>
-
-      {/* ────── Section 2: Inventory & Expense Summary Cards ────── */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-        <div>
-          <h2 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: 'var(--text-heading)' }}>
-            {t('finance.clinic.sections.inventoryExpenseSummary')}
-          </h2>
-          <p style={{ margin: '2px 0 0', fontSize: '12px', color: 'var(--text-muted)' }}>
-            {t('finance.clinic.sections.inventoryExpenseSummaryDesc')}
-          </p>
-        </div>
-
-        <div className="finance-kpi-grid-4">
-          <KpiStatCard
-            label={t('finance.clinic.kpis.inventoryStockInCost')}
-            value={fmtMoney(invExpSummary?.periodInventoryStockInCost || 0)}
-            icon={<Package size={18} />}
-            iconColor="#7c3aed"
-            iconBg="rgba(124, 58, 237, 0.12)"
-            footerLeft={
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                <span style={{ fontWeight: 700, color: '#7c3aed' }}>
-                  {t('finance.clinic.kpis.unitsAdded', {
-                    count: invExpSummary?.periodUnitsAdded || 0,
-                  })}
-                </span>
-                <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                  {t('finance.clinic.kpis.currentStockValue', {
-                    value: fmtMoney(invExpSummary?.currentStockValue || 0),
-                  })}
-                </span>
-              </div>
-            }
-          />
-
-          <KpiStatCard
-            label={t('finance.clinic.kpis.clinicExpenses')}
-            value={fmtMoney(invExpSummary?.totalExpenses || 0)}
-            icon={<Receipt size={18} />}
-            iconColor="#ec4899"
-            iconBg="rgba(236, 72, 153, 0.12)"
-            footerLeft={
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                <span style={{ fontWeight: 700, color: '#db2777' }}>
-                  {t('finance.clinic.kpis.expensesCount', {
-                    count: invExpSummary?.expenseCount || 0,
-                  })}
-                </span>
-                <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                  {t('finance.clinic.kpis.avgExpense', {
-                    amount: fmtMoney(invExpSummary?.avgExpense || 0),
-                  })}
-                </span>
-              </div>
-            }
-          />
-
-          <KpiStatCard
-            label={t('finance.clinic.kpis.totalOutflows')}
-            value={fmtMoney(invExpSummary?.totalOutflows || 0)}
-            valueColor="#ef4444"
-            icon={<ArrowUpRight size={18} />}
-            iconColor="#ef4444"
-            iconBg="rgba(239, 68, 68, 0.12)"
-            footerLeft={
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                <span style={{ fontWeight: 700, color: 'var(--text-main)' }}>
-                  {t('finance.clinic.kpis.invPlusExp')}
-                </span>
-                <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                  {t('finance.clinic.kpis.consumedValue', {
-                    amount: fmtMoney(invExpSummary?.periodInventoryConsumedCost || 0),
-                  })}
-                </span>
-              </div>
-            }
-          />
-
-          <KpiStatCard
-            label={t('finance.clinic.kpis.netBalance')}
-            value={fmtMoney(invExpSummary?.netClinicBalance || 0)}
-            valueColor={(invExpSummary?.netClinicBalance || 0) >= 0 ? '#10b981' : '#ef4444'}
-            icon={<Scale size={18} />}
-            iconColor={(invExpSummary?.netClinicBalance || 0) >= 0 ? '#10b981' : '#ef4444'}
-            iconBg={
-              (invExpSummary?.netClinicBalance || 0) >= 0
-                ? 'rgba(16, 185, 129, 0.12)'
-                : 'rgba(239, 68, 68, 0.12)'
-            }
-            footerLeft={
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                <span
-                  style={{
-                    fontWeight: 700,
-                    color: (invExpSummary?.netClinicBalance || 0) >= 0 ? '#059669' : '#ef4444',
-                  }}
+                <div
+                  className={`font-display text-display-lg tabular-nums leading-tight break-words ${
+                    isNetSurplus ? 'text-stage-emerald-text' : 'text-stage-rose-text'
+                  }`}
                 >
-                  {(invExpSummary?.netClinicBalance || 0) >= 0
-                    ? t('finance.clinic.kpis.netSurplus')
-                    : t('finance.clinic.kpis.netDeficit')}
-                </span>
-                <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                  {(apptSummary?.directInventorySalesCollected || 0) > 0
+                  {fmtMoney(netBalance)}
+                </div>
+
+                <p className="font-body text-body-sm text-light-on-surface-variant">
+                  {invExpSummary.directInventorySalesCollected > 0
                     ? t('finance.clinic.kpis.collectedTotalFoot', {
-                        collected: fmtMoney(invExpSummary?.totalRevenueCollected || 0),
-                        invSales: fmtMoney(apptSummary?.directInventorySalesCollected || 0),
+                        collected: fmtMoney(invExpSummary.totalRevenueCollected),
+                        invSales: fmtMoney(invExpSummary.directInventorySalesCollected),
                       })
                     : t('finance.clinic.kpis.collectedOnlyApptFoot', {
-                        collected: fmtMoney(invExpSummary?.totalRevenueCollected || 0),
-                        outflows: fmtMoney(invExpSummary?.totalOutflows || 0),
+                        collected: fmtMoney(invExpSummary.totalRevenueCollected),
+                        outflows: fmtMoney(invExpSummary.totalOutflows),
                       })}
-                </span>
-              </div>
-            }
-          />
-        </div>
-      </div>
-
-      {/* ────── Section 3: Primary Financial Charts & Graphs ────── */}
-      <div className="finance-overview-charts-grid">
-        <ClinicMonthlyTrendChart
-          data={overviewData?.monthlyTrend || []}
-          trendRange={trendRange}
-          onTrendRangeChange={setTrendRange}
-          currency={currency}
-        />
-
-        <ClinicPaymentDonut
-          data={
-            overviewData?.paymentDistribution || {
-              totalAppointments: 0,
-              paidCount: 0,
-              partialCount: 0,
-              pendingUnpaidCount: 0,
-              scheduledOrActiveCount: 0,
-              paidPercentage: 0,
-              partialPercentage: 0,
-              pendingUnpaidPercentage: 0,
-              scheduledPercentage: 0,
-            }
-          }
-          collectionRate={apptSummary?.collectionRate || 0}
-          completedPendingCount={apptSummary?.completedPendingCount || 0}
-          onJumpToCompletedPending={jumpToPendingSection}
-        />
-      </div>
-
-      {/* ────── Section 4: Outflows Breakdown Charts ────── */}
-      <div className="finance-charts-grid">
-        <ClinicCategoryBreakdownChart
-          title={t('finance.clinic.charts.expensesByCategoryTitle')}
-          icon={<Receipt size={16} />}
-          iconBg="rgba(236, 72, 153, 0.12)"
-          iconColor="#db2777"
-          items={expensesBreakdownItems}
-          emptyMessage={t('finance.clinic.charts.noExpensesInPeriod')}
-          currency={currency}
-          locale={currencyLocale}
-          headerRight={
-            <strong style={{ fontSize: '13.5px', color: 'var(--text-heading)' }}>
-              {fmtMoney(invExpSummary?.totalExpenses || 0)}
-            </strong>
-          }
-        />
-
-        <ClinicCategoryBreakdownChart
-          title={t('finance.clinic.charts.inventoryByTypeTitle')}
-          icon={<Layers size={16} />}
-          iconBg="rgba(124, 58, 237, 0.12)"
-          iconColor="#7c3aed"
-          items={inventoryBreakdownItems}
-          emptyMessage={t('finance.clinic.charts.noInventoryData')}
-          currency={currency}
-          locale={currencyLocale}
-          headerRight={
-            <strong style={{ fontSize: '13.5px', color: 'var(--text-heading)' }}>
-              {fmtMoney(invExpSummary?.periodInventoryStockInCost || 0)}
-            </strong>
-          }
-        />
-      </div>
-
-      {/* Collection by Payment Method Strip */}
-      {(overviewData?.paymentMethodBreakdown?.length || 0) > 0 && (
-        <div
-          className="card"
-          style={{
-            padding: '16px 20px',
-            borderRadius: '14px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '12px',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: 800, color: 'var(--text-heading)' }}>
-            <CreditCard size={16} style={{ color: '#2563eb' }} />
-            <span>{t('finance.clinic.charts.paymentMethodsTitle')}</span>
-          </div>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(195px, 1fr))',
-              gap: '10px',
-            }}
-          >
-            {overviewData!.paymentMethodBreakdown.map((pm, idx) => (
-              <div
-                key={pm.method}
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: '10px',
-                  backgroundColor: 'var(--bg-app)',
-                  border: '1px solid var(--border-color)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '3px',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
-                  <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-heading)' }}>
-                    {pm.method}
-                  </span>
-                  <span
-                    style={{
-                      fontSize: '11px',
-                      fontWeight: 700,
-                      color: CHART_PALETTE[idx % CHART_PALETTE.length],
-                    }}
-                  >
-                    {pm.percentage}%
-                  </span>
-                </div>
-                <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--text-heading)' }}>
-                  {fmtMoney(pm.amount)}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* ────── Section 5: Multi-Branch Comparison Charts & Table (Tenant Admin All Branches) ────── */}
-      {isMultiBranchMode && overviewData?.branchCharts && (
-        <>
-          <div className="finance-charts-grid">
-            {renderBranchComparisonChart(
-              t('finance.clinic.charts.revenueVsOutflowsByBranch'),
-              'revVsOutflow',
-            )}
-            {renderBranchComparisonChart(
-              t('finance.clinic.charts.collectionsVsPendingByBranch'),
-              'collVsPending',
-            )}
-          </div>
-
-          <div className="card" style={{ borderRadius: '16px', overflow: 'hidden' }}>
-            <div
-              style={{
-                padding: '16px 20px',
-                borderBottom: '1px solid var(--border-color)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '10px',
-              }}
-            >
-              <Building2 size={18} style={{ color: '#2563eb' }} />
-              <div>
-                <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: 'var(--text-heading)' }}>
-                  {t('finance.clinic.charts.branchPerformanceTitle')}
-                </h3>
-                <p style={{ margin: '2px 0 0', fontSize: '12px', color: 'var(--text-muted)' }}>
-                  {t('finance.clinic.charts.branchPerformanceSubtitle')}
                 </p>
               </div>
-            </div>
 
-            <div className="finance-desktop-table">
-              <div className="finance-table-wrap">
-                <table className="finance-table">
-                  <thead>
-                    <tr>
-                      <th style={{ width: '16%' }}>{t('finance.clinic.columns.branch')}</th>
-                      <th style={{ width: '7%', textAlign: 'center' }}>{t('finance.clinic.columns.appointmentsCount')}</th>
-                      <th style={{ width: '11%', textAlign: 'right' }}>{t('finance.clinic.columns.quotedBilled')}</th>
-                      <th style={{ width: '11%', textAlign: 'right' }}>{t('finance.clinic.columns.collected')}</th>
-                      <th style={{ width: '11%', textAlign: 'right' }}>{t('finance.clinic.columns.pending')}</th>
-                      <th style={{ width: '11%', textAlign: 'right' }}>{t('finance.clinic.columns.inventoryCost')}</th>
-                      <th style={{ width: '11%', textAlign: 'right' }}>{t('finance.clinic.columns.expenses')}</th>
-                      <th style={{ width: '12%', textAlign: 'right' }}>{t('finance.clinic.columns.netBalance')}</th>
-                      <th style={{ width: '10%', textAlign: 'right' }}>{t('finance.clinic.columns.collectionRate')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {overviewData.branchPerformance.map((bp) => (
-                      <tr
-                        key={bp.branchId}
-                        onClick={() => {
-                          setSelectedBranchId(bp.branchId);
-                          setPendingPage(1);
-                        }}
-                        style={{ cursor: 'pointer', borderBottom: '1px solid var(--border-subtle, var(--border-color))' }}
-                      >
-                        <td>
-                          <div style={{ fontWeight: 700, color: 'var(--text-heading)' }}>{bp.branchName}</div>
-                          {bp.branchCode && (
-                            <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontFamily: 'monospace' }}>
-                              {bp.branchCode}
-                            </div>
-                          )}
-                        </td>
-                        <td style={{ textAlign: 'center', fontWeight: 600 }}>{bp.appointmentsCount}</td>
-                        <td style={{ textAlign: 'right', fontWeight: 700 }}>{fmtMoney(bp.quoted)}</td>
-                        <td style={{ textAlign: 'right', fontWeight: 700, color: '#10b981' }}>{fmtMoney(bp.collected)}</td>
-                        <td style={{ textAlign: 'right', fontWeight: 700, color: bp.pending > 0 ? '#ef4444' : 'var(--text-muted)' }}>
-                          {fmtMoney(bp.pending)}
-                        </td>
-                        <td style={{ textAlign: 'right', fontWeight: 600 }}>{fmtMoney(bp.inventoryCost)}</td>
-                        <td style={{ textAlign: 'right', fontWeight: 600 }}>{fmtMoney(bp.expenses)}</td>
-                        <td style={{ textAlign: 'right', fontWeight: 800, color: bp.netBalance >= 0 ? '#10b981' : '#ef4444' }}>
-                          {fmtMoney(bp.netBalance)}
-                        </td>
-                        <td style={{ textAlign: 'right', fontWeight: 700 }}>{bp.collectionRate}%</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div className="finance-mobile-cards">
-              {overviewData.branchPerformance.map((bp) => (
-                <div
-                  key={bp.branchId}
-                  onClick={() => {
-                    setSelectedBranchId(bp.branchId);
-                    setPendingPage(1);
-                  }}
-                  style={{
-                    padding: '14px',
-                    borderRadius: '12px',
-                    backgroundColor: 'var(--bg-app)',
-                    border: '1px solid var(--border-color)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '10px',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div>
-                      <div style={{ fontWeight: 800, color: 'var(--text-heading)' }}>{bp.branchName}</div>
-                      <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
-                        {bp.branchCode || '—'} • {t('finance.clinic.kpis.appointmentsCount', { count: bp.appointmentsCount })}
-                      </div>
-                    </div>
-                    <span style={{ fontWeight: 800, fontSize: '13px', color: '#2563eb' }}>{bp.collectionRate}%</span>
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px', fontSize: '12px' }}>
-                    <div>
-                      <div style={{ color: 'var(--text-muted)', fontSize: '11px' }}>{t('finance.clinic.columns.collected')}</div>
-                      <strong style={{ color: '#10b981' }}>{fmtMoney(bp.collected)}</strong>
-                    </div>
-                    <div>
-                      <div style={{ color: 'var(--text-muted)', fontSize: '11px' }}>{t('finance.clinic.columns.pending')}</div>
-                      <strong style={{ color: '#ef4444' }}>{fmtMoney(bp.pending)}</strong>
-                    </div>
-                    <div>
-                      <div style={{ color: 'var(--text-muted)', fontSize: '11px' }}>{t('finance.clinic.columns.outflows')}</div>
-                      <strong>{fmtMoney(bp.outflows)}</strong>
-                    </div>
-                    <div>
-                      <div style={{ color: 'var(--text-muted)', fontSize: '11px' }}>{t('finance.clinic.columns.netBalance')}</div>
-                      <strong style={{ color: bp.netBalance >= 0 ? '#10b981' : '#ef4444' }}>{fmtMoney(bp.netBalance)}</strong>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </>
-      )}
-
-      {/* ────── Section 6: Pending Payments (Completed Appointments) ────── */}
-      <div ref={pendingSectionRef} className="card" style={{ borderRadius: '16px', overflow: 'hidden' }}>
-        <div
-          style={{
-            padding: '18px 20px',
-            borderBottom: '1px solid var(--border-color)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '14px',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '10px',
-            }}
-          >
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: 'var(--text-heading)' }}>
-                  {t('finance.clinic.pending.title')}
-                </h3>
-                {pendingData && (
-                  <span
-                    style={{
-                      padding: '3px 10px',
-                      borderRadius: '999px',
-                      backgroundColor: 'rgba(239, 68, 68, 0.12)',
-                      color: '#ef4444',
-                      fontSize: '11.5px',
-                      fontWeight: 700,
-                    }}
-                  >
-                    {t('finance.clinic.pending.pendingBadge', {
-                      count: pendingData.summary.totalPendingCount,
-                      amount: fmtMoney(pendingData.summary.totalPendingAmount),
+              <div className="space-y-2.5 pt-3 border-t border-hairline-border">
+                <div className="flex items-center justify-between gap-2 font-body text-body-sm">
+                  <span className="text-light-on-surface-variant">
+                    {t('finance.clinic.kpis.totalQuotedShort', {
+                      count: apptSummary.totalAppointments,
                     })}
                   </span>
-                )}
+                  <span className="font-mono font-semibold text-light-on-surface tabular-nums">
+                    {fmtMoney(apptSummary.totalQuoted)}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 font-body text-body-sm">
+                  <span className="text-light-on-surface-variant">
+                    {t('finance.clinic.kpis.totalOutflowsShort')}
+                  </span>
+                  <span className="font-mono font-semibold text-light-error tabular-nums">
+                    {fmtMoney(invExpSummary.totalOutflows)}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 font-body text-body-sm">
+                  <span className="text-light-on-surface-variant inline-flex items-center gap-1.5">
+                    <span>{t('finance.clinic.kpis.completedPending')}</span>
+                    {apptSummary.completedPendingCount > 0 && (
+                      <StageBadge variant="rose" size="sm" className="!py-0 !px-1.5 font-mono">
+                        {apptSummary.completedPendingCount}
+                      </StageBadge>
+                    )}
+                  </span>
+                  {apptSummary.completedPendingAmount > 0 ? (
+                    <button
+                      type="button"
+                      onClick={jumpToPendingSection}
+                      className="font-mono font-semibold text-stage-rose-text hover:underline tabular-nums inline-flex items-center gap-1"
+                    >
+                      <span>{fmtMoney(apptSummary.completedPendingAmount)}</span>
+                      <AppIcon name="arrow_forward" size="xs" />
+                    </button>
+                  ) : (
+                    <span className="font-mono font-semibold text-light-on-surface tabular-nums">
+                      {fmtMoney(apptSummary.completedPendingAmount)}
+                    </span>
+                  )}
+                </div>
               </div>
-              <p style={{ margin: '3px 0 0', fontSize: '12px', color: 'var(--text-muted)' }}>
+
+              <div className="space-y-1.5 pt-1">
+                <div className="flex items-center justify-between font-label text-label-sm">
+                  <span className="text-light-on-surface-variant">
+                    {t('finance.clinic.charts.appointmentCollectionRate')}
+                  </span>
+                  <span className="font-mono text-light-primary font-semibold tabular-nums">
+                    {apptSummary.collectionRate}%
+                  </span>
+                </div>
+                <div className="w-full h-2 rounded-full bg-slate-well overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-light-primary transition-all duration-300"
+                    style={{ width: `${collectionPctClamped}%` }}
+                  />
+                </div>
+              </div>
+            </BentoCard>
+
+            {/* Right 2×2 Financial Breakdown Grid (8 cols) */}
+            <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-4 items-stretch">
+              {/* 1. Collected Amount */}
+              <BentoCard padding="md" className="flex flex-col justify-between gap-3 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider font-semibold truncate">
+                    {t('finance.clinic.kpis.collectedAmount')}
+                  </span>
+                  <IconWell icon="check_circle" variant="emerald" size="md" />
+                </div>
+                <div className="font-display text-display-lg text-stage-emerald-text tabular-nums leading-tight break-words">
+                  {fmtMoney(apptSummary.totalCollected)}
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-hairline-border font-body text-body-sm">
+                  <span className="text-stage-emerald-text font-medium tabular-nums">
+                    {t('finance.clinic.kpis.percentCollected', {
+                      percent: apptSummary.collectionRate,
+                    })}
+                  </span>
+                  <span className="text-light-on-surface-variant tabular-nums">
+                    {apptSummary.advanceCollected > 0
+                      ? t('finance.clinic.kpis.directAndAdvance', {
+                          direct: fmtMoney(apptSummary.directCollected),
+                          advance: fmtMoney(apptSummary.advanceCollected),
+                        })
+                      : t('finance.clinic.kpis.directOnly', {
+                          direct: fmtMoney(apptSummary.directCollected),
+                        })}
+                  </span>
+                </div>
+              </BentoCard>
+
+              {/* 2. Pending Amount */}
+              <BentoCard padding="md" className="flex flex-col justify-between gap-3 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider font-semibold truncate">
+                    {t('finance.clinic.kpis.pendingAmount')}
+                  </span>
+                  <IconWell icon="pending_actions" variant="amber" size="md" />
+                </div>
+                <div className="font-display text-display-lg text-stage-amber-text tabular-nums leading-tight break-words">
+                  {fmtMoney(apptSummary.totalPending)}
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-hairline-border font-body text-body-sm">
+                  <span className="text-stage-amber-text font-medium tabular-nums">
+                    {t('finance.clinic.kpis.percentPending', {
+                      percent: apptSummary.pendingRate,
+                    })}
+                  </span>
+                  <span className="text-light-on-surface-variant tabular-nums">
+                    {apptSummary.billedPendingAmount > 0
+                      ? t('finance.clinic.kpis.billedVsScheduled', {
+                          billed: fmtMoney(apptSummary.billedPendingAmount),
+                          scheduled: fmtMoney(apptSummary.unbilledPendingAmount),
+                        })
+                      : t('finance.clinic.kpis.scheduledShort', {
+                          amount: fmtMoney(apptSummary.unbilledPendingAmount),
+                        })}
+                  </span>
+                </div>
+              </BentoCard>
+
+              {/* 3. Inventory Stock-In Cost */}
+              <BentoCard padding="md" className="flex flex-col justify-between gap-3 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider font-semibold truncate">
+                    {t('finance.clinic.kpis.inventoryStockInCost')}
+                  </span>
+                  <IconWell icon="inventory_2" variant="violet" size="md" />
+                </div>
+                <div className="font-display text-display-lg text-light-on-surface tabular-nums leading-tight break-words">
+                  {fmtMoney(invExpSummary.periodInventoryStockInCost)}
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-hairline-border font-body text-body-sm">
+                  <span className="text-stage-violet-text font-medium tabular-nums">
+                    {t('finance.clinic.kpis.unitsAdded', {
+                      count: invExpSummary.periodUnitsAdded,
+                    })}
+                  </span>
+                  <span className="text-light-on-surface-variant tabular-nums">
+                    {t('finance.clinic.kpis.onHandShort', {
+                      value: fmtMoney(invExpSummary.currentStockValue),
+                    })}
+                  </span>
+                </div>
+              </BentoCard>
+
+              {/* 4. Clinic Expenses */}
+              <BentoCard padding="md" className="flex flex-col justify-between gap-3 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider font-semibold truncate">
+                    {t('finance.clinic.kpis.clinicExpenses')}
+                  </span>
+                  <IconWell icon="receipt_long" variant="rose" size="md" />
+                </div>
+                <div className="font-display text-display-lg text-light-on-surface tabular-nums leading-tight break-words">
+                  {fmtMoney(invExpSummary.totalExpenses)}
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-hairline-border font-body text-body-sm">
+                  <span className="text-light-error font-medium tabular-nums">
+                    {t('finance.clinic.kpis.expensesCount', {
+                      count: invExpSummary.expenseCount,
+                    })}
+                  </span>
+                  <span className="text-light-on-surface-variant tabular-nums">
+                    {t('finance.clinic.kpis.avgShort', {
+                      amount: fmtMoney(invExpSummary.avgExpense),
+                    })}
+                  </span>
+                </div>
+              </BentoCard>
+            </div>
+          </section>
+
+          {/* ────── Performance Trend & Payment Status Split (8 + 4) ────── */}
+          <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+            <div className="lg:col-span-8 min-w-0">
+              <ClinicMonthlyTrendChart
+                data={overviewData.monthlyTrend}
+                trendRange={trendRange}
+                onTrendRangeChange={setTrendRange}
+                currency={currency}
+              />
+            </div>
+
+            <div className="lg:col-span-4 min-w-0">
+              <ClinicPaymentDonut
+                data={overviewData.paymentDistribution}
+                collectionRate={apptSummary.collectionRate}
+                completedPendingCount={apptSummary.completedPendingCount}
+                onJumpToCompletedPending={jumpToPendingSection}
+              />
+            </div>
+          </section>
+
+          {/* ────── Category, Inventory & Payment Methods 3-Column Strip ────── */}
+          <section className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-stretch">
+            <ClinicCategoryBreakdownChart
+              title={t('finance.clinic.charts.expensesByCategoryTitle')}
+              iconName="receipt_long"
+              iconVariant="rose"
+              headerRight={
+                <span className="font-mono text-mono-md font-semibold text-light-on-surface tabular-nums">
+                  {fmtMoney(invExpSummary.totalExpenses)}
+                </span>
+              }
+              items={expensesBreakdownItems}
+              emptyMessage={t('finance.clinic.charts.noExpensesInPeriod')}
+              currency={currency}
+              locale={currencyLocale}
+            />
+
+            <ClinicCategoryBreakdownChart
+              title={t('finance.clinic.charts.inventoryByTypeTitle')}
+              iconName="inventory_2"
+              iconVariant="violet"
+              headerRight={
+                <span className="font-mono text-mono-md font-semibold text-light-on-surface tabular-nums">
+                  {fmtMoney(invExpSummary.periodInventoryStockInCost)}
+                </span>
+              }
+              items={inventoryBreakdownItems}
+              emptyMessage={t('finance.clinic.charts.noInventoryData')}
+              currency={currency}
+              locale={currencyLocale}
+            />
+
+            <BentoCard padding="md" className="flex flex-col gap-3.5 min-w-0 h-full">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <IconWell icon="credit_card" variant="blue" size="sm" iconSize="md" />
+                  <h3 className="font-headline text-title-md text-light-on-surface truncate">
+                    {t('finance.clinic.charts.paymentMethodsTitle')}
+                  </h3>
+                </div>
+              </div>
+
+              {!overviewData.paymentMethodBreakdown.length ? (
+                <div className="flex-1 flex items-center">
+                  <EmptyState
+                    icon="credit_card"
+                    title={t('finance.clinic.charts.noPaymentMethods')}
+                    className="w-full py-6"
+                  />
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {overviewData.paymentMethodBreakdown.map((pm) => (
+                    <div
+                      key={pm.method}
+                      className="rounded-md border border-hairline-border bg-stage-slate-bg p-3 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-body text-body-sm text-light-on-surface-variant truncate">
+                          {pm.method}
+                          <span className="ml-1.5 text-label-sm">
+                            ({t('finance.clinic.charts.entriesCount', { count: pm.count })})
+                          </span>
+                        </div>
+                        <div className="font-mono text-title-md font-bold text-light-on-surface tabular-nums mt-0.5">
+                          {fmtMoney(pm.amount)}
+                        </div>
+                      </div>
+                      <StageBadge variant="blue" size="sm" className="font-mono shrink-0">
+                        {pm.percentage}%
+                      </StageBadge>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </BentoCard>
+          </section>
+
+          {/* ────── Branch Comparison Chart & Performance Table Split (5 + 7) ────── */}
+          {isMultiBranchMode && (
+            <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+              {renderBranchComparisonCard()}
+
+              <BentoCard
+                padding="none"
+                className="lg:col-span-7 flex flex-col justify-between overflow-hidden min-w-0"
+              >
+                <div className="p-5 border-b border-hairline-border flex items-start gap-3">
+                  <IconWell icon="apartment" variant="blue" size="sm" iconSize="md" />
+                  <div className="min-w-0">
+                    <h2 className="font-headline text-headline-md text-light-on-surface leading-snug">
+                      {t('finance.clinic.charts.branchPerformanceTitle')}
+                    </h2>
+                    <p className="font-body text-body-sm text-light-on-surface-variant mt-0.5">
+                      {t('finance.clinic.charts.branchPerformanceCompactSubtitle')}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Desktop Table (>= md) */}
+                <div className="hidden md:block overflow-x-auto flex-1">
+                  <table className="w-full min-w-[580px] text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-hairline-border bg-stage-slate-bg">
+                        <th className="py-2.5 px-4 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                          {t('finance.clinic.columns.branch')}
+                        </th>
+                        <th className="py-2.5 px-2.5 text-center font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                          {t('finance.clinic.columns.appointmentsCount')}
+                        </th>
+                        <th className="py-2.5 px-2.5 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                          {t('finance.clinic.columns.quotedBilled')}
+                        </th>
+                        <th className="py-2.5 px-2.5 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                          {t('finance.clinic.columns.collected')}
+                        </th>
+                        <th className="py-2.5 px-2.5 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                          {t('finance.clinic.columns.pending')}
+                        </th>
+                        <th className="py-2.5 px-2.5 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                          {t('finance.clinic.columns.netBalance')}
+                        </th>
+                        <th className="py-2.5 px-4 text-right font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                          {t('finance.clinic.columns.collectionRate')}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-hairline-border font-body text-body-sm">
+                      {paginatedBranches.map((bp) => (
+                        <tr
+                          key={bp.branchId}
+                          className="hover:bg-slate-well/50 transition-colors duration-state-change"
+                        >
+                          <td className="py-3 px-4 align-middle">
+                            <div className="font-semibold text-light-on-surface">{bp.branchName}</div>
+                            {bp.branchCode && (
+                              <div className="font-mono text-label-sm text-light-on-surface-variant">
+                                {bp.branchCode}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-2.5 align-middle text-center font-mono font-semibold text-light-on-surface tabular-nums">
+                            {bp.appointmentsCount}
+                          </td>
+                          <td className="py-3 px-2.5 align-middle font-mono font-medium text-light-on-surface tabular-nums">
+                            {fmtMoney(bp.quoted)}
+                          </td>
+                          <td className="py-3 px-2.5 align-middle font-mono font-semibold text-stage-emerald-text tabular-nums">
+                            {fmtMoney(bp.collected)}
+                          </td>
+                          <td className="py-3 px-2.5 align-middle font-mono font-semibold text-light-error tabular-nums">
+                            {fmtMoney(bp.pending)}
+                          </td>
+                          <td
+                            className={`py-3 px-2.5 align-middle font-mono font-semibold tabular-nums ${
+                              bp.netBalance >= 0
+                                ? 'text-stage-emerald-text'
+                                : 'text-stage-rose-text'
+                            }`}
+                          >
+                            {fmtMoney(bp.netBalance)}
+                          </td>
+                          <td className="py-3 px-4 align-middle text-right font-mono font-semibold text-light-on-surface tabular-nums">
+                            {bp.collectionRate}%
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Mobile Stacked Cards (< md) */}
+                <div className="md:hidden divide-y divide-hairline-border">
+                  {paginatedBranches.map((bp) => (
+                    <div key={`m-bp-${bp.branchId}`} className="p-4 flex flex-col gap-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-headline text-body-md font-bold text-light-on-surface">
+                            {bp.branchName}
+                          </div>
+                          <div className="font-mono text-label-sm text-light-on-surface-variant">
+                            {bp.branchCode ? `${bp.branchCode} • ` : ''}
+                            {t('finance.clinic.kpis.appointmentsCount', {
+                              count: bp.appointmentsCount,
+                            })}
+                          </div>
+                        </div>
+                        <StageBadge variant={bp.collectionRate >= 50 ? 'emerald' : 'amber'} size="sm">
+                          {bp.collectionRate}%
+                        </StageBadge>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 p-2.5 rounded-md bg-stage-slate-bg border border-hairline-border font-body text-label-sm">
+                        <div>
+                          <span className="text-light-on-surface-variant block">
+                            {t('finance.clinic.columns.quotedBilled')}
+                          </span>
+                          <span className="font-mono font-bold text-light-on-surface tabular-nums">
+                            {fmtMoney(bp.quoted)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-light-on-surface-variant block">
+                            {t('finance.clinic.columns.collected')}
+                          </span>
+                          <span className="font-mono font-bold text-stage-emerald-text tabular-nums">
+                            {fmtMoney(bp.collected)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-light-on-surface-variant block">
+                            {t('finance.clinic.columns.pending')}
+                          </span>
+                          <span className="font-mono font-bold text-light-error tabular-nums">
+                            {fmtMoney(bp.pending)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-light-on-surface-variant block">
+                            {t('finance.clinic.columns.netBalance')}
+                          </span>
+                          <span
+                            className={`font-mono font-bold tabular-nums ${
+                              bp.netBalance >= 0
+                                ? 'text-stage-emerald-text'
+                                : 'text-stage-rose-text'
+                            }`}
+                          >
+                            {fmtMoney(bp.netBalance)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {branchTotalItems > 0 && (
+                  <Pagination
+                    currentPage={safeBranchPage}
+                    totalPages={branchTotalPages}
+                    totalItems={branchTotalItems}
+                    pageSize={branchPageSize}
+                    pageSizeOptions={[10, 25, 50, 100]}
+                    onPageChange={(p) => setBranchPage(p)}
+                    onPageSizeChange={(sz) => {
+                      setBranchPageSize(sz);
+                      setBranchPage(1);
+                    }}
+                  />
+                )}
+              </BentoCard>
+            </section>
+          )}
+        </>
+      ) : null}
+
+      {/* ────── Pending Payments (Completed Appointments) ────── */}
+      <div ref={pendingSectionRef} id="clinic-pending-payments-section">
+        <BentoCard padding="none" className="overflow-hidden">
+          {/* Header & Payment State Segmented Tabs */}
+          <div className="p-5 border-b border-hairline-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="font-headline text-headline-md text-light-on-surface">
+                  {t('finance.clinic.pending.title')}
+                </h2>
+                <StageBadge variant="rose" size="sm" className="font-mono tabular-nums">
+                  {t('finance.clinic.pending.pendingBadge', {
+                    count: pendingData?.summary?.totalPendingCount ?? 0,
+                    amount: fmtMoney(pendingData?.summary?.totalPendingAmount ?? 0),
+                  })}
+                </StageBadge>
+              </div>
+              <p className="font-body text-body-sm text-light-on-surface-variant mt-0.5">
                 {t('finance.clinic.pending.subtitle')}
               </p>
             </div>
 
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-              {(
-                [
-                  { key: 'ALL', label: t('finance.clinic.pending.allPending') },
-                  { key: 'UNPAID', label: t('finance.clinic.pending.unpaidOnly') },
-                  { key: 'PARTIAL', label: t('finance.clinic.pending.partialOnly') },
-                ] as const
-              ).map((pill) => {
-                const active = pendingStateFilter === pill.key;
-                return (
-                  <button
-                    key={pill.key}
-                    type="button"
-                    onClick={() => {
-                      setPendingStateFilter(pill.key);
-                      setPendingPage(1);
-                    }}
-                    style={{
-                      minHeight: '38px',
-                      padding: '0 12px',
-                      borderRadius: '9px',
-                      fontSize: '12px',
-                      fontWeight: active ? 700 : 600,
-                      border: active ? '1px solid #2563eb' : '1px solid var(--border-color)',
-                      backgroundColor: active ? 'rgba(37, 99, 235, 0.1)' : 'var(--bg-app)',
-                      color: active ? '#2563eb' : 'var(--text-muted)',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {pill.label}
-                  </button>
-                );
-              })}
-            </div>
+            <SegmentedTabs<'ALL' | 'UNPAID' | 'PARTIAL'>
+              items={pendingStateTabItems}
+              value={pendingStateFilter}
+              onChange={(key) => {
+                setPendingStateFilter(key);
+                setPendingPage(1);
+              }}
+              ariaLabel={t('finance.clinic.pending.title')}
+              className="self-start sm:self-auto"
+            />
           </div>
 
-          <div className="finance-card-controls" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-            <div style={{ position: 'relative', flex: '1 1 240px', minWidth: '200px' }}>
-              <Search
-                size={15}
-                style={{
-                  position: 'absolute',
-                  left: '12px',
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                  color: 'var(--text-muted)',
-                  pointerEvents: 'none',
-                }}
+          {/* Search & Doctor Filters */}
+          <div className="p-4 border-b border-hairline-border bg-light-surface-container-low/50 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+            <div className="relative flex-1">
+              <AppIcon
+                name="search"
+                size="lg"
+                className="text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
               />
               <input
-                type="text"
-                className="input"
+                type="search"
                 value={pendingSearch}
                 onChange={(e) => setPendingSearch(e.target.value)}
                 placeholder={t('finance.clinic.pending.searchPlaceholder')}
-                style={{ paddingLeft: '36px', minHeight: '40px', width: '100%' }}
+                className="ui-input pl-10 pr-4"
               />
             </div>
 
-            <div style={{ minWidth: '185px' }}>
+            <div className="w-full sm:w-[220px] shrink-0">
               <SearchableSelect
                 options={doctorOptions}
                 value={pendingDoctorId}
                 onChange={(val) => {
-                  setPendingDoctorId(val);
+                  setPendingDoctorId(val || 'all');
                   setPendingPage(1);
                 }}
-                icon={<Users size={14} style={{ color: 'var(--text-muted)' }} />}
+                placeholder={t('finance.clinic.pending.allDoctors')}
               />
             </div>
           </div>
-        </div>
 
-        {pendingLoading ? (
-          <div style={{ padding: '36px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px' }}>
-            {t('common.loading', 'Loading...')}
-          </div>
-        ) : !pendingData?.items?.length ? (
-          <div style={{ padding: '40px 20px', textAlign: 'center' }}>
-            <CheckCircle2 size={34} style={{ color: '#10b981', margin: '0 auto 10px' }} />
-            <div style={{ fontSize: '14.5px', fontWeight: 700, color: 'var(--text-heading)' }}>
-              {t('finance.clinic.pending.emptyTitle')}
+          {/* Table / Mobile Cards / Empty State */}
+          {pendingLoading && !pendingData ? (
+            <div className="py-12 px-4 flex flex-col items-center justify-center gap-3 text-light-on-surface-variant">
+              <AppIcon name="progress_activity" size="xl" className="animate-spin text-light-primary" />
+              <span className="font-body text-body-sm">{t('common.loading', 'Loading...')}</span>
             </div>
-            <div style={{ fontSize: '12.5px', color: 'var(--text-muted)', marginTop: '4px' }}>
-              {t('finance.clinic.pending.emptyDesc')}
+          ) : !pendingData || pendingData.items.length === 0 ? (
+            <div className="p-5">
+              <EmptyState
+                icon="check_circle"
+                title={t('finance.clinic.pending.emptyTitle')}
+                description={t('finance.clinic.pending.emptyDesc')}
+                className="py-10"
+              />
             </div>
-          </div>
-        ) : (
-          <>
-            <div className="finance-desktop-table">
-              <div className="finance-table-wrap">
-                <table className="finance-table">
+          ) : (
+            <>
+              {/* Desktop Table (>= md) */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full min-w-[880px] text-left border-collapse">
                   <thead>
-                    <tr>
-                      <th style={{ width: '13%' }}>{t('finance.clinic.columns.appointment')}</th>
-                      <th style={{ width: '10%' }}>{t('finance.clinic.columns.date')}</th>
-                      <th style={{ width: '16%' }}>{t('finance.clinic.columns.patient')}</th>
-                      <th style={{ width: '13%' }}>{t('finance.clinic.columns.doctor')}</th>
-                      <th style={{ width: '10%', textAlign: 'right' }}>{t('finance.clinic.columns.quotedBilled')}</th>
-                      <th style={{ width: '11%', textAlign: 'right' }}>{t('finance.clinic.columns.collected')}</th>
-                      <th style={{ width: '10%', textAlign: 'right' }}>{t('finance.clinic.columns.pending')}</th>
-                      <th style={{ width: '8%', textAlign: 'center' }}>{t('finance.clinic.columns.status')}</th>
-                      <th style={{ width: '9%', textAlign: 'right' }}>{t('finance.clinic.columns.actions')}</th>
+                    <tr className="bg-slate-well border-b border-hairline-border">
+                      <th className="py-3 px-4 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                        {t('finance.clinic.columns.appointment')}
+                      </th>
+                      <th className="py-3 px-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                        {t('finance.clinic.columns.patient')}
+                      </th>
+                      <th className="py-3 px-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                        {t('finance.clinic.columns.doctor')}
+                      </th>
+                      <th className="py-3 px-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                        {t('finance.clinic.columns.date')}
+                      </th>
+                      <th className="py-3 px-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-right">
+                        {t('finance.clinic.columns.quotedBilled')}
+                      </th>
+                      <th className="py-3 px-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-right">
+                        {t('finance.clinic.columns.collected')}
+                      </th>
+                      <th className="py-3 px-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-right">
+                        {t('finance.clinic.columns.pending')}
+                      </th>
+                      <th className="py-3 px-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-center">
+                        {t('finance.clinic.columns.status')}
+                      </th>
+                      <th className="py-3 px-4 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-right">
+                        {t('finance.clinic.columns.actions')}
+                      </th>
                     </tr>
                   </thead>
-                  <tbody>
-                    {pendingData.items.map((row) => {
-                      const badgeStyle = getPaymentBadgeStyle(row.paymentState);
-                      return (
-                        <tr
-                          key={row.id}
-                          style={{ borderBottom: '1px solid var(--border-subtle, var(--border-color))' }}
-                        >
-                          <td>
-                            <div style={{ fontFamily: 'monospace', fontWeight: 700, color: '#2563eb', fontSize: '12.5px' }}>
-                              {row.appointmentNumber}
+                  <tbody className="divide-y divide-hairline-border font-body text-body-sm">
+                    {pendingData.items.map((row) => (
+                      <tr
+                        key={row.id}
+                        className="hover:bg-slate-well/50 transition-colors duration-state-change"
+                      >
+                        <td className="py-3.5 px-4 align-middle">
+                          <span className="font-mono font-semibold text-light-primary">
+                            {row.appointmentNumber}
+                          </span>
+                          {row.branchName && (
+                            <div className="text-label-sm text-light-on-surface-variant mt-0.5">
+                              {row.branchCode || row.branchName}
                             </div>
-                            {row.branchCode && isMultiBranchMode && (
-                              <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                                {row.branchCode}
-                              </div>
-                            )}
-                          </td>
-                          <td>
-                            <div style={{ fontWeight: 600 }}>{formatDate(row.date, { locale: dateLocale })}</div>
-                            <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{row.startTime}</div>
-                          </td>
-                          <td>
-                            <div style={{ fontWeight: 700, color: 'var(--text-heading)' }}>{row.patientName}</div>
-                            <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontFamily: 'monospace' }}>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-3 align-middle">
+                          <div className="font-semibold text-light-on-surface">
+                            {row.patientName}
+                          </div>
+                          {row.patientRecordNumber && (
+                            <div className="font-mono text-label-sm text-light-on-surface-variant mt-0.5">
                               {row.patientRecordNumber}
                             </div>
-                          </td>
-                          <td style={{ fontWeight: 600 }}>{row.doctorName}</td>
-                          <td style={{ textAlign: 'right', fontWeight: 700 }}>{fmtMoney(row.quoted)}</td>
-                          <td style={{ textAlign: 'right' }}>
-                            <div style={{ fontWeight: 700, color: '#10b981' }}>{fmtMoney(row.collected)}</div>
-                            {row.advanceUsed > 0 && (
-                              <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
-                                {t('finance.clinic.appointments.advanceLabel')}: {fmtMoney(row.advanceUsed)}
-                              </div>
-                            )}
-                          </td>
-                          <td style={{ textAlign: 'right', fontWeight: 800, color: '#ef4444' }}>
-                            {fmtMoney(row.pending)}
-                          </td>
-                          <td style={{ textAlign: 'center' }}>
-                            <span
-                              style={{
-                                display: 'inline-block',
-                                padding: '3px 8px',
-                                borderRadius: '999px',
-                                fontSize: '11px',
-                                fontWeight: 700,
-                                backgroundColor: badgeStyle.bg,
-                                color: badgeStyle.color,
-                                border: `1px solid ${badgeStyle.border}`,
-                              }}
-                            >
-                              {t(`finance.clinic.states.${row.paymentState}`)}
-                            </span>
-                          </td>
-                          <td style={{ textAlign: 'right' }}>
-                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                              <button
-                                type="button"
-                                title={t('finance.clinic.pending.viewBreakdown')}
+                          )}
+                        </td>
+                        <td className="py-3.5 px-3 align-middle text-light-on-surface font-medium">
+                          Dr. {row.doctorName}
+                        </td>
+                        <td className="py-3.5 px-3 align-middle text-light-on-surface-variant tabular-nums">
+                          {formatDate(row.date, { locale: dateLocale })}
+                        </td>
+                        <td className="py-3.5 px-3 align-middle text-right font-mono font-medium text-light-on-surface tabular-nums">
+                          {fmtMoney(row.quoted)}
+                        </td>
+                        <td className="py-3.5 px-3 align-middle text-right font-mono font-semibold text-stage-emerald-text tabular-nums">
+                          {fmtMoney(row.collected)}
+                        </td>
+                        <td className="py-3.5 px-3 align-middle text-right font-mono font-bold text-light-error tabular-nums">
+                          {fmtMoney(row.pending)}
+                        </td>
+                        <td className="py-3.5 px-3 align-middle text-center">
+                          <StageBadge
+                            variant={getPaymentBadgeVariant(row.paymentState)}
+                            size="sm"
+                            showDot
+                          >
+                            {t(`finance.clinic.states.${row.paymentState}`)}
+                          </StageBadge>
+                        </td>
+                        <td className="py-3.5 px-4 align-middle text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            <Tooltip content={t('finance.clinic.pending.viewBreakdown')}>
+                              <ActionWellButton
+                                variant="slate"
+                                icon="visibility"
+                                label={t('finance.clinic.pending.viewBreakdown')}
                                 onClick={() =>
                                   setPreviewAppt({
                                     appointmentId: row.appointmentId,
@@ -1217,114 +1247,82 @@ export const ClinicFinanceView: React.FC = () => {
                                     pending: row.pending,
                                   })
                                 }
-                                style={{
-                                  width: '32px',
-                                  height: '32px',
-                                  borderRadius: '8px',
-                                  border: '1px solid var(--border-color)',
-                                  backgroundColor: 'var(--bg-app)',
-                                  color: 'var(--text-main)',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                <Eye size={14} />
-                              </button>
-                              <button
-                                type="button"
-                                title={t('finance.clinic.pending.collectPayment')}
-                                onClick={() => navigate(`/clinic/appointments/${row.appointmentId}/income`)}
-                                style={{
-                                  width: '32px',
-                                  height: '32px',
-                                  borderRadius: '8px',
-                                  border: '1px solid rgba(37, 99, 235, 0.3)',
-                                  backgroundColor: 'rgba(37, 99, 235, 0.1)',
-                                  color: '#2563eb',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                <ExternalLink size={14} />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
+                              />
+                            </Tooltip>
+                            <Tooltip content={t('finance.clinic.pending.collectPayment')}>
+                              <ActionWellButton
+                                variant="blue"
+                                icon="open_in_new"
+                                label={t('finance.clinic.pending.collectPayment')}
+                                onClick={() =>
+                                  navigate(`/clinic/appointments/${row.appointmentId}/income`)
+                                }
+                              />
+                            </Tooltip>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>
-            </div>
 
-            <div className="finance-mobile-cards">
-              {pendingData.items.map((row) => {
-                const badgeStyle = getPaymentBadgeStyle(row.paymentState);
-                return (
-                  <div
-                    key={row.id}
-                    style={{
-                      padding: '14px',
-                      borderRadius: '12px',
-                      backgroundColor: 'var(--bg-app)',
-                      border: '1px solid var(--border-color)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '10px',
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
-                      <div>
-                        <div style={{ fontFamily: 'monospace', fontWeight: 700, color: '#2563eb', fontSize: '12.5px' }}>
+              {/* Mobile Stacked Cards (< md) */}
+              <div className="md:hidden divide-y divide-hairline-border">
+                {pendingData.items.map((row) => (
+                  <div key={`m-pending-${row.id}`} className="p-4 flex flex-col gap-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-mono text-label-md font-bold text-light-primary">
                           {row.appointmentNumber} • {formatDate(row.date, { locale: dateLocale })}
                         </div>
-                        <div style={{ fontWeight: 800, color: 'var(--text-heading)', marginTop: '2px' }}>
+                        <div className="font-headline text-body-md font-bold text-light-on-surface mt-0.5">
                           {row.patientName}
                         </div>
-                        <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
+                        <div className="font-body text-label-sm text-light-on-surface-variant">
                           Dr. {row.doctorName}
                           {row.branchName ? ` • ${row.branchCode || row.branchName}` : ''}
                         </div>
                       </div>
-                      <span
-                        style={{
-                          padding: '3px 9px',
-                          borderRadius: '999px',
-                          fontSize: '11px',
-                          fontWeight: 700,
-                          backgroundColor: badgeStyle.bg,
-                          color: badgeStyle.color,
-                          border: `1px solid ${badgeStyle.border}`,
-                          flexShrink: 0,
-                        }}
+                      <StageBadge
+                        variant={getPaymentBadgeVariant(row.paymentState)}
+                        size="sm"
+                        showDot
                       >
                         {t(`finance.clinic.states.${row.paymentState}`)}
-                      </span>
+                      </StageBadge>
                     </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '8px', fontSize: '12px' }}>
+                    <div className="grid grid-cols-3 gap-2 p-2.5 rounded-md bg-stage-slate-bg border border-hairline-border text-label-sm">
                       <div>
-                        <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{t('finance.clinic.columns.quotedBilled')}</div>
-                        <strong>{fmtMoney(row.quoted)}</strong>
+                        <span className="text-light-on-surface-variant block">
+                          {t('finance.clinic.columns.quotedBilled')}
+                        </span>
+                        <span className="font-mono font-bold text-light-on-surface tabular-nums">
+                          {fmtMoney(row.quoted)}
+                        </span>
                       </div>
                       <div>
-                        <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{t('finance.clinic.columns.collected')}</div>
-                        <strong style={{ color: '#10b981' }}>{fmtMoney(row.collected)}</strong>
+                        <span className="text-light-on-surface-variant block">
+                          {t('finance.clinic.columns.collected')}
+                        </span>
+                        <span className="font-mono font-bold text-stage-emerald-text tabular-nums">
+                          {fmtMoney(row.collected)}
+                        </span>
                       </div>
                       <div>
-                        <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{t('finance.clinic.columns.pending')}</div>
-                        <strong style={{ color: '#ef4444' }}>{fmtMoney(row.pending)}</strong>
+                        <span className="text-light-on-surface-variant block">
+                          {t('finance.clinic.columns.pending')}
+                        </span>
+                        <span className="font-mono font-bold text-light-error tabular-nums">
+                          {fmtMoney(row.pending)}
+                        </span>
                       </div>
                     </div>
 
-                    <div style={{ display: 'flex', gap: '8px' }}>
+                    <div className="grid grid-cols-2 gap-2.5">
                       <button
                         type="button"
-                        className="btn btn-secondary"
                         onClick={() =>
                           setPreviewAppt({
                             appointmentId: row.appointmentId,
@@ -1337,40 +1335,41 @@ export const ClinicFinanceView: React.FC = () => {
                             pending: row.pending,
                           })
                         }
-                        style={{ flex: 1, minHeight: '40px', fontSize: '12.5px', fontWeight: 600 }}
+                        className="ui-btn-secondary w-full !min-h-[42px]"
                       >
-                        {t('finance.clinic.pending.viewBreakdown')}
+                        <AppIcon name="visibility" size="sm" />
+                        <span>{t('finance.clinic.pending.viewBreakdown')}</span>
                       </button>
                       <button
                         type="button"
-                        className="btn btn-primary"
                         onClick={() => navigate(`/clinic/appointments/${row.appointmentId}/income`)}
-                        style={{ flex: 1, minHeight: '40px', fontSize: '12.5px', fontWeight: 700 }}
+                        className="ui-btn-primary w-full !min-h-[42px]"
                       >
-                        {t('finance.clinic.pending.collectPayment')}
+                        <AppIcon name="open_in_new" size="sm" />
+                        <span>{t('finance.clinic.pending.collectPayment')}</span>
                       </button>
                     </div>
                   </div>
-                );
-              })}
-            </div>
+                ))}
+              </div>
+            </>
+          )}
 
-            {pendingData.pagination.totalItems > 0 && (
-              <Pagination
-                currentPage={pendingData.pagination.page}
-                totalPages={pendingData.pagination.totalPages}
-                totalItems={pendingData.pagination.totalItems}
-                pageSize={pendingData.pagination.pageSize}
-                pageSizeOptions={[10, 25, 50, 100]}
-                onPageChange={(p) => setPendingPage(p)}
-                onPageSizeChange={(sz) => {
-                  setPendingPageSize(sz);
-                  setPendingPage(1);
-                }}
-              />
-            )}
-          </>
-        )}
+          {pendingData && pendingData.pagination.totalItems > 0 && (
+            <Pagination
+              currentPage={pendingData.pagination.page}
+              totalPages={pendingData.pagination.totalPages}
+              totalItems={pendingData.pagination.totalItems}
+              pageSize={pendingData.pagination.pageSize}
+              pageSizeOptions={[10, 25, 50, 100]}
+              onPageChange={(p) => setPendingPage(p)}
+              onPageSizeChange={(sz) => {
+                setPendingPageSize(sz);
+                setPendingPage(1);
+              }}
+            />
+          )}
+        </BentoCard>
       </div>
 
       {/* ────── Appointment Breakdown Modal ────── */}

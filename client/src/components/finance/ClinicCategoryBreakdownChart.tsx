@@ -1,5 +1,6 @@
 import React from 'react';
 import { formatCurrency } from '../../core/utils/dateUtils';
+import { BentoCard, EmptyState, IconWell, type AlertOrStageVariant } from '../ui';
 
 export interface BreakdownBarItem {
   key: string;
@@ -7,14 +8,14 @@ export interface BreakdownBarItem {
   amount: number;
   percentage: number;
   sublabel?: string;
-  color: string;
+  caption?: string;
+  barClass?: string;
 }
 
 interface Props {
   title: string;
-  icon: React.ReactNode;
-  iconBg: string;
-  iconColor: string;
+  iconName: string;
+  iconVariant?: AlertOrStageVariant;
   headerRight?: React.ReactNode;
   items: BreakdownBarItem[];
   emptyMessage: string;
@@ -24,9 +25,8 @@ interface Props {
 
 export const ClinicCategoryBreakdownChart: React.FC<Props> = ({
   title,
-  icon,
-  iconBg,
-  iconColor,
+  iconName,
+  iconVariant = 'blue',
   headerRight,
   items,
   emptyMessage,
@@ -34,127 +34,69 @@ export const ClinicCategoryBreakdownChart: React.FC<Props> = ({
   locale,
 }) => {
   return (
-    <div
-      className="card chart-card-responsive"
-      style={{
-        padding: '20px 22px',
-        borderRadius: '16px',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '14px',
-        minWidth: 0,
-      }}
-    >
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '10px',
-          flexWrap: 'wrap',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-          <div
-            style={{
-              width: '32px',
-              height: '32px',
-              borderRadius: '9px',
-              backgroundColor: iconBg,
-              color: iconColor,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-          >
-            {icon}
-          </div>
-          <span style={{ fontSize: '15px', fontWeight: 800, color: 'var(--text-heading)' }}>
+    <BentoCard padding="md" className="flex flex-col gap-3.5 min-w-0 h-full">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <IconWell icon={iconName} variant={iconVariant} size="sm" iconSize="md" />
+          <h3 className="font-headline text-title-md text-light-on-surface truncate">
             {title}
-          </span>
+          </h3>
         </div>
         {headerRight}
       </div>
 
       {!items.length ? (
-        <div
-          style={{
-            padding: '32px 12px',
-            textAlign: 'center',
-            fontSize: '13px',
-            color: 'var(--text-muted)',
-          }}
-        >
-          {emptyMessage}
+        <div className="flex-1 flex items-center">
+          <EmptyState
+            icon={iconName}
+            title={emptyMessage}
+            className="w-full py-6"
+          />
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <div className="space-y-3">
           {items.map((item) => {
             const barWidth = Math.max(3, Math.min(100, item.percentage || 0));
             return (
-              <div key={item.key} style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'baseline',
-                    justifyContent: 'space-between',
-                    gap: '10px',
-                  }}
-                >
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div
-                      style={{
-                        fontSize: '13px',
-                        fontWeight: 700,
-                        color: 'var(--text-heading)',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
+              <div key={item.key} className="space-y-1.5">
+                <div className="flex items-baseline justify-between gap-2 font-body text-body-sm">
+                  <div className="min-w-0 flex-1">
+                    <span className="font-medium text-light-on-surface break-words">
                       {item.label}
-                    </div>
+                    </span>
                     {item.sublabel && (
-                      <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '1px' }}>
-                        {item.sublabel}
-                      </div>
+                      <span className="ml-1.5 text-light-on-surface-variant text-label-sm">
+                        ({item.sublabel})
+                      </span>
                     )}
                   </div>
-                  <div style={{ display: 'inline-flex', alignItems: 'baseline', gap: '6px', flexShrink: 0 }}>
-                    <strong style={{ fontSize: '13px', color: 'var(--text-heading)' }}>
-                      {formatCurrency(item.amount, currency, locale)}
-                    </strong>
-                    <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>
+                  <span className="font-mono text-light-on-surface tabular-nums shrink-0 font-semibold">
+                    {formatCurrency(item.amount, currency, locale)}{' '}
+                    <span className="text-light-on-surface-variant font-normal">
                       ({item.percentage}%)
                     </span>
-                  </div>
+                  </span>
                 </div>
 
-                <div
-                  style={{
-                    width: '100%',
-                    height: '7px',
-                    borderRadius: '999px',
-                    backgroundColor: 'var(--bg-surface-muted, rgba(148,163,184,0.16))',
-                    overflow: 'hidden',
-                  }}
-                >
+                <div className="w-full h-2 rounded-full bg-slate-well overflow-hidden">
                   <div
-                    style={{
-                      width: `${item.amount > 0 ? barWidth : 0}%`,
-                      height: '100%',
-                      borderRadius: '999px',
-                      backgroundColor: item.color,
-                      transition: 'width 0.3s ease',
-                    }}
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      item.barClass || 'bg-light-primary'
+                    }`}
+                    style={{ width: `${item.amount > 0 ? barWidth : 0}%` }}
                   />
                 </div>
+
+                {item.caption && (
+                  <p className="font-body text-label-sm text-light-on-surface-variant tabular-nums">
+                    {item.caption}
+                  </p>
+                )}
               </div>
             );
           })}
         </div>
       )}
-    </div>
+    </BentoCard>
   );
 };

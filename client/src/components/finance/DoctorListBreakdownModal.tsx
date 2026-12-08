@@ -1,11 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { X, List, FileText } from 'lucide-react';
 import { financeService, type DoctorListBreakdownResponse } from '../../services/finance.service';
 import { formatCurrency } from '../../core/utils/dateUtils';
 import { useToast } from '../../core/context/ToastContext';
 import { useAuth } from '../../core/context/AuthContext';
 import { DoctorOrdersModal } from './DoctorOrdersModal';
+import { Pagination } from '../common/Pagination';
+import { AppIcon, EmptyState, ModalShell, StageBadge } from '../ui';
 
 interface Props {
   listId: string;
@@ -35,6 +36,8 @@ export const DoctorListBreakdownModal: React.FC<Props> = ({
   const { user } = useAuth();
   const [data, setData] = useState<DoctorListBreakdownResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [viewOrdersDoctor, setViewOrdersDoctor] = useState<{
     id: string;
     name: string;
@@ -55,6 +58,7 @@ export const DoctorListBreakdownModal: React.FC<Props> = ({
         endDate,
       });
       setData(result);
+      setPage(1);
     } catch {
       toast.error(t('finance.listBreakdown.loadFailed'));
     } finally {
@@ -66,306 +70,308 @@ export const DoctorListBreakdownModal: React.FC<Props> = ({
     fetchBreakdown();
   }, [listId]);
 
+  const totalItems = data?.members?.length || 0;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paginatedMembers = useMemo(
+    () => (data?.members || []).slice((safePage - 1) * pageSize, safePage * pageSize),
+    [data?.members, safePage, pageSize],
+  );
+
   return (
     <>
-      <div
-        style={{
-          position: 'fixed',
-          inset: 0,
-          backgroundColor: 'rgba(0, 0, 0, 0.55)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 1050,
-          padding: '16px',
-        }}
-        onClick={(e) => {
-          if (e.target === e.currentTarget) onClose();
-        }}
-      >
-        <div
-          className="card"
-          style={{
-            width: '100%',
-            maxWidth: '940px',
-            padding: 0,
-            overflow: 'hidden',
-            borderRadius: '16px',
-            border: '1px solid var(--border-color)',
-            backgroundColor: 'var(--bg-modal, var(--bg-card))',
-            boxShadow: '0 20px 40px rgba(0, 0, 0, 0.25)',
-            maxHeight: '90vh',
-            display: 'flex',
-            flexDirection: 'column',
-          }}
-        >
-          {/* Header */}
-          <div
-            style={{
-              padding: '18px 24px',
-              borderBottom: '1px solid var(--border-color)',
-              display: 'flex',
-              alignItems: 'flex-start',
-              justifyContent: 'space-between',
-              gap: '12px',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
-              <div
-                style={{
-                  width: '38px',
-                  height: '38px',
-                  borderRadius: '10px',
-                  backgroundColor: 'rgba(37, 99, 235, 0.1)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#2563eb',
-                  flexShrink: 0,
-                }}
-              >
-                <List size={18} />
-              </div>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-heading)', wordBreak: 'break-word' }}>
-                  {listName}
-                </div>
-                <div style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                  {listDescription || '—'}
-                </div>
-              </div>
-            </div>
+      <ModalShell
+        isOpen
+        onClose={onClose}
+        title={listName}
+        subtitle={listDescription || '—'}
+        icon={<AppIcon name="list_alt" size="md" />}
+        iconVariant="violet"
+        size="2xl"
+        zIndex={1050}
+        footer={
+          <div className="flex justify-end w-full">
             <button
               type="button"
               onClick={onClose}
-              className="btn-icon"
-              style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: '8px',
-                border: '1px solid var(--border-color)',
-                backgroundColor: 'var(--bg-card)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer',
-                flexShrink: 0,
-              }}
+              className="ui-btn-secondary w-full sm:w-auto justify-center min-h-[42px]"
             >
-              <X size={18} />
+              {t('common.close', 'Close')}
             </button>
           </div>
-
-          {/* 4-Card Summary Banner */}
+        }
+      >
+        <div className="flex flex-col gap-5">
+          {/* 4-Card Summary Strip */}
           {data && (
-            <div
-              className="rg-4"
-              style={{
-                margin: '16px 24px 0',
-                padding: '14px 18px',
-                borderRadius: '12px',
-                backgroundColor: 'var(--bg-surface-muted, var(--bg-app))',
-                border: '1px solid var(--border-subtle, var(--border-color))',
-                gap: '12px',
-              }}
-            >
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 rounded-lg bg-stage-slate-bg border border-hairline-border">
               <div>
-                <div style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                <div className="font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant">
                   {t('finance.listBreakdown.quotedRevenue')}
                 </div>
-                <div style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text-heading)', marginTop: '4px', fontVariantNumeric: 'tabular-nums' }}>
+                <div className="font-mono text-headline-md font-bold text-light-on-surface tabular-nums mt-1">
                   {fmtMoney(data.summary.quoted)}
                 </div>
               </div>
               <div>
-                <div style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                <div className="font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant">
                   {t('finance.listBreakdown.totalCollected')}
                 </div>
-                <div style={{ fontSize: '18px', fontWeight: 800, color: '#059669', marginTop: '4px', fontVariantNumeric: 'tabular-nums' }}>
+                <div className="font-mono text-headline-md font-bold text-stage-emerald-text tabular-nums mt-1">
                   {fmtMoney(data.summary.collected)}
                 </div>
               </div>
               <div>
-                <div style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                <div className="font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant">
                   {t('finance.listBreakdown.totalOutstandingBalance')}
                 </div>
-                <div style={{ fontSize: '18px', fontWeight: 800, color: data.summary.outstanding > 0 ? '#dc2626' : '#059669', marginTop: '4px', fontVariantNumeric: 'tabular-nums' }}>
+                <div
+                  className={`font-mono text-headline-md font-bold tabular-nums mt-1 ${
+                    data.summary.outstanding > 0 ? 'text-light-error' : 'text-stage-emerald-text'
+                  }`}
+                >
                   {fmtMoney(data.summary.outstanding)}
                 </div>
               </div>
               <div>
-                <div style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                <div className="font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant">
                   {t('finance.listBreakdown.completedWoOutstanding')}
                 </div>
-                <div style={{ fontSize: '18px', fontWeight: 800, color: data.summary.completedWoOutstanding > 0 ? '#d97706' : 'var(--text-muted)', marginTop: '4px', fontVariantNumeric: 'tabular-nums' }}>
+                <div
+                  className={`font-mono text-headline-md font-bold tabular-nums mt-1 ${
+                    data.summary.completedWoOutstanding > 0
+                      ? 'text-stage-amber-text'
+                      : 'text-light-on-surface-variant'
+                  }`}
+                >
                   {fmtMoney(data.summary.completedWoOutstanding)}
                 </div>
               </div>
             </div>
           )}
 
-          {/* Section Title */}
-          <div style={{ padding: '18px 24px 8px' }}>
-            <h3 style={{ fontSize: '14.5px', fontWeight: 700, color: 'var(--text-heading)', margin: 0 }}>
-              {t('finance.listBreakdown.memberDoctorsTitle', { name: listName })}
-            </h3>
-          </div>
+          {/* Member Doctors Section */}
+          <div className="rounded-lg border border-hairline-border bg-light-surface overflow-hidden">
+            <div className="px-4 py-3 bg-stage-slate-bg border-b border-hairline-border flex items-center justify-between gap-2">
+              <h3 className="font-headline text-title-md text-light-on-surface">
+                {t('finance.listBreakdown.memberDoctorsTitle', { name: listName })}
+              </h3>
+              <StageBadge variant="violet" size="sm" className="font-mono">
+                {totalItems}
+              </StageBadge>
+            </div>
 
-          {/* Members Table (Zero Horizontal Scroll) */}
-          <div style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', padding: '8px 24px 20px' }}>
-            <div className="view-wo-desktop-table">
-              <table className="finance-table">
-                <colgroup>
-                  <col style={{ width: '17%' }} />
-                  <col style={{ width: '15%' }} />
-                  <col style={{ width: '9%' }} />
-                  <col style={{ width: '12%' }} />
-                  <col style={{ width: '12%' }} />
-                  <col style={{ width: '12%' }} />
-                  <col style={{ width: '12%' }} />
-                  <col style={{ width: '11%' }} />
-                </colgroup>
-                <thead>
-                  <tr style={{ backgroundColor: 'var(--table-th-bg)', borderBottom: '1px solid var(--border-color)' }}>
-                    <th>{t('finance.listBreakdown.doctor')}</th>
-                    <th>{t('finance.listBreakdown.clinic')}</th>
-                    <th>{t('finance.listBreakdown.totalOrders')}</th>
-                    <th>{t('finance.listBreakdown.quoted')}</th>
-                    <th>{t('finance.listBreakdown.collected')}</th>
-                    <th>{t('finance.listBreakdown.outstanding')}</th>
-                    <th>{t('finance.listBreakdown.completedWoOutstandingCol')}</th>
-                    <th style={{ textAlign: 'right' }}>{t('finance.listBreakdown.actions')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {loading ? (
-                    <tr>
-                      <td colSpan={8} style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                        {t('common.loading')}
-                      </td>
-                    </tr>
-                  ) : !data || data.members.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                        {t('common.noData', 'No members found')}
-                      </td>
-                    </tr>
-                  ) : (
-                    data.members.map((member) => (
-                      <tr key={member.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                        <td style={{ fontWeight: 600, color: 'var(--text-heading)' }}>
-                          <div>{member.name}</div>
-                          {member.phone && (
-                            <div style={{ fontSize: '11px', fontWeight: 400, color: 'var(--text-muted)' }}>{member.phone}</div>
-                          )}
-                        </td>
-                        <td style={{ color: 'var(--text-muted)' }}>{member.clinicName || '—'}</td>
-                        <td style={{ fontVariantNumeric: 'tabular-nums' }}>{member.totalOrders}</td>
-                        <td style={{ fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(member.quoted)}</td>
-                        <td style={{ color: '#059669', fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(member.collected)}</td>
-                        <td style={{ color: member.outstanding > 0 ? '#dc2626' : '#059669', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
-                          {fmtMoney(member.outstanding)}
-                        </td>
-                        <td style={{ color: member.completedWoOutstanding > 0 ? '#d97706' : 'var(--text-muted)', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
-                          {fmtMoney(member.completedWoOutstanding)}
-                        </td>
-                        <td style={{ textAlign: 'right' }}>
-                          <button
-                            type="button"
-                            className="btn btn-secondary"
-                            style={{ padding: '5px 10px', fontSize: '11px', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                            onClick={() =>
-                              setViewOrdersDoctor({
-                                id: member.id,
-                                name: member.name,
-                                clinicName: member.clinicName,
-                              })
-                            }
-                          >
-                            <FileText size={12} />
-                            <span>{t('finance.listBreakdown.viewOrders')}</span>
-                          </button>
-                        </td>
+            {loading ? (
+              <div className="py-12 px-4 flex flex-col items-center justify-center gap-2.5 text-light-on-surface-variant">
+                <AppIcon name="progress_activity" size="xl" className="animate-spin text-light-primary" />
+                <span className="font-body text-body-sm">{t('common.loading', 'Loading...')}</span>
+              </div>
+            ) : !data || data.members.length === 0 ? (
+              <div className="p-4">
+                <EmptyState
+                  icon="group"
+                  title={t('common.noData', 'No members found')}
+                  className="py-6"
+                />
+              </div>
+            ) : (
+              <>
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full min-w-[740px] border-collapse text-left">
+                    <thead>
+                      <tr className="bg-slate-well border-b border-hairline-border">
+                        <th className="py-3 px-4 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                          {t('finance.listBreakdown.doctor')}
+                        </th>
+                        <th className="py-3 px-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                          {t('finance.listBreakdown.clinic')}
+                        </th>
+                        <th className="py-3 px-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-center">
+                          {t('finance.listBreakdown.totalOrders')}
+                        </th>
+                        <th className="py-3 px-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-right">
+                          {t('finance.listBreakdown.quoted')}
+                        </th>
+                        <th className="py-3 px-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-right">
+                          {t('finance.listBreakdown.collected')}
+                        </th>
+                        <th className="py-3 px-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-right">
+                          {t('finance.listBreakdown.outstanding')}
+                        </th>
+                        <th className="py-3 px-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-right">
+                          {t('finance.listBreakdown.completedWoOutstandingCol')}
+                        </th>
+                        <th className="py-3 px-4 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider text-right">
+                          {t('finance.listBreakdown.actions')}
+                        </th>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+                    </thead>
+                    <tbody className="divide-y divide-hairline-border font-body text-body-sm">
+                      {paginatedMembers.map((member) => (
+                        <tr
+                          key={member.id}
+                          className="hover:bg-slate-well/50 transition-colors duration-state-change"
+                        >
+                          <td className="py-3 px-4 align-middle">
+                            <div className="font-semibold text-light-on-surface">{member.name}</div>
+                            {member.phone && (
+                              <div className="text-label-sm text-light-on-surface-variant mt-0.5">
+                                {member.phone}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-3 align-middle text-light-on-surface-variant">
+                            {member.clinicName || '—'}
+                          </td>
+                          <td className="py-3 px-3 align-middle text-center">
+                            <StageBadge variant="blue" size="sm" className="font-mono">
+                              {member.totalOrders}
+                            </StageBadge>
+                          </td>
+                          <td className="py-3 px-3 align-middle text-right font-mono tabular-nums text-light-on-surface">
+                            {fmtMoney(member.quoted)}
+                          </td>
+                          <td className="py-3 px-3 align-middle text-right font-mono tabular-nums text-stage-emerald-text font-semibold">
+                            {fmtMoney(member.collected)}
+                          </td>
+                          <td
+                            className={`py-3 px-3 align-middle text-right font-mono font-semibold tabular-nums ${
+                              member.outstanding > 0 ? 'text-light-error' : 'text-stage-emerald-text'
+                            }`}
+                          >
+                            {fmtMoney(member.outstanding)}
+                          </td>
+                          <td
+                            className={`py-3 px-3 align-middle text-right font-mono font-semibold tabular-nums ${
+                              member.completedWoOutstanding > 0
+                                ? 'text-stage-amber-text'
+                                : 'text-light-on-surface-variant'
+                            }`}
+                          >
+                            {fmtMoney(member.completedWoOutstanding)}
+                          </td>
+                          <td className="py-3 px-4 align-middle text-right">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setViewOrdersDoctor({
+                                  id: member.id,
+                                  name: member.name,
+                                  clinicName: member.clinicName,
+                                })
+                              }
+                              className="ui-btn-secondary !min-h-[36px] !px-3 !py-1.5 !text-[12px]"
+                            >
+                              <AppIcon name="description" size="xs" />
+                              <span>{t('finance.listBreakdown.viewOrders')}</span>
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
 
-            {/* Mobile Stacked Cards (< 768px) */}
-            <div className="view-wo-mobile-cards">
-              {loading ? (
-                <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                  {t('common.loading')}
-                </div>
-              ) : !data || data.members.length === 0 ? (
-                <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                  {t('common.noData', 'No members found')}
-                </div>
-              ) : (
-                data.members.map((member) => (
-                  <div
-                    key={`m-member-${member.id}`}
-                    style={{
-                      padding: '12px 14px',
-                      borderRadius: '10px',
-                      border: '1px solid var(--border-color)',
-                      backgroundColor: 'var(--bg-surface)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '10px',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px' }}>
-                      <div>
-                        <div style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--text-heading)' }}>{member.name}</div>
-                        <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{member.clinicName || '—'}</div>
+                {/* Mobile Stacked Cards (< md) */}
+                <div className="md:hidden divide-y divide-hairline-border">
+                  {paginatedMembers.map((member) => (
+                    <div key={`m-member-${member.id}`} className="p-4 flex flex-col gap-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-headline text-body-md font-bold text-light-on-surface">
+                            {member.name}
+                          </div>
+                          <div className="font-body text-label-sm text-light-on-surface-variant">
+                            {member.clinicName || '—'}
+                          </div>
+                        </div>
+                        <StageBadge variant="blue" size="sm" className="font-mono shrink-0">
+                          {member.totalOrders}
+                        </StageBadge>
                       </div>
-                      <span style={{ padding: '2px 8px', borderRadius: '999px', fontSize: '11px', fontWeight: 700, backgroundColor: 'rgba(37, 99, 235, 0.1)', color: '#2563eb' }}>
-                        {member.totalOrders}
-                      </span>
+
+                      <div className="grid grid-cols-2 gap-2 p-2.5 rounded-md bg-stage-slate-bg border border-hairline-border text-label-sm">
+                        <div>
+                          <span className="text-light-on-surface-variant block">
+                            {t('finance.listBreakdown.quoted')}
+                          </span>
+                          <span className="font-mono font-bold text-light-on-surface tabular-nums">
+                            {fmtMoney(member.quoted)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-light-on-surface-variant block">
+                            {t('finance.listBreakdown.collected')}
+                          </span>
+                          <span className="font-mono font-bold text-stage-emerald-text tabular-nums">
+                            {fmtMoney(member.collected)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-light-on-surface-variant block">
+                            {t('finance.listBreakdown.outstanding')}
+                          </span>
+                          <span
+                            className={`font-mono font-bold tabular-nums ${
+                              member.outstanding > 0 ? 'text-light-error' : 'text-stage-emerald-text'
+                            }`}
+                          >
+                            {fmtMoney(member.outstanding)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-light-on-surface-variant block">
+                            {t('finance.listBreakdown.completedWoOutstandingCol')}
+                          </span>
+                          <span
+                            className={`font-mono font-bold tabular-nums ${
+                              member.completedWoOutstanding > 0
+                                ? 'text-stage-amber-text'
+                                : 'text-light-on-surface-variant'
+                            }`}
+                          >
+                            {fmtMoney(member.completedWoOutstanding)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setViewOrdersDoctor({
+                            id: member.id,
+                            name: member.name,
+                            clinicName: member.clinicName,
+                          })
+                        }
+                        className="ui-btn-secondary w-full !min-h-[42px]"
+                      >
+                        <AppIcon name="description" size="sm" />
+                        <span>{t('finance.listBreakdown.viewOrders')}</span>
+                      </button>
                     </div>
-                    <div className="rg-2" style={{ gap: '8px', fontSize: '12px' }}>
-                      <div>
-                        <div style={{ fontSize: '10px', color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('finance.listBreakdown.quoted')}</div>
-                        <div style={{ fontWeight: 700 }}>{fmtMoney(member.quoted)}</div>
-                      </div>
-                      <div>
-                        <div style={{ fontSize: '10px', color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('finance.listBreakdown.collected')}</div>
-                        <div style={{ fontWeight: 700, color: '#059669' }}>{fmtMoney(member.collected)}</div>
-                      </div>
-                      <div>
-                        <div style={{ fontSize: '10px', color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('finance.listBreakdown.outstanding')}</div>
-                        <div style={{ fontWeight: 700, color: member.outstanding > 0 ? '#dc2626' : '#059669' }}>{fmtMoney(member.outstanding)}</div>
-                      </div>
-                      <div>
-                        <div style={{ fontSize: '10px', color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('finance.listBreakdown.completedWoOutstandingCol')}</div>
-                        <div style={{ fontWeight: 700, color: member.completedWoOutstanding > 0 ? '#d97706' : 'var(--text-muted)' }}>{fmtMoney(member.completedWoOutstanding)}</div>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      style={{ width: '100%', minHeight: '40px', fontSize: '12.5px', fontWeight: 600, justifyContent: 'center' }}
-                      onClick={() =>
-                        setViewOrdersDoctor({
-                          id: member.id,
-                          name: member.name,
-                          clinicName: member.clinicName,
-                        })
-                      }
-                    >
-                      <FileText size={13} />
-                      <span>{t('finance.listBreakdown.viewOrders')}</span>
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {totalItems > 0 && (
+              <Pagination
+                currentPage={safePage}
+                totalPages={totalPages}
+                totalItems={totalItems}
+                pageSize={pageSize}
+                pageSizeOptions={[10, 25, 50, 100]}
+                onPageChange={(p) => setPage(p)}
+                onPageSizeChange={(sz) => {
+                  setPageSize(sz);
+                  setPage(1);
+                }}
+              />
+            )}
           </div>
         </div>
-      </div>
+      </ModalShell>
 
       {/* Nested: Individual Doctor Orders Modal */}
       {viewOrdersDoctor && (
@@ -377,6 +383,7 @@ export const DoctorListBreakdownModal: React.FC<Props> = ({
           moduleKey={moduleKey}
           startDate={startDate}
           endDate={endDate}
+          zIndex={1065}
           onClose={() => setViewOrdersDoctor(null)}
           onRefresh={() => {
             fetchBreakdown();

@@ -1,56 +1,19 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { TrendingUp } from 'lucide-react';
 import type { ClinicMonthlyTrendPoint, TrendRange } from '../../services/finance.service';
 import { formatCurrency } from '../../core/utils/dateUtils';
+import { BentoCard, EmptyState, IconWell } from '../ui';
+import {
+  buildSmoothBezierPath,
+  computeNiceAxisCeiling,
+  formatCompactAxisValue,
+} from './chartUtils';
 
 interface Props {
   data: ClinicMonthlyTrendPoint[];
   trendRange: TrendRange;
   onTrendRangeChange: (range: TrendRange) => void;
   currency?: string;
-}
-
-function formatCompactAxisValue(val: number): string {
-  if (val === 0) return '$0';
-  if (val >= 1_000_000) {
-    const m = val / 1_000_000;
-    return `$${m % 1 === 0 ? m.toFixed(0) : m.toFixed(1)}M`;
-  }
-  if (val >= 1_000) {
-    const k = val / 1_000;
-    return `$${k >= 10 || k % 1 === 0 ? Math.round(k) : k.toFixed(1)}k`;
-  }
-  return `$${Math.round(val)}`;
-}
-
-function buildSmoothBezierPath(
-  pts: Array<{ x: number; y: number }>,
-  minY: number,
-  maxY: number,
-): string {
-  if (pts.length === 0) return '';
-  if (pts.length === 1) return `M ${pts[0].x} ${pts[0].y}`;
-
-  const clampY = (y: number) => Math.max(minY, Math.min(maxY, y));
-  let d = `M ${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)}`;
-
-  for (let i = 0; i < pts.length - 1; i++) {
-    const p0 = pts[Math.max(0, i - 1)];
-    const p1 = pts[i];
-    const p2 = pts[i + 1];
-    const p3 = pts[Math.min(pts.length - 1, i + 2)];
-
-    const tension = 0.22;
-    const cp1x = p1.x + (p2.x - p0.x) * tension;
-    const cp1y = clampY(p1.y + (p2.y - p0.y) * tension);
-    const cp2x = p2.x - (p3.x - p1.x) * tension;
-    const cp2y = clampY(p2.y - (p3.y - p1.y) * tension);
-
-    d += ` C ${cp1x.toFixed(2)} ${cp1y.toFixed(2)}, ${cp2x.toFixed(2)} ${cp2y.toFixed(2)}, ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
-  }
-
-  return d;
 }
 
 export const ClinicMonthlyTrendChart: React.FC<Props> = ({
@@ -67,8 +30,8 @@ export const ClinicMonthlyTrendChart: React.FC<Props> = ({
   const dateLocale = i18n.language?.startsWith('es') ? 'es-MX' : 'en-US';
 
   const width = 640;
-  const height = 240;
-  const padding = { top: 20, right: 24, bottom: 32, left: 54 };
+  const height = 220;
+  const padding = { top: 20, right: 20, bottom: 30, left: 54 };
   const chartW = width - padding.left - padding.right;
   const chartH = height - padding.top - padding.bottom;
   const baselineY = padding.top + chartH;
@@ -81,21 +44,7 @@ export const ClinicMonthlyTrendChart: React.FC<Props> = ({
       ...data.flatMap((d) => [d.quoted, d.collected, d.outflows]),
       100,
     );
-    const magnitude = Math.pow(10, Math.floor(Math.log10(rawMax)));
-    const normalized = rawMax / magnitude;
-    let roundedTop = 1;
-    if (normalized <= 1.2) roundedTop = 1.2;
-    else if (normalized <= 1.5) roundedTop = 1.5;
-    else if (normalized <= 2) roundedTop = 2;
-    else if (normalized <= 2.5) roundedTop = 2.5;
-    else if (normalized <= 3) roundedTop = 3;
-    else if (normalized <= 4) roundedTop = 4;
-    else if (normalized <= 5) roundedTop = 5;
-    else if (normalized <= 6) roundedTop = 6;
-    else if (normalized <= 8) roundedTop = 8;
-    else roundedTop = 10;
-
-    const computedMax = Math.max(roundedTop * magnitude, rawMax * 1.08);
+    const computedMax = computeNiceAxisCeiling(rawMax, 100);
 
     const pts = data.map((d, i) => {
       const x =
@@ -169,10 +118,11 @@ export const ClinicMonthlyTrendChart: React.FC<Props> = ({
   }, [collectedPath, points, baselineY]);
 
   const yLabels = useMemo(
-    () => [0, 0.25, 0.5, 0.75, 1].map((f) => ({
-      val: niceMax * f,
-      y: padding.top + chartH - f * chartH,
-    })),
+    () =>
+      [0, 0.25, 0.5, 0.75, 1].map((f) => ({
+        val: niceMax * f,
+        y: padding.top + chartH - f * chartH,
+      })),
     [niceMax, chartH, padding.top],
   );
 
@@ -197,66 +147,29 @@ export const ClinicMonthlyTrendChart: React.FC<Props> = ({
   const hasAnyValues = points.some((p) => p.quoted > 0 || p.collected > 0 || p.outflows > 0);
 
   return (
-    <div
-      className="card chart-card-responsive"
-      style={{
-        padding: '20px 22px',
-        borderRadius: '16px',
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'space-between',
-        gap: '12px',
-        minWidth: 0,
-        position: 'relative',
-      }}
+    <BentoCard
+      padding="md"
+      className="flex flex-col justify-between gap-4 min-w-0 h-full relative"
     >
       {/* Header Row */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '12px',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-          <div
-            style={{
-              width: '32px',
-              height: '32px',
-              borderRadius: '9px',
-              backgroundColor: 'rgba(37, 99, 235, 0.1)',
-              color: '#2563eb',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-          >
-            <TrendingUp size={16} />
-          </div>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--text-heading)' }}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <IconWell icon="show_chart" variant="blue" size="md" />
+          <div className="min-w-0">
+            <h2 className="font-headline text-headline-md text-light-on-surface leading-snug truncate">
               {t('finance.clinic.charts.monthlyTrendTitle')}
-            </div>
-            <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
+            </h2>
+            <p className="font-body text-body-sm text-light-on-surface-variant truncate">
               {t('finance.clinic.charts.monthlyTrendSubtitle')}
-            </div>
+            </p>
           </div>
         </div>
 
-        {/* Window Pills */}
+        {/* Range Switcher */}
         <div
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '4px',
-            backgroundColor: 'var(--bg-surface-muted, var(--bg-app))',
-            padding: '3px',
-            borderRadius: '10px',
-            border: '1px solid var(--border-subtle, var(--border-color))',
-          }}
+          role="group"
+          aria-label={t('finance.clinic.charts.monthlyTrendTitle')}
+          className="inline-flex items-center p-1 rounded-md bg-slate-well border border-hairline-border shrink-0"
         >
           {(['3M', '6M', '1Y'] as TrendRange[]).map((rng) => {
             const isActive = trendRange === rng;
@@ -265,19 +178,12 @@ export const ClinicMonthlyTrendChart: React.FC<Props> = ({
                 key={rng}
                 type="button"
                 onClick={() => onTrendRangeChange(rng)}
-                style={{
-                  padding: '5px 11px',
-                  borderRadius: '7px',
-                  fontSize: '11.5px',
-                  fontWeight: 700,
-                  border: 'none',
-                  cursor: 'pointer',
-                  backgroundColor: isActive ? 'var(--bg-card)' : 'transparent',
-                  color: isActive ? '#2563eb' : 'var(--text-muted)',
-                  boxShadow: isActive ? 'var(--shadow-sm)' : 'none',
-                  transition: 'all 0.15s ease',
-                  minHeight: '30px',
-                }}
+                aria-pressed={isActive}
+                className={`min-h-[30px] px-2.5 py-1 rounded-sm font-label text-label-sm transition-all duration-state-change ease-state-change ${
+                  isActive
+                    ? 'bg-light-surface text-light-on-surface shadow-bento font-semibold'
+                    : 'text-light-on-surface-variant hover:text-light-on-surface font-medium'
+                }`}
               >
                 {rng}
               </button>
@@ -286,28 +192,32 @@ export const ClinicMonthlyTrendChart: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Chart SVG */}
+      {/* Chart Area */}
       {!points.length ? (
-        <div style={{ padding: '60px 20px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px' }}>
-          {t('finance.clinic.charts.noTrendData')}
-        </div>
+        <EmptyState
+          icon="show_chart"
+          title={t('finance.clinic.charts.noTrendData')}
+          className="py-10"
+        />
       ) : (
-        <div style={{ width: '100%', minWidth: 0, position: 'relative' }}>
+        <div className="w-full min-w-0 relative overflow-x-auto no-scrollbar">
           <svg
             ref={svgRef}
             viewBox={`0 0 ${width} ${height}`}
-            style={{ width: '100%', height: 'auto', display: 'block', overflow: 'visible' }}
+            role="img"
+            aria-label={t('finance.clinic.charts.monthlyTrendTitle')}
+            className="w-full min-w-[440px] sm:min-w-0 h-52 sm:h-56 block overflow-visible"
             onMouseMove={handleMouseMove}
             onMouseLeave={() => setHoveredIdx(null)}
           >
             <defs>
               <linearGradient id="clinicQuotedGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#2563eb" stopOpacity="0.18" />
-                <stop offset="100%" stopColor="#2563eb" stopOpacity="0.01" />
+                <stop offset="0%" stopColor="rgb(var(--ui-primary-rgb))" stopOpacity="0.22" />
+                <stop offset="100%" stopColor="rgb(var(--ui-primary-rgb))" stopOpacity="0.01" />
               </linearGradient>
               <linearGradient id="clinicCollectedGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#10b981" stopOpacity="0.16" />
-                <stop offset="100%" stopColor="#10b981" stopOpacity="0.01" />
+                <stop offset="0%" stopColor="var(--ui-success)" stopOpacity="0.16" />
+                <stop offset="100%" stopColor="var(--ui-success)" stopOpacity="0.01" />
               </linearGradient>
             </defs>
 
@@ -318,18 +228,16 @@ export const ClinicMonthlyTrendChart: React.FC<Props> = ({
                   y1={yl.y}
                   x2={width - padding.right}
                   y2={yl.y}
-                  stroke="var(--border-color, #e2e8f0)"
-                  strokeWidth={0.75}
-                  strokeDasharray={i === 0 ? undefined : '3,3'}
-                  opacity={0.7}
+                  stroke="var(--ui-border-hairline)"
+                  strokeWidth={1}
                 />
                 <text
                   x={padding.left - 8}
-                  y={yl.y + 3.5}
+                  y={yl.y + 4}
                   textAnchor="end"
-                  fontSize="10"
-                  fontWeight={500}
-                  fill="var(--text-muted)"
+                  fontFamily="JetBrains Mono, monospace"
+                  fontSize="11"
+                  fill="var(--ui-text-muted)"
                 >
                   {formatCompactAxisValue(yl.val)}
                 </text>
@@ -343,8 +251,8 @@ export const ClinicMonthlyTrendChart: React.FC<Props> = ({
               <path
                 d={quotedPath}
                 fill="none"
-                stroke="#2563eb"
-                strokeWidth={2.25}
+                stroke="rgb(var(--ui-primary-rgb))"
+                strokeWidth={2.5}
                 strokeLinecap="round"
               />
             )}
@@ -352,8 +260,8 @@ export const ClinicMonthlyTrendChart: React.FC<Props> = ({
               <path
                 d={collectedPath}
                 fill="none"
-                stroke="#10b981"
-                strokeWidth={2.25}
+                stroke="var(--ui-success)"
+                strokeWidth={2.5}
                 strokeLinecap="round"
               />
             )}
@@ -361,9 +269,9 @@ export const ClinicMonthlyTrendChart: React.FC<Props> = ({
               <path
                 d={outflowsPath}
                 fill="none"
-                stroke="#ef4444"
+                stroke="rgb(var(--ui-error-rgb))"
                 strokeWidth={2}
-                strokeDasharray="5,4"
+                strokeDasharray="5 4"
                 strokeLinecap="round"
               />
             )}
@@ -375,83 +283,107 @@ export const ClinicMonthlyTrendChart: React.FC<Props> = ({
                   y1={padding.top}
                   x2={activePoint.x}
                   y2={baselineY}
-                  stroke="var(--text-subtle, #94a3b8)"
+                  stroke="var(--ui-text-muted)"
                   strokeWidth={1}
-                  strokeDasharray="3,3"
+                  strokeDasharray="3 3"
+                  opacity={0.7}
                 />
-                <circle cx={activePoint.x} cy={activePoint.qY} r={4.5} fill="#2563eb" stroke="#fff" strokeWidth={1.5} />
-                <circle cx={activePoint.x} cy={activePoint.cY} r={4.5} fill="#10b981" stroke="#fff" strokeWidth={1.5} />
-                <circle cx={activePoint.x} cy={activePoint.oY} r={4.5} fill="#ef4444" stroke="#fff" strokeWidth={1.5} />
+                <circle
+                  cx={activePoint.x}
+                  cy={activePoint.qY}
+                  r={4.5}
+                  fill="rgb(var(--ui-primary-rgb))"
+                  stroke="var(--ui-bg-surface)"
+                  strokeWidth={1.75}
+                />
+                <circle
+                  cx={activePoint.x}
+                  cy={activePoint.cY}
+                  r={4.5}
+                  fill="var(--ui-success)"
+                  stroke="var(--ui-bg-surface)"
+                  strokeWidth={1.75}
+                />
+                <circle
+                  cx={activePoint.x}
+                  cy={activePoint.oY}
+                  r={4.5}
+                  fill="rgb(var(--ui-error-rgb))"
+                  stroke="var(--ui-bg-surface)"
+                  strokeWidth={1.75}
+                />
               </g>
             )}
 
-            {xLabels.map((xl) => (
-              <text
-                key={xl.month}
-                x={xl.x}
-                y={baselineY + 18}
-                textAnchor="middle"
-                fontSize="10.5"
-                fontWeight={hoveredIdx !== null && points[hoveredIdx]?.month === xl.month ? 700 : 500}
-                fill={hoveredIdx !== null && points[hoveredIdx]?.month === xl.month ? 'var(--text-heading)' : 'var(--text-muted)'}
-              >
-                {xl.shortLabel}
-              </text>
-            ))}
+            {xLabels.map((xl) => {
+              const isHighlighted = hoveredIdx !== null && points[hoveredIdx]?.month === xl.month;
+              return (
+                <text
+                  key={xl.month}
+                  x={xl.x}
+                  y={baselineY + 18}
+                  textAnchor="middle"
+                  fontFamily="Inter, sans-serif"
+                  fontSize="11"
+                  fontWeight={isHighlighted ? 700 : 500}
+                  fill={isHighlighted ? 'var(--ui-text-primary)' : 'var(--ui-text-muted)'}
+                >
+                  {xl.shortLabel}
+                </text>
+              );
+            })}
           </svg>
 
-          {/* Interactive Hover Tooltip */}
+          {/* Interactive Tooltip */}
           {activePoint && (
             <div
               style={{
-                position: 'absolute',
-                top: '8px',
-                left: `${Math.min(Math.max((activePoint.x / width) * 100, 18), 72)}%`,
-                transform: 'translateX(-50%)',
-                backgroundColor: 'var(--bg-card)',
-                border: '1px solid var(--border-color)',
-                borderRadius: '10px',
-                padding: '10px 12px',
-                boxShadow: 'var(--shadow-lg, 0 10px 25px rgba(0,0,0,0.12))',
-                pointerEvents: 'none',
-                zIndex: 10,
-                minWidth: '205px',
-                fontSize: '12px',
+                left: `${Math.min(Math.max((activePoint.x / width) * 100, 20), 75)}%`,
               }}
+              className="absolute top-2 -translate-x-1/2 bg-light-surface border border-hairline-border rounded-md p-3 shadow-bento-lg pointer-events-none z-10 min-w-[210px] space-y-1.5"
             >
-              <div style={{ fontWeight: 800, color: 'var(--text-heading)', marginBottom: '6px' }}>
+              <div className="font-headline text-label-lg font-bold text-light-on-surface border-b border-hairline-border pb-1">
                 {activePoint.longLabel}
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
-                  <span style={{ color: '#2563eb', fontWeight: 600 }}>{t('finance.clinic.charts.quoted')}:</span>
-                  <strong style={{ color: 'var(--text-heading)' }}>
+              <div className="space-y-1 font-body text-body-sm">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-light-primary font-medium">
+                    {t('finance.clinic.charts.quoted')}:
+                  </span>
+                  <span className="font-mono font-semibold text-light-on-surface tabular-nums">
                     {formatCurrency(activePoint.quoted, currency, localeCode)}
-                  </strong>
+                  </span>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
-                  <span style={{ color: '#10b981', fontWeight: 600 }}>{t('finance.clinic.charts.collected')}:</span>
-                  <strong style={{ color: 'var(--text-heading)' }}>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-stage-emerald-text font-medium">
+                    {t('finance.clinic.charts.collected')}:
+                  </span>
+                  <span className="font-mono font-semibold text-light-on-surface tabular-nums">
                     {formatCurrency(activePoint.collected, currency, localeCode)}
-                  </strong>
+                  </span>
                 </div>
                 {activePoint.inventorySalesCollected > 0 && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', fontSize: '11px', color: 'var(--text-muted)' }}>
+                  <div className="flex items-center justify-between gap-3 text-label-sm text-light-on-surface-variant">
                     <span>{t('finance.clinic.charts.directInvSalesLabel')}:</span>
-                    <span>{formatCurrency(activePoint.inventorySalesCollected, currency, localeCode)}</span>
+                    <span className="font-mono tabular-nums">
+                      {formatCurrency(activePoint.inventorySalesCollected, currency, localeCode)}
+                    </span>
                   </div>
                 )}
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
-                  <span style={{ color: '#ef4444', fontWeight: 600 }}>{t('finance.clinic.charts.outflows')}:</span>
-                  <strong style={{ color: 'var(--text-heading)' }}>
-                    {formatCurrency(activePoint.outflows, currency, localeCode)}
-                  </strong>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', fontSize: '11px', color: 'var(--text-muted)' }}>
-                  <span>
-                    {t('finance.clinic.charts.expensesLabel')} / {t('finance.clinic.charts.inventoryCostLabel')}:
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-light-error font-medium">
+                    {t('finance.clinic.charts.outflows')}:
                   </span>
+                  <span className="font-mono font-semibold text-light-on-surface tabular-nums">
+                    {formatCurrency(activePoint.outflows, currency, localeCode)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3 text-label-sm text-light-on-surface-variant pt-0.5 border-t border-hairline-border">
                   <span>
+                    {t('finance.clinic.charts.expensesLabel')} /{' '}
+                    {t('finance.clinic.charts.inventoryCostLabel')}:
+                  </span>
+                  <span className="font-mono tabular-nums">
                     {formatCurrency(activePoint.expenses, currency, localeCode)} /{' '}
                     {formatCurrency(activePoint.inventoryCost, currency, localeCode)}
                   </span>
@@ -461,34 +393,28 @@ export const ClinicMonthlyTrendChart: React.FC<Props> = ({
           )}
 
           {!hasAnyValues && (
-            <div style={{ textAlign: 'center', fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '4px' }}>
+            <p className="text-center font-body text-body-sm text-light-on-surface-variant mt-1">
               {t('finance.clinic.charts.noTrendData')}
-            </div>
+            </p>
           )}
         </div>
       )}
 
       {/* Legend */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '20px', flexWrap: 'wrap', paddingTop: '4px' }}>
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-          <span style={{ width: '9px', height: '9px', borderRadius: '50%', backgroundColor: '#2563eb' }} />
-          <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>
-            {t('finance.clinic.charts.quoted')}
-          </span>
-        </div>
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-          <span style={{ width: '9px', height: '9px', borderRadius: '50%', backgroundColor: '#10b981' }} />
-          <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>
-            {t('finance.clinic.charts.collected')}
-          </span>
-        </div>
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-          <span style={{ width: '12px', height: '2px', borderTop: '2px dashed #ef4444' }} />
-          <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>
-            {t('finance.clinic.charts.outflows')}
-          </span>
-        </div>
+      <div className="flex flex-wrap items-center justify-center gap-5 pt-1 font-body text-body-sm text-light-on-surface-variant">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-full bg-light-primary shrink-0" />
+          <span>{t('finance.clinic.charts.quoted')}</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-full bg-success shrink-0" />
+          <span>{t('finance.clinic.charts.collected')}</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-3 h-0.5 border-t-2 border-dashed border-light-error shrink-0" />
+          <span>{t('finance.clinic.charts.outflows')}</span>
+        </span>
       </div>
-    </div>
+    </BentoCard>
   );
 };

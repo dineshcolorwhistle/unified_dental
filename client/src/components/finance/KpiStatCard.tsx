@@ -1,11 +1,15 @@
 import React from 'react';
+import { IconWell, normalizeStageVariant, type AlertOrStageVariant } from '../ui';
 
 export interface MiniSparklineProps {
   values: number[];
-  color: string;
+  color?: string;
 }
 
-export const MiniSparkline: React.FC<MiniSparklineProps> = ({ values, color }) => {
+export const MiniSparkline: React.FC<MiniSparklineProps> = ({
+  values,
+  color = 'rgb(var(--ui-primary-rgb))',
+}) => {
   const w = 52;
   const h = 18;
   const pad = 2;
@@ -26,8 +30,21 @@ export const MiniSparkline: React.FC<MiniSparklineProps> = ({ values, color }) =
     .join(' ');
 
   return (
-    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ display: 'block', flexShrink: 0 }} aria-hidden="true">
-      <path d={path} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+    <svg
+      width={w}
+      height={h}
+      viewBox={`0 0 ${w} ${h}`}
+      className="block shrink-0"
+      aria-hidden="true"
+    >
+      <path
+        d={path}
+        fill="none"
+        stroke={color}
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 };
@@ -39,9 +56,9 @@ export interface MiniProgressRingProps {
 
 export const MiniProgressRing: React.FC<MiniProgressRingProps> = ({
   percentage,
-  color = '#2563eb',
+  color = 'rgb(var(--ui-primary-rgb))',
 }) => {
-  const size = 22;
+  const size = 24;
   const stroke = 3;
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
@@ -49,13 +66,19 @@ export const MiniProgressRing: React.FC<MiniProgressRingProps> = ({
   const offset = c - (clamped / 100) * c;
 
   return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ display: 'block', flexShrink: 0 }} aria-hidden="true">
+    <svg
+      width={size}
+      height={size}
+      viewBox={`0 0 ${size} ${size}`}
+      className="block shrink-0"
+      aria-hidden="true"
+    >
       <circle
         cx={size / 2}
         cy={size / 2}
         r={r}
         fill="none"
-        stroke="var(--border-color, #e2e8f0)"
+        stroke="var(--ui-border-hairline)"
         strokeWidth={stroke}
       />
       <circle
@@ -78,9 +101,11 @@ export interface KpiStatCardProps {
   label: string;
   value: string | number;
   valueColor?: string;
+  valueClassName?: string;
   icon: React.ReactNode;
-  iconColor: string;
-  iconBg: string;
+  iconColor?: string;
+  iconBg?: string;
+  iconVariant?: AlertOrStageVariant;
   footerLeft: React.ReactNode;
   footerRight?: React.ReactNode;
   onClick?: () => void;
@@ -91,17 +116,22 @@ export const KpiStatCard: React.FC<KpiStatCardProps> = ({
   label,
   value,
   valueColor,
+  valueClassName = '',
   icon,
   iconColor,
   iconBg,
+  iconVariant = 'blue',
   footerLeft,
   footerRight,
   onClick,
   title,
 }) => {
+  const interactiveClasses = onClick
+    ? 'cursor-pointer hover:border-light-primary/50 hover:shadow-md active:scale-[0.99]'
+    : '';
+
   return (
-    <div
-      className="card finance-kpi-card"
+    <article
       onClick={onClick}
       role={onClick ? 'button' : undefined}
       tabIndex={onClick ? 0 : undefined}
@@ -116,89 +146,47 @@ export const KpiStatCard: React.FC<KpiStatCardProps> = ({
           : undefined
       }
       title={title}
-      style={{
-        padding: '16px 18px',
-        borderRadius: '14px',
-        backgroundColor: 'var(--bg-card)',
-        border: '1px solid var(--border-color)',
-        boxShadow: 'var(--shadow-sm)',
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'space-between',
-        minWidth: 0,
-        cursor: onClick ? 'pointer' : 'default',
-        transition: 'transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease',
-      }}
+      className={`bg-light-surface rounded-lg border border-hairline-border p-4 shadow-bento flex flex-col justify-between gap-3 min-w-0 transition-all duration-state-change ease-state-change ${interactiveClasses}`.trim()}
     >
-      <div>
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '8px',
-          }}
-        >
-          <span
-            style={{
-              fontSize: '10.5px',
-              fontWeight: 700,
-              color: 'var(--text-muted)',
-              textTransform: 'uppercase',
-              letterSpacing: '0.04em',
-              lineHeight: 1.3,
-            }}
-          >
+      <div className="space-y-2.5 min-w-0">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider font-semibold leading-tight truncate">
             {label}
           </span>
-          <div
-            style={{
-              width: '30px',
-              height: '30px',
-              borderRadius: '8px',
-              backgroundColor: iconBg,
-              color: iconColor,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-          >
-            {icon}
-          </div>
+
+          {iconColor || iconBg ? (
+            <span
+              className="w-9 h-9 rounded-md flex items-center justify-center shrink-0"
+              style={{
+                backgroundColor: iconBg,
+                color: iconColor,
+              }}
+            >
+              {icon}
+            </span>
+          ) : (
+            <IconWell
+              icon={icon}
+              variant={normalizeStageVariant(iconVariant)}
+              size="md"
+            />
+          )}
         </div>
 
         <div
-          style={{
-            fontSize: '22px',
-            fontWeight: 800,
-            color: valueColor || 'var(--text-heading)',
-            marginTop: '10px',
-            lineHeight: 1.2,
-            fontVariantNumeric: 'tabular-nums',
-            wordBreak: 'break-word',
-          }}
+          className={`font-display text-2xl sm:text-[26px] font-bold tabular-nums leading-tight break-words ${
+            valueClassName || 'text-light-on-surface'
+          }`}
+          style={valueColor ? { color: valueColor } : undefined}
         >
           {value}
         </div>
       </div>
 
-      <div
-        style={{
-          marginTop: '12px',
-          paddingTop: '10px',
-          borderTop: '1px dashed var(--border-color)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '8px',
-          fontSize: '11.5px',
-          minHeight: '24px',
-        }}
-      >
-        <div style={{ minWidth: 0 }}>{footerLeft}</div>
-        {footerRight !== undefined && <div style={{ flexShrink: 0 }}>{footerRight}</div>}
+      <div className="pt-2.5 border-t border-hairline-border flex items-center justify-between gap-2 font-body text-body-sm min-h-[26px]">
+        <div className="min-w-0">{footerLeft}</div>
+        {footerRight !== undefined && <div className="shrink-0">{footerRight}</div>}
       </div>
-    </div>
+    </article>
   );
 };
