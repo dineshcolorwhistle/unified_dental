@@ -28,7 +28,7 @@ export class AppointmentsController {
     @Query('branchId') branchId?: string,
     @Query('doctorId') doctorId?: string,
   ) {
-    return this.appointmentsService.getStats(user.activeTenantId, branchId, doctorId);
+    return this.appointmentsService.getStats(user.activeTenantId, branchId, doctorId, user);
   }
 
   @Get()

@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../shared/prisma/prisma.service';
+import { NotificationsGateway } from '../../core/notifications/notifications.gateway';
 import { AuthenticatedUser } from '../../shared/common/decorators/current-user.decorator';
 import { CreateExpenseDto, QueryExpensesDto, UpdateExpenseDto } from './dto/expenses.dto';
 import { Decimal } from '@prisma/client/runtime/library';
@@ -14,7 +15,10 @@ import { Decimal } from '@prisma/client/runtime/library';
 export class ExpensesService {
   private readonly logger = new Logger(ExpensesService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notificationsGateway: NotificationsGateway,
+  ) {}
 
   /**
    * Helper to verify if user is Tenant Admin or Super Admin
@@ -366,7 +370,7 @@ export class ExpensesService {
 
     const expenseDate = this.normalizeDateToUtcNoon(dto.expenseDate);
 
-    return this.prisma.expense.create({
+    const created = await this.prisma.expense.create({
       data: {
         tenantId,
         branchId,
@@ -395,6 +399,13 @@ export class ExpensesService {
         },
       },
     });
+
+    this.notificationsGateway.sendToTenant(tenantId, 'sidebar:metrics_updated', {
+      moduleKey,
+      source: 'expenses',
+    });
+
+    return created;
   }
 
   /**
@@ -458,7 +469,7 @@ export class ExpensesService {
       }
     }
 
-    return this.prisma.expense.update({
+    const updated = await this.prisma.expense.update({
       where: { id },
       data: {
         title: dto.title ? dto.title.trim() : undefined,
@@ -485,6 +496,13 @@ export class ExpensesService {
         },
       },
     });
+
+    this.notificationsGateway.sendToTenant(tenantId, 'sidebar:metrics_updated', {
+      moduleKey: expense.moduleKey,
+      source: 'expenses',
+    });
+
+    return updated;
   }
 
   /**
@@ -504,8 +522,15 @@ export class ExpensesService {
       throw new NotFoundException('Expense not found.');
     }
 
-    return this.prisma.expense.delete({
+    const deleted = await this.prisma.expense.delete({
       where: { id },
     });
+
+    this.notificationsGateway.sendToTenant(tenantId, 'sidebar:metrics_updated', {
+      moduleKey: expense.moduleKey,
+      source: 'expenses',
+    });
+
+    return deleted;
   }
 }

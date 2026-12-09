@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../shared/prisma/prisma.service';
 import { NotificationsService } from '../../core/notifications/notifications.service';
+import { NotificationsGateway } from '../../core/notifications/notifications.gateway';
 import { AuditService } from '../../core/audit/audit.service';
 import { AuthenticatedUser } from '../../shared/common/decorators/current-user.decorator';
 import { CreateReminderDto } from './dto/create-reminder.dto';
@@ -57,6 +58,7 @@ export class RemindersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notificationsService: NotificationsService,
+    private readonly notificationsGateway: NotificationsGateway,
     private readonly auditService: AuditService,
   ) {}
 
@@ -170,10 +172,21 @@ export class RemindersService {
     tenantId: string,
     moduleKey: string,
   ): Promise<string | null> {
+    const modUpper = moduleKey.toUpperCase();
+    const roleBranch = await this.prisma.userRole.findFirst({
+      where: {
+        userId: actorId,
+        tenantId,
+        branch: { tenantId, moduleKey: modUpper },
+      },
+      select: { branchId: true },
+    });
+    if (roleBranch?.branchId) return roleBranch.branchId;
+
     const ub = await this.prisma.userBranch.findFirst({
       where: {
         userId: actorId,
-        branch: { tenantId, moduleKey: moduleKey.toUpperCase() },
+        branch: { tenantId, moduleKey: modUpper },
       },
       orderBy: [{ isDefault: 'desc' }, { id: 'asc' }],
       select: { branchId: true },
@@ -775,8 +788,26 @@ export class RemindersService {
       where.moduleKey = moduleKey.toUpperCase();
     }
 
-    if (isTenantAdminUser && branchId && branchId !== 'all' && branchId !== 'ALL') {
-      where.branchId = branchId;
+    if (isTenantAdminUser) {
+      if (branchId && branchId !== 'all' && branchId !== 'ALL') {
+        where.branchId = branchId;
+      }
+    } else if (isManager && scope !== 'assigned_to_me') {
+      const targetModule =
+        moduleKey && moduleKey !== 'all' && moduleKey !== 'ALL' ? moduleKey.toUpperCase() : 'LAB';
+      const actorBranchId = await this.resolveActorDefaultBranchId(actor.id, tenantId, targetModule);
+      if (!actorBranchId) {
+        return {
+          data: [],
+          meta: {
+            page: Number(page),
+            limit: Number(limit),
+            total: 0,
+            totalPages: 1,
+          },
+        };
+      }
+      where.branchId = actorBranchId;
     }
 
     if (priority) {
@@ -978,7 +1009,7 @@ export class RemindersService {
    * Find single reminder by ID with enriched status, occurrence audit trail, and delivery logs
    */
   async findOne(id: string, tenantId: string, actor: AuthenticatedUser) {
-    const [{ isManager }, tenant] = await Promise.all([
+    const [{ isManager, isTenantAdminUser }, tenant] = await Promise.all([
       this.getActorScopeFlags(actor, tenantId),
       this.prisma.tenant.findUnique({
         where: { id: tenantId },
@@ -1000,6 +1031,16 @@ export class RemindersService {
       const isAssigned = reminder.assignees.some((a) => a.userId === actor.id);
       if (!isAssigned) {
         throw new ForbiddenException('You can only view reminders assigned to you.');
+      }
+    } else if (!isTenantAdminUser) {
+      const actorBranchId = await this.resolveActorDefaultBranchId(
+        actor.id,
+        tenantId,
+        reminder.moduleKey || 'LAB',
+      );
+      const isAssigned = reminder.assignees.some((a) => a.userId === actor.id);
+      if (!isAssigned && (!actorBranchId || (reminder.branchId && reminder.branchId !== actorBranchId))) {
+        throw new ForbiddenException('You can only view reminders belonging to your assigned branch.');
       }
     }
 
@@ -1314,6 +1355,11 @@ export class RemindersService {
       }
     }
 
+    this.notificationsGateway.sendToTenant(tenantId, 'sidebar:metrics_updated', {
+      moduleKey: reminder?.moduleKey || targetModule,
+      source: 'reminders',
+    });
+
     this.logger.log(`✅ Reminder created: "${dto.title}" by ${actor.email} for tenant ${tenantId}`);
     return reminder ? this.enrichReminder(reminder, tz, new Date(), actor.id) : null;
   }
@@ -1605,6 +1651,11 @@ export class RemindersService {
         this.logger.warn(`Immediate alert evaluation failed after update for ${updated.id}: ${evalErr.message}`);
       }
     }
+
+    this.notificationsGateway.sendToTenant(tenantId, 'sidebar:metrics_updated', {
+      moduleKey: updated?.moduleKey || existing.moduleKey,
+      source: 'reminders',
+    });
 
     this.logger.log(`✅ Reminder updated: "${updated?.title}" by ${actor.email}`);
     return updated ? this.enrichReminder(updated, tz, new Date(), actor.id) : null;
@@ -1950,6 +2001,11 @@ export class RemindersService {
       },
     });
 
+    this.notificationsGateway.sendToTenant(tenantId, 'sidebar:metrics_updated', {
+      moduleKey: existing.moduleKey,
+      source: 'reminders',
+    });
+
     this.logger.log(
       `📌 Reminder "${existing.title}" (${targetOccKey}) -> ${overallOccStatusAfter} by ${actor.email}`,
     );
@@ -2023,6 +2079,11 @@ export class RemindersService {
       resourceId: existing.id,
     });
 
+    this.notificationsGateway.sendToTenant(tenantId, 'sidebar:metrics_updated', {
+      moduleKey: existing.moduleKey,
+      source: 'reminders',
+    });
+
     this.logger.log(`🛑 Reminder cancelled: "${existing.title}" by ${actor.email}`);
     return this.findOne(existing.id, tenantId, actor);
   }
@@ -2054,6 +2115,11 @@ export class RemindersService {
       resourceType: 'REMINDER',
       resourceId: existing.id,
       oldValues: { title: existing.title },
+    });
+
+    this.notificationsGateway.sendToTenant(tenantId, 'sidebar:metrics_updated', {
+      moduleKey: existing.moduleKey,
+      source: 'reminders',
     });
 
     this.logger.log(`🗑️ Reminder deleted: "${existing.title}" by Tenant Admin ${actor.email}`);

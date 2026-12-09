@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../shared/prisma/prisma.service';
+import { NotificationsGateway } from '../../core/notifications/notifications.gateway';
 import { AuthenticatedUser } from '../../shared/common/decorators/current-user.decorator';
 import {
   AddStockDto,
@@ -23,7 +24,10 @@ import { Decimal } from '@prisma/client/runtime/library';
 export class InventoryService {
   private readonly logger = new Logger(InventoryService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notificationsGateway: NotificationsGateway,
+  ) {}
 
   /**
    * Helper to verify if user is Tenant Admin or Super Admin
@@ -508,6 +512,11 @@ export class InventoryService {
       this.logger.error(`Failed to record create activity for item ${createdItem.id}`, actErr);
     }
 
+    this.notificationsGateway.sendToTenant(tenantId, 'sidebar:metrics_updated', {
+      moduleKey: createdItem.moduleKey,
+      source: 'inventory',
+    });
+
     return createdItem;
   }
 
@@ -680,6 +689,11 @@ export class InventoryService {
       this.logger.error(`Failed to record update activity for item ${item.id}`, actErr);
     }
 
+    this.notificationsGateway.sendToTenant(tenantId, 'sidebar:metrics_updated', {
+      moduleKey: updatedItem.moduleKey,
+      source: 'inventory',
+    });
+
     return updatedItem;
   }
 
@@ -767,6 +781,11 @@ export class InventoryService {
       this.logger.error(`Failed to record stock added activity for item ${id}`, actErr);
     }
 
+    this.notificationsGateway.sendToTenant(tenantId, 'sidebar:metrics_updated', {
+      moduleKey: updatedItem.moduleKey,
+      source: 'inventory',
+    });
+
     return updatedItem;
   }
 
@@ -853,6 +872,11 @@ export class InventoryService {
     } catch (actErr) {
       this.logger.error(`Failed to record stock adjustment activity for item ${id}`, actErr);
     }
+
+    this.notificationsGateway.sendToTenant(tenantId, 'sidebar:metrics_updated', {
+      moduleKey: updatedItem.moduleKey,
+      source: 'inventory',
+    });
 
     return updatedItem;
   }
@@ -998,8 +1022,15 @@ export class InventoryService {
       );
     }
 
-    return (this.prisma as any).inventoryItem.delete({
+    const deleted = await (this.prisma as any).inventoryItem.delete({
       where: { id },
     });
+
+    this.notificationsGateway.sendToTenant(tenantId, 'sidebar:metrics_updated', {
+      moduleKey: item.moduleKey,
+      source: 'inventory',
+    });
+
+    return deleted;
   }
 }

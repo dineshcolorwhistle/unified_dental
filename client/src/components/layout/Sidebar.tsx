@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -41,7 +41,11 @@ import {
 import { useAuth } from '../../core/context/AuthContext';
 import { useModule } from '../../core/context/ModuleContext';
 import { useNotifications } from '../../core/context/NotificationContext';
-import { reminderService } from '../../services/reminderService';
+import {
+  sidebarMetricsService,
+  SidebarMetricsResponse,
+} from '../../services/sidebarMetricsService';
+import { formatCompactCurrency, formatCurrency } from '../../core/utils/dateUtils';
 import { ToothIcon } from '../common/ToothIcon';
 
 interface SidebarProps {
@@ -88,6 +92,8 @@ export const SidebarPortalTooltip: React.FC<SidebarPortalTooltipProps> = ({
   );
 };
 
+type SidebarBadgeVariant = 'blue' | 'emerald' | 'rose';
+
 interface SidebarNavItemProps {
   to: string;
   end?: boolean;
@@ -95,9 +101,22 @@ interface SidebarNavItemProps {
   label: string;
   category?: string;
   isCollapsed: boolean;
-  badgeCount?: number;
-  badgeUrgent?: boolean;
+  badgeLabel?: string | number | null;
+  badgeVariant?: SidebarBadgeVariant;
+  badgeTitle?: string;
 }
+
+const BADGE_VARIANT_CLASSES: Record<SidebarBadgeVariant, string> = {
+  blue: 'bg-stage-blue-bg text-stage-blue-text',
+  emerald: 'bg-stage-emerald-bg text-stage-emerald-text',
+  rose: 'bg-stage-rose-bg text-stage-rose-text',
+};
+
+const COLLAPSED_DOT_CLASSES: Record<SidebarBadgeVariant, string> = {
+  blue: 'bg-light-primary',
+  emerald: 'bg-success',
+  rose: 'bg-light-error',
+};
 
 const SidebarNavItem: React.FC<SidebarNavItemProps> = ({
   to,
@@ -106,8 +125,9 @@ const SidebarNavItem: React.FC<SidebarNavItemProps> = ({
   label,
   category,
   isCollapsed,
-  badgeCount,
-  badgeUrgent = false,
+  badgeLabel,
+  badgeVariant = 'blue',
+  badgeTitle,
 }) => {
   const { t } = useTranslation();
   const subtitle = category || t('nav.clinicModule', 'Clinic Module');
@@ -124,7 +144,8 @@ const SidebarNavItem: React.FC<SidebarNavItemProps> = ({
     setIsHovered(false);
   };
 
-  const showBadge = typeof badgeCount === 'number' && badgeCount > 0;
+  const showBadge =
+    badgeLabel !== null && badgeLabel !== undefined && String(badgeLabel).length > 0;
 
   return (
     <div onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave}>
@@ -139,7 +160,7 @@ const SidebarNavItem: React.FC<SidebarNavItemProps> = ({
                   ? 'bg-light-primary text-white hover:text-white shadow-[0_4px_12px_-2px_rgba(37,99,235,0.4)]'
                   : 'text-[#64748B] dark:text-[#94A3B8] hover:bg-slate-well hover:text-light-on-surface'
               }`
-            : `group flex items-center justify-between gap-2.5 min-h-[38px] px-3 py-2 rounded-[10px] font-body text-[13.5px] leading-5 tracking-[-0.005em] transition-all duration-state-change ease-state-change ${
+            : `group flex items-center justify-between gap-2 min-h-[38px] px-3 py-2 rounded-[10px] font-body text-[13.5px] leading-5 tracking-[-0.005em] transition-all duration-state-change ease-state-change ${
                 isActive
                   ? 'bg-light-primary text-white hover:text-white font-semibold shadow-[0_4px_12px_-2px_rgba(37,99,235,0.35)]'
                   : 'text-[#475569] dark:text-[#94A3B8] hover:bg-slate-well hover:text-light-on-surface font-medium'
@@ -159,9 +180,7 @@ const SidebarNavItem: React.FC<SidebarNavItemProps> = ({
                 {icon}
                 {isCollapsed && showBadge && (
                   <span
-                    className={`absolute -top-0.5 -right-1 w-2 h-2 rounded-full border border-bento-sidebar ${
-                      badgeUrgent ? 'bg-light-error' : 'bg-light-primary'
-                    }`}
+                    className={`absolute -top-0.5 -right-1 w-2 h-2 rounded-full border border-bento-sidebar ${COLLAPSED_DOT_CLASSES[badgeVariant]}`}
                   />
                 )}
               </span>
@@ -170,15 +189,12 @@ const SidebarNavItem: React.FC<SidebarNavItemProps> = ({
 
             {!isCollapsed && showBadge && (
               <span
-                className={`px-2 py-0.5 rounded-full font-mono text-[11px] font-semibold leading-none tabular-nums shrink-0 ${
-                  isActive
-                    ? 'bg-white/20 text-white'
-                    : badgeUrgent
-                    ? 'bg-stage-rose-bg text-stage-rose-text'
-                    : 'bg-stage-blue-bg text-stage-blue-text'
+                title={badgeTitle}
+                className={`px-2 py-0.5 min-w-[22px] text-center rounded-full font-mono text-[11px] font-semibold leading-4 tabular-nums shrink-0 ${
+                  isActive ? 'bg-white/20 text-white' : BADGE_VARIANT_CLASSES[badgeVariant]
                 }`}
               >
-                {badgeCount > 99 ? '99+' : badgeCount}
+                {badgeLabel}
               </span>
             )}
 
@@ -193,8 +209,15 @@ const SidebarNavItem: React.FC<SidebarNavItemProps> = ({
         <SidebarPortalTooltip
           visible={isHovered}
           targetRect={targetRect}
-          title={showBadge ? `${label} (${badgeCount})` : label}
+          title={showBadge ? `${label} (${badgeLabel})` : label}
           subtitle={subtitle}
+          badge={
+            showBadge && badgeTitle ? (
+              <div className="text-[11px] text-slate-300 font-mono tabular-nums mt-0.5">
+                {badgeTitle}
+              </div>
+            ) : undefined
+          }
         />
       )}
     </div>
@@ -284,7 +307,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isCollapsedProp,
   onToggleCollapseProp,
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
   const { user, isTenantAdmin, isLabAdmin, isClinicAdmin, isClinicDoctor, logout, loggingOut } = useAuth();
@@ -296,41 +319,124 @@ export const Sidebar: React.FC<SidebarProps> = ({
     clinicType,
     hasClinicFeature,
   } = useModule();
-  const { reminderSyncTick } = useNotifications();
-  const [reminderBadgeCount, setReminderBadgeCount] = useState(0);
-  const [hasOverdueReminders, setHasOverdueReminders] = useState(false);
+  const { socket, reminderSyncTick } = useNotifications();
+  const [sidebarMetrics, setSidebarMetrics] = useState<SidebarMetricsResponse | null>(null);
+  const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => {
-    if (!user?.activeTenant || activeModuleMode === 'PLATFORM') {
-      setReminderBadgeCount(0);
-      setHasOverdueReminders(false);
+  const activeCurrency =
+    sidebarMetrics?.currency || (user?.activeTenant?.settings as any)?.currency || 'MXN';
+  const currencyLocale = i18n.language?.startsWith('en') ? 'en' : 'es-MX';
+
+  const fetchSidebarMetrics = useCallback(async () => {
+    if (!user?.activeTenant || (activeModuleMode !== 'LAB' && activeModuleMode !== 'CLINIC')) {
+      setSidebarMetrics(null);
       return;
     }
 
-    let cancelled = false;
-    const modParam =
-      activeModuleMode === 'LAB' || activeModuleMode === 'CLINIC' ? activeModuleMode : undefined;
+    try {
+      const res = await sidebarMetricsService.getMetrics(activeModuleMode);
+      setSidebarMetrics(res);
+    } catch {
+      // Keep previous metrics intact on transient network failure
+    }
+  }, [user?.activeTenant, activeModuleMode]);
 
-    reminderService
-      .getMySummary(modParam)
-      .then((res) => {
-        if (cancelled) return;
-        const count = (res?.totalActionable || 0) + (res?.proxyPendingCount || 0);
-        const urgent = (res?.overdueCount || 0) + (res?.proxyOverdueCount || 0) > 0;
-        setReminderBadgeCount(count);
-        setHasOverdueReminders(urgent);
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setReminderBadgeCount(0);
-          setHasOverdueReminders(false);
-        }
-      });
+  const scheduleMetricsRefresh = useCallback(() => {
+    if (refreshTimerRef.current) {
+      clearTimeout(refreshTimerRef.current);
+    }
+    refreshTimerRef.current = setTimeout(() => {
+      refreshTimerRef.current = null;
+      fetchSidebarMetrics();
+    }, 250);
+  }, [fetchSidebarMetrics]);
+
+  useEffect(() => {
+    fetchSidebarMetrics();
+  }, [fetchSidebarMetrics, user?.id, user?.activeBranchId, reminderSyncTick]);
+
+  useEffect(() => {
+    if (!user?.activeTenant || (activeModuleMode !== 'LAB' && activeModuleMode !== 'CLINIC')) {
+      return;
+    }
+
+    const handleFocusOrVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        scheduleMetricsRefresh();
+      }
+    };
+
+    window.addEventListener('focus', scheduleMetricsRefresh);
+    document.addEventListener('visibilitychange', handleFocusOrVisibility);
+    const intervalId = setInterval(fetchSidebarMetrics, 60_000);
 
     return () => {
-      cancelled = true;
+      window.removeEventListener('focus', scheduleMetricsRefresh);
+      document.removeEventListener('visibilitychange', handleFocusOrVisibility);
+      clearInterval(intervalId);
+      if (refreshTimerRef.current) {
+        clearTimeout(refreshTimerRef.current);
+        refreshTimerRef.current = null;
+      }
     };
-  }, [user?.id, user?.activeTenant?.id, activeModuleMode, reminderSyncTick]);
+  }, [user?.activeTenant, activeModuleMode, fetchSidebarMetrics, scheduleMetricsRefresh]);
+
+  useEffect(() => {
+    if (!socket || !user?.activeTenant) return;
+
+    const handleRealtimeMetrics = () => {
+      scheduleMetricsRefresh();
+    };
+
+    const handleNotification = (notification: { type?: string }) => {
+      if (notification?.type?.startsWith('REMINDER')) {
+        scheduleMetricsRefresh();
+      }
+    };
+
+    socket.on('work_order:created', handleRealtimeMetrics);
+    socket.on('work_order:updated', handleRealtimeMetrics);
+    socket.on('clinic:dashboard_updated', handleRealtimeMetrics);
+    socket.on('sidebar:metrics_updated', handleRealtimeMetrics);
+    socket.on('notification:new', handleNotification);
+
+    return () => {
+      socket.off('work_order:created', handleRealtimeMetrics);
+      socket.off('work_order:updated', handleRealtimeMetrics);
+      socket.off('clinic:dashboard_updated', handleRealtimeMetrics);
+      socket.off('sidebar:metrics_updated', handleRealtimeMetrics);
+      socket.off('notification:new', handleNotification);
+    };
+  }, [socket, user?.activeTenant, scheduleMetricsRefresh]);
+
+  const financeBadgeLabel = useMemo(() => {
+    if (!sidebarMetrics || sidebarMetrics.financeCollected === null) return null;
+    return formatCompactCurrency(sidebarMetrics.financeCollected, activeCurrency);
+  }, [sidebarMetrics, activeCurrency]);
+
+  const financeBadgeTitle = useMemo(() => {
+    if (!sidebarMetrics || sidebarMetrics.financeCollected === null) return undefined;
+    return t('nav.totalCollectedTooltip', {
+      amount: formatCurrency(sidebarMetrics.financeCollected, activeCurrency, currencyLocale),
+    });
+  }, [sidebarMetrics, activeCurrency, currencyLocale, t]);
+
+  const expensesBadgeLabel = useMemo(() => {
+    if (!sidebarMetrics || sidebarMetrics.expensesAmount === null) return null;
+    return formatCompactCurrency(sidebarMetrics.expensesAmount, activeCurrency);
+  }, [sidebarMetrics, activeCurrency]);
+
+  const expensesBadgeTitle = useMemo(() => {
+    if (!sidebarMetrics || sidebarMetrics.expensesAmount === null) return undefined;
+    return t('nav.totalExpensesTooltip', {
+      amount: formatCurrency(sidebarMetrics.expensesAmount, activeCurrency, currencyLocale),
+    });
+  }, [sidebarMetrics, activeCurrency, currencyLocale, t]);
+
+  const remindersBadgeCount = sidebarMetrics?.remindersCount ?? null;
+  const remindersBadgeVariant: SidebarBadgeVariant = sidebarMetrics?.remindersOverdue
+    ? 'rose'
+    : 'blue';
 
   const [internalCollapsed, setInternalCollapsed] = useState<boolean>(() => {
     return localStorage.getItem('ud_sidebar_collapsed') === 'true';
@@ -772,8 +878,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   icon={<Bell {...iconProps} />}
                   label={t('nav.reminder')}
                   category={t('header.labModule')}
-                  badgeCount={reminderBadgeCount}
-                  badgeUrgent={hasOverdueReminders}
+                  badgeLabel={remindersBadgeCount}
+                  badgeVariant={remindersBadgeVariant}
                   isCollapsed={isCollapsed}
                 />
               </div>
@@ -807,6 +913,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     icon={<DollarSign {...iconProps} />}
                     label={t('nav.finance')}
                     category={t('nav.coreOperations')}
+                    badgeLabel={financeBadgeLabel}
+                    badgeVariant="emerald"
+                    badgeTitle={financeBadgeTitle}
                     isCollapsed={isCollapsed}
                   />
                   <SidebarNavItem
@@ -814,8 +923,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     icon={<Bell {...iconProps} />}
                     label={t('nav.reminder')}
                     category={t('nav.coreOperations')}
-                    badgeCount={reminderBadgeCount}
-                    badgeUrgent={hasOverdueReminders}
+                    badgeLabel={remindersBadgeCount}
+                    badgeVariant={remindersBadgeVariant}
                     isCollapsed={isCollapsed}
                   />
                   <SidebarNavItem
@@ -823,6 +932,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     icon={<Package {...iconProps} />}
                     label={t('nav.inventory')}
                     category={t('nav.coreOperations')}
+                    badgeLabel={sidebarMetrics?.inventoryCount}
+                    badgeVariant="blue"
                     isCollapsed={isCollapsed}
                   />
                   <SidebarNavItem
@@ -830,6 +941,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     icon={<Receipt {...iconProps} />}
                     label={t('nav.expenses')}
                     category={t('nav.coreOperations')}
+                    badgeLabel={expensesBadgeLabel}
+                    badgeVariant="rose"
+                    badgeTitle={expensesBadgeTitle}
                     isCollapsed={isCollapsed}
                   />
                 </div>
@@ -937,6 +1051,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     icon={<ClipboardList {...iconProps} />}
                     label={t('nav.labWorkOrdersMenu')}
                     category={t('header.labModule')}
+                    badgeLabel={sidebarMetrics?.workOrdersCount}
+                    badgeVariant="blue"
                     isCollapsed={isCollapsed}
                   />
                   <SidebarNavItem
@@ -1023,6 +1139,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       icon={<DollarSign {...iconProps} />}
                       label={t('nav.finance')}
                       category={t('nav.coreOperations')}
+                      badgeLabel={financeBadgeLabel}
+                      badgeVariant="emerald"
+                      badgeTitle={financeBadgeTitle}
                       isCollapsed={isCollapsed}
                     />
                   )}
@@ -1032,8 +1151,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       icon={<Bell {...iconProps} />}
                       label={t('nav.reminder')}
                       category={t('nav.coreOperations')}
-                      badgeCount={reminderBadgeCount}
-                      badgeUrgent={hasOverdueReminders}
+                      badgeLabel={remindersBadgeCount}
+                      badgeVariant={remindersBadgeVariant}
                       isCollapsed={isCollapsed}
                     />
                   )}
@@ -1043,6 +1162,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       icon={<Package {...iconProps} />}
                       label={t('nav.inventory')}
                       category={t('nav.coreOperations')}
+                      badgeLabel={sidebarMetrics?.inventoryCount}
+                      badgeVariant="blue"
                       isCollapsed={isCollapsed}
                     />
                   )}
@@ -1052,6 +1173,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       icon={<Receipt {...iconProps} />}
                       label={t('nav.expenses')}
                       category={t('nav.coreOperations')}
+                      badgeLabel={expensesBadgeLabel}
+                      badgeVariant="rose"
+                      badgeTitle={expensesBadgeTitle}
                       isCollapsed={isCollapsed}
                     />
                   )}
@@ -1153,6 +1277,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         to="/clinic/patients"
                         icon={<UserRound {...iconProps} />}
                         label={t('nav.patient')}
+                        badgeLabel={sidebarMetrics?.patientsCount}
+                        badgeVariant="blue"
                         isCollapsed={isCollapsed}
                       />
                     )}
@@ -1164,7 +1290,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             type="button"
                             onClick={() => setIsClinicAppointmentsOpen((prev) => !prev)}
                             aria-expanded={isClinicAppointmentsOpen}
-                            className={`w-full flex items-center justify-between gap-2.5 min-h-[38px] px-3 py-2 rounded-[10px] font-body text-[13.5px] leading-5 bg-transparent transition-colors ${
+                            className={`w-full flex items-center justify-between gap-2 min-h-[38px] px-3 py-2 rounded-[10px] font-body text-[13.5px] leading-5 bg-transparent transition-colors ${
                               isClinicAppointmentsActive
                                 ? 'text-light-on-surface font-semibold bg-slate-well/60'
                                 : 'text-[#475569] dark:text-[#94A3B8] hover:bg-slate-well hover:text-light-on-surface font-medium'
@@ -1179,13 +1305,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 {t('nav.appointment', 'Appointments')}
                               </span>
                             </span>
-                            <ChevronRight
-                              size={14}
-                              strokeWidth={1.8}
-                              className={`text-[#94A3B8] shrink-0 transition-transform duration-state-change ${
-                                isClinicAppointmentsOpen ? 'rotate-90' : ''
-                              }`}
-                            />
+                            <span className="flex items-center gap-1.5 shrink-0">
+                              {sidebarMetrics?.appointmentsCount !== null &&
+                                sidebarMetrics?.appointmentsCount !== undefined && (
+                                  <span className="px-2 py-0.5 min-w-[22px] text-center rounded-full font-mono text-[11px] font-semibold leading-4 tabular-nums bg-stage-blue-bg text-stage-blue-text">
+                                    {sidebarMetrics.appointmentsCount}
+                                  </span>
+                                )}
+                              <ChevronRight
+                                size={14}
+                                strokeWidth={1.8}
+                                className={`text-[#94A3B8] shrink-0 transition-transform duration-state-change ${
+                                  isClinicAppointmentsOpen ? 'rotate-90' : ''
+                                }`}
+                              />
+                            </span>
                           </button>
 
                           {isClinicAppointmentsOpen && (
@@ -1211,6 +1345,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             end
                             icon={<CalendarCheck {...iconProps} />}
                             label={t('nav.appointmentList', 'Appointments List')}
+                            badgeLabel={sidebarMetrics?.appointmentsCount}
+                            badgeVariant="blue"
                             isCollapsed={isCollapsed}
                           />
                           <SidebarNavItem
@@ -1347,8 +1483,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       to="/reminders"
                       icon={<Bell {...iconProps} />}
                       label={t('nav.reminder')}
-                      badgeCount={reminderBadgeCount}
-                      badgeUrgent={hasOverdueReminders}
+                      badgeLabel={remindersBadgeCount}
+                      badgeVariant={remindersBadgeVariant}
                       isCollapsed={isCollapsed}
                     />
                   )}

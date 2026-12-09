@@ -1814,6 +1814,12 @@ export class WorkOrdersService {
       oldValues: { folioNumber: workOrder.folioNumber },
     });
 
+    this.notificationsGateway.sendToTenant(tenantId, 'work_order:updated', {
+      workOrderId: id,
+      folioNumber: workOrder.folioNumber,
+      deleted: true,
+    });
+
     this.logger.log(`Work Order ${workOrder.folioNumber} deleted by Admin ${actor.id}`);
     return { success: true, message: `Work Order ${workOrder.folioNumber} has been deleted.` };
   }

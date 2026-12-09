@@ -292,9 +292,13 @@ export const ClinicPatientsPage: React.FC = () => {
   const handleOpenCreate = () => {
     setModalMode('create');
     setEditingPatientId(null);
+    const defaultBranchId =
+      !isTenantAdmin && user?.activeBranchId && user.activeBranchId !== 'all'
+        ? user.activeBranchId
+        : availableBranches[0]?.id || '';
     setFormData({
       ...initialFormState,
-      branchId: availableBranches[0]?.id || '',
+      branchId: defaultBranchId,
     });
     setFormErrors({});
     setActiveTab('personal');

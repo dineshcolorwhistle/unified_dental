@@ -568,6 +568,8 @@ const resources = {
         clinicShort: 'Clinic',
         dentalLabShort: 'Dental Lab',
         tenantAdminRole: 'TENANT ADMIN',
+        totalCollectedTooltip: 'Total Collected: {{amount}}',
+        totalExpensesTooltip: 'Total Expenses: {{amount}}',
       },
       header: {
         activeTenant: 'Organization',
@@ -6641,6 +6643,8 @@ const resources = {
         clinicShort: 'Clínica',
         dentalLabShort: 'Lab Dental',
         tenantAdminRole: 'ADMIN ORGANIZACIÓN',
+        totalCollectedTooltip: 'Total Cobrado: {{amount}}',
+        totalExpensesTooltip: 'Total de Gastos: {{amount}}',
       },
       header: {
         activeTenant: 'Organización',

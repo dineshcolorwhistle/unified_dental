@@ -24,6 +24,7 @@ import { MailModule } from './core/mail/mail.module';
 import { NotificationsModule } from './core/notifications/notifications.module';
 import { QueueModule } from './core/queue/queue.module';
 import { SubscriptionsModule } from './core/subscriptions/subscriptions.module';
+import { SidebarMetricsModule } from './core/sidebar/sidebar-metrics.module';
 
 // Domain Modules
 import { LabModule } from './modules/lab/lab.module';
@@ -78,6 +79,7 @@ import { SupportModule } from './modules/support/support.module';
     QueueModule,
     MailModule,
     NotificationsModule,
+    SidebarMetricsModule,
 
     // Domain Modules
     LabModule,

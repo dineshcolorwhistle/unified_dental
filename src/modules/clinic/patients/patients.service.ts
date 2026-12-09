@@ -61,13 +61,72 @@ export class PatientsService {
   }
 
   /**
+   * Resolve assigned CLINIC branch ID for non-Tenant-Admin users.
+   */
+  private async resolveClinicBranchId(
+    actor: AuthenticatedUser,
+    tenantId: string,
+  ): Promise<string | null> {
+    const roleBranch = await this.prisma.userRole.findFirst({
+      where: {
+        userId: actor.id,
+        tenantId,
+        branch: { tenantId, moduleKey: 'CLINIC' },
+      },
+      select: { branchId: true },
+    });
+    if (roleBranch?.branchId) return roleBranch.branchId;
+
+    const userBranch = await this.prisma.userBranch.findFirst({
+      where: {
+        userId: actor.id,
+        branch: { tenantId, moduleKey: 'CLINIC' },
+      },
+      orderBy: [{ isDefault: 'desc' }, { id: 'asc' }],
+      select: { branchId: true },
+    });
+    if (userBranch?.branchId) return userBranch.branchId;
+
+    if (actor.activeBranchId && actor.activeBranchId !== 'all') {
+      const verified = await this.prisma.branch.findFirst({
+        where: {
+          id: actor.activeBranchId,
+          tenantId,
+          moduleKey: 'CLINIC',
+          OR: [
+            { userBranches: { some: { userId: actor.id } } },
+            { userRoles: { some: { userId: actor.id, tenantId } } },
+          ],
+        },
+        select: { id: true },
+      });
+      if (verified) return verified.id;
+    }
+
+    return null;
+  }
+
+  /**
    * Get KPI statistics for the clinic patient module
    */
-  async getStats(tenantId: string, branchId?: string) {
+  async getStats(tenantId: string, branchId?: string, actor?: AuthenticatedUser) {
     if (!tenantId) throw new BadRequestException('Tenant ID is required');
 
     const baseWhere: Prisma.PatientWhereInput = { tenantId };
-    if (branchId) {
+    if (actor) {
+      const isTenantAdminUser = await this.isTenantAdmin(actor, tenantId);
+      if (isTenantAdminUser) {
+        if (branchId && branchId !== 'all' && branchId !== 'ALL') {
+          baseWhere.branchId = branchId;
+        }
+      } else {
+        const assignedBranchId = await this.resolveClinicBranchId(actor, tenantId);
+        if (!assignedBranchId) {
+          return { total: 0, active: 0, newThisMonth: 0, withAlerts: 0 };
+        }
+        baseWhere.branchId = assignedBranchId;
+      }
+    } else if (branchId && branchId !== 'all' && branchId !== 'ALL') {
       baseWhere.branchId = branchId;
     }
 
@@ -118,8 +177,17 @@ export class PatientsService {
       tenantId,
     };
 
-    if (query.branchId) {
-      where.branchId = query.branchId;
+    const isTenantAdminUser = await this.isTenantAdmin(actor, tenantId);
+    if (isTenantAdminUser) {
+      if (query.branchId && query.branchId !== 'all' && query.branchId !== 'ALL') {
+        where.branchId = query.branchId;
+      }
+    } else {
+      const assignedBranchId = await this.resolveClinicBranchId(actor, tenantId);
+      if (!assignedBranchId) {
+        return { patients: [], total: 0, page, limit, totalPages: 1 };
+      }
+      where.branchId = assignedBranchId;
     }
 
     if (query.status && query.status !== 'ALL') {
@@ -295,10 +363,14 @@ export class PatientsService {
       }
     }
 
+    const resolvedBranchId = isTenantAdminUser
+      ? dto.branchId || null
+      : (await this.resolveClinicBranchId(actor, tenantId)) || dto.branchId || null;
+
     const patient = await this.prisma.patient.create({
       data: {
         tenantId,
-        branchId: dto.branchId || null,
+        branchId: resolvedBranchId,
         recordNumber,
         firstName: dto.firstName.trim(),
         fatherLastName: dto.fatherLastName?.trim() || null,

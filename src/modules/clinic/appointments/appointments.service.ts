@@ -266,7 +266,25 @@ export class AppointmentsService {
       },
     });
     if (clinicRole) {
-      return { isAdmin: false, isClinicAdmin: false, branchId: clinicRole.branchId || null };
+      let resolvedBranchId = clinicRole.branchId || null;
+      if (!resolvedBranchId) {
+        const ub = await this.prisma.userBranch.findFirst({
+          where: { userId: actor.id, branch: { tenantId, moduleKey: 'CLINIC' } },
+          orderBy: [{ isDefault: 'desc' }, { id: 'asc' }],
+          select: { branchId: true },
+        });
+        resolvedBranchId = ub?.branchId || null;
+      }
+      return { isAdmin: false, isClinicAdmin: false, branchId: resolvedBranchId };
+    }
+
+    const fallbackBranch = await this.prisma.userBranch.findFirst({
+      where: { userId: actor.id, branch: { tenantId, moduleKey: 'CLINIC' } },
+      orderBy: [{ isDefault: 'desc' }, { id: 'asc' }],
+      select: { branchId: true },
+    });
+    if (fallbackBranch?.branchId) {
+      return { isAdmin: false, isClinicAdmin: false, branchId: fallbackBranch.branchId };
     }
 
     throw new ForbiddenException('No permission to access appointment data.');
@@ -330,8 +348,25 @@ export class AppointmentsService {
   /**
    * KPI stats for the appointments dashboard.
    */
-  async getStats(tenantId: string, branchId?: string, doctorId?: string) {
+  async getStats(
+    tenantId: string,
+    branchId?: string,
+    doctorId?: string,
+    actor?: AuthenticatedUser,
+  ) {
     if (!tenantId) throw new BadRequestException('Tenant ID is required');
+
+    let effectiveBranchId =
+      branchId && branchId !== 'all' && branchId !== 'ALL' ? branchId : undefined;
+    if (actor) {
+      const scope = await this.getActorBranchScope(actor, tenantId);
+      if (!scope.isAdmin) {
+        effectiveBranchId = scope.branchId || undefined;
+        if (!effectiveBranchId) {
+          return { total: 0, todayTotal: 0, scheduled: 0, inProgress: 0, completed: 0, cancelled: 0 };
+        }
+      }
+    }
 
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
@@ -346,11 +381,11 @@ export class AppointmentsService {
       tenantId,
       date: { gte: todayStart, lte: todayEnd },
     };
-    if (branchId) baseWhere.branchId = branchId;
+    if (effectiveBranchId) baseWhere.branchId = effectiveBranchId;
     if (doctorId) baseWhere.doctorId = doctorId;
 
     const allWhere: Prisma.AppointmentWhereInput = { tenantId };
-    if (branchId) allWhere.branchId = branchId;
+    if (effectiveBranchId) allWhere.branchId = effectiveBranchId;
     if (doctorId) allWhere.doctorId = doctorId;
 
     const [totalAppointments, todayTotal, scheduled, inProgress, completed, cancelled] =
@@ -380,11 +415,15 @@ export class AppointmentsService {
 
     const where: Prisma.AppointmentWhereInput = { tenantId };
 
-    // Branch scoping
-    if (query.branchId) {
-      where.branchId = query.branchId;
+    // Branch scoping: Tenant Admin can filter by query.branchId; branch roles are strictly locked to scope.branchId
+    if (scope.isAdmin) {
+      if (query.branchId && query.branchId !== 'all' && query.branchId !== 'ALL') {
+        where.branchId = query.branchId;
+      }
     } else if (scope.branchId) {
       where.branchId = scope.branchId;
+    } else {
+      return { appointments: [], total: 0, page, limit, totalPages: 1 };
     }
 
     // Doctor scoping for clinic-doctor role

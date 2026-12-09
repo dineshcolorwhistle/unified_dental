@@ -33,7 +33,7 @@ export class PatientsController {
     @CurrentUser() user: AuthenticatedUser,
     @Query('branchId') branchId?: string,
   ) {
-    return this.patientsService.getStats(user.activeTenantId, branchId);
+    return this.patientsService.getStats(user.activeTenantId, branchId, user);
   }
 
   @Get()

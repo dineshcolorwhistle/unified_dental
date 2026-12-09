@@ -334,6 +334,58 @@ export function formatCurrency(
 }
 
 /**
+ * Resolves a concise currency symbol (e.g. $, €) for compact badges/pills.
+ */
+export function getCurrencySymbol(currency: string = DEFAULT_CURRENCY): string {
+  const code = (currency || DEFAULT_CURRENCY).toUpperCase();
+  const known = SUPPORTED_CURRENCIES.find((c) => c.code === code);
+  if (known) return known.symbol;
+
+  try {
+    const parts = new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: code,
+    }).formatToParts(0);
+    return parts.find((p) => p.type === 'currency')?.value || '$';
+  } catch {
+    return '$';
+  }
+}
+
+/**
+ * Formats currency values into compact sidebar indicator labels (e.g. $118k, $3.2k, $850, $0).
+ */
+export function formatCompactCurrency(
+  amount: number | string | null | undefined,
+  currency: string = DEFAULT_CURRENCY,
+): string {
+  const symbol = getCurrencySymbol(currency);
+  const numeric = Number(amount);
+  if (amount === null || amount === undefined || isNaN(numeric) || numeric === 0) {
+    return `${symbol}0`;
+  }
+
+  const sign = numeric < 0 ? '-' : '';
+  const abs = Math.abs(numeric);
+
+  if (abs >= 1_000_000) {
+    const m = abs / 1_000_000;
+    const rounded1 = Number(m.toFixed(1));
+    const display = m >= 10 || rounded1 % 1 === 0 ? String(Math.round(m)) : String(rounded1);
+    return `${sign}${symbol}${display}M`;
+  }
+
+  if (abs >= 1_000) {
+    const k = abs / 1_000;
+    const rounded1 = Number(k.toFixed(1));
+    const display = k >= 10 || rounded1 % 1 === 0 ? String(Math.round(k)) : String(rounded1);
+    return `${sign}${symbol}${display}k`;
+  }
+
+  return `${sign}${symbol}${Math.round(abs)}`;
+}
+
+/**
  * Returns today's calendar date as a YYYY-MM-DD string in the target business timezone.
  */
 export function getTodayDateString(timeZone: string = getActiveTimezone() || DEFAULT_TIMEZONE): string {
