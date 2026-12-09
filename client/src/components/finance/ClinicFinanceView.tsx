@@ -340,7 +340,7 @@ export const ClinicFinanceView: React.FC = () => {
         : t('finance.clinic.charts.branchesCount', { count: branchPerformance.length });
 
     return (
-      <BentoCard padding="md" className="lg:col-span-5 flex flex-col justify-between gap-4 min-w-0">
+      <BentoCard padding="md" className="lg:col-span-5 flex flex-col justify-between gap-4 min-w-0 h-full">
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-headline text-headline-md text-light-on-surface truncate">
             {t('finance.clinic.charts.branchRevenueVsOutflows')}
@@ -360,7 +360,7 @@ export const ClinicFinanceView: React.FC = () => {
             </div>
 
             <div className="overflow-x-auto no-scrollbar">
-              <div className="h-28 flex items-end justify-center gap-4 border-b border-hairline-border pb-2 px-1 min-w-fit">
+              <div className="h-28 w-full min-w-fit flex items-end justify-center gap-4 border-b border-hairline-border pb-2 px-1">
                 {revOutData.map((row) => {
                   const collH = Math.max(4, Math.round(((row.collected || 0) / revMax) * 96));
                   const outH = Math.max(4, Math.round(((row.outflows || 0) / revMax) * 96));
@@ -421,7 +421,7 @@ export const ClinicFinanceView: React.FC = () => {
             </div>
 
             <div className="overflow-x-auto no-scrollbar">
-              <div className="h-28 flex items-end justify-center gap-4 border-b border-hairline-border pb-2 px-1 min-w-fit">
+              <div className="h-28 w-full min-w-fit flex items-end justify-center gap-4 border-b border-hairline-border pb-2 px-1">
                 {collPendData.map((row) => {
                   const collH = Math.max(4, Math.round(((row.collected || 0) / collMax) * 96));
                   const pendH = Math.max(4, Math.round(((row.pending || 0) / collMax) * 96));
@@ -491,7 +491,7 @@ export const ClinicFinanceView: React.FC = () => {
   const collectionPctClamped = Math.min(100, Math.max(0, apptSummary?.collectionRate ?? 0));
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-5 w-full min-w-0">
       {/* ────── Page Header & Scope Selectors ────── */}
       <PageHeader
         elevated

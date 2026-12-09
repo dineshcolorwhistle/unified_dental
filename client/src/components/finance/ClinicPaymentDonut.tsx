@@ -17,11 +17,11 @@ export const ClinicPaymentDonut: React.FC<Props> = ({
   onJumpToCompletedPending,
 }) => {
   const { t } = useTranslation();
-  const size = 128;
+  const size = 176;
   const cx = size / 2;
   const cy = size / 2;
-  const outerR = 54;
-  const innerR = 40;
+  const outerR = 78;
+  const innerR = 58;
 
   const total = data.totalAppointments || 0;
   const safeTotal = total > 0 ? total : 1;
@@ -109,8 +109,8 @@ export const ClinicPaymentDonut: React.FC<Props> = ({
       </div>
 
       {/* Centered Ring Donut */}
-      <div className="flex flex-col items-center justify-center py-2">
-        <div className="relative w-32 h-32 flex items-center justify-center shrink-0">
+      <div className="flex-1 flex flex-col items-center justify-center py-2">
+        <div className="relative w-40 h-40 sm:w-44 sm:h-44 flex items-center justify-center shrink-0">
           <svg
             viewBox={`0 0 ${size} ${size}`}
             role="img"
@@ -131,11 +131,11 @@ export const ClinicPaymentDonut: React.FC<Props> = ({
               )}
           </svg>
 
-          <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
-            <span className="font-headline text-headline-md text-light-on-surface tabular-nums leading-none">
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-6">
+            <span className="font-headline text-xl sm:text-[22px] font-bold text-light-on-surface tabular-nums leading-none">
               {collectionRate}%
             </span>
-            <span className="font-label text-label-sm text-light-on-surface-variant mt-1">
+            <span className="font-label text-[11px] font-semibold tracking-normal leading-tight text-light-on-surface-variant mt-1.5 max-w-[96px]">
               {t('finance.clinic.charts.collectionRate')}
             </span>
           </div>
@@ -143,7 +143,7 @@ export const ClinicPaymentDonut: React.FC<Props> = ({
       </div>
 
       {/* Breakdown Rows */}
-      <div className="space-y-2 font-body text-body-sm">
+      <div className="space-y-2.5 font-body text-body-sm">
         {segments.map((seg) => (
           <div key={seg.key} className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-2 text-light-on-surface min-w-0 truncate">

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ClinicMonthlyTrendPoint, TrendRange } from '../../services/finance.service';
 import { formatCurrency } from '../../core/utils/dateUtils';
@@ -25,13 +25,43 @@ export const ClinicMonthlyTrendChart: React.FC<Props> = ({
   const { t, i18n } = useTranslation();
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  const chartContainerRef = useRef<HTMLDivElement>(null);
+  const [containerWidth, setContainerWidth] = useState<number>(760);
 
   const localeCode = i18n.language?.startsWith('en') ? 'en' : 'es-MX';
   const dateLocale = i18n.language?.startsWith('es') ? 'es-MX' : 'en-US';
 
-  const width = 640;
-  const height = 220;
-  const padding = { top: 20, right: 20, bottom: 30, left: 54 };
+  const hasData = data.length > 0;
+
+  useLayoutEffect(() => {
+    const el = chartContainerRef.current;
+    if (!el) return;
+
+    const measure = () => {
+      const nextWidth = Math.floor(el.clientWidth);
+      if (nextWidth > 0) {
+        setContainerWidth((prev) => (prev === nextWidth ? prev : nextWidth));
+      }
+    };
+
+    measure();
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(measure);
+      observer.observe(el);
+      return () => observer.disconnect();
+    }
+
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [hasData]);
+
+  const minChartWidth = 440;
+  const width = Math.max(minChartWidth, containerWidth);
+  const isScrollableMobile = containerWidth > 0 && containerWidth < minChartWidth;
+  const isCompact = containerWidth > 0 && containerWidth < 640;
+  const height = isCompact ? 220 : 272;
+  const padding = { top: 20, right: 24, bottom: 30, left: 54 };
   const chartW = width - padding.left - padding.right;
   const chartH = height - padding.top - padding.bottom;
   const baselineY = padding.top + chartH;
@@ -71,11 +101,11 @@ export const ClinicMonthlyTrendChart: React.FC<Props> = ({
       };
     });
 
-    const step = data.length > 8 ? 2 : 1;
+    const step = data.length > 8 && width < 680 ? 2 : 1;
     const labels = pts.filter((_, i) => i % step === 0 || i === pts.length - 1);
 
     return { niceMax: computedMax, points: pts, xLabels: labels };
-  }, [data, chartW, chartH, padding.left, padding.top, dateLocale]);
+  }, [data, width, chartW, chartH, padding.left, padding.top, dateLocale]);
 
   const quotedPath = useMemo(
     () =>
@@ -198,16 +228,24 @@ export const ClinicMonthlyTrendChart: React.FC<Props> = ({
           className="py-10"
         />
       ) : (
-        <div className="w-full min-w-0 relative overflow-x-auto no-scrollbar">
-          <svg
-            ref={svgRef}
-            viewBox={`0 0 ${width} ${height}`}
-            role="img"
-            aria-label={t('finance.clinic.charts.monthlyTrendTitle')}
-            className="w-full min-w-[440px] sm:min-w-0 h-52 sm:h-56 block overflow-visible"
-            onMouseMove={handleMouseMove}
-            onMouseLeave={() => setHoveredIdx(null)}
+        <div className="w-full min-w-0 flex-1 flex flex-col justify-center relative">
+          <div
+            ref={chartContainerRef}
+            className="w-full min-w-0 overflow-x-auto no-scrollbar"
           >
+            <svg
+              ref={svgRef}
+              viewBox={`0 0 ${width} ${height}`}
+              role="img"
+              aria-label={t('finance.clinic.charts.monthlyTrendTitle')}
+              style={{
+                width: isScrollableMobile ? `${width}px` : '100%',
+                height: `${height}px`,
+              }}
+              className="block overflow-visible"
+              onMouseMove={handleMouseMove}
+              onMouseLeave={() => setHoveredIdx(null)}
+            >
             <defs>
               <linearGradient id="clinicQuotedGrad" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor="rgb(var(--ui-primary-rgb))" stopOpacity="0.22" />
@@ -313,6 +351,35 @@ export const ClinicMonthlyTrendChart: React.FC<Props> = ({
               </g>
             )}
 
+            {points.length === 1 && (
+              <g>
+                <circle
+                  cx={points[0].x}
+                  cy={points[0].qY}
+                  r={4.5}
+                  fill="rgb(var(--ui-primary-rgb))"
+                  stroke="var(--ui-bg-surface)"
+                  strokeWidth={1.75}
+                />
+                <circle
+                  cx={points[0].x}
+                  cy={points[0].cY}
+                  r={4.5}
+                  fill="var(--ui-success)"
+                  stroke="var(--ui-bg-surface)"
+                  strokeWidth={1.75}
+                />
+                <circle
+                  cx={points[0].x}
+                  cy={points[0].oY}
+                  r={4.5}
+                  fill="rgb(var(--ui-error-rgb))"
+                  stroke="var(--ui-bg-surface)"
+                  strokeWidth={1.75}
+                />
+              </g>
+            )}
+
             {xLabels.map((xl) => {
               const isHighlighted = hoveredIdx !== null && points[hoveredIdx]?.month === xl.month;
               return (
@@ -331,12 +398,13 @@ export const ClinicMonthlyTrendChart: React.FC<Props> = ({
               );
             })}
           </svg>
+          </div>
 
           {/* Interactive Tooltip */}
           {activePoint && (
             <div
               style={{
-                left: `${Math.min(Math.max((activePoint.x / width) * 100, 20), 75)}%`,
+                left: `${Math.min(Math.max((activePoint.x / width) * 100, 18), 82)}%`,
               }}
               className="absolute top-2 -translate-x-1/2 bg-light-surface border border-hairline-border rounded-md p-3 shadow-bento-lg pointer-events-none z-10 min-w-[210px] space-y-1.5"
             >
