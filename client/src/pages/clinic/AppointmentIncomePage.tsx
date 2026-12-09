@@ -73,6 +73,7 @@ export const AppointmentIncomePage: React.FC = () => {
   const [auditTotal, setAuditTotal] = useState(0);
   const [auditTotalPages, setAuditTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState<'income' | 'audit'>('income');
   const [productsExpanded, setProductsExpanded] = useState<boolean>(true);
   const [servicesPage, setServicesPage] = useState<number>(1);
@@ -193,10 +194,11 @@ export const AppointmentIncomePage: React.FC = () => {
   );
 
   // Load Record & Associated Metadata
-  const loadIncomeDetails = useCallback(async () => {
+  const loadIncomeDetails = useCallback(async (silent = false) => {
     if (!appointmentId && !incomeId) return;
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
+      else setRefreshing(true);
       const detail = incomeId
         ? await incomeService.getDetails(incomeId)
         : await incomeService.getByAppointment(appointmentId!);
@@ -241,7 +243,8 @@ export const AppointmentIncomePage: React.FC = () => {
           (isSpanish ? 'Error al cargar detalles de ingresos' : 'Failed to load income details')
       );
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
+      else setRefreshing(false);
     }
   }, [appointmentId, incomeId, isSpanish, toastError, auditLimit]);
 
@@ -374,7 +377,7 @@ export const AppointmentIncomePage: React.FC = () => {
       });
       success(isSpanish ? 'Servicio agregado exitosamente' : 'Service added successfully');
       setShowAddServiceModal(false);
-      await loadIncomeDetails();
+      await loadIncomeDetails(true);
     } catch (err: any) {
       console.error('Failed to add service', err);
       toastError(err?.response?.data?.message || (isSpanish ? 'Error al agregar servicio' : 'Failed to add service'));
@@ -409,7 +412,7 @@ export const AppointmentIncomePage: React.FC = () => {
       });
       success(isSpanish ? 'Servicio actualizado exitosamente' : 'Service updated successfully');
       setEditingServiceLine(null);
-      await loadIncomeDetails();
+      await loadIncomeDetails(true);
     } catch (err: any) {
       console.error('Failed to update service', err);
       toastError(err?.response?.data?.message || (isSpanish ? 'Error al actualizar servicio' : 'Failed to update service'));
@@ -442,7 +445,7 @@ export const AppointmentIncomePage: React.FC = () => {
           : 'Product quantity updated and stock synchronized'
       );
       setEditingProductLine(null);
-      await loadIncomeDetails();
+      await loadIncomeDetails(true);
     } catch (err: any) {
       console.error('Failed to update product quantity', err);
       toastError(
@@ -503,7 +506,7 @@ export const AppointmentIncomePage: React.FC = () => {
       );
       setShowAddProductModal(false);
       setProductsExpanded(true);
-      await loadIncomeDetails();
+      await loadIncomeDetails(true);
 
       // Minimum Stock Alert: If remaining stock falls below or reaches minimum stock level, show alert popup
       if (isAtOrBelowMin && prod) {
@@ -544,7 +547,7 @@ export const AppointmentIncomePage: React.FC = () => {
       await incomeService.toggleServiceComplete(record.id, confirmCompleteServiceLine.id);
       success(isSpanish ? 'Servicio marcado como Completado' : 'Service marked as Completed');
       setConfirmCompleteServiceLine(null);
-      await loadIncomeDetails();
+      await loadIncomeDetails(true);
     } catch (err: any) {
       console.error('Failed to complete service', err);
       toastError(
@@ -562,7 +565,7 @@ export const AppointmentIncomePage: React.FC = () => {
     await incomeService.removeServiceLine(record.id, deletingServiceLine.id);
     success(isSpanish ? 'Servicio eliminado exitosamente' : 'Service deleted successfully');
     setDeletingServiceLine(null);
-    await loadIncomeDetails();
+    await loadIncomeDetails(true);
   };
 
   // Delete Product Line
@@ -575,7 +578,7 @@ export const AppointmentIncomePage: React.FC = () => {
         : 'Product removed and stock restored in inventory'
     );
     setDeletingProductLine(null);
-    await loadIncomeDetails();
+    await loadIncomeDetails(true);
   };
 
   // Multi-Advance Allocation Helpers
@@ -647,7 +650,7 @@ export const AppointmentIncomePage: React.FC = () => {
       });
       success(t('income.paymentRecordedSuccess', 'Payment recorded successfully'));
       setShowPaymentModal(false);
-      await loadIncomeDetails();
+      await loadIncomeDetails(true);
     } catch (err: any) {
       console.error('Failed to record payment', err);
       toastError(err?.response?.data?.message || (isSpanish ? 'Error al registrar el pago' : 'Failed to record payment'));
@@ -664,7 +667,7 @@ export const AppointmentIncomePage: React.FC = () => {
       await api.patch(`/clinic/appointments/${appointmentId}/status`, { status: 'COMPLETED' });
       success(isSpanish ? 'Cita finalizada exitosamente (Completada)' : 'Appointment ended successfully (Completed)');
       setShowEndModal(false);
-      await loadIncomeDetails();
+      await loadIncomeDetails(true);
     } catch (err: any) {
       console.error('Failed to end appointment', err);
       toastError(err?.response?.data?.message || (isSpanish ? 'Error al finalizar la cita' : 'Failed to end appointment'));
@@ -914,8 +917,8 @@ export const AppointmentIncomePage: React.FC = () => {
             </button>
           </Tooltip>
         }
-        onRefresh={loadIncomeDetails}
-        refreshing={loading}
+        onRefresh={() => loadIncomeDetails(true)}
+        refreshing={loading || refreshing}
         actions={
           !isInventoryIncome && isAppointmentInProgress ? (
             <button

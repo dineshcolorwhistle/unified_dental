@@ -124,8 +124,8 @@ export const ClinicWhatsappTemplatesPage: React.FC = () => {
     fetchBranches();
   }, [isTenantAdmin, user?.activeBranchId, selectedBranchFilter]);
 
-  const fetchTemplates = async () => {
-    setLoading(true);
+  const fetchTemplates = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const activeBranch = isTenantAdmin
         ? selectedBranchFilter
@@ -150,7 +150,7 @@ export const ClinicWhatsappTemplatesPage: React.FC = () => {
           t('clinicWhatsapp.alerts.loadFailed', 'Failed to load clinic WhatsApp templates'),
       );
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -280,7 +280,7 @@ export const ClinicWhatsappTemplatesPage: React.FC = () => {
         );
       }
       setShowModal(false);
-      fetchTemplates();
+      fetchTemplates(true);
     } catch (err: any) {
       console.error('Failed to save WhatsApp template', err);
       const msg =
@@ -301,7 +301,7 @@ export const ClinicWhatsappTemplatesPage: React.FC = () => {
         t('clinicWhatsapp.alerts.deleteSuccess', 'WhatsApp template removed successfully.'),
       );
       setDeletingItem(null);
-      fetchTemplates();
+      fetchTemplates(true);
     } finally {
       setSubmitting(false);
     }

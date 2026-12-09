@@ -246,7 +246,7 @@ export const ClinicUsersStaffPage: React.FC = () => {
         t('clinicStaff.modal.createTitle', 'Staff Member Added'),
       );
       setShowCreateModal(false);
-      loadData();
+      loadData(true);
     } catch (err: any) {
       const msg =
         err.response?.data?.error?.message ||
@@ -286,7 +286,7 @@ export const ClinicUsersStaffPage: React.FC = () => {
         t('clinicStaff.alerts.updateSuccess', 'Clinic Staff profile updated successfully'),
       );
       setEditingStaff(null);
-      loadData();
+      loadData(true);
     } catch (err: any) {
       const msg =
         err.response?.data?.error?.message ||

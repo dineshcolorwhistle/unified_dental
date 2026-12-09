@@ -95,8 +95,8 @@ export const ClinicServicesPage: React.FC = () => {
     fetchBranches();
   }, [isTenantAdmin, user?.activeBranchId, selectedBranchFilter]);
 
-  const fetchServices = async () => {
-    setLoading(true);
+  const fetchServices = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const activeBranch = isTenantAdmin
         ? selectedBranchFilter
@@ -118,7 +118,7 @@ export const ClinicServicesPage: React.FC = () => {
           t('clinicServices.alerts.loadFailed', 'Failed to load clinic services'),
       );
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -229,7 +229,7 @@ export const ClinicServicesPage: React.FC = () => {
         );
       }
       setShowModal(false);
-      fetchServices();
+      fetchServices(true);
     } catch (err: any) {
       console.error('Failed to save service', err);
       const msg =
@@ -248,7 +248,7 @@ export const ClinicServicesPage: React.FC = () => {
       await clinicServiceService.delete(deletingItem.id);
       toast.success(t('clinicServices.alerts.deleteSuccess', 'Service removed successfully.'));
       setDeletingItem(null);
-      fetchServices();
+      fetchServices(true);
     } finally {
       setSubmitting(false);
     }

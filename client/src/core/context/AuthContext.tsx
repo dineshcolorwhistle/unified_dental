@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import api from '../../services/api';
 import { getTenantSlug } from '../utils/tenantContext';
 import { setActiveTimezone, DEFAULT_TIMEZONE } from '../utils/dateUtils';
@@ -71,15 +71,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loading, setLoading] = useState(true);
   const [loggingOut, setLoggingOut] = useState(false);
   const loggingOutRef = useRef(false);
+  const userRef = useRef<UserProfile | null>(null);
+  userRef.current = user;
 
-  const clearSessionStorage = () => {
+  const clearSessionStorage = useCallback(() => {
     localStorage.removeItem('access_token');
     localStorage.removeItem('refresh_token');
     localStorage.removeItem('ud_last_activity');
     localStorage.removeItem('active_branch_id');
     localStorage.removeItem('active_tenant_slug');
     localStorage.removeItem('ud_active_module_mode');
-  };
+  }, []);
 
   // Synchronize global date/time utilities with the logged-in tenant's configured timezone
   useEffect(() => {
@@ -87,7 +89,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setActiveTimezone(tz || DEFAULT_TIMEZONE);
   }, [user?.activeTenant?.settings?.timezone]);
 
-  const refreshProfile = async () => {
+  const refreshProfile = useCallback(async () => {
     try {
       const token = localStorage.getItem('access_token');
       if (!token) {
@@ -114,13 +116,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     refreshProfile();
-  }, []);
+  }, [refreshProfile]);
 
-  const login = async (email: string, pass: string, tenantSlug?: string) => {
+  const login = useCallback(async (email: string, pass: string, tenantSlug?: string) => {
     // Subdomain is the primary source of truth for tenant context
     const effectiveSlug = tenantSlug || getTenantSlug() || undefined;
 
@@ -145,9 +147,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     localStorage.setItem('ud_last_activity', String(Date.now()));
     setUser(profile);
-  };
+  }, []);
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     if (loggingOutRef.current) return;
     loggingOutRef.current = true;
     setLoggingOut(true);
@@ -166,11 +168,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(null);
       window.location.href = '/login';
     }
-  };
+  }, [clearSessionStorage]);
 
   // Inactivity / Idle Session Tracker (Configurable via VITE_IDLE_TIMEOUT_MINUTES env, default 30 mins)
+  const userId = user?.id;
   useEffect(() => {
-    if (!user) return;
+    if (!userId) return;
 
     const envMinutes = Number(import.meta.env.VITE_IDLE_TIMEOUT_MINUTES);
     const idleTimeoutMinutes = !isNaN(envMinutes) && envMinutes > 0 ? envMinutes : 30;
@@ -207,13 +210,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       events.forEach((evt) => window.removeEventListener(evt, recordActivity));
       clearInterval(idleInterval);
     };
-  }, [user]);
+  }, [userId, clearSessionStorage]);
 
-  const switchBranch = async (branchId: string) => {
-    if (!user || !user.activeTenant) return;
+  const switchBranch = useCallback(async (branchId: string) => {
+    const currentUser = userRef.current;
+    if (!currentUser || !currentUser.activeTenant) return;
     try {
       const res = await api.post('/auth/switch-branch', {
-        tenantId: user.activeTenant.id,
+        tenantId: currentUser.activeTenant.id,
         branchId,
       });
 
@@ -225,24 +229,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (e) {
       console.error('Failed to switch branch:', e);
     }
-  };
+  }, []);
 
-  const switchTenant = async (tenantSlug: string) => {
+  const switchTenant = useCallback(async (tenantSlug: string) => {
     localStorage.setItem('active_tenant_slug', tenantSlug);
     localStorage.removeItem('active_branch_id');
     await refreshProfile();
-  };
+  }, [refreshProfile]);
 
-  const hasPermission = (permissionKey: string): boolean => {
-    if (!user) return false;
-    if (user.isSuperAdmin || user.permissions.includes('*')) return true;
-    return user.permissions.includes(permissionKey);
-  };
+  const hasPermission = useCallback(
+    (permissionKey: string): boolean => {
+      if (!user) return false;
+      if (user.isSuperAdmin || user.permissions.includes('*')) return true;
+      return user.permissions.includes(permissionKey);
+    },
+    [user],
+  );
 
-  const isModuleEnabled = (moduleKey: string): boolean => {
-    if (!user || !user.activeTenant) return false;
-    return user.activeTenant.enabledModules.includes(moduleKey);
-  };
+  const isModuleEnabled = useCallback(
+    (moduleKey: string): boolean => {
+      if (!user || !user.activeTenant) return false;
+      return user.activeTenant.enabledModules.includes(moduleKey);
+    },
+    [user],
+  );
 
   const isTenantAdmin = Boolean(
     user?.isTenantAdmin ||
@@ -323,27 +333,49 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     })
   );
 
+  const activeTimezone = user?.activeTenant?.settings?.timezone || DEFAULT_TIMEZONE;
+
+  const contextValue = useMemo<AuthContextType>(
+    () => ({
+      user,
+      loading,
+      loggingOut,
+      isTenantAdmin,
+      isLabAdmin,
+      isLabTechnician,
+      isClinicAdmin,
+      isClinicDoctor,
+      login,
+      logout,
+      switchBranch,
+      switchTenant,
+      refreshProfile,
+      hasPermission,
+      isModuleEnabled,
+      activeTimezone,
+    }),
+    [
+      user,
+      loading,
+      loggingOut,
+      isTenantAdmin,
+      isLabAdmin,
+      isLabTechnician,
+      isClinicAdmin,
+      isClinicDoctor,
+      login,
+      logout,
+      switchBranch,
+      switchTenant,
+      refreshProfile,
+      hasPermission,
+      isModuleEnabled,
+      activeTimezone,
+    ],
+  );
+
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        loading,
-        loggingOut,
-        isTenantAdmin,
-        isLabAdmin,
-        isLabTechnician,
-        isClinicAdmin,
-        isClinicDoctor,
-        login,
-        logout,
-        switchBranch,
-        switchTenant,
-        refreshProfile,
-        hasPermission,
-        isModuleEnabled,
-        activeTimezone: user?.activeTenant?.settings?.timezone || DEFAULT_TIMEZONE,
-      }}
-    >
+    <AuthContext.Provider value={contextValue}>
       {children}
     </AuthContext.Provider>
   );

@@ -430,9 +430,9 @@ export const ClinicAppointmentsPage: React.FC = () => {
     }));
   }, [isSpanish]);
 
-  const fetchListAppointments = useCallback(async () => {
+  const fetchListAppointments = useCallback(async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const params = new URLSearchParams();
       params.append('page', String(page));
       params.append('limit', String(limit));
@@ -450,7 +450,7 @@ export const ClinicAppointmentsPage: React.FC = () => {
     } catch (err: any) {
       console.error('Failed to load appointments:', err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [page, limit, search, statusFilter, doctorFilter, isTenantAdmin, branchFilter, dateRange]);
 
@@ -788,7 +788,7 @@ export const ClinicAppointmentsPage: React.FC = () => {
       setIsFormModalOpen(false);
       fetchStats();
       if (viewMode === 'list') {
-        fetchListAppointments();
+        fetchListAppointments(true);
       } else {
         fetchCalendarAppointments();
       }
@@ -831,7 +831,7 @@ export const ClinicAppointmentsPage: React.FC = () => {
       success(msg);
       fetchStats();
       if (viewMode === 'list') {
-        fetchListAppointments();
+        fetchListAppointments(true);
       } else {
         fetchCalendarAppointments();
       }
@@ -929,7 +929,7 @@ export const ClinicAppointmentsPage: React.FC = () => {
       setViewingAppointment(null);
       fetchStats();
       if (viewMode === 'list') {
-        fetchListAppointments();
+        fetchListAppointments(true);
       } else {
         fetchCalendarAppointments();
       }

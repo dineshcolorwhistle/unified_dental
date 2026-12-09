@@ -761,7 +761,7 @@ export const ClinicUsersDoctorsPage: React.FC = () => {
         t('clinicDoctors.modal.createTitle', 'Doctor Added'),
       );
       setShowCreateModal(false);
-      loadData();
+      loadData(true);
     } catch (err: any) {
       const msg =
         err.response?.data?.error?.message ||
@@ -846,7 +846,7 @@ export const ClinicUsersDoctorsPage: React.FC = () => {
         t('clinicDoctors.alerts.updateSuccess', 'Doctor profile updated successfully'),
       );
       setEditingDoctor(null);
-      loadData();
+      loadData(true);
     } catch (err: any) {
       const msg =
         err.response?.data?.error?.message ||
@@ -887,7 +887,7 @@ export const ClinicUsersDoctorsPage: React.FC = () => {
       await api.delete(`/clinic/users/doctors/${deletingDoctor.id}`);
       toast.success(t('clinicDoctors.alerts.deleteSuccess', 'Doctor removed successfully'));
       setDeletingDoctor(null);
-      loadData();
+      loadData(true);
     } finally {
       setSubmitting(false);
     }

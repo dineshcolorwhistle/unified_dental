@@ -136,9 +136,9 @@ export const ClinicOdontogramSettingsPage: React.FC = () => {
     }
   }, [isTenantAdmin, isSuperAdmin]);
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const [configData, treatmentsData, diagnosticsData] = await Promise.all([
         clinicOdontogramService.getConfig(branchContext),
         clinicOdontogramService.getTreatments(branchContext),
@@ -154,7 +154,7 @@ export const ClinicOdontogramSettingsPage: React.FC = () => {
           t('odontogramSettings.failedLoad', 'Failed to load odontogram settings'),
       );
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [branchContext, t, toast]);
 
@@ -245,7 +245,7 @@ export const ClinicOdontogramSettingsPage: React.FC = () => {
         t('odontogramSettings.treatmentsTab.createSuccess', 'Treatment created successfully'),
       );
       setShowCreateTreatmentModal(false);
-      await fetchData();
+      await fetchData(true);
     } catch (err: any) {
       const msg =
         err?.response?.data?.message ||
@@ -274,7 +274,7 @@ export const ClinicOdontogramSettingsPage: React.FC = () => {
         t('odontogramSettings.treatmentsTab.updateSuccess', 'Treatment updated successfully'),
       );
       setShowEditTreatmentModal(false);
-      await fetchData();
+      await fetchData(true);
     } catch (err: any) {
       const msg =
         err?.response?.data?.message ||
@@ -295,7 +295,7 @@ export const ClinicOdontogramSettingsPage: React.FC = () => {
       );
       setShowDeleteTreatmentModal(false);
       setTreatmentToDelete(null);
-      await fetchData();
+      await fetchData(true);
     } finally {
       setDeletingTreatment(false);
     }
@@ -343,7 +343,7 @@ export const ClinicOdontogramSettingsPage: React.FC = () => {
         t('odontogramSettings.diagnosticsTab.createSuccess', 'Diagnostic created successfully'),
       );
       setShowCreateDiagnosticModal(false);
-      await fetchData();
+      await fetchData(true);
     } catch (err: any) {
       const msg =
         err?.response?.data?.message ||
@@ -372,7 +372,7 @@ export const ClinicOdontogramSettingsPage: React.FC = () => {
         t('odontogramSettings.diagnosticsTab.updateSuccess', 'Diagnostic updated successfully'),
       );
       setShowEditDiagnosticModal(false);
-      await fetchData();
+      await fetchData(true);
     } catch (err: any) {
       const msg =
         err?.response?.data?.message ||
@@ -393,7 +393,7 @@ export const ClinicOdontogramSettingsPage: React.FC = () => {
       );
       setShowDeleteDiagnosticModal(false);
       setDiagnosticToDelete(null);
-      await fetchData();
+      await fetchData(true);
     } finally {
       setDeletingDiagnostic(false);
     }

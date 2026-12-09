@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import { AppIcon } from '../../components/ui/AppIcon';
 import { STAGE_STYLES, type StageVariant } from '../../components/ui/StageBadge';
 
@@ -38,35 +38,61 @@ const ToastContext = createContext<ToastContextType | undefined>(undefined);
 
 export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const timersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
   const removeToast = useCallback((id: string) => {
+    const timer = timersRef.current.get(id);
+    if (timer) {
+      clearTimeout(timer);
+      timersRef.current.delete(id);
+    }
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const showToast = useCallback(
-    (item: Omit<ToastItem, 'id'>) => {
-      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
-      const newToast: ToastItem = { ...item, id };
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      timers.forEach((timer) => clearTimeout(timer));
+      timers.clear();
+    };
+  }, []);
 
-      setToasts((prev) => [...prev, newToast]);
+  const showToast = useCallback((item: Omit<ToastItem, 'id'>) => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
+    const newToast: ToastItem = { ...item, id };
 
-      const duration = item.duration || (item.type === 'error' ? 6000 : 4000);
-      setTimeout(() => {
-        removeToast(id);
-      }, duration);
-    },
-    [removeToast],
+    setToasts((prev) => [...prev, newToast]);
+
+    const duration = item.duration || (item.type === 'error' ? 6000 : 4000);
+    const timer = setTimeout(() => {
+      timersRef.current.delete(id);
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, duration);
+    timersRef.current.set(id, timer);
+  }, []);
+
+  const toast = useMemo(
+    () => ({
+      success: (message: string, title?: string) => showToast({ type: 'success', message, title }),
+      error: (message: string, title?: string) => showToast({ type: 'error', message, title }),
+      warning: (message: string, title?: string) => showToast({ type: 'warning', message, title }),
+      info: (message: string, title?: string) => showToast({ type: 'info', message, title }),
+    }),
+    [showToast],
   );
 
-  const toast = {
-    success: (message: string, title?: string) => showToast({ type: 'success', message, title }),
-    error: (message: string, title?: string) => showToast({ type: 'error', message, title }),
-    warning: (message: string, title?: string) => showToast({ type: 'warning', message, title }),
-    info: (message: string, title?: string) => showToast({ type: 'info', message, title }),
-  };
+  const contextValue = useMemo<ToastContextType>(
+    () => ({
+      toast,
+      showToast,
+      removeToast,
+      ...toast,
+    }),
+    [toast, showToast, removeToast],
+  );
 
   return (
-    <ToastContext.Provider value={{ toast, showToast, removeToast, ...toast }}>
+    <ToastContext.Provider value={contextValue}>
       {children}
 
       {/* Toast Notification Stack */}

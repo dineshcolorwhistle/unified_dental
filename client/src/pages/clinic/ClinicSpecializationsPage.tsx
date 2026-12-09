@@ -64,8 +64,8 @@ export const ClinicSpecializationsPage: React.FC = () => {
 
   const [formErrors, setFormErrors] = useState<{ [key: string]: string }>({});
 
-  const fetchSpecializations = async () => {
-    setLoading(true);
+  const fetchSpecializations = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const params: any = {};
       if (statusFilter !== 'ALL') params.status = statusFilter;
@@ -79,7 +79,7 @@ export const ClinicSpecializationsPage: React.FC = () => {
           t('clinicSpecializations.alerts.loadFailed', 'Failed to load specializations'),
       );
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -163,7 +163,7 @@ export const ClinicSpecializationsPage: React.FC = () => {
         );
       }
       setShowModal(false);
-      fetchSpecializations();
+      fetchSpecializations(true);
     } catch (err: any) {
       console.error('Failed to save specialization', err);
       const msg =
@@ -184,7 +184,7 @@ export const ClinicSpecializationsPage: React.FC = () => {
         t('clinicSpecializations.alerts.deleteSuccess', 'Specialization removed successfully.'),
       );
       setDeletingItem(null);
-      fetchSpecializations();
+      fetchSpecializations(true);
     } finally {
       setSubmitting(false);
     }

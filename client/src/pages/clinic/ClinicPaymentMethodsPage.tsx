@@ -95,8 +95,8 @@ export const ClinicPaymentMethodsPage: React.FC = () => {
     fetchBranches();
   }, [isTenantAdmin, user?.activeBranchId, selectedBranchFilter]);
 
-  const fetchMethods = async () => {
-    setLoading(true);
+  const fetchMethods = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const activeBranch = isTenantAdmin
         ? selectedBranchFilter
@@ -120,7 +120,7 @@ export const ClinicPaymentMethodsPage: React.FC = () => {
           t('clinicPaymentMethods.alerts.loadFailed', 'Failed to load clinic payment methods'),
       );
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -208,7 +208,7 @@ export const ClinicPaymentMethodsPage: React.FC = () => {
         t('clinicPaymentMethods.alerts.createSuccess', 'Clinic payment method created successfully'),
       );
       setShowCreateModal(false);
-      fetchMethods();
+      fetchMethods(true);
     } catch (err: any) {
       toast.error(
         err?.response?.data?.message ||
@@ -244,7 +244,7 @@ export const ClinicPaymentMethodsPage: React.FC = () => {
         t('clinicPaymentMethods.alerts.updateSuccess', 'Clinic payment method updated successfully'),
       );
       setEditingMethod(null);
-      fetchMethods();
+      fetchMethods(true);
     } catch (err: any) {
       toast.error(
         err?.response?.data?.message ||
@@ -269,7 +269,7 @@ export const ClinicPaymentMethodsPage: React.FC = () => {
           t('clinicPaymentMethods.alerts.deleteSuccess', 'Payment method removed successfully'),
       );
       setDeletingMethod(null);
-      fetchMethods();
+      fetchMethods(true);
     } finally {
       setSubmitting(false);
     }

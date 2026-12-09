@@ -291,7 +291,7 @@ export const ClinicUsersAdminPage: React.FC = () => {
         t('clinicAdmin.modal.createTitle', 'Clinic Admin Created'),
       );
       setShowCreateModal(false);
-      loadData();
+      loadData(true);
     } catch (err: any) {
       const msg =
         err.response?.data?.error?.message ||
@@ -334,7 +334,7 @@ export const ClinicUsersAdminPage: React.FC = () => {
         t('clinicAdmin.alerts.updateSuccess', 'Clinic Administrator updated successfully'),
       );
       setEditingAdmin(null);
-      loadData();
+      loadData(true);
     } catch (err: any) {
       const msg =
         err.response?.data?.error?.message ||

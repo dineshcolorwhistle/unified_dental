@@ -218,10 +218,10 @@ export const ClinicAppointmentEditPage: React.FC = () => {
     [appointmentId],
   );
 
-  const loadAppointmentData = useCallback(async () => {
+  const loadAppointmentData = useCallback(async (silent = false) => {
     if (!appointmentId) return;
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const [aptRes, docsRes] = await Promise.all([
         api.get(`/clinic/appointments/${appointmentId}`),
         api.get('/clinic/appointments/working-hours/doctors'),
@@ -263,7 +263,7 @@ export const ClinicAppointmentEditPage: React.FC = () => {
           t('appointments.appointmentNotFound', 'Appointment not found.'),
       );
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [appointmentId, fetchDoctorServices, fetchAvailableSlots, error, t]);
 
@@ -378,7 +378,7 @@ export const ClinicAppointmentEditPage: React.FC = () => {
 
       await api.patch(`/clinic/appointments/${appointmentId}`, payload);
       success(t('appointments.updateSuccess', 'Appointment updated successfully'));
-      await loadAppointmentData();
+      await loadAppointmentData(true);
     } catch (err: any) {
       error(
         err?.response?.data?.message ||

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { useAuth } from './AuthContext';
 
 export type ModuleMode = 'PLATFORM' | 'CLINIC' | 'LAB';
@@ -24,38 +24,33 @@ interface ModuleContextType {
   hasClinicFeature: (featureKey: string) => boolean;
 }
 
+const EMPTY_MODULES: string[] = [];
+
+const DEFAULT_CLINIC_FEATURES: string[] = [
+  'finance',
+  'reminders',
+  'inventory',
+  'expenses',
+  'clinic_users',
+  'patients',
+  'appointments',
+  'income',
+  'dental_configuration',
+];
+
 const ModuleContext = createContext<ModuleContextType | undefined>(undefined);
 
 export const ModuleProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, isTenantAdmin, loading: authLoading } = useAuth();
+  const { user, isTenantAdmin } = useAuth();
   const tenant = user?.activeTenant;
-  const enabledModules = tenant?.enabledModules || [];
+  const enabledModules = tenant?.enabledModules || EMPTY_MODULES;
   const isClinicEnabled = enabledModules.includes('CLINIC');
   const isLabEnabled = enabledModules.includes('LAB');
   const isSingleModule = enabledModules.length === 1;
 
   // Clinic type and features
   const clinicType = (tenant?.clinicType as ClinicTypeInfo | undefined) || null;
-  const clinicFeatures = clinicType?.features || [
-    'finance',
-    'reminders',
-    'inventory',
-    'expenses',
-    'clinic_users',
-    'patients',
-    'appointments',
-    'income',
-    'dental_configuration',
-  ];
-
-  const hasClinicFeature = (featureKey: string): boolean => {
-    // If not in CLINIC mode, do not restrict other modules (e.g. LAB has its own independent rules)
-    if (activeModuleMode !== 'CLINIC') return true;
-    // Dashboard and Branch Management are always enabled by default for every tenant owner
-    if (featureKey === 'dashboard' || featureKey === 'branches') return true;
-    if (!clinicType) return true; // Safe fallback if clinic type is not yet loaded
-    return clinicFeatures.includes(featureKey);
-  };
+  const clinicFeatures = clinicType?.features || DEFAULT_CLINIC_FEATURES;
 
   // Allowed modules for this specific user (from backend)
   const allowedModules = user?.allowedModules || enabledModules;
@@ -63,7 +58,7 @@ export const ModuleProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Only Tenant Admin (or Super Admin with tenant context) can switch between modules
   const canSwitchModules = isTenantAdmin && allowedModules.length > 1;
 
-  const resolveInitialMode = (): ModuleMode => {
+  const resolveInitialMode = useCallback((): ModuleMode => {
     if (user?.isSuperAdmin && !tenant) return 'PLATFORM';
 
     // Non-tenant admin: force their allowed module dynamically
@@ -104,7 +99,17 @@ export const ModuleProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (isClinicEnabled) return 'CLINIC';
     if (isLabEnabled) return 'LAB';
     return 'PLATFORM';
-  };
+  }, [
+    user?.isSuperAdmin,
+    tenant,
+    isTenantAdmin,
+    allowedModules,
+    canSwitchModules,
+    isClinicEnabled,
+    isLabEnabled,
+    isSingleModule,
+    enabledModules,
+  ]);
 
   const [activeModuleMode, setActiveModuleModeState] = useState<ModuleMode>(resolveInitialMode);
   const [prevUserKey, setPrevUserKey] = useState<string>('');
@@ -122,33 +127,63 @@ export const ModuleProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     const nextMode = resolveInitialMode();
     setActiveModuleModeState(nextMode);
-  }, [user?.activeTenant?.id, user?.activeTenant?.enabledModules?.join(','), user?.allowedModules?.join(','), isTenantAdmin]);
+  }, [resolveInitialMode]);
 
-  const setActiveModuleMode = (mode: ModuleMode) => {
-    // Only allow switching if user has permission
-    if (!canSwitchModules && mode !== activeModuleMode) {
-      return; // Silently prevent unauthorized module switching
-    }
-    setActiveModuleModeState(mode);
-    localStorage.setItem('ud_active_module_mode', mode);
-  };
+  const hasClinicFeature = useCallback(
+    (featureKey: string): boolean => {
+      // If not in CLINIC mode, do not restrict other modules (e.g. LAB has its own independent rules)
+      if (activeModuleMode !== 'CLINIC') return true;
+      // Dashboard and Branch Management are always enabled by default for every tenant owner
+      if (featureKey === 'dashboard' || featureKey === 'branches') return true;
+      if (!clinicType) return true; // Safe fallback if clinic type is not yet loaded
+      return clinicFeatures.includes(featureKey);
+    },
+    [activeModuleMode, clinicType, clinicFeatures],
+  );
+
+  const setActiveModuleMode = useCallback(
+    (mode: ModuleMode) => {
+      // Only allow switching if user has permission
+      if (!canSwitchModules && mode !== activeModuleMode) {
+        return; // Silently prevent unauthorized module switching
+      }
+      setActiveModuleModeState(mode);
+      localStorage.setItem('ud_active_module_mode', mode);
+    },
+    [canSwitchModules, activeModuleMode],
+  );
+
+  const contextValue = useMemo<ModuleContextType>(
+    () => ({
+      activeModuleMode,
+      setActiveModuleMode,
+      enabledModules,
+      allowedModules,
+      isClinicEnabled,
+      isLabEnabled,
+      isSingleModule,
+      canSwitchModules,
+      clinicType,
+      clinicFeatures,
+      hasClinicFeature,
+    }),
+    [
+      activeModuleMode,
+      setActiveModuleMode,
+      enabledModules,
+      allowedModules,
+      isClinicEnabled,
+      isLabEnabled,
+      isSingleModule,
+      canSwitchModules,
+      clinicType,
+      clinicFeatures,
+      hasClinicFeature,
+    ],
+  );
 
   return (
-    <ModuleContext.Provider
-      value={{
-        activeModuleMode,
-        setActiveModuleMode,
-        enabledModules,
-        allowedModules,
-        isClinicEnabled,
-        isLabEnabled,
-        isSingleModule,
-        canSwitchModules,
-        clinicType,
-        clinicFeatures,
-        hasClinicFeature,
-      }}
-    >
+    <ModuleContext.Provider value={contextValue}>
       {children}
     </ModuleContext.Provider>
   );

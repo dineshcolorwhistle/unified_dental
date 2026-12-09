@@ -222,8 +222,8 @@ export const ClinicPatientsPage: React.FC = () => {
   }, [branchFilter]);
 
   // Fetch Patients List
-  const fetchPatients = useCallback(async () => {
-    setLoading(true);
+  const fetchPatients = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const params = new URLSearchParams();
       params.append('page', page.toString());
@@ -240,7 +240,7 @@ export const ClinicPatientsPage: React.FC = () => {
     } catch (err) {
       error(t('clinicPatients.alerts.loadFailed', 'Failed to load patients list.'));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [page, limit, search, statusFilter, branchFilter, error, t]);
 
@@ -441,7 +441,7 @@ export const ClinicPatientsPage: React.FC = () => {
       }
 
       setIsModalOpen(false);
-      fetchPatients();
+      fetchPatients(true);
       fetchStats();
     } catch (err: any) {
       const msg =
@@ -463,7 +463,7 @@ export const ClinicPatientsPage: React.FC = () => {
       await api.delete(`/clinic/patients/${deletePatientTarget.id}`);
       success(t('clinicPatients.alerts.deleteSuccess', 'Patient record removed successfully.'));
       setDeletePatientTarget(null);
-      fetchPatients();
+      fetchPatients(true);
       fetchStats();
     } finally {
       setIsDeleting(false);

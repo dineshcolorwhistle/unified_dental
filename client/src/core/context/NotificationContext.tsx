@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { io, Socket } from 'socket.io-client';
 import api from '../../services/api';
 import { useAuth } from './AuthContext';
@@ -30,17 +30,20 @@ const NotificationContext = createContext<NotificationContextType | undefined>(u
 
 export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user } = useAuth();
+  const userRef = useRef(user);
+  userRef.current = user;
+
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [socket, setSocket] = useState<Socket | null>(null);
   const [reminderSyncTick, setReminderSyncTick] = useState(0);
 
-  const triggerReminderSync = () => {
+  const triggerReminderSync = useCallback(() => {
     setReminderSyncTick((prev) => prev + 1);
-  };
+  }, []);
 
-  const fetchNotifications = async () => {
-    if (!user) return;
+  const fetchNotifications = useCallback(async () => {
+    if (!userRef.current) return;
     try {
       const res = await api.get('/notifications');
       setNotifications(res.data.notifications || []);
@@ -48,7 +51,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     } catch (e) {
       console.error('Failed to load notifications:', e);
     }
-  };
+  }, []);
 
   useEffect(() => {
     if (!user) {
@@ -82,9 +85,9 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     return () => {
       newSocket.disconnect();
     };
-  }, [user?.id, user?.activeTenant?.id]);
+  }, [user?.id, user?.activeTenant?.id, fetchNotifications]);
 
-  const markAsRead = async (id: string) => {
+  const markAsRead = useCallback(async (id: string) => {
     try {
       await api.patch(`/notifications/${id}/read`);
       setNotifications((prev) =>
@@ -94,9 +97,9 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     } catch (e) {
       console.error('Failed to mark read:', e);
     }
-  };
+  }, []);
 
-  const markAllAsRead = async () => {
+  const markAllAsRead = useCallback(async () => {
     try {
       await api.patch('/notifications/read-all');
       setNotifications((prev) =>
@@ -106,9 +109,9 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     } catch (e) {
       console.error('Failed to mark all read:', e);
     }
-  };
+  }, []);
 
-  const removeNotification = async (id: string) => {
+  const removeNotification = useCallback(async (id: string) => {
     try {
       await api.delete(`/notifications/${id}`);
       setNotifications((prev) => {
@@ -121,32 +124,46 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     } catch (e) {
       console.error('Failed to remove notification:', e);
     }
-  };
+  }, []);
 
-  const removeAllRead = async () => {
+  const removeAllRead = useCallback(async () => {
     try {
       await api.delete('/notifications/read');
       setNotifications((prev) => prev.filter((n) => !n.readAt));
     } catch (e) {
       console.error('Failed to remove read notifications:', e);
     }
-  };
+  }, []);
+
+  const contextValue = useMemo<NotificationContextType>(
+    () => ({
+      notifications,
+      unreadCount,
+      socket,
+      reminderSyncTick,
+      triggerReminderSync,
+      fetchNotifications,
+      markAsRead,
+      markAllAsRead,
+      removeNotification,
+      removeAllRead,
+    }),
+    [
+      notifications,
+      unreadCount,
+      socket,
+      reminderSyncTick,
+      triggerReminderSync,
+      fetchNotifications,
+      markAsRead,
+      markAllAsRead,
+      removeNotification,
+      removeAllRead,
+    ],
+  );
 
   return (
-    <NotificationContext.Provider
-      value={{
-        notifications,
-        unreadCount,
-        socket,
-        reminderSyncTick,
-        triggerReminderSync,
-        fetchNotifications,
-        markAsRead,
-        markAllAsRead,
-        removeNotification,
-        removeAllRead,
-      }}
-    >
+    <NotificationContext.Provider value={contextValue}>
       {children}
     </NotificationContext.Provider>
   );
