@@ -1437,7 +1437,7 @@ export const AppointmentIncomePage: React.FC = () => {
                             <div className="flex items-center gap-1.5 shrink-0">
                               {canEdit && (
                                 <ActionWellButton
-                                  variant="blue"
+                                  variant="amber"
                                   onClick={() => handleOpenEditService(line)}
                                   icon={<AppIcon name="edit" size="xs" />}
                                   label={t('income.editService', 'Edit Service')}
@@ -1609,7 +1609,7 @@ export const AppointmentIncomePage: React.FC = () => {
                                   {canEdit && (
                                     <Tooltip content={t('income.editService', 'Edit Service')}>
                                       <ActionWellButton
-                                        variant="blue"
+                                        variant="amber"
                                         onClick={() => handleOpenEditService(line)}
                                         icon={<AppIcon name="edit" size="xs" />}
                                         label={t('income.editService', 'Edit Service')}
@@ -1793,7 +1793,7 @@ export const AppointmentIncomePage: React.FC = () => {
                             <div className="flex items-center gap-1.5 shrink-0">
                               {canEdit && (
                                 <ActionWellButton
-                                  variant="blue"
+                                  variant="amber"
                                   onClick={() => handleOpenEditProduct(prod)}
                                   icon={<AppIcon name="edit" size="xs" />}
                                   label={t('income.editProduct', 'Edit Product Quantity')}
@@ -1906,7 +1906,7 @@ export const AppointmentIncomePage: React.FC = () => {
                                   {canEdit && (
                                     <Tooltip content={t('income.editProduct', 'Edit Product Quantity')}>
                                       <ActionWellButton
-                                        variant="blue"
+                                        variant="amber"
                                         onClick={() => handleOpenEditProduct(prod)}
                                         icon={<AppIcon name="edit" size="xs" />}
                                         label={t('income.editProduct', 'Edit Product Quantity')}

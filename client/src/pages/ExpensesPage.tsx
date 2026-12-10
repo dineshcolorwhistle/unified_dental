@@ -19,6 +19,7 @@ import {
   TableFilterBar,
   DataTableShell,
   StageBadge,
+  ActionWellButton,
   ModalShell,
 } from '../components/ui';
 
@@ -836,35 +837,32 @@ export const ExpensesPage: React.FC = () => {
                   </span>
 
                   <div className="flex items-center gap-2">
-                    <button
-                      type="button"
+                    <ActionWellButton
+                      variant="blue"
+                      icon={<AppIcon name="visibility" size="sm" />}
+                      label={t('expenses.viewExpense')}
                       onClick={() => setViewingExpense(expense)}
-                      aria-label={t('expenses.viewExpense')}
-                      className="ui-btn-icon !w-10 !h-10 text-light-primary"
-                    >
-                      <AppIcon name="visibility" size="md" />
-                    </button>
+                      className="!w-10 !h-10 !min-w-[40px] !min-h-[40px]"
+                    />
 
                     {!isTenantAdmin && (
-                      <button
-                        type="button"
+                      <ActionWellButton
+                        variant="amber"
+                        icon={<AppIcon name="edit" size="sm" />}
+                        label={t('expenses.editExpense')}
                         onClick={() => handleOpenEditExpense(expense)}
-                        aria-label={t('expenses.editExpense')}
-                        className="ui-btn-icon !w-10 !h-10"
-                      >
-                        <AppIcon name="edit" size="md" />
-                      </button>
+                        className="!w-10 !h-10 !min-w-[40px] !min-h-[40px]"
+                      />
                     )}
 
                     {isTenantAdmin && (
-                      <button
-                        type="button"
+                      <ActionWellButton
+                        variant="rose"
+                        icon={<AppIcon name="delete" size="sm" />}
+                        label={t('expenses.deleteModal.titleExpense')}
                         onClick={() => setDeletingExpense(expense)}
-                        aria-label={t('expenses.deleteModal.titleExpense')}
-                        className="ui-btn-icon !w-10 !h-10 text-light-error hover:bg-stage-rose-bg hover:border-stage-rose-border"
-                      >
-                        <AppIcon name="delete" size="md" />
-                      </button>
+                        className="!w-10 !h-10 !min-w-[40px] !min-h-[40px]"
+                      />
                     )}
                   </div>
                 </div>
@@ -953,39 +951,33 @@ export const ExpensesPage: React.FC = () => {
                     <td className="px-4 py-3.5 align-middle text-right whitespace-nowrap">
                       <div className="inline-flex items-center justify-end gap-1.5">
                         <Tooltip content={t('expenses.viewExpense')}>
-                          <button
-                            type="button"
+                          <ActionWellButton
+                            variant="blue"
+                            icon={<AppIcon name="visibility" size="sm" />}
+                            label={t('expenses.viewExpense')}
                             onClick={() => setViewingExpense(expense)}
-                            aria-label={t('expenses.viewExpense')}
-                            className="ui-btn-icon !w-9 !h-9 text-light-primary"
-                          >
-                            <AppIcon name="visibility" size="sm" />
-                          </button>
+                          />
                         </Tooltip>
 
                         {!isTenantAdmin && (
                           <Tooltip content={t('expenses.editExpense')}>
-                            <button
-                              type="button"
+                            <ActionWellButton
+                              variant="amber"
+                              icon={<AppIcon name="edit" size="sm" />}
+                              label={t('expenses.editExpense')}
                               onClick={() => handleOpenEditExpense(expense)}
-                              aria-label={t('expenses.editExpense')}
-                              className="ui-btn-icon !w-9 !h-9"
-                            >
-                              <AppIcon name="edit" size="sm" />
-                            </button>
+                            />
                           </Tooltip>
                         )}
 
                         {isTenantAdmin && (
                           <Tooltip content={t('expenses.deleteModal.titleExpense')}>
-                            <button
-                              type="button"
+                            <ActionWellButton
+                              variant="rose"
+                              icon={<AppIcon name="delete" size="sm" />}
+                              label={t('expenses.deleteModal.titleExpense')}
                               onClick={() => setDeletingExpense(expense)}
-                              aria-label={t('expenses.deleteModal.titleExpense')}
-                              className="ui-btn-icon !w-9 !h-9 text-light-error hover:bg-stage-rose-bg hover:border-stage-rose-border"
-                            >
-                              <AppIcon name="delete" size="sm" />
-                            </button>
+                            />
                           </Tooltip>
                         )}
                       </div>
@@ -1114,24 +1106,22 @@ export const ExpensesPage: React.FC = () => {
 
                             <div className="flex items-center gap-1.5 shrink-0">
                               {!isTenantAdmin && (
-                                <button
-                                  type="button"
+                                <ActionWellButton
+                                  variant="amber"
+                                  icon={<AppIcon name="edit" size="sm" />}
+                                  label={t('expenses.editSubcategory')}
                                   onClick={() => handleOpenEditSubcategory(sub)}
-                                  aria-label={t('expenses.editSubcategory')}
-                                  className="ui-btn-icon !w-9 !h-9"
-                                >
-                                  <AppIcon name="edit" size="sm" />
-                                </button>
+                                  className="!w-10 !h-10 !min-w-[40px] !min-h-[40px]"
+                                />
                               )}
                               {isTenantAdmin && (
-                                <button
-                                  type="button"
+                                <ActionWellButton
+                                  variant="rose"
+                                  icon={<AppIcon name="delete" size="sm" />}
+                                  label={t('expenses.deleteModal.titleSubcategory')}
                                   onClick={() => setDeletingSubcategory(sub)}
-                                  aria-label={t('expenses.deleteModal.titleSubcategory')}
-                                  className="ui-btn-icon !w-9 !h-9 text-light-error hover:bg-stage-rose-bg"
-                                >
-                                  <AppIcon name="delete" size="sm" />
-                                </button>
+                                  className="!w-10 !h-10 !min-w-[40px] !min-h-[40px]"
+                                />
                               )}
                             </div>
                           </div>
@@ -1144,33 +1134,30 @@ export const ExpensesPage: React.FC = () => {
                 <div className="flex items-center justify-end gap-2 pt-2.5 border-t border-hairline-border">
                   {!isTenantAdmin && (
                     <>
-                      <button
-                        type="button"
+                      <ActionWellButton
+                        variant="blue"
+                        icon={<AppIcon name="create_new_folder" size="sm" />}
+                        label={t('expenses.addSubcategory')}
                         onClick={() => handleOpenAddSubcategory(cat.id)}
-                        aria-label={t('expenses.addSubcategory')}
-                        className="ui-btn-icon !w-10 !h-10 text-light-primary"
-                      >
-                        <AppIcon name="create_new_folder" size="md" />
-                      </button>
-                      <button
-                        type="button"
+                        className="!w-10 !h-10 !min-w-[40px] !min-h-[40px]"
+                      />
+                      <ActionWellButton
+                        variant="amber"
+                        icon={<AppIcon name="edit" size="sm" />}
+                        label={t('expenses.editCategory')}
                         onClick={() => handleOpenEditCategory(cat)}
-                        aria-label={t('expenses.editCategory')}
-                        className="ui-btn-icon !w-10 !h-10"
-                      >
-                        <AppIcon name="edit" size="md" />
-                      </button>
+                        className="!w-10 !h-10 !min-w-[40px] !min-h-[40px]"
+                      />
                     </>
                   )}
                   {isTenantAdmin && (
-                    <button
-                      type="button"
+                    <ActionWellButton
+                      variant="rose"
+                      icon={<AppIcon name="delete" size="sm" />}
+                      label={t('expenses.deleteModal.titleCategory')}
                       onClick={() => setDeletingCategory(cat)}
-                      aria-label={t('expenses.deleteModal.titleCategory')}
-                      className="ui-btn-icon !w-10 !h-10 text-light-error hover:bg-stage-rose-bg hover:border-stage-rose-border"
-                    >
-                      <AppIcon name="delete" size="md" />
-                    </button>
+                      className="!w-10 !h-10 !min-w-[40px] !min-h-[40px]"
+                    />
                   )}
                 </div>
               </div>
@@ -1272,37 +1259,31 @@ export const ExpensesPage: React.FC = () => {
                           {!isTenantAdmin && (
                             <>
                               <Tooltip content={t('expenses.addSubcategory')}>
-                                <button
-                                  type="button"
+                                <ActionWellButton
+                                  variant="blue"
+                                  icon={<AppIcon name="create_new_folder" size="sm" />}
+                                  label={t('expenses.addSubcategory')}
                                   onClick={() => handleOpenAddSubcategory(cat.id)}
-                                  aria-label={t('expenses.addSubcategory')}
-                                  className="ui-btn-icon !w-9 !h-9 text-light-primary"
-                                >
-                                  <AppIcon name="create_new_folder" size="sm" />
-                                </button>
+                                />
                               </Tooltip>
                               <Tooltip content={t('expenses.editCategory')}>
-                                <button
-                                  type="button"
+                                <ActionWellButton
+                                  variant="amber"
+                                  icon={<AppIcon name="edit" size="sm" />}
+                                  label={t('expenses.editCategory')}
                                   onClick={() => handleOpenEditCategory(cat)}
-                                  aria-label={t('expenses.editCategory')}
-                                  className="ui-btn-icon !w-9 !h-9"
-                                >
-                                  <AppIcon name="edit" size="sm" />
-                                </button>
+                                />
                               </Tooltip>
                             </>
                           )}
                           {isTenantAdmin && (
                             <Tooltip content={t('expenses.deleteModal.titleCategory')}>
-                              <button
-                                type="button"
+                              <ActionWellButton
+                                variant="rose"
+                                icon={<AppIcon name="delete" size="sm" />}
+                                label={t('expenses.deleteModal.titleCategory')}
                                 onClick={() => setDeletingCategory(cat)}
-                                aria-label={t('expenses.deleteModal.titleCategory')}
-                                className="ui-btn-icon !w-9 !h-9 text-light-error hover:bg-stage-rose-bg hover:border-stage-rose-border"
-                              >
-                                <AppIcon name="delete" size="sm" />
-                              </button>
+                              />
                             </Tooltip>
                           )}
                         </div>
@@ -1374,26 +1355,22 @@ export const ExpensesPage: React.FC = () => {
                                           <div className="inline-flex items-center justify-end gap-1.5">
                                             {!isTenantAdmin && (
                                               <Tooltip content={t('expenses.editSubcategory')}>
-                                                <button
-                                                  type="button"
+                                                <ActionWellButton
+                                                  variant="amber"
+                                                  icon={<AppIcon name="edit" size="xs" />}
+                                                  label={t('expenses.editSubcategory')}
                                                   onClick={() => handleOpenEditSubcategory(sub)}
-                                                  aria-label={t('expenses.editSubcategory')}
-                                                  className="ui-btn-icon !w-8 !h-8"
-                                                >
-                                                  <AppIcon name="edit" size="xs" />
-                                                </button>
+                                                />
                                               </Tooltip>
                                             )}
                                             {isTenantAdmin && (
                                               <Tooltip content={t('expenses.deleteModal.titleSubcategory')}>
-                                                <button
-                                                  type="button"
+                                                <ActionWellButton
+                                                  variant="rose"
+                                                  icon={<AppIcon name="delete" size="xs" />}
+                                                  label={t('expenses.deleteModal.titleSubcategory')}
                                                   onClick={() => setDeletingSubcategory(sub)}
-                                                  aria-label={t('expenses.deleteModal.titleSubcategory')}
-                                                  className="ui-btn-icon !w-8 !h-8 text-light-error hover:bg-stage-rose-bg"
-                                                >
-                                                  <AppIcon name="delete" size="xs" />
-                                                </button>
+                                                />
                                               </Tooltip>
                                             )}
                                           </div>

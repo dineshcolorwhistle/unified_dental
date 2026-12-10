@@ -19,6 +19,7 @@ import {
   TableFilterBar,
   DataTableShell,
   StageBadge,
+  ActionWellButton,
   ModalShell,
 } from '../components/ui';
 import type { StageVariant } from '../components/ui/StageBadge';
@@ -814,63 +815,58 @@ export const InventoryPage: React.FC = () => {
 
                   <div className="flex items-center justify-end gap-2 pt-2.5 border-t border-hairline-border">
                     {!isTenantAdmin && (
-                      <button
-                        type="button"
+                      <ActionWellButton
+                        variant="emerald"
+                        icon={<AppIcon name="add" size="sm" />}
+                        label={t('inventory.buttons.addStock', 'Add Stock')}
                         onClick={() => {
                           setStockItem(it);
                           setIsStockModalOpen(true);
                         }}
-                        aria-label={t('inventory.buttons.addStock', 'Add Stock')}
-                        className="ui-action-well-emerald !w-10 !h-10 rounded-md flex items-center justify-center border border-stage-emerald-border"
-                      >
-                        <AppIcon name="add" size="md" />
-                      </button>
+                        className="!w-10 !h-10 !min-w-[40px] !min-h-[40px]"
+                      />
                     )}
 
-                    <button
-                      type="button"
+                    <ActionWellButton
+                      variant="violet"
+                      icon={<AppIcon name="history" size="sm" />}
+                      label={t('inventory.buttons.viewAuditHistory', 'Activity History')}
                       onClick={() => {
                         setViewingItem(it);
                         setViewingInitialTab('history');
                       }}
-                      aria-label={t('inventory.buttons.viewAuditHistory', 'Activity History')}
-                      className="ui-btn-icon !w-10 !h-10 text-light-primary"
-                    >
-                      <AppIcon name="history" size="md" />
-                    </button>
+                      className="!w-10 !h-10 !min-w-[40px] !min-h-[40px]"
+                    />
 
-                    <button
-                      type="button"
+                    <ActionWellButton
+                      variant="blue"
+                      icon={<AppIcon name="visibility" size="sm" />}
+                      label={t('inventory.buttons.viewDetails')}
                       onClick={() => {
                         setViewingItem(it);
                         setViewingInitialTab('overview');
                       }}
-                      aria-label={t('inventory.buttons.viewDetails')}
-                      className="ui-btn-icon !w-10 !h-10"
-                    >
-                      <AppIcon name="visibility" size="md" />
-                    </button>
+                      className="!w-10 !h-10 !min-w-[40px] !min-h-[40px]"
+                    />
 
                     {!isTenantAdmin && (
-                      <button
-                        type="button"
+                      <ActionWellButton
+                        variant="amber"
+                        icon={<AppIcon name="edit" size="sm" />}
+                        label={t('inventory.buttons.edit')}
                         onClick={() => handleOpenEditItem(it)}
-                        aria-label={t('inventory.buttons.edit')}
-                        className="ui-btn-icon !w-10 !h-10"
-                      >
-                        <AppIcon name="edit" size="md" />
-                      </button>
+                        className="!w-10 !h-10 !min-w-[40px] !min-h-[40px]"
+                      />
                     )}
 
                     {isTenantAdmin && (
-                      <button
-                        type="button"
+                      <ActionWellButton
+                        variant="rose"
+                        icon={<AppIcon name="delete" size="sm" />}
+                        label={t('inventory.buttons.delete')}
                         onClick={() => setDeletingItem(it)}
-                        aria-label={t('inventory.buttons.delete')}
-                        className="ui-btn-icon !w-10 !h-10 text-light-error hover:bg-stage-rose-bg hover:border-stage-rose-border"
-                      >
-                        <AppIcon name="delete" size="md" />
-                      </button>
+                        className="!w-10 !h-10 !min-w-[40px] !min-h-[40px]"
+                      />
                     )}
                   </div>
                 </div>
@@ -999,71 +995,61 @@ export const InventoryPage: React.FC = () => {
                         <div className="inline-flex items-center justify-end gap-1.5">
                           {!isTenantAdmin && (
                             <Tooltip content={t('inventory.buttons.addStock', 'Add Stock')}>
-                              <button
-                                type="button"
+                              <ActionWellButton
+                                variant="emerald"
+                                icon={<AppIcon name="add" size="sm" />}
+                                label={t('inventory.buttons.addStock', 'Add Stock')}
                                 onClick={() => {
                                   setStockItem(it);
                                   setIsStockModalOpen(true);
                                 }}
-                                aria-label={t('inventory.buttons.addStock', 'Add Stock')}
-                                className="ui-action-well-emerald !w-9 !h-9 rounded-md flex items-center justify-center border border-stage-emerald-border hover:opacity-90 transition-opacity"
-                              >
-                                <AppIcon name="add" size="sm" />
-                              </button>
+                              />
                             </Tooltip>
                           )}
 
                           <Tooltip content={t('inventory.buttons.viewAuditHistory', 'Activity History')}>
-                            <button
-                              type="button"
+                            <ActionWellButton
+                              variant="violet"
+                              icon={<AppIcon name="history" size="sm" />}
+                              label={t('inventory.buttons.viewAuditHistory', 'Activity History')}
                               onClick={() => {
                                 setViewingItem(it);
                                 setViewingInitialTab('history');
                               }}
-                              aria-label={t('inventory.buttons.viewAuditHistory', 'Activity History')}
-                              className="ui-btn-icon !w-9 !h-9 text-light-primary"
-                            >
-                              <AppIcon name="history" size="sm" />
-                            </button>
+                            />
                           </Tooltip>
 
                           <Tooltip content={t('inventory.buttons.viewDetails')}>
-                            <button
-                              type="button"
+                            <ActionWellButton
+                              variant="blue"
+                              icon={<AppIcon name="visibility" size="sm" />}
+                              label={t('inventory.buttons.viewDetails')}
                               onClick={() => {
                                 setViewingItem(it);
                                 setViewingInitialTab('overview');
                               }}
-                              aria-label={t('inventory.buttons.viewDetails')}
-                              className="ui-btn-icon !w-9 !h-9"
-                            >
-                              <AppIcon name="visibility" size="sm" />
-                            </button>
+                            />
                           </Tooltip>
 
                           {!isTenantAdmin && (
                             <Tooltip content={t('inventory.buttons.edit')}>
-                              <button
-                                type="button"
+                              <ActionWellButton
+                                variant="amber"
+                                icon={<AppIcon name="edit" size="sm" />}
+                                label={t('inventory.buttons.edit')}
                                 onClick={() => handleOpenEditItem(it)}
-                                aria-label={t('inventory.buttons.edit')}
-                                className="ui-btn-icon !w-9 !h-9"
-                              >
-                                <AppIcon name="edit" size="sm" />
-                              </button>
+                              />
                             </Tooltip>
                           )}
 
                           {isTenantAdmin && (
                             <Tooltip content={t('inventory.buttons.delete')}>
-                              <button
-                                type="button"
+                              <ActionWellButton
+                                variant="rose"
+                                icon={<AppIcon name="delete" size="sm" />}
+                                label={t('inventory.buttons.delete')}
                                 onClick={() => setDeletingItem(it)}
-                                aria-label={t('inventory.buttons.delete')}
-                                className="ui-btn-icon !w-9 !h-9 text-light-error hover:bg-stage-rose-bg hover:border-stage-rose-border"
-                              >
-                                <AppIcon name="delete" size="sm" />
-                              </button>
+                              />
                             </Tooltip>
                           )}
                         </div>
@@ -1136,24 +1122,22 @@ export const InventoryPage: React.FC = () => {
                 </span>
                 <div className="flex items-center gap-2">
                   {!isTenantAdmin && (
-                    <button
-                      type="button"
+                    <ActionWellButton
+                      variant="amber"
+                      icon={<AppIcon name="edit" size="sm" />}
+                      label={t('inventory.buttons.edit')}
                       onClick={() => handleOpenEditCategory(cat)}
-                      aria-label={t('inventory.buttons.edit')}
-                      className="ui-btn-icon !w-10 !h-10"
-                    >
-                      <AppIcon name="edit" size="md" />
-                    </button>
+                      className="!w-10 !h-10 !min-w-[40px] !min-h-[40px]"
+                    />
                   )}
                   {isTenantAdmin && (
-                    <button
-                      type="button"
+                    <ActionWellButton
+                      variant="rose"
+                      icon={<AppIcon name="delete" size="sm" />}
+                      label={t('inventory.buttons.delete')}
                       onClick={() => setDeletingCategory(cat)}
-                      aria-label={t('inventory.buttons.delete')}
-                      className="ui-btn-icon !w-10 !h-10 text-light-error hover:bg-stage-rose-bg hover:border-stage-rose-border"
-                    >
-                      <AppIcon name="delete" size="md" />
-                    </button>
+                      className="!w-10 !h-10 !min-w-[40px] !min-h-[40px]"
+                    />
                   )}
                 </div>
               </div>
@@ -1221,26 +1205,22 @@ export const InventoryPage: React.FC = () => {
                     <div className="inline-flex items-center justify-end gap-1.5">
                       {!isTenantAdmin && (
                         <Tooltip content={t('inventory.buttons.edit')}>
-                          <button
-                            type="button"
+                          <ActionWellButton
+                            variant="amber"
+                            icon={<AppIcon name="edit" size="sm" />}
+                            label={t('inventory.buttons.edit')}
                             onClick={() => handleOpenEditCategory(cat)}
-                            aria-label={t('inventory.buttons.edit')}
-                            className="ui-btn-icon !w-9 !h-9"
-                          >
-                            <AppIcon name="edit" size="sm" />
-                          </button>
+                          />
                         </Tooltip>
                       )}
                       {isTenantAdmin && (
                         <Tooltip content={t('inventory.buttons.delete')}>
-                          <button
-                            type="button"
+                          <ActionWellButton
+                            variant="rose"
+                            icon={<AppIcon name="delete" size="sm" />}
+                            label={t('inventory.buttons.delete')}
                             onClick={() => setDeletingCategory(cat)}
-                            aria-label={t('inventory.buttons.delete')}
-                            className="ui-btn-icon !w-9 !h-9 text-light-error hover:bg-stage-rose-bg hover:border-stage-rose-border"
-                          >
-                            <AppIcon name="delete" size="sm" />
-                          </button>
+                          />
                         </Tooltip>
                       )}
                     </div>

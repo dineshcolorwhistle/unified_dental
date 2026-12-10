@@ -626,7 +626,7 @@ export const ClinicOdontogramSettingsPage: React.FC = () => {
                   {canAddEdit && (
                     <ActionWellButton
                       icon={<Edit2 size={14} />}
-                      variant="slate"
+                      variant="amber"
                       label={t('common.edit', 'Edit')}
                       onClick={() =>
                         isTreatment
@@ -729,7 +729,7 @@ export const ClinicOdontogramSettingsPage: React.FC = () => {
                         <Tooltip content={t('common.edit', 'Edit')}>
                           <ActionWellButton
                             icon={<Edit2 size={14} />}
-                            variant="slate"
+                            variant="amber"
                             label={t('common.edit', 'Edit')}
                             onClick={() =>
                               isTreatment

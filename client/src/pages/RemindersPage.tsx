@@ -30,6 +30,7 @@ import {
   TableFilterBar,
   DataTableShell,
   StageBadge,
+  ActionWellButton,
   ModalShell,
 } from '../components/ui';
 import type { StageVariant } from '../components/ui/StageBadge';
@@ -917,46 +918,43 @@ export const RemindersPage: React.FC = () => {
                             onClick={() => handleOpenView(item)}
                             className="ui-btn-secondary flex-1 justify-center min-h-[42px]"
                           >
-                            <AppIcon name="visibility" size="sm" />
+                            <AppIcon name="visibility" size="sm" className="text-stage-blue-text" />
                             <span>{t('reminders.actions.view', 'View Details')}</span>
                           </button>
 
                           {canEdit &&
                             item.computedStatus !== 'COMPLETED' &&
                             item.computedStatus !== 'CANCELLED' && (
-                              <button
-                                type="button"
+                              <ActionWellButton
+                                variant="amber"
+                                icon={<AppIcon name="edit" size="sm" />}
+                                label={t('reminders.actions.edit', 'Edit Reminder')}
                                 onClick={() => {
                                   setReminderToEdit(item);
                                   setIsCreateOpen(true);
                                 }}
-                                aria-label={t('reminders.actions.edit', 'Edit Reminder')}
-                                className="ui-btn-icon !w-10 !h-10"
-                              >
-                                <AppIcon name="edit" size="md" />
-                              </button>
+                                className="!w-10 !h-10 !min-w-[40px] !min-h-[40px]"
+                              />
                             )}
 
                           {canEdit && isReminderCancellable(item) && (
-                            <button
-                              type="button"
+                            <ActionWellButton
+                              variant="slate"
+                              icon={<AppIcon name="cancel" size="sm" />}
+                              label={t('reminders.cancelReminder', 'Cancel Reminder')}
                               onClick={() => setReminderToCancel(item)}
-                              aria-label={t('reminders.cancelReminder', 'Cancel Reminder')}
-                              className="ui-btn-icon !w-10 !h-10 text-stage-amber-text hover:bg-stage-amber-bg"
-                            >
-                              <AppIcon name="cancel" size="md" />
-                            </button>
+                              className="!w-10 !h-10 !min-w-[40px] !min-h-[40px]"
+                            />
                           )}
 
                           {isTenantAdmin && (
-                            <button
-                              type="button"
+                            <ActionWellButton
+                              variant="rose"
+                              icon={<AppIcon name="delete" size="sm" />}
+                              label={t('reminders.actions.delete', 'Delete Reminder')}
                               onClick={() => setReminderToDelete(item)}
-                              aria-label={t('reminders.actions.delete', 'Delete Reminder')}
-                              className="ui-btn-icon !w-10 !h-10 text-light-error hover:bg-stage-rose-bg"
-                            >
-                              <AppIcon name="delete" size="md" />
-                            </button>
+                              className="!w-10 !h-10 !min-w-[40px] !min-h-[40px]"
+                            />
                           )}
                         </div>
                       </div>
@@ -1228,73 +1226,63 @@ export const RemindersPage: React.FC = () => {
                                 <Tooltip
                                   content={t('reminders.actions.markCompleted', 'Mark as Complete')}
                                 >
-                                  <button
-                                    type="button"
+                                  <ActionWellButton
+                                    variant="emerald"
                                     disabled={busy}
-                                    onClick={() => handleQuickComplete(item)}
-                                    aria-label={t(
+                                    icon={<AppIcon name="check_circle" size="sm" />}
+                                    label={t(
                                       'reminders.actions.markCompleted',
                                       'Mark as Complete',
                                     )}
-                                    className="ui-action-well-emerald !w-9 !h-9 rounded-md flex items-center justify-center border border-stage-emerald-border hover:opacity-90"
-                                  >
-                                    <AppIcon name="check_circle" size="sm" />
-                                  </button>
+                                    onClick={() => handleQuickComplete(item)}
+                                  />
                                 </Tooltip>
                               )}
 
                               <Tooltip content={t('reminders.actions.view', 'View Details')}>
-                                <button
-                                  type="button"
+                                <ActionWellButton
+                                  variant="blue"
+                                  icon={<AppIcon name="visibility" size="sm" />}
+                                  label={t('reminders.actions.view', 'View Details')}
                                   onClick={() => handleOpenView(item)}
-                                  aria-label={t('reminders.actions.view', 'View Details')}
-                                  className="ui-btn-icon !w-9 !h-9 text-light-primary"
-                                >
-                                  <AppIcon name="visibility" size="sm" />
-                                </button>
+                                />
                               </Tooltip>
 
                               {canEdit &&
                                 item.computedStatus !== 'COMPLETED' &&
                                 item.computedStatus !== 'CANCELLED' && (
                                   <Tooltip content={t('reminders.actions.edit', 'Edit Reminder')}>
-                                    <button
-                                      type="button"
+                                    <ActionWellButton
+                                      variant="amber"
+                                      icon={<AppIcon name="edit" size="sm" />}
+                                      label={t('reminders.actions.edit', 'Edit Reminder')}
                                       onClick={() => {
                                         setReminderToEdit(item);
                                         setIsCreateOpen(true);
                                       }}
-                                      aria-label={t('reminders.actions.edit', 'Edit Reminder')}
-                                      className="ui-btn-icon !w-9 !h-9"
-                                    >
-                                      <AppIcon name="edit" size="sm" />
-                                    </button>
+                                    />
                                   </Tooltip>
                                 )}
 
                               {canEdit && isReminderCancellable(item) && (
                                 <Tooltip content={t('reminders.cancelReminder', 'Cancel Reminder')}>
-                                  <button
-                                    type="button"
+                                  <ActionWellButton
+                                    variant="slate"
+                                    icon={<AppIcon name="cancel" size="sm" />}
+                                    label={t('reminders.cancelReminder', 'Cancel Reminder')}
                                     onClick={() => setReminderToCancel(item)}
-                                    aria-label={t('reminders.cancelReminder', 'Cancel Reminder')}
-                                    className="ui-btn-icon !w-9 !h-9 text-stage-amber-text hover:bg-stage-amber-bg"
-                                  >
-                                    <AppIcon name="cancel" size="sm" />
-                                  </button>
+                                  />
                                 </Tooltip>
                               )}
 
                               {isTenantAdmin && (
                                 <Tooltip content={t('reminders.actions.delete', 'Delete Reminder')}>
-                                  <button
-                                    type="button"
+                                  <ActionWellButton
+                                    variant="rose"
+                                    icon={<AppIcon name="delete" size="sm" />}
+                                    label={t('reminders.actions.delete', 'Delete Reminder')}
                                     onClick={() => setReminderToDelete(item)}
-                                    aria-label={t('reminders.actions.delete', 'Delete Reminder')}
-                                    className="ui-btn-icon !w-9 !h-9 text-light-error hover:bg-stage-rose-bg hover:border-stage-rose-border"
-                                  >
-                                    <AppIcon name="delete" size="sm" />
-                                  </button>
+                                  />
                                 </Tooltip>
                               )}
                             </div>

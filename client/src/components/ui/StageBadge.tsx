@@ -179,7 +179,7 @@ export const ActionWellButton: React.FC<ActionWellButtonProps> = ({
       type={type}
       aria-label={label}
       title={label}
-      className={`${tokens.actionWell} min-h-[36px] min-w-[36px] sm:min-h-[32px] sm:min-w-[32px] ${className}`.trim()}
+      className={`${tokens.actionWell} cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed min-h-[36px] min-w-[36px] sm:min-h-[32px] sm:min-w-[32px] ${className}`.trim()}
       {...rest}
     >
       {typeof icon === 'string' ? <AppIcon name={icon} size="md" /> : icon}

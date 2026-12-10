@@ -349,7 +349,7 @@ export const ClinicPaymentMethodsPage: React.FC = () => {
           <Tooltip content={t('common.edit', 'Edit')}>
             <ActionWellButton
               icon={<Edit2 size={14} />}
-              variant="slate"
+              variant="amber"
               label={t('common.edit', 'Edit')}
               onClick={() => handleOpenEditModal(pm)}
               className={dim}

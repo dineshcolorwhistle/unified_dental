@@ -19,6 +19,7 @@ import {
   ModalShell,
   SegmentedTabs,
   StageBadge,
+  ActionWellButton,
   AlertBanner,
   EmptyState,
   AppIcon,
@@ -1525,33 +1526,30 @@ export const ClinicAppointmentsPage: React.FC = () => {
                         <AppIcon name="attach_money" size="sm" />
                       </button>
                     )}
-                    <button
-                      type="button"
+                    <ActionWellButton
+                      variant="blue"
+                      icon={<AppIcon name="visibility" size="sm" />}
+                      label={isSpanish ? 'Ver detalles' : 'View details'}
                       onClick={() => setViewingAppointment(apt)}
-                      className="ui-action-well !w-10 !h-10"
-                      aria-label={isSpanish ? 'Ver detalles' : 'View details'}
-                    >
-                      <AppIcon name="visibility" size="sm" />
-                    </button>
+                      className="!w-10 !h-10 !min-w-[40px] !min-h-[40px]"
+                    />
                     {canAddOrUpdate && apt.status !== 'COMPLETED' && (
-                      <button
-                        type="button"
+                      <ActionWellButton
+                        variant="amber"
+                        icon={<AppIcon name="edit" size="sm" />}
+                        label={isSpanish ? 'Editar cita' : 'Edit appointment'}
                         onClick={() => openEditModal(apt)}
-                        className="ui-action-well !w-10 !h-10"
-                        aria-label={isSpanish ? 'Editar cita' : 'Edit appointment'}
-                      >
-                        <AppIcon name="edit" size="sm" />
-                      </button>
+                        className="!w-10 !h-10 !min-w-[40px] !min-h-[40px]"
+                      />
                     )}
                     {canDelete && (
-                      <button
-                        type="button"
+                      <ActionWellButton
+                        variant="rose"
+                        icon={<AppIcon name="delete" size="sm" />}
+                        label={isSpanish ? 'Eliminar cita' : 'Delete appointment'}
                         onClick={() => setDeletingAppointment(apt)}
-                        className="ui-action-well-rose !w-10 !h-10"
-                        aria-label={isSpanish ? 'Eliminar cita' : 'Delete appointment'}
-                      >
-                        <AppIcon name="delete" size="sm" />
-                      </button>
+                        className="!w-10 !h-10 !min-w-[40px] !min-h-[40px]"
+                      />
                     )}
                   </div>
                 </div>
@@ -1911,14 +1909,12 @@ export const ClinicAppointmentsPage: React.FC = () => {
 
                           {/* View Details */}
                           <Tooltip content={isSpanish ? 'Ver detalles' : 'View details'}>
-                            <button
-                              type="button"
+                            <ActionWellButton
+                              variant="blue"
+                              icon={<AppIcon name="visibility" size="xs" />}
+                              label={isSpanish ? 'Ver detalles' : 'View details'}
                               onClick={() => setViewingAppointment(apt)}
-                              className="ui-action-well !w-8 !h-8"
-                              aria-label={isSpanish ? 'Ver detalles' : 'View details'}
-                            >
-                              <AppIcon name="visibility" size="xs" />
-                            </button>
+                            />
                           </Tooltip>
 
                           {/* Edit */}
@@ -1931,43 +1927,38 @@ export const ClinicAppointmentsPage: React.FC = () => {
                                 )}
                               >
                                 <span className="inline-flex cursor-not-allowed">
-                                  <button
-                                    type="button"
+                                  <ActionWellButton
+                                    variant="slate"
                                     disabled
-                                    className="ui-action-well !w-8 !h-8 opacity-40 pointer-events-none"
-                                    aria-label={t(
+                                    icon={<AppIcon name="edit" size="xs" />}
+                                    label={t(
                                       'appointments.editDisabledCompleted',
                                       'Completed appointments cannot be edited. Only remaining balance collection is permitted.',
                                     )}
-                                  >
-                                    <AppIcon name="edit" size="xs" />
-                                  </button>
+                                    className="opacity-40 pointer-events-none"
+                                  />
                                 </span>
                               </Tooltip>
                             ) : (
                               <Tooltip content={isSpanish ? 'Editar cita' : 'Edit appointment'}>
-                                <button
-                                  type="button"
+                                <ActionWellButton
+                                  variant="amber"
+                                  icon={<AppIcon name="edit" size="xs" />}
+                                  label={isSpanish ? 'Editar cita' : 'Edit appointment'}
                                   onClick={() => openEditModal(apt)}
-                                  className="ui-action-well !w-8 !h-8"
-                                  aria-label={isSpanish ? 'Editar cita' : 'Edit appointment'}
-                                >
-                                  <AppIcon name="edit" size="xs" />
-                                </button>
+                                />
                               </Tooltip>
                             ))}
 
                           {/* Delete */}
                           {canDelete && (
                             <Tooltip content={isSpanish ? 'Eliminar cita' : 'Delete appointment'}>
-                              <button
-                                type="button"
+                              <ActionWellButton
+                                variant="rose"
+                                icon={<AppIcon name="delete" size="xs" />}
+                                label={isSpanish ? 'Eliminar cita' : 'Delete appointment'}
                                 onClick={() => setDeletingAppointment(apt)}
-                                className="ui-action-well-rose !w-8 !h-8"
-                                aria-label={isSpanish ? 'Eliminar cita' : 'Delete appointment'}
-                              >
-                                <AppIcon name="delete" size="xs" />
-                              </button>
+                              />
                             </Tooltip>
                           )}
                         </div>

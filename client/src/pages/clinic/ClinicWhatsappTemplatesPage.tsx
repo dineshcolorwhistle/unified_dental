@@ -355,7 +355,7 @@ export const ClinicWhatsappTemplatesPage: React.FC = () => {
         <Tooltip content={t('clinicWhatsapp.preview', 'Live Preview')}>
           <ActionWellButton
             icon={<Eye size={14} />}
-            variant="emerald"
+            variant="blue"
             label={t('clinicWhatsapp.preview', 'Live Preview')}
             onClick={() => setPreviewTemplate(item)}
             className={dim}
@@ -366,7 +366,7 @@ export const ClinicWhatsappTemplatesPage: React.FC = () => {
           <Tooltip content={t('common.edit', 'Edit')}>
             <ActionWellButton
               icon={<Edit2 size={14} />}
-              variant="slate"
+              variant="amber"
               label={t('common.edit', 'Edit')}
               onClick={() => handleOpenEditModal(item)}
               className={dim}

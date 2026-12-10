@@ -17,6 +17,7 @@ import {
   TableFilterBar,
   DataTableShell,
   StageBadge,
+  ActionWellButton,
   AppIcon,
 } from '../../components/ui';
 
@@ -443,34 +444,31 @@ export const ClinicPatientsPage: React.FC = () => {
                   </button>
                 </div>
 
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    className="ui-action-well !w-10 !h-10"
+                <div className="flex items-center gap-1.5">
+                  <ActionWellButton
+                    variant="blue"
+                    icon={<AppIcon name="visibility" size="sm" />}
+                    label={t('clinicPatients.table.viewDetails', 'View Profile')}
                     onClick={() => navigate(`/clinic/patients/${p.id}`)}
-                    aria-label={t('clinicPatients.table.viewDetails', 'View Profile')}
-                  >
-                    <AppIcon name="visibility" size="sm" />
-                  </button>
+                    className="!w-10 !h-10 !min-w-[40px] !min-h-[40px]"
+                  />
                   {canEditPatient && (
-                    <button
-                      type="button"
-                      className="ui-action-well !w-10 !h-10"
+                    <ActionWellButton
+                      variant="amber"
+                      icon={<AppIcon name="edit" size="sm" />}
+                      label={t('clinicPatients.table.edit', 'Edit Patient')}
                       onClick={() => handleOpenEdit(p)}
-                      aria-label={t('clinicPatients.table.edit', 'Edit Patient')}
-                    >
-                      <AppIcon name="edit" size="sm" />
-                    </button>
+                      className="!w-10 !h-10 !min-w-[40px] !min-h-[40px]"
+                    />
                   )}
                   {isTenantAdmin && (
-                    <button
-                      type="button"
-                      className="ui-action-well-rose !w-10 !h-10"
+                    <ActionWellButton
+                      variant="rose"
+                      icon={<AppIcon name="delete" size="sm" />}
+                      label={t('clinicPatients.table.delete', 'Delete Patient')}
                       onClick={() => setDeletePatientTarget(p)}
-                      aria-label={t('clinicPatients.table.delete', 'Delete Patient')}
-                    >
-                      <AppIcon name="delete" size="sm" />
-                    </button>
+                      className="!w-10 !h-10 !min-w-[40px] !min-h-[40px]"
+                    />
                   )}
                 </div>
               </div>
@@ -685,39 +683,33 @@ export const ClinicPatientsPage: React.FC = () => {
 
                     {/* Row Actions */}
                     <td className="px-4 py-3.5 text-right">
-                      <div className="flex items-center justify-end gap-1">
+                      <div className="flex items-center justify-end gap-1.5">
                         <Tooltip content={t('clinicPatients.table.viewDetails', 'View Profile')}>
-                          <button
-                            type="button"
-                            className="ui-action-well !w-8 !h-8"
+                          <ActionWellButton
+                            variant="blue"
+                            icon={<AppIcon name="visibility" size="sm" />}
+                            label={t('clinicPatients.table.viewDetails', 'View Profile')}
                             onClick={() => navigate(`/clinic/patients/${p.id}`)}
-                            aria-label={t('clinicPatients.table.viewDetails', 'View Profile')}
-                          >
-                            <AppIcon name="visibility" size="sm" />
-                          </button>
+                          />
                         </Tooltip>
                         {canEditPatient && (
                           <Tooltip content={t('clinicPatients.table.edit', 'Edit Patient')}>
-                            <button
-                              type="button"
-                              className="ui-action-well !w-8 !h-8"
+                            <ActionWellButton
+                              variant="amber"
+                              icon={<AppIcon name="edit" size="sm" />}
+                              label={t('clinicPatients.table.edit', 'Edit Patient')}
                               onClick={() => handleOpenEdit(p)}
-                              aria-label={t('clinicPatients.table.edit', 'Edit Patient')}
-                            >
-                              <AppIcon name="edit" size="sm" />
-                            </button>
+                            />
                           </Tooltip>
                         )}
                         {isTenantAdmin && (
                           <Tooltip content={t('clinicPatients.table.delete', 'Delete Patient')}>
-                            <button
-                              type="button"
-                              className="ui-action-well-rose !w-8 !h-8"
+                            <ActionWellButton
+                              variant="rose"
+                              icon={<AppIcon name="delete" size="sm" />}
+                              label={t('clinicPatients.table.delete', 'Delete Patient')}
                               onClick={() => setDeletePatientTarget(p)}
-                              aria-label={t('clinicPatients.table.delete', 'Delete Patient')}
-                            >
-                              <AppIcon name="delete" size="sm" />
-                            </button>
+                            />
                           </Tooltip>
                         )}
                       </div>

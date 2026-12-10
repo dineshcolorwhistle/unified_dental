@@ -350,7 +350,7 @@ export const ClinicUsersStaffPage: React.FC = () => {
           <Tooltip content={t('clinicStaff.actions.edit', 'Edit Profile')}>
             <ActionWellButton
               icon={<Edit2 size={14} />}
-              variant="slate"
+              variant="amber"
               label={t('clinicStaff.actions.edit', 'Edit Profile')}
               onClick={() => handleOpenEdit(staff)}
               className={dim}

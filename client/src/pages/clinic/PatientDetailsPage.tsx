@@ -1618,7 +1618,7 @@ export const PatientDetailsPage: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => navigate(`/clinic/appointments/${apt.id}/edit`)}
-                                className="ui-action-well !w-8 !h-8"
+                                className="ui-action-well-blue !w-8 !h-8"
                                 aria-label={t(
                                   'clinicPatients.profile.appointments.editAppointment',
                                   'Open',
