@@ -14,6 +14,22 @@ export interface AdvancePaymentContextResponse {
   branchId?: string | null;
 }
 
+export interface ClinicBranchContact {
+  id: string;
+  name: string;
+  code?: string | null;
+  address?: string | null;
+  phone?: string | null;
+  email?: string | null;
+}
+
+export interface ClinicReceiptMeta {
+  tenantName: string;
+  logoUrl?: string | null;
+  currency?: string;
+  defaultBranch?: ClinicBranchContact | null;
+}
+
 export interface AdvanceUsageItem {
   id: string;
   incomeRecordId: string;
@@ -27,8 +43,16 @@ export interface AdvanceUsageItem {
     incomeNumber?: string | null;
     incomeType: 'APPOINTMENT' | 'INVENTORY';
     incomeDate?: string | null;
+    grandTotal?: number | string | null;
+    status?: string | null;
+    doctor?: {
+      id: string;
+      name: string;
+    } | null;
     appointment?: {
+      id?: string;
       appointmentNumber?: string | null;
+      date?: string | null;
     } | null;
   } | null;
   incomePayment?: {
@@ -52,6 +76,23 @@ export interface PatientAdvancePaymentItem {
   notes?: string | null;
   createdAt: string;
   updatedAt: string;
+  branch?: ClinicBranchContact | null;
+  tenant?: {
+    id: string;
+    name: string;
+    settings?: Record<string, any> | null;
+  } | null;
+  patient?: {
+    id: string;
+    recordNumber: string;
+    firstName: string;
+    fatherLastName?: string | null;
+    motherLastName?: string | null;
+    phoneCountryCode?: string | null;
+    phoneNumber?: string | null;
+    email?: string | null;
+  } | null;
+  clinic?: ClinicReceiptMeta;
   doctor?: {
     id: string;
     name: string;
@@ -72,8 +113,17 @@ export interface PatientAdvancePaymentItem {
       id: string;
       incomeNumber?: string | null;
       incomeType?: 'APPOINTMENT' | 'INVENTORY';
+      incomeDate?: string | null;
+      grandTotal?: number | string | null;
+      status?: string | null;
+      doctor?: {
+        id: string;
+        name: string;
+      } | null;
       appointment?: {
+        id?: string;
         appointmentNumber?: string | null;
+        date?: string | null;
       } | null;
     } | null;
   }>;
@@ -93,7 +143,13 @@ export interface PatientAdvancePaymentListResponse {
     firstName: string;
     fatherLastName?: string | null;
     motherLastName?: string | null;
+    phoneCountryCode?: string | null;
+    phoneNumber?: string | null;
+    email?: string | null;
+    branchId?: string | null;
+    branch?: ClinicBranchContact | null;
   };
+  clinic?: ClinicReceiptMeta;
 }
 
 export interface CreateAdvancePaymentPayload {

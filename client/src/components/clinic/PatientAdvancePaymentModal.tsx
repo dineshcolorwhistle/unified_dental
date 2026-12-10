@@ -8,11 +8,16 @@ import { Tooltip } from '../common/Tooltip';
 import { formatDate, getTodayDateString } from '../../core/utils/dateUtils';
 import {
   clinicAdvancePaymentService,
+  ClinicReceiptMeta,
   PatientAdvancePaymentItem,
   TreatmentPlanDoctorItem,
 } from '../../services/clinicAdvancePaymentService';
 import { paymentMethodService, PaymentMethodItem } from '../../services/paymentMethodService';
 import { PatientOptionItem } from './AddPatientNoteModal';
+import {
+  AdvancePaymentReceiptModal,
+  ReceiptPatientSummary,
+} from './AdvancePaymentReceiptModal';
 import {
   ModalShell,
   SegmentedTabs,
@@ -76,6 +81,13 @@ export const PatientAdvancePaymentModal: React.FC<PatientAdvancePaymentModalProp
   const [totalAvailableBalance, setTotalAvailableBalance] = useState<number>(0);
 
   const [activeMobileTab, setActiveMobileTab] = useState<'form' | 'history'>('form');
+  const [autoPreviewReceipt, setAutoPreviewReceipt] = useState<boolean>(true);
+  const [lastCreatedPayment, setLastCreatedPayment] = useState<PatientAdvancePaymentItem | null>(
+    null,
+  );
+  const [receiptTarget, setReceiptTarget] = useState<PatientAdvancePaymentItem | null>(null);
+  const [clinicMeta, setClinicMeta] = useState<ClinicReceiptMeta | null>(null);
+  const [receiptPatient, setReceiptPatient] = useState<ReceiptPatientSummary | null>(null);
   const searchTimeoutRef = useRef<any>(null);
 
   // Fetch dynamic payment methods configured for clinic branch (Income and Both only)
@@ -141,6 +153,8 @@ export const PatientAdvancePaymentModal: React.FC<PatientAdvancePaymentModalProp
       setSearchKeyword('');
       setPage(1);
       setActiveMobileTab('form');
+      setLastCreatedPayment(null);
+      setReceiptTarget(null);
 
       const matched = allPatients.find((p) => p.id === (initialPatientId || patientId));
       const initialBranch =
@@ -226,6 +240,8 @@ export const PatientAdvancePaymentModal: React.FC<PatientAdvancePaymentModalProp
         setTotalPages(res.totalPages || 1);
         setTotalAdvancesAmount(res.totalAdvancesAmount || 0);
         setTotalAvailableBalance(res.totalAvailableBalance || 0);
+        if (res.clinic) setClinicMeta(res.clinic);
+        if (res.patient) setReceiptPatient(res.patient);
       } catch (err) {
         console.warn('Failed to load patient advance payments:', err);
         setPayments([]);
@@ -291,7 +307,7 @@ export const PatientAdvancePaymentModal: React.FC<PatientAdvancePaymentModalProp
 
     setIsSubmitting(true);
     try {
-      await clinicAdvancePaymentService.createAdvancePayment(patientId, {
+      const created = await clinicAdvancePaymentService.createAdvancePayment(patientId, {
         patientId,
         doctorId: selectedDoctorId ? selectedDoctorId : null,
         amount: numAmount,
@@ -307,11 +323,18 @@ export const PatientAdvancePaymentModal: React.FC<PatientAdvancePaymentModalProp
         ),
       );
 
+      setLastCreatedPayment(created);
+      if (created.clinic) setClinicMeta(created.clinic);
+      if (created.patient) setReceiptPatient(created.patient);
+
       setAmount('');
       setNotes('');
       setValidationErrors({});
       fetchPayments(patientId, 1, limit, searchKeyword);
       setActiveMobileTab('history');
+      if (autoPreviewReceipt) {
+        setReceiptTarget(created);
+      }
       if (onSuccess) {
         onSuccess();
       }
@@ -599,6 +622,60 @@ export const PatientAdvancePaymentModal: React.FC<PatientAdvancePaymentModalProp
               </div>
             )}
 
+            {/* Post-Save Receipt Quick Preview Banner */}
+            {lastCreatedPayment && (
+              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/35 flex flex-col gap-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2 text-label-md font-bold text-emerald-800 dark:text-emerald-300">
+                    <AppIcon name="check_circle" size="sm" />
+                    <span>
+                      {t('clinicPatients.advancePaymentReceipt.createdBannerTitle', {
+                        receiptNumber: lastCreatedPayment.receiptNumber,
+                        defaultValue: `Advance payment ${lastCreatedPayment.receiptNumber} recorded successfully.`,
+                      })}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setLastCreatedPayment(null)}
+                    className="text-light-on-surface-variant hover:text-light-on-surface bg-transparent border-0 p-0.5 cursor-pointer"
+                    aria-label={t('common.close', 'Close')}
+                  >
+                    <AppIcon name="close" size="xs" />
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReceiptTarget(lastCreatedPayment)}
+                  className="ui-btn-secondary w-full !min-h-[38px] !border-emerald-500/40 !text-emerald-700 dark:!text-emerald-300"
+                >
+                  <AppIcon name="print" size="xs" />
+                  <span>
+                    {t(
+                      'clinicPatients.advancePaymentReceipt.previewAndPrintBtn',
+                      'Preview & Print Receipt',
+                    )}
+                  </span>
+                </button>
+              </div>
+            )}
+
+            {/* Option to auto-preview receipt after recording */}
+            <label className="flex items-center gap-2 text-label-sm font-medium text-light-on-surface-variant cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={autoPreviewReceipt}
+                onChange={(e) => setAutoPreviewReceipt(e.target.checked)}
+                className="w-4 h-4 rounded border-hairline-border text-emerald-600 focus:ring-emerald-500"
+              />
+              <span>
+                {t(
+                  'clinicPatients.advancePaymentReceipt.autoPreviewCheckbox',
+                  'Preview & print receipt after recording',
+                )}
+              </span>
+            </label>
+
             {/* Form Action Buttons */}
             <div className="flex items-center justify-end gap-2.5 mt-auto pt-3 border-t border-hairline-border">
               <button
@@ -764,10 +841,34 @@ export const PatientAdvancePaymentModal: React.FC<PatientAdvancePaymentModalProp
                         </StageBadge>
                       </div>
 
-                      <div className="text-label-sm text-light-on-surface-variant flex items-center gap-1 tabular-nums">
-                        <AppIcon name="calendar_today" size="xs" />
-                        <span>{formatDate(p.paymentDate)}</span>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-label-sm text-light-on-surface-variant flex items-center gap-1 tabular-nums">
+                          <AppIcon name="calendar_today" size="xs" />
+                          <span>{formatDate(p.paymentDate)}</span>
+                        </span>
+                        <Tooltip
+                          content={t(
+                            'clinicPatients.advancePaymentReceipt.previewAndPrintBtn',
+                            'Preview & Print Receipt',
+                          )}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setReceiptTarget(p)}
+                            className="inline-flex items-center gap-1 px-2.5 min-h-[30px] rounded-lg text-label-sm font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 hover:bg-emerald-500/20 cursor-pointer transition-colors"
+                          >
+                            <AppIcon name="receipt_long" size="xs" />
+                            <span>
+                              {t('clinicPatients.advancePaymentReceipt.viewReceiptBtn', 'Receipt')}
+                            </span>
+                          </button>
+                        </Tooltip>
                       </div>
+                    </div>
+
+                    {/* Receipt # pill */}
+                    <div className="text-[11px] font-mono font-semibold text-light-on-surface-variant">
+                      {p.receiptNumber}
                     </div>
 
                     {/* Balance Breakdown */}
@@ -889,6 +990,15 @@ export const PatientAdvancePaymentModal: React.FC<PatientAdvancePaymentModalProp
           )}
         </div>
       </div>
+
+      {/* Advance Payment Receipt Preview Modal */}
+      <AdvancePaymentReceiptModal
+        isOpen={Boolean(receiptTarget)}
+        onClose={() => setReceiptTarget(null)}
+        payment={receiptTarget}
+        patient={receiptPatient || selectedPatient}
+        clinicMeta={clinicMeta}
+      />
     </ModalShell>
   );
 };

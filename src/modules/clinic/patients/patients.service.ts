@@ -14,6 +14,7 @@ import { CreatePatientNoteDto } from './dto/create-patient-note.dto';
 import { QueryPatientNoteDto } from './dto/query-patient-note.dto';
 import { CreatePatientAdvancePaymentDto } from './dto/create-patient-advance-payment.dto';
 import { QueryPatientAdvancePaymentDto } from './dto/query-patient-advance-payment.dto';
+import { QueryPatientActivityDto } from './dto/query-patient-activity.dto';
 import { PatientStatus, Prisma, AdvancePaymentStatus } from '@prisma/client';
 import { NotificationsGateway } from '../../../core/notifications/notifications.gateway';
 
@@ -239,19 +240,27 @@ export class PatientsService {
   }
 
   /**
-   * Get single patient record by ID
+   * Verify that the patient exists in tenant and the actor has branch access.
    */
-  async findOne(id: string, tenantId: string) {
+  private async assertPatientAccess(
+    tenantId: string,
+    patientId: string,
+    actor?: AuthenticatedUser,
+  ) {
     if (!tenantId) throw new BadRequestException('Tenant ID is required');
+    if (!patientId) throw new BadRequestException('Patient ID is required');
 
     const patient = await this.prisma.patient.findFirst({
-      where: { id, tenantId },
+      where: { id: patientId, tenantId },
       include: {
         branch: {
           select: {
             id: true,
             name: true,
             code: true,
+            address: true,
+            phone: true,
+            email: true,
           },
         },
         createdBy: {
@@ -261,13 +270,105 @@ export class PatientsService {
             email: true,
           },
         },
+        tenant: {
+          select: {
+            id: true,
+            name: true,
+            settings: true,
+          },
+        },
       },
     });
 
     if (!patient) {
-      throw new NotFoundException(`Patient with ID '${id}' not found`);
+      throw new NotFoundException(`Patient with ID '${patientId}' not found`);
     }
 
+    if (actor) {
+      const isTenantAdminUser = await this.isTenantAdmin(actor, tenantId);
+      if (!isTenantAdminUser) {
+        const assignedBranchId = await this.resolveClinicBranchId(actor, tenantId);
+        if (!assignedBranchId || patient.branchId !== assignedBranchId) {
+          throw new ForbiddenException(
+            'You do not have permission to access this patient record outside your assigned branch.',
+          );
+        }
+      }
+    }
+
+    return patient;
+  }
+
+  /**
+   * Resolve clinic name, logo, and contact branch info for receipts & patient views.
+   */
+  private async resolveClinicInfo(tenantId: string, preferredBranchId?: string | null) {
+    const [tenant, preferredBranch, fallbackBranch] = await Promise.all([
+      this.prisma.tenant.findUnique({
+        where: { id: tenantId },
+        select: { id: true, name: true, settings: true },
+      }),
+      preferredBranchId
+        ? this.prisma.branch.findFirst({
+            where: { id: preferredBranchId, tenantId },
+            select: {
+              id: true,
+              name: true,
+              code: true,
+              address: true,
+              phone: true,
+              email: true,
+            },
+          })
+        : Promise.resolve(null),
+      this.prisma.branch.findFirst({
+        where: { tenantId, moduleKey: 'CLINIC' },
+        orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
+        select: {
+          id: true,
+          name: true,
+          code: true,
+          address: true,
+          phone: true,
+          email: true,
+        },
+      }),
+    ]);
+
+    const settings = (tenant?.settings as Record<string, any>) || {};
+    const resolvedBranch = preferredBranch || fallbackBranch || null;
+
+    return {
+      tenantName: tenant?.name || '',
+      logoUrl: settings.logoUrl || null,
+      currency: settings.currency || 'MXN',
+      defaultBranch: resolvedBranch,
+    };
+  }
+
+  /**
+   * Active income scope for a patient (excludes cancelled income records and cancelled appointments).
+   */
+  private buildActivePatientIncomeWhere(
+    tenantId: string,
+    patientId: string,
+  ): Prisma.IncomeRecordWhereInput {
+    return {
+      tenantId,
+      patientId,
+      status: { not: 'CANCELLED' },
+      OR: [
+        { appointmentId: null },
+        { appointment: { status: { not: 'CANCELLED' } } },
+      ],
+    };
+  }
+
+  /**
+   * Get single patient record by ID
+   */
+  async findOne(id: string, tenantId: string, actor?: AuthenticatedUser) {
+    const patient = await this.assertPatientAccess(tenantId, id, actor);
     return patient;
   }
 
@@ -638,27 +739,9 @@ export class PatientsService {
     tenantId: string,
     patientId: string,
     query?: QueryPatientNoteDto,
+    actor?: AuthenticatedUser,
   ) {
-    if (!tenantId) throw new BadRequestException('Tenant ID is required');
-    if (!patientId) throw new BadRequestException('Patient ID is required');
-
-    // Verify patient exists in tenant and fetch header info
-    const patient = await this.prisma.patient.findFirst({
-      where: { id: patientId, tenantId },
-      include: {
-        branch: {
-          select: {
-            id: true,
-            name: true,
-            code: true,
-          },
-        },
-      },
-    });
-
-    if (!patient) {
-      throw new NotFoundException(`Patient with ID '${patientId}' not found`);
-    }
+    const patient = await this.assertPatientAccess(tenantId, patientId, actor);
 
     const page = Math.max(1, Number(query?.page) || 1);
     const limit = Math.max(1, Math.min(100, Number(query?.limit) || 10));
@@ -927,11 +1010,15 @@ export class PatientsService {
 
     const receiptNumber = await this.generateAdvancePaymentReceiptNumber(tenantId);
     const paymentDate = dto.paymentDate ? new Date(dto.paymentDate) : new Date();
+    const resolvedBranchId =
+      actor.activeBranchId && actor.activeBranchId !== 'all'
+        ? actor.activeBranchId
+        : patient.branchId;
 
     const advancePayment = await this.prisma.patientAdvancePayment.create({
       data: {
         tenantId,
-        branchId: actor.activeBranchId || patient.branchId,
+        branchId: resolvedBranchId,
         patientId: patient.id,
         doctorId,
         receiptNumber,
@@ -944,6 +1031,35 @@ export class PatientsService {
         createdById: actor.id,
       },
       include: {
+        patient: {
+          select: {
+            id: true,
+            recordNumber: true,
+            firstName: true,
+            fatherLastName: true,
+            motherLastName: true,
+            phoneCountryCode: true,
+            phoneNumber: true,
+            email: true,
+          },
+        },
+        branch: {
+          select: {
+            id: true,
+            name: true,
+            code: true,
+            address: true,
+            phone: true,
+            email: true,
+          },
+        },
+        tenant: {
+          select: {
+            id: true,
+            name: true,
+            settings: true,
+          },
+        },
         doctor: {
           select: {
             id: true,
@@ -960,6 +1076,8 @@ export class PatientsService {
         },
       },
     });
+
+    const clinicInfo = await this.resolveClinicInfo(tenantId, resolvedBranchId);
 
     // Audit Tracking (Requirement 5)
     try {
@@ -995,7 +1113,10 @@ export class PatientsService {
       this.logger.warn('Failed to record audit log for advance payment creation', auditErr);
     }
 
-    return advancePayment;
+    return {
+      ...advancePayment,
+      clinic: clinicInfo,
+    };
   }
 
   /**
@@ -1005,23 +1126,9 @@ export class PatientsService {
     tenantId: string,
     patientId: string,
     query?: QueryPatientAdvancePaymentDto,
+    actor?: AuthenticatedUser,
   ) {
-    if (!tenantId) throw new BadRequestException('Tenant ID is required');
-
-    const patient = await this.prisma.patient.findFirst({
-      where: { id: patientId, tenantId },
-      select: {
-        id: true,
-        recordNumber: true,
-        firstName: true,
-        fatherLastName: true,
-        motherLastName: true,
-      },
-    });
-
-    if (!patient) {
-      throw new NotFoundException(`Patient with ID ${patientId} not found`);
-    }
+    const patient = await this.assertPatientAccess(tenantId, patientId, actor);
 
     const page = Math.max(1, Number(query?.page) || 1);
     const limit = Math.max(1, Math.min(100, Number(query?.limit) || 10));
@@ -1095,6 +1202,16 @@ export class PatientsService {
           { createdAt: effectiveSortOrder },
         ],
         include: {
+          branch: {
+            select: {
+              id: true,
+              name: true,
+              code: true,
+              address: true,
+              phone: true,
+              email: true,
+            },
+          },
           doctor: {
             select: {
               id: true,
@@ -1125,6 +1242,14 @@ export class PatientsService {
                   incomeType: true,
                   incomeNumber: true,
                   incomeDate: true,
+                  grandTotal: true,
+                  status: true,
+                  doctor: {
+                    select: {
+                      id: true,
+                      name: true,
+                    },
+                  },
                   appointment: {
                     select: {
                       id: true,
@@ -1156,6 +1281,14 @@ export class PatientsService {
                   incomeType: true,
                   incomeNumber: true,
                   incomeDate: true,
+                  grandTotal: true,
+                  status: true,
+                  doctor: {
+                    select: {
+                      id: true,
+                      name: true,
+                    },
+                  },
                   appointment: {
                     select: {
                       id: true,
@@ -1194,6 +1327,8 @@ export class PatientsService {
       }),
     ]);
 
+    const clinic = await this.resolveClinicInfo(tenantId, patient.branchId);
+
     return {
       payments,
       total,
@@ -1202,7 +1337,845 @@ export class PatientsService {
       totalPages: Math.ceil(total / limit) || 1,
       totalAdvancesAmount: Number(totalDepositedAggregate._sum.amount || 0),
       totalAvailableBalance: Number(usableBalanceAggregate._sum.balanceRemaining || 0),
+      patient: {
+        id: patient.id,
+        recordNumber: patient.recordNumber,
+        firstName: patient.firstName,
+        fatherLastName: patient.fatherLastName,
+        motherLastName: patient.motherLastName,
+        phoneCountryCode: patient.phoneCountryCode,
+        phoneNumber: patient.phoneNumber,
+        email: patient.email,
+        branchId: patient.branchId,
+        branch: patient.branch || null,
+      },
+      clinic,
+    };
+  }
+
+  /**
+   * Dedicated Patient Profile Dashboard Overview (Basic Info + All Activity KPIs)
+   */
+  async getProfileOverview(
+    tenantId: string,
+    patientId: string,
+    actor: AuthenticatedUser,
+  ) {
+    const patient = await this.assertPatientAccess(tenantId, patientId, actor);
+    const activeIncomeWhere = this.buildActivePatientIncomeWhere(tenantId, patientId);
+
+    const [
+      appointmentGroups,
+      productAggregate,
+      serviceAllAggregate,
+      serviceCompletedAggregate,
+      notesCount,
+      odontogramSummary,
+      advanceTotalCount,
+      advanceDepositedAgg,
+      advanceAvailableAgg,
+      incomeAgg,
+      incomePaymentAgg,
+      clinicInfo,
+    ] = await Promise.all([
+      this.prisma.appointment.groupBy({
+        by: ['status'],
+        where: { tenantId, patientId },
+        _count: { _all: true },
+      }),
+      this.prisma.incomeProductLine.aggregate({
+        where: {
+          tenantId,
+          incomeRecord: activeIncomeWhere,
+        },
+        _sum: { quantity: true, lineTotal: true },
+        _count: { _all: true },
+      }),
+      this.prisma.incomeServiceLine.aggregate({
+        where: {
+          tenantId,
+          incomeRecord: activeIncomeWhere,
+        },
+        _sum: { quantity: true },
+        _count: { _all: true },
+      }),
+      this.prisma.incomeServiceLine.aggregate({
+        where: {
+          tenantId,
+          isCompleted: true,
+          incomeRecord: activeIncomeWhere,
+        },
+        _sum: { quantity: true, lineTotal: true },
+        _count: { _all: true },
+      }),
+      this.prisma.patientNote.count({
+        where: { tenantId, patientId },
+      }),
+      this.prisma.patientOdontogram.findUnique({
+        where: { patientId },
+        select: {
+          id: true,
+          teethModel: true,
+          proposedPlan: true,
+          _count: {
+            select: {
+              diagnostics: true,
+              treatments: true,
+            },
+          },
+        },
+      }),
+      this.prisma.patientAdvancePayment.count({
+        where: {
+          tenantId,
+          patientId,
+          status: { notIn: [AdvancePaymentStatus.CANCELLED, AdvancePaymentStatus.REFUNDED] },
+        },
+      }),
+      this.prisma.patientAdvancePayment.aggregate({
+        where: {
+          tenantId,
+          patientId,
+          status: { notIn: [AdvancePaymentStatus.CANCELLED, AdvancePaymentStatus.REFUNDED] },
+        },
+        _sum: { amount: true },
+      }),
+      this.prisma.patientAdvancePayment.aggregate({
+        where: {
+          tenantId,
+          patientId,
+          status: { in: [AdvancePaymentStatus.AVAILABLE, AdvancePaymentStatus.PARTIALLY_USED] },
+          balanceRemaining: { gt: 0 },
+        },
+        _sum: { balanceRemaining: true },
+      }),
+      this.prisma.incomeRecord.aggregate({
+        where: activeIncomeWhere,
+        _sum: { grandTotal: true, totalPaid: true, balanceDue: true },
+        _count: { _all: true },
+      }),
+      this.prisma.incomePayment.aggregate({
+        where: {
+          tenantId,
+          incomeRecord: activeIncomeWhere,
+        },
+        _sum: { amount: true, advanceUsed: true },
+        _count: { _all: true },
+      }),
+      this.resolveClinicInfo(tenantId, patient.branchId),
+    ]);
+
+    const apptCounts = {
+      total: 0,
+      scheduled: 0,
+      inProgress: 0,
+      completed: 0,
+      cancelled: 0,
+    };
+    for (const grp of appointmentGroups) {
+      const cnt = grp._count._all;
+      apptCounts.total += cnt;
+      if (grp.status === 'SCHEDULED') apptCounts.scheduled += cnt;
+      else if (grp.status === 'IN_PROGRESS') apptCounts.inProgress += cnt;
+      else if (grp.status === 'COMPLETED') apptCounts.completed += cnt;
+      else if (grp.status === 'CANCELLED') apptCounts.cancelled += cnt;
+    }
+
+    const totalLinesCount = serviceAllAggregate._count._all || 0;
+    const completedCount = serviceCompletedAggregate._count._all || 0;
+    const proposedGroups = Array.isArray((odontogramSummary?.proposedPlan as any)?.groups)
+      ? (odontogramSummary?.proposedPlan as any).groups
+      : [];
+
+    const totalDeposited = Number(advanceDepositedAgg._sum.amount || 0);
+    const availableBalance = Number(advanceAvailableAgg._sum.balanceRemaining || 0);
+
+    return {
       patient,
+      clinic: clinicInfo,
+      stats: {
+        appointments: apptCounts,
+        products: {
+          totalQuantity: Number(productAggregate._sum.quantity || 0),
+          totalRecordsCount: productAggregate._count._all || 0,
+          totalSpent: Number(productAggregate._sum.lineTotal || 0),
+        },
+        services: {
+          totalLinesCount,
+          completedCount,
+          pendingCount: Math.max(0, totalLinesCount - completedCount),
+          totalQuantity: Number(serviceCompletedAggregate._sum.quantity || 0),
+          totalAllQuantity: Number(serviceAllAggregate._sum.quantity || 0),
+          completedAmount: Number(serviceCompletedAggregate._sum.lineTotal || 0),
+        },
+        clinical: {
+          notesCount,
+          odontogramDiagnosticsCount: odontogramSummary?._count?.diagnostics || 0,
+          odontogramTreatmentsCount: odontogramSummary?._count?.treatments || 0,
+          treatmentPlansCount: proposedGroups.length,
+        },
+        advances: {
+          totalCount: advanceTotalCount,
+          totalDeposited,
+          availableBalance,
+          totalUsed: Math.max(0, totalDeposited - availableBalance),
+        },
+        financials: {
+          totalBilled: Number(incomeAgg._sum.grandTotal || 0),
+          totalPaid: Number(incomeAgg._sum.totalPaid || 0),
+          pendingBalance: Number(incomeAgg._sum.balanceDue || 0),
+          directPaid: Number(incomePaymentAgg._sum.amount || 0),
+          advanceApplied: Number(incomePaymentAgg._sum.advanceUsed || 0),
+          paymentsCount: incomePaymentAgg._count._all || 0,
+          invoicesCount: incomeAgg._count._all || 0,
+        },
+      },
+    };
+  }
+
+  /**
+   * Paginated appointment history for a specific patient
+   */
+  async findPatientAppointments(
+    tenantId: string,
+    patientId: string,
+    query: QueryPatientActivityDto,
+    actor: AuthenticatedUser,
+  ) {
+    await this.assertPatientAccess(tenantId, patientId, actor);
+
+    const page = Math.max(1, Number(query?.page) || 1);
+    const limit = Math.max(1, Math.min(100, Number(query?.limit) || 10));
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.AppointmentWhereInput = {
+      tenantId,
+      patientId,
+    };
+
+    if (query?.status && query.status !== 'ALL') {
+      where.status = query.status;
+    }
+
+    if (query?.search?.trim()) {
+      const q = query.search.trim();
+      where.OR = [
+        { appointmentNumber: { contains: q, mode: 'insensitive' } },
+        { reason: { contains: q, mode: 'insensitive' } },
+        { notes: { contains: q, mode: 'insensitive' } },
+        { treatmentPlanGroupName: { contains: q, mode: 'insensitive' } },
+        { doctor: { name: { contains: q, mode: 'insensitive' } } },
+      ];
+    }
+
+    const [total, appointments] = await Promise.all([
+      this.prisma.appointment.count({ where }),
+      this.prisma.appointment.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: [{ date: 'desc' }, { startTime: 'desc' }, { createdAt: 'desc' }],
+        include: {
+          doctor: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              colorCode: true,
+            },
+          },
+          branch: {
+            select: {
+              id: true,
+              name: true,
+              code: true,
+            },
+          },
+          appointmentServices: {
+            select: {
+              id: true,
+              serviceId: true,
+              serviceName: true,
+              unitPrice: true,
+              quantity: true,
+            },
+          },
+          incomeRecord: {
+            select: {
+              id: true,
+              incomeNumber: true,
+              status: true,
+              grandTotal: true,
+              totalPaid: true,
+              balanceDue: true,
+            },
+          },
+        },
+      }),
+    ]);
+
+    return {
+      appointments,
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit) || 1,
+    };
+  }
+
+  /**
+   * Paginated product purchase history for a specific patient
+   */
+  async findPatientProducts(
+    tenantId: string,
+    patientId: string,
+    query: QueryPatientActivityDto,
+    actor: AuthenticatedUser,
+  ) {
+    await this.assertPatientAccess(tenantId, patientId, actor);
+
+    const page = Math.max(1, Number(query?.page) || 1);
+    const limit = Math.max(1, Math.min(100, Number(query?.limit) || 10));
+    const skip = (page - 1) * limit;
+
+    const baseIncomeWhere = this.buildActivePatientIncomeWhere(tenantId, patientId);
+    const where: Prisma.IncomeProductLineWhereInput = {
+      tenantId,
+      incomeRecord: baseIncomeWhere,
+    };
+
+    if (query?.status && query.status !== 'ALL') {
+      where.paymentStatus = query.status;
+    }
+
+    if (query?.search?.trim()) {
+      const q = query.search.trim();
+      where.OR = [
+        { productName: { contains: q, mode: 'insensitive' } },
+        { inventoryItem: { sku: { contains: q, mode: 'insensitive' } } },
+        { incomeRecord: { incomeNumber: { contains: q, mode: 'insensitive' } } },
+        { incomeRecord: { appointment: { appointmentNumber: { contains: q, mode: 'insensitive' } } } },
+        { incomeRecord: { doctor: { name: { contains: q, mode: 'insensitive' } } } },
+      ];
+    }
+
+    const [total, items, summaryAgg] = await Promise.all([
+      this.prisma.incomeProductLine.count({ where }),
+      this.prisma.incomeProductLine.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: [{ createdAt: 'desc' }],
+        include: {
+          inventoryItem: {
+            select: {
+              id: true,
+              name: true,
+              sku: true,
+              brand: true,
+              category: {
+                select: {
+                  id: true,
+                  name: true,
+                },
+              },
+            },
+          },
+          incomeRecord: {
+            select: {
+              id: true,
+              incomeNumber: true,
+              incomeType: true,
+              incomeDate: true,
+              status: true,
+              appointmentId: true,
+              appointment: {
+                select: {
+                  id: true,
+                  appointmentNumber: true,
+                  date: true,
+                },
+              },
+              doctor: {
+                select: {
+                  id: true,
+                  name: true,
+                  colorCode: true,
+                },
+              },
+            },
+          },
+        },
+      }),
+      this.prisma.incomeProductLine.aggregate({
+        where: { tenantId, incomeRecord: baseIncomeWhere },
+        _sum: { quantity: true, lineTotal: true },
+        _count: { _all: true },
+      }),
+    ]);
+
+    return {
+      items,
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit) || 1,
+      summary: {
+        totalQuantity: Number(summaryAgg._sum.quantity || 0),
+        totalItems: summaryAgg._count._all || 0,
+        totalAmount: Number(summaryAgg._sum.lineTotal || 0),
+      },
+    };
+  }
+
+  /**
+   * Paginated services history for a specific patient
+   */
+  async findPatientServices(
+    tenantId: string,
+    patientId: string,
+    query: QueryPatientActivityDto,
+    actor: AuthenticatedUser,
+  ) {
+    await this.assertPatientAccess(tenantId, patientId, actor);
+
+    const page = Math.max(1, Number(query?.page) || 1);
+    const limit = Math.max(1, Math.min(100, Number(query?.limit) || 10));
+    const skip = (page - 1) * limit;
+
+    const baseIncomeWhere = this.buildActivePatientIncomeWhere(tenantId, patientId);
+    const where: Prisma.IncomeServiceLineWhereInput = {
+      tenantId,
+      incomeRecord: baseIncomeWhere,
+    };
+
+    if (query?.status === 'COMPLETED') {
+      where.isCompleted = true;
+    } else if (query?.status === 'PENDING') {
+      where.isCompleted = false;
+    } else if (query?.status === 'PAID') {
+      where.paymentStatus = 'PAID';
+    }
+
+    if (query?.search?.trim()) {
+      const q = query.search.trim();
+      where.OR = [
+        { serviceName: { contains: q, mode: 'insensitive' } },
+        { doctor: { name: { contains: q, mode: 'insensitive' } } },
+        { incomeRecord: { incomeNumber: { contains: q, mode: 'insensitive' } } },
+        { incomeRecord: { appointment: { appointmentNumber: { contains: q, mode: 'insensitive' } } } },
+      ];
+    }
+
+    const [total, items, allAgg, completedAgg] = await Promise.all([
+      this.prisma.incomeServiceLine.count({ where }),
+      this.prisma.incomeServiceLine.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: [{ completedAt: 'desc' }, { createdAt: 'desc' }],
+        include: {
+          service: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+          doctor: {
+            select: {
+              id: true,
+              name: true,
+              colorCode: true,
+            },
+          },
+          completedBy: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+          incomeRecord: {
+            select: {
+              id: true,
+              incomeNumber: true,
+              incomeType: true,
+              incomeDate: true,
+              status: true,
+              appointmentId: true,
+              appointment: {
+                select: {
+                  id: true,
+                  appointmentNumber: true,
+                  date: true,
+                },
+              },
+            },
+          },
+        },
+      }),
+      this.prisma.incomeServiceLine.aggregate({
+        where: { tenantId, incomeRecord: baseIncomeWhere },
+        _sum: { quantity: true },
+        _count: { _all: true },
+      }),
+      this.prisma.incomeServiceLine.aggregate({
+        where: { tenantId, isCompleted: true, incomeRecord: baseIncomeWhere },
+        _sum: { quantity: true, lineTotal: true },
+        _count: { _all: true },
+      }),
+    ]);
+
+    const totalLines = allAgg._count._all || 0;
+    const completedCount = completedAgg._count._all || 0;
+
+    return {
+      items,
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit) || 1,
+      summary: {
+        totalLines,
+        completedCount,
+        pendingCount: Math.max(0, totalLines - completedCount),
+        totalQuantity: Number(completedAgg._sum.quantity || 0),
+        completedAmount: Number(completedAgg._sum.lineTotal || 0),
+      },
+    };
+  }
+
+  /**
+   * Paginated payment history (transactions or invoices summary) for a specific patient
+   */
+  async findPatientPayments(
+    tenantId: string,
+    patientId: string,
+    query: QueryPatientActivityDto,
+    actor: AuthenticatedUser,
+  ) {
+    await this.assertPatientAccess(tenantId, patientId, actor);
+
+    const page = Math.max(1, Number(query?.page) || 1);
+    const limit = Math.max(1, Math.min(100, Number(query?.limit) || 10));
+    const skip = (page - 1) * limit;
+    const view: 'transactions' | 'invoices' =
+      query?.view === 'invoices' ? 'invoices' : 'transactions';
+
+    const baseIncomeWhere = this.buildActivePatientIncomeWhere(tenantId, patientId);
+
+    const [incomeAgg, paymentAgg, invoicesCount, transactionsCount] = await Promise.all([
+      this.prisma.incomeRecord.aggregate({
+        where: baseIncomeWhere,
+        _sum: { grandTotal: true, totalPaid: true, balanceDue: true },
+      }),
+      this.prisma.incomePayment.aggregate({
+        where: { tenantId, incomeRecord: baseIncomeWhere },
+        _sum: { amount: true, advanceUsed: true },
+      }),
+      this.prisma.incomeRecord.count({ where: baseIncomeWhere }),
+      this.prisma.incomePayment.count({ where: { tenantId, incomeRecord: baseIncomeWhere } }),
+    ]);
+
+    const summary = {
+      totalBilled: Number(incomeAgg._sum.grandTotal || 0),
+      totalPaid: Number(incomeAgg._sum.totalPaid || 0),
+      directPaid: Number(paymentAgg._sum.amount || 0),
+      advanceApplied: Number(paymentAgg._sum.advanceUsed || 0),
+      pendingBalance: Number(incomeAgg._sum.balanceDue || 0),
+      invoicesCount,
+      transactionsCount,
+    };
+
+    if (view === 'invoices') {
+      const andConditions: Prisma.IncomeRecordWhereInput[] = [baseIncomeWhere];
+
+      if (query?.incomeType === 'APPOINTMENT' || query?.incomeType === 'INVENTORY') {
+        andConditions.push({ incomeType: query.incomeType });
+      }
+
+      if (query?.status && query.status !== 'ALL') {
+        if (query.status === 'PAID') {
+          andConditions.push({ totalPaid: { gt: 0 }, balanceDue: { lte: 0 } });
+        } else if (query.status === 'PARTIAL') {
+          andConditions.push({ totalPaid: { gt: 0 }, balanceDue: { gt: 0 } });
+        } else if (query.status === 'PENDING') {
+          andConditions.push({ totalPaid: { equals: 0 }, grandTotal: { gt: 0 } });
+        }
+      }
+
+      if (query?.search?.trim()) {
+        const q = query.search.trim();
+        andConditions.push({
+          OR: [
+            { incomeNumber: { contains: q, mode: 'insensitive' } },
+            { notes: { contains: q, mode: 'insensitive' } },
+            { appointment: { appointmentNumber: { contains: q, mode: 'insensitive' } } },
+            { doctor: { name: { contains: q, mode: 'insensitive' } } },
+          ],
+        });
+      }
+
+      const invoiceWhere: Prisma.IncomeRecordWhereInput = { AND: andConditions };
+
+      const [total, items] = await Promise.all([
+        this.prisma.incomeRecord.count({ where: invoiceWhere }),
+        this.prisma.incomeRecord.findMany({
+          where: invoiceWhere,
+          skip,
+          take: limit,
+          orderBy: [{ incomeDate: 'desc' }, { createdAt: 'desc' }],
+          include: {
+            appointment: {
+              select: {
+                id: true,
+                appointmentNumber: true,
+                date: true,
+                status: true,
+              },
+            },
+            doctor: {
+              select: {
+                id: true,
+                name: true,
+                colorCode: true,
+              },
+            },
+            _count: {
+              select: {
+                serviceLines: true,
+                productLines: true,
+                payments: true,
+              },
+            },
+          },
+        }),
+      ]);
+
+      return {
+        view,
+        items,
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit) || 1,
+        summary,
+      };
+    }
+
+    // Default: Payment Transactions (IncomePayment)
+    const payAndConditions: Prisma.IncomePaymentWhereInput[] = [
+      { tenantId, incomeRecord: baseIncomeWhere },
+    ];
+
+    if (query?.incomeType === 'APPOINTMENT' || query?.incomeType === 'INVENTORY') {
+      payAndConditions.push({
+        incomeRecord: { incomeType: query.incomeType },
+      });
+    }
+
+    if (query?.status === 'DIRECT') {
+      payAndConditions.push({ amount: { gt: 0 } });
+    } else if (query?.status === 'ADVANCE_USED') {
+      payAndConditions.push({ advanceUsed: { gt: 0 } });
+    }
+
+    if (query?.search?.trim()) {
+      const q = query.search.trim();
+      payAndConditions.push({
+        OR: [
+          { paymentMethodName: { contains: q, mode: 'insensitive' } },
+          { notes: { contains: q, mode: 'insensitive' } },
+          { incomeRecord: { incomeNumber: { contains: q, mode: 'insensitive' } } },
+          { incomeRecord: { appointment: { appointmentNumber: { contains: q, mode: 'insensitive' } } } },
+          { incomeRecord: { doctor: { name: { contains: q, mode: 'insensitive' } } } },
+          { advancePayment: { receiptNumber: { contains: q, mode: 'insensitive' } } },
+          {
+            advanceUsages: {
+              some: {
+                advancePayment: { receiptNumber: { contains: q, mode: 'insensitive' } },
+              },
+            },
+          },
+        ],
+      });
+    }
+
+    const payWhere: Prisma.IncomePaymentWhereInput = { AND: payAndConditions };
+
+    const [total, items] = await Promise.all([
+      this.prisma.incomePayment.count({ where: payWhere }),
+      this.prisma.incomePayment.findMany({
+        where: payWhere,
+        skip,
+        take: limit,
+        orderBy: [{ paymentDate: 'desc' }, { createdAt: 'desc' }],
+        include: {
+          incomeRecord: {
+            select: {
+              id: true,
+              incomeNumber: true,
+              incomeType: true,
+              incomeDate: true,
+              grandTotal: true,
+              balanceDue: true,
+              appointmentId: true,
+              appointment: {
+                select: {
+                  id: true,
+                  appointmentNumber: true,
+                  date: true,
+                },
+              },
+              doctor: {
+                select: {
+                  id: true,
+                  name: true,
+                  colorCode: true,
+                },
+              },
+            },
+          },
+          advancePayment: {
+            select: {
+              id: true,
+              receiptNumber: true,
+            },
+          },
+          advanceUsages: {
+            select: {
+              id: true,
+              amountUsed: true,
+              advancePayment: {
+                select: {
+                  id: true,
+                  receiptNumber: true,
+                },
+              },
+            },
+          },
+          createdBy: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+        },
+      }),
+    ]);
+
+    return {
+      view,
+      items,
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit) || 1,
+      summary,
+    };
+  }
+
+  /**
+   * Read-only clinical history (odontogram diagnostics, treatments, proposed treatment plans)
+   */
+  async findPatientClinicalHistory(
+    tenantId: string,
+    patientId: string,
+    actor: AuthenticatedUser,
+  ) {
+    await this.assertPatientAccess(tenantId, patientId, actor);
+
+    const odontogram = await this.prisma.patientOdontogram.findUnique({
+      where: { patientId },
+      include: {
+        diagnostics: {
+          include: {
+            diagnostic: {
+              select: { id: true, name: true, color: true },
+            },
+            diagnosedBy: {
+              select: { id: true, name: true, email: true },
+            },
+          },
+          orderBy: [{ diagnosedAt: 'desc' }, { createdAt: 'desc' }],
+        },
+        treatments: {
+          include: {
+            treatment: {
+              select: { id: true, name: true, color: true },
+            },
+            createdBy: {
+              select: { id: true, name: true, email: true },
+            },
+          },
+          orderBy: [{ createdAt: 'desc' }],
+        },
+      },
+    });
+
+    const proposedPlan = (odontogram?.proposedPlan as any) || null;
+    const planGroups = Array.isArray(proposedPlan?.groups) ? proposedPlan.groups : [];
+
+    // Resolve doctor & service names for proposed treatment plan items
+    const doctorIds = new Set<string>();
+    const serviceIds = new Set<string>();
+    for (const grp of planGroups) {
+      for (const it of Array.isArray(grp?.items) ? grp.items : []) {
+        if (it?.doctorId && it.doctorId !== 'unassigned') doctorIds.add(it.doctorId);
+        if (it?.serviceId) serviceIds.add(it.serviceId);
+      }
+    }
+
+    const [docs, srvs] = await Promise.all([
+      doctorIds.size > 0
+        ? this.prisma.user.findMany({
+            where: { id: { in: Array.from(doctorIds) } },
+            select: { id: true, name: true },
+          })
+        : Promise.resolve([]),
+      serviceIds.size > 0
+        ? this.prisma.service.findMany({
+            where: { id: { in: Array.from(serviceIds) } },
+            select: { id: true, name: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const doctorMap = new Map(docs.map((d) => [d.id, d.name]));
+    const serviceMap = new Map(srvs.map((s) => [s.id, s.name]));
+
+    const enrichedPlans = planGroups.map((grp: any) => {
+      const items = (Array.isArray(grp.items) ? grp.items : []).map((it: any) => ({
+        ...it,
+        doctorName: it.doctorId ? doctorMap.get(it.doctorId) || null : null,
+        serviceName: it.serviceId ? serviceMap.get(it.serviceId) || null : null,
+      }));
+      const totalAmount = items.reduce(
+        (sum: number, it: any) => sum + Number(it.subtotal || 0),
+        0,
+      );
+      return {
+        id: grp.id,
+        name: grp.name,
+        status: grp.status || (grp.confirmed ? 'ACCEPTED' : 'CREATED'),
+        confirmed: Boolean(grp.confirmed),
+        itemsCount: items.length,
+        totalAmount,
+        items,
+      };
+    });
+
+    return {
+      odontogram: odontogram
+        ? {
+            id: odontogram.id,
+            teethModel: odontogram.teethModel,
+            notes: odontogram.notes,
+            updatedAt: odontogram.updatedAt,
+          }
+        : null,
+      diagnostics: odontogram?.diagnostics || [],
+      treatments: odontogram?.treatments || [],
+      treatmentPlans: enrichedPlans,
     };
   }
 }

@@ -52,6 +52,7 @@ import { ClinicUsersAdminPage } from './pages/clinic/ClinicUsersAdminPage';
 import { ClinicUsersStaffPage } from './pages/clinic/ClinicUsersStaffPage';
 import { ClinicUsersDoctorsPage } from './pages/clinic/ClinicUsersDoctorsPage';
 import { ClinicPatientsPage } from './pages/clinic/ClinicPatientsPage';
+import { PatientDetailsPage } from './pages/clinic/PatientDetailsPage';
 import { ClinicAppointmentsPage } from './pages/clinic/ClinicAppointmentsPage';
 import { ClinicAppointmentEditPage } from './pages/clinic/ClinicAppointmentEditPage';
 import { ClinicWorkingHoursPage } from './pages/clinic/ClinicWorkingHoursPage';
@@ -294,6 +295,7 @@ export const App: React.FC = () => {
                     <Route path="clinic/users/staff" element={<ProtectedRoute><FeatureProtectedRoute feature="clinic_users"><ClinicUsersStaffPage /></FeatureProtectedRoute></ProtectedRoute>} />
                     <Route path="clinic/users/doctors" element={<ProtectedRoute><FeatureProtectedRoute feature="clinic_users"><ClinicUsersDoctorsPage /></FeatureProtectedRoute></ProtectedRoute>} />
                     <Route path="clinic/patients" element={<ProtectedRoute><FeatureProtectedRoute feature="patients"><ClinicPatientsPage /></FeatureProtectedRoute></ProtectedRoute>} />
+                    <Route path="clinic/patients/:patientId" element={<ProtectedRoute><FeatureProtectedRoute feature="patients"><PatientDetailsPage /></FeatureProtectedRoute></ProtectedRoute>} />
                     <Route path="clinic/patients/:patientId/odontogram" element={<ProtectedRoute><FeatureProtectedRoute feature="patients"><PatientOdontogramPage /></FeatureProtectedRoute></ProtectedRoute>} />
                     <Route path="clinic/patients/:patientId/treatment-plan" element={<ProtectedRoute><FeatureProtectedRoute feature="patients"><PatientTreatmentPlanPage /></FeatureProtectedRoute></ProtectedRoute>} />
                     <Route path="clinic/appointments" element={<ProtectedRoute><FeatureProtectedRoute feature="appointments"><ClinicAppointmentsPage /></FeatureProtectedRoute></ProtectedRoute>} />

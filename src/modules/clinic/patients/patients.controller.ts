@@ -19,6 +19,7 @@ import { CreatePatientNoteDto } from './dto/create-patient-note.dto';
 import { QueryPatientNoteDto } from './dto/query-patient-note.dto';
 import { CreatePatientAdvancePaymentDto } from './dto/create-patient-advance-payment.dto';
 import { QueryPatientAdvancePaymentDto } from './dto/query-patient-advance-payment.dto';
+import { QueryPatientActivityDto } from './dto/query-patient-activity.dto';
 import { CurrentUser, AuthenticatedUser } from '../../../shared/common/decorators/current-user.decorator';
 
 @ApiTags('Dental Clinic — Patients')
@@ -51,7 +52,65 @@ export class PatientsController {
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.patientsService.findOne(id, user.activeTenantId);
+    return this.patientsService.findOne(id, user.activeTenantId, user);
+  }
+
+  @Get(':id/profile-overview')
+  @ApiOperation({ summary: 'Get Patient Profile Dashboard overview and KPI metrics' })
+  getProfileOverview(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.patientsService.getProfileOverview(user.activeTenantId, id, user);
+  }
+
+  @Get(':id/appointments')
+  @ApiOperation({ summary: 'Get paginated appointment history for a patient' })
+  findPatientAppointments(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: QueryPatientActivityDto,
+  ) {
+    return this.patientsService.findPatientAppointments(user.activeTenantId, id, query, user);
+  }
+
+  @Get(':id/products')
+  @ApiOperation({ summary: 'Get paginated product purchase history for a patient' })
+  findPatientProducts(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: QueryPatientActivityDto,
+  ) {
+    return this.patientsService.findPatientProducts(user.activeTenantId, id, query, user);
+  }
+
+  @Get(':id/services')
+  @ApiOperation({ summary: 'Get paginated services history for a patient' })
+  findPatientServices(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: QueryPatientActivityDto,
+  ) {
+    return this.patientsService.findPatientServices(user.activeTenantId, id, query, user);
+  }
+
+  @Get(':id/payments')
+  @ApiOperation({ summary: 'Get paginated payment transactions or invoices for a patient' })
+  findPatientPayments(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: QueryPatientActivityDto,
+  ) {
+    return this.patientsService.findPatientPayments(user.activeTenantId, id, query, user);
+  }
+
+  @Get(':id/clinical-history')
+  @ApiOperation({ summary: 'Get read-only odontogram diagnostics, treatments, and plans for a patient' })
+  findPatientClinicalHistory(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.patientsService.findPatientClinicalHistory(user.activeTenantId, id, user);
   }
 
   @Post()
@@ -108,7 +167,7 @@ export class PatientsController {
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: QueryPatientNoteDto,
   ) {
-    return this.patientsService.findPatientNotes(user.activeTenantId, id, query);
+    return this.patientsService.findPatientNotes(user.activeTenantId, id, query, user);
   }
 
   @Delete(':patientId/notes/:noteId')
@@ -162,6 +221,6 @@ export class PatientsController {
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: QueryPatientAdvancePaymentDto,
   ) {
-    return this.patientsService.findPatientAdvancePayments(user.activeTenantId, id, query);
+    return this.patientsService.findPatientAdvancePayments(user.activeTenantId, id, query, user);
   }
 }
