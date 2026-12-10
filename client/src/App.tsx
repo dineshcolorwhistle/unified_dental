@@ -67,6 +67,7 @@ import { ClinicSpecializationsPage } from './pages/clinic/ClinicSpecializationsP
 import { ClinicServicesPage } from './pages/clinic/ClinicServicesPage';
 import { ClinicWhatsappTemplatesPage } from './pages/clinic/ClinicWhatsappTemplatesPage';
 import { ClinicOdontogramSettingsPage } from './pages/clinic/ClinicOdontogramSettingsPage';
+import { ClinicLabsPage } from './pages/clinic/ClinicLabsPage';
 import { PatientOdontogramPage } from './pages/clinic/PatientOdontogramPage';
 import { PatientTreatmentPlanPage } from './pages/clinic/PatientTreatmentPlanPage';
 import './i18n';
@@ -142,6 +143,40 @@ const LabAdminProtectedRoute: React.FC<{
   }
 
   if (!isLabEnabled || activeModuleMode !== 'LAB' || isLabTechnician || (!isTenantAdmin && !isLabAdmin)) {
+    return <Navigate to="/" replace />;
+  }
+
+  return <>{children}</>;
+};
+
+const LabOnlyAdminRoute: React.FC<{
+  children: React.ReactNode;
+}> = ({ children }) => {
+  const { isTenantAdmin, isLabAdmin, loading } = useAuth();
+  const { activeModuleMode, isLabEnabled } = useModule();
+
+  if (loading) {
+    return null;
+  }
+
+  if (!isLabEnabled || activeModuleMode !== 'LAB' || isTenantAdmin || !isLabAdmin) {
+    return <Navigate to="/" replace />;
+  }
+
+  return <>{children}</>;
+};
+
+const ClinicOnlyAdminRoute: React.FC<{
+  children: React.ReactNode;
+}> = ({ children }) => {
+  const { isTenantAdmin, isClinicAdmin, loading } = useAuth();
+  const { activeModuleMode, isClinicEnabled } = useModule();
+
+  if (loading) {
+    return null;
+  }
+
+  if (!isClinicEnabled || activeModuleMode !== 'CLINIC' || isTenantAdmin || !isClinicAdmin) {
     return <Navigate to="/" replace />;
   }
 
@@ -284,7 +319,7 @@ export const App: React.FC = () => {
                     <Route path="lab/whatsapp-templates" element={<ProtectedRoute blockClinicDoctor><LabWhatsappTemplatesPage /></ProtectedRoute>} />
                     <Route path="lab/deliveries" element={<ProtectedRoute blockClinicDoctor><LabDeliveriesPage /></ProtectedRoute>} />
                     <Route path="lab/doctors" element={<ProtectedRoute blockClinicDoctor><LabDoctorsPage /></ProtectedRoute>} />
-                    <Route path="lab/clinics" element={<ProtectedRoute blockClinicDoctor><LabAdminProtectedRoute><LabClinicsPage /></LabAdminProtectedRoute></ProtectedRoute>} />
+                    <Route path="lab/clinics" element={<ProtectedRoute blockClinicDoctor><LabOnlyAdminRoute><LabClinicsPage /></LabOnlyAdminRoute></ProtectedRoute>} />
                     <Route path="lab/odontogram" element={<ProtectedRoute blockClinicDoctor><LabAdminProtectedRoute><LabOdontogramSettingsPage /></LabAdminProtectedRoute></ProtectedRoute>} />
                     <Route path="lab/bulk-upload" element={<ProtectedRoute blockClinicDoctor><LabBulkUploadPage /></ProtectedRoute>} />
                     <Route path="lab/support" element={<ProtectedRoute blockClinicDoctor><LabSupportPortalPage /></ProtectedRoute>} />
@@ -304,6 +339,7 @@ export const App: React.FC = () => {
                     <Route path="clinic/appointments/working-hours" element={<ProtectedRoute><FeatureProtectedRoute feature="appointments"><ClinicWorkingHoursPage /></FeatureProtectedRoute></ProtectedRoute>} />
                     <Route path="clinic/income" element={<ProtectedRoute><FeatureProtectedRoute feature="income"><ClinicIncomePage /></FeatureProtectedRoute></ProtectedRoute>} />
                     <Route path="clinic/income/:incomeId" element={<ProtectedRoute><FeatureProtectedRoute feature="income"><AppointmentIncomePage /></FeatureProtectedRoute></ProtectedRoute>} />
+                    <Route path="clinic/labs" element={<ProtectedRoute blockClinicDoctor><FeatureProtectedRoute feature="clinic_labs"><ClinicOnlyAdminRoute><ClinicLabsPage /></ClinicOnlyAdminRoute></FeatureProtectedRoute></ProtectedRoute>} />
                     <Route path="clinic/treatments" element={<ProtectedRoute><FeatureProtectedRoute feature="treatments"><ClinicTreatmentsPage /></FeatureProtectedRoute></ProtectedRoute>} />
                     <Route path="clinic/prescriptions" element={<ProtectedRoute><FeatureProtectedRoute feature="prescriptions"><ClinicPrescriptionsPage /></FeatureProtectedRoute></ProtectedRoute>} />
                     <Route path="clinic/billing" element={<ProtectedRoute><FeatureProtectedRoute feature="billing"><ClinicBillingPage /></FeatureProtectedRoute></ProtectedRoute>} />

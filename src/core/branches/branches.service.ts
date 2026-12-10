@@ -7,6 +7,7 @@ import {
 import { PrismaService } from '../../shared/prisma/prisma.service';
 import { UserStatus } from '@prisma/client';
 import { CreateBranchDto, UpdateBranchDto } from './dto/branches.dto';
+import { generateUniquePartnerCode } from '../connections/partner-code.util';
 
 @Injectable()
 export class BranchesService {
@@ -269,10 +270,16 @@ export class BranchesService {
         });
       }
 
+      const partnerCode =
+        moduleKey === 'LAB' || moduleKey === 'CLINIC'
+          ? await generateUniquePartnerCode(tx, moduleKey)
+          : null;
+
       const branch = await tx.branch.create({
         data: {
           tenantId,
           moduleKey,
+          partnerCode,
           name: dto.name,
           code: dto.code,
           address: dto.address,

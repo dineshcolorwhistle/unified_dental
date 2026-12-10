@@ -2,24 +2,27 @@ import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
-export class QueryLabClinicsDto {
-  @ApiPropertyOptional({ description: 'Filter by branch ID or "all"' })
-  @IsOptional()
-  @IsString()
-  branchId?: string;
+export type LabClinicStatusFilter =
+  | 'ALL'
+  | 'CONNECTED'
+  | 'PENDING'
+  | 'NOT_CONNECTED'
+  | 'REJECTED'
+  | 'DISCONNECTED';
 
-  @ApiPropertyOptional({ description: 'Search clinics by name, website URL, address, phone, or branch' })
+export class QueryLabClinicsDto {
+  @ApiPropertyOptional({ description: 'Search clinics by name, website URL, partner code, address, or phone' })
   @IsOptional()
   @IsString()
   search?: string;
 
   @ApiPropertyOptional({
     description: 'Filter by connection status',
-    enum: ['ALL', 'CONNECTED', 'NOT_CONNECTED'],
+    enum: ['ALL', 'CONNECTED', 'PENDING', 'NOT_CONNECTED', 'REJECTED', 'DISCONNECTED'],
   })
   @IsOptional()
-  @IsIn(['ALL', 'CONNECTED', 'NOT_CONNECTED'])
-  status?: 'ALL' | 'CONNECTED' | 'NOT_CONNECTED';
+  @IsIn(['ALL', 'CONNECTED', 'PENDING', 'NOT_CONNECTED', 'REJECTED', 'DISCONNECTED'])
+  status?: LabClinicStatusFilter;
 
   @ApiPropertyOptional({ description: 'Page number (1-indexed)', default: 1 })
   @IsOptional()

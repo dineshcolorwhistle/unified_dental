@@ -141,6 +141,37 @@ export const NotificationDropdown: React.FC = () => {
     navigate(`/reminders?${params.toString()}`);
   };
 
+  const isConnectionNotification = (n: NotificationItem) => {
+    return Boolean(
+      n.type === 'CONNECTION_REQUEST' ||
+        n.type === 'CONNECTION_ACCEPTED' ||
+        n.type === 'CONNECTION_REJECTED' ||
+        n.type === 'CONNECTION_DISCONNECTED' ||
+        n.type === 'CONNECTION_REMOVED' ||
+        n.data?.templateKey?.startsWith?.('LAB_CLINIC_'),
+    );
+  };
+
+  const handleViewConnectionNotification = (notification: NotificationItem) => {
+    if (!notification.readAt) {
+      markAsRead(notification.id);
+    }
+    setOpen(false);
+
+    const targetMod = notification.data?.targetModule?.toUpperCase?.();
+    if (
+      canSwitchModules &&
+      (targetMod === 'LAB' || targetMod === 'CLINIC') &&
+      targetMod !== activeModuleMode
+    ) {
+      setActiveModuleMode(targetMod);
+    }
+
+    const basePath = targetMod === 'CLINIC' ? '/clinic/labs' : '/lab/clinics';
+    const isIncoming = notification.type === 'CONNECTION_REQUEST';
+    navigate(isIncoming ? `${basePath}?tab=incoming` : basePath);
+  };
+
   const handleRemove = (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
     removeNotification(id);
@@ -244,6 +275,54 @@ export const NotificationDropdown: React.FC = () => {
             displayBody: t('notifications.messages.newChatMessage', {
               folioNumber: n.data?.folioNumber || '',
               senderName: n.data?.senderName || 'Staff',
+              defaultValue: n.body,
+            }),
+          };
+        case 'LAB_CLINIC_CONNECTION_REQUEST':
+          return {
+            displayTitle: t('notifications.titles.connectionRequest', 'New Connection Request'),
+            displayBody: t('notifications.messages.connectionRequest', {
+              partnerName: n.data?.partnerName || '',
+              partnerTenantName: n.data?.partnerTenantName || '',
+              branchName: n.data?.branchName || '',
+              defaultValue: n.body,
+            }),
+          };
+        case 'LAB_CLINIC_CONNECTION_ACCEPTED':
+          return {
+            displayTitle: t('notifications.titles.connectionAccepted', 'Connection Request Accepted'),
+            displayBody: t('notifications.messages.connectionAccepted', {
+              partnerName: n.data?.partnerName || '',
+              partnerTenantName: n.data?.partnerTenantName || '',
+              defaultValue: n.body,
+            }),
+          };
+        case 'LAB_CLINIC_CONNECTION_REJECTED':
+          return {
+            displayTitle: t('notifications.titles.connectionRejected', 'Connection Request Rejected'),
+            displayBody: t('notifications.messages.connectionRejected', {
+              partnerName: n.data?.partnerName || '',
+              partnerTenantName: n.data?.partnerTenantName || '',
+              defaultValue: n.body,
+            }),
+          };
+        case 'LAB_CLINIC_DISCONNECTED':
+          return {
+            displayTitle: t('notifications.titles.connectionDisconnected', 'Partner Disconnected'),
+            displayBody: t('notifications.messages.connectionDisconnected', {
+              partnerName: n.data?.partnerName || '',
+              partnerTenantName: n.data?.partnerTenantName || '',
+              branchName: n.data?.branchName || '',
+              defaultValue: n.body,
+            }),
+          };
+        case 'LAB_CLINIC_PARTNER_REMOVED':
+          return {
+            displayTitle: t('notifications.titles.connectionRemoved', 'Partner Removed'),
+            displayBody: t('notifications.messages.connectionRemoved', {
+              partnerName: n.data?.partnerName || '',
+              partnerTenantName: n.data?.partnerTenantName || '',
+              branchName: n.data?.branchName || '',
               defaultValue: n.body,
             }),
           };
@@ -494,7 +573,9 @@ export const NotificationDropdown: React.FC = () => {
                   <div
                     key={n.id}
                     onClick={() => {
-                      if (isReminderNotification(n)) {
+                      if (isConnectionNotification(n)) {
+                        handleViewConnectionNotification(n);
+                      } else if (isReminderNotification(n)) {
                         handleViewReminder(n);
                       } else if (!n.readAt) {
                         markAsRead(n.id);

@@ -35,6 +35,7 @@ const DEFAULT_CLINIC_FEATURES: string[] = [
   'patients',
   'appointments',
   'income',
+  'clinic_labs',
   'dental_configuration',
 ];
 

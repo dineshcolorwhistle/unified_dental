@@ -50,6 +50,11 @@ export const DEFAULT_CONFIGURABLE_CLINIC_MENUS: ConfigurableClinicMenu[] = [
     description: 'Procedure fees, consultation invoices, and collection receipts',
   },
   {
+    key: 'clinic_labs',
+    name: 'Labs',
+    description: 'Dental laboratory directory, connection requests, and connected lab partnerships',
+  },
+  {
     key: 'dental_configuration',
     name: 'Dental Configuration',
     description: 'Specializations master, services procedure catalog, payment methods, WhatsApp templates, and Odontogram settings',

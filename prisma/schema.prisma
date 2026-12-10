@@ -73,6 +73,14 @@ enum ServiceStatus {
 enum LabClinicConnectionStatus {
   CONNECTED
   NOT_CONNECTED
+  PENDING
+  REJECTED
+  DISCONNECTED
+}
+
+enum ConnectionSide {
+  LAB
+  CLINIC
 }
 
 
@@ -110,6 +118,9 @@ model Tenant {
   processes    Process[]
   prosthesisTypes ProsthesisType[]
   labClinics      LabClinic[]
+  clinicLabs      ClinicLab[]
+  labConnections    LabClinicConnection[] @relation("LabTenantConnections")
+  clinicConnections LabClinicConnection[] @relation("ClinicTenantConnections")
   doctors         Doctor[]
   doctorLists     DoctorList[]
   workOrders      WorkOrder[]
@@ -225,6 +236,7 @@ model Branch {
   id                  String        @id @default(uuid())
   tenantId            String        @map("tenant_id")
   moduleKey           String        @default("CLINIC") @map("module_key")
+  partnerCode         String?       @unique @map("partner_code")
   name                String
   code                String?
   address             String?
@@ -247,6 +259,9 @@ model Branch {
   processes    Process[]
   prosthesisTypes ProsthesisType[]
   labClinics      LabClinic[]
+  clinicLabs      ClinicLab[]
+  labConnections    LabClinicConnection[] @relation("LabBranchConnections")
+  clinicConnections LabClinicConnection[] @relation("ClinicBranchConnections")
   doctors         Doctor[]
   doctorLists     DoctorList[]
   workOrders      WorkOrder[]
@@ -311,6 +326,10 @@ model User {
   defaultTechnicianBranches  Branch[] @relation("BranchDefaultTechnician")
   defaultTechnicianProcesses Process[] @relation("ProcessDefaultTechnician")
   createdLabClinics          LabClinic[] @relation("LabClinicCreatedBy")
+  createdClinicLabs          ClinicLab[] @relation("ClinicLabCreatedBy")
+  initiatedConnections       LabClinicConnection[] @relation("ConnectionInitiatedBy")
+  respondedConnections       LabClinicConnection[] @relation("ConnectionRespondedBy")
+  disconnectedConnections    LabClinicConnection[] @relation("ConnectionDisconnectedBy")
   createdWorkOrders          WorkOrder[] @relation("WorkOrderCreatedBy")
   assignedWorkOrderProcesses WorkOrderProcess[] @relation("WorkOrderProcessTechnician")
   workOrderRepetitionsInitiated WorkOrderRepetition[] @relation("WorkOrderRepetitionInitiatedBy")
@@ -662,7 +681,47 @@ model ProsthesisTypeProcess {
   @@map("prosthesis_type_processes")
 }
 
-// ─── Dental Lab Clinics & Doctors (Phase 2.5) ────────────
+// ─── Core Cross-Module Lab ↔ Clinic Connection Bridge ─────
+
+model LabClinicConnection {
+  id                   String                    @id @default(uuid())
+  labTenantId          String                    @map("lab_tenant_id")
+  labBranchId          String                    @map("lab_branch_id")
+  clinicTenantId       String                    @map("clinic_tenant_id")
+  clinicBranchId       String                    @map("clinic_branch_id")
+  status               LabClinicConnectionStatus @default(PENDING)
+  initiatedBySide      ConnectionSide            @map("initiated_by_side")
+  initiatedByUserId    String                    @map("initiated_by_user_id")
+  respondedByUserId    String?                   @map("responded_by_user_id")
+  disconnectedByUserId String?                   @map("disconnected_by_user_id")
+  disconnectedBySide   ConnectionSide?           @map("disconnected_by_side")
+  isSameTenant         Boolean                   @default(false) @map("is_same_tenant")
+  rejectionReason      String?                   @map("rejection_reason") @db.Text
+  notes                String?                   @db.Text
+  metadata             Json?                     @default("{}")
+  requestedAt          DateTime                  @default(now()) @map("requested_at")
+  respondedAt          DateTime?                 @map("responded_at")
+  connectedAt          DateTime?                 @map("connected_at")
+  disconnectedAt       DateTime?                 @map("disconnected_at")
+  createdAt            DateTime                  @default(now()) @map("created_at")
+  updatedAt            DateTime                  @updatedAt @map("updated_at")
+
+  labTenant      Tenant  @relation("LabTenantConnections", fields: [labTenantId], references: [id], onDelete: Cascade)
+  labBranch      Branch  @relation("LabBranchConnections", fields: [labBranchId], references: [id], onDelete: Cascade)
+  clinicTenant   Tenant  @relation("ClinicTenantConnections", fields: [clinicTenantId], references: [id], onDelete: Cascade)
+  clinicBranch   Branch  @relation("ClinicBranchConnections", fields: [clinicBranchId], references: [id], onDelete: Cascade)
+  initiatedBy    User    @relation("ConnectionInitiatedBy", fields: [initiatedByUserId], references: [id], onDelete: Restrict)
+  respondedBy    User?   @relation("ConnectionRespondedBy", fields: [respondedByUserId], references: [id], onDelete: SetNull)
+  disconnectedBy User?   @relation("ConnectionDisconnectedBy", fields: [disconnectedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([labBranchId, clinicBranchId])
+  @@index([labTenantId, labBranchId, status])
+  @@index([clinicTenantId, clinicBranchId, status])
+  @@index([status])
+  @@map("lab_clinic_connections")
+}
+
+// ─── Dental Lab Clinics & Doctors (Phase 2.5 / Phase 4) ───
 
 model LabClinic {
   id               String                    @id @default(uuid())
@@ -673,9 +732,18 @@ model LabClinic {
   websiteUrl       String                    @map("website_url")
   address          String?                   @db.Text
   phone            String?
+  partnerCode      String?                   @map("partner_code")
   connectionStatus LabClinicConnectionStatus @default(NOT_CONNECTED) @map("connection_status")
+  connectionId     String?                   @unique @map("connection_id")
+  remoteTenantId   String?                   @map("remote_tenant_id")
+  remoteBranchId   String?                   @map("remote_branch_id")
   integrationDate  DateTime?                 @map("integration_date")
   externalClinicId String?                   @map("external_clinic_id")
+  isSameTenant     Boolean                   @default(false) @map("is_same_tenant")
+  notes            String?                   @db.Text
+  requestedAt      DateTime?                 @map("requested_at")
+  rejectedReason   String?                   @map("rejected_reason") @db.Text
+  disconnectedAt   DateTime?                 @map("disconnected_at")
   isActive         Boolean                   @default(true) @map("is_active")
   createdById      String?                   @map("created_by_id")
   createdAt        DateTime                  @default(now()) @map("created_at")
@@ -687,11 +755,55 @@ model LabClinic {
   doctors   Doctor[]
 
   @@unique([tenantId, branchId, name])
+  @@unique([tenantId, branchId, remoteBranchId])
   @@index([tenantId])
   @@index([tenantId, moduleKey])
   @@index([tenantId, branchId])
   @@index([tenantId, connectionStatus])
+  @@index([connectionId])
   @@map("lab_clinics")
+}
+
+// ─── Dental Clinic Labs Directory (Phase 4) ────────────────
+
+model ClinicLab {
+  id               String                    @id @default(uuid())
+  tenantId         String                    @map("tenant_id")
+  branchId         String?                   @map("branch_id")
+  moduleKey        String                    @default("CLINIC") @map("module_key")
+  name             String
+  websiteUrl       String                    @map("website_url")
+  address          String?                   @db.Text
+  phone            String?
+  partnerCode      String?                   @map("partner_code")
+  connectionStatus LabClinicConnectionStatus @default(NOT_CONNECTED) @map("connection_status")
+  connectionId     String?                   @unique @map("connection_id")
+  remoteTenantId   String?                   @map("remote_tenant_id")
+  remoteBranchId   String?                   @map("remote_branch_id")
+  integrationDate  DateTime?                 @map("integration_date")
+  externalLabId    String?                   @map("external_lab_id")
+  isSameTenant     Boolean                   @default(false) @map("is_same_tenant")
+  notes            String?                   @db.Text
+  requestedAt      DateTime?                 @map("requested_at")
+  rejectedReason   String?                   @map("rejected_reason") @db.Text
+  disconnectedAt   DateTime?                 @map("disconnected_at")
+  isActive         Boolean                   @default(true) @map("is_active")
+  createdById      String?                   @map("created_by_id")
+  createdAt        DateTime                  @default(now()) @map("created_at")
+  updatedAt        DateTime                  @updatedAt @map("updated_at")
+
+  tenant    Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch    Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  createdBy User?   @relation("ClinicLabCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, branchId, name])
+  @@unique([tenantId, branchId, remoteBranchId])
+  @@index([tenantId])
+  @@index([tenantId, moduleKey])
+  @@index([tenantId, branchId])
+  @@index([tenantId, connectionStatus])
+  @@index([connectionId])
+  @@map("clinic_labs")
 }
 
 model Doctor {
@@ -727,6 +839,8 @@ model Doctor {
   @@index([tenantId, branchId])
   @@index([tenantId, type])
   @@index([clinicId])
+  @@index([clinicId, externalId])
+  @@index([tenantId, branchId, externalId])
   @@map("doctors")
 }
 

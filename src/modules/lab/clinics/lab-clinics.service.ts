@@ -1,14 +1,24 @@
 import {
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { LabClinicConnectionStatus, WorkOrderStatus } from '@prisma/client';
+import {
+  ConnectionSide,
+  LabClinicConnectionStatus,
+  WorkOrderStatus,
+} from '@prisma/client';
 import { PrismaService } from '../../../shared/prisma/prisma.service';
 import { AuthenticatedUser } from '../../../shared/common/decorators/current-user.decorator';
+import { ConnectionsService } from '../../../core/connections/connections.service';
+import {
+  ConnectPartnerDto,
+  QueryIncomingRequestsDto,
+  VerifyPartnerTargetDto,
+} from '../../../core/connections/dto/connection.dto';
+import { normalizeWebsiteUrl } from '../../../core/connections/partner-code.util';
 import {
   computeWorkOrderFinancials,
   roundCurrency2,
@@ -19,7 +29,10 @@ import { CreateLabClinicDto, QueryLabClinicsDto, UpdateLabClinicDto } from './dt
 export class LabClinicsService {
   private readonly logger = new Logger(LabClinicsService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly connectionsService: ConnectionsService,
+  ) {}
 
   private readonly clinicInclude = {
     branch: {
@@ -53,186 +66,16 @@ export class LabClinicsService {
   };
 
   /**
-   * Check whether an authenticated actor is a Tenant Administrator or Platform Super Admin.
+   * Enforce strict Lab Admin access and resolve the Lab Admin's assigned LAB branch.
    */
-  async isTenantAdminUser(actor: AuthenticatedUser, tenantId: string): Promise<boolean> {
-    if (actor.isSuperAdmin) return true;
-
-    const isOwnerMem = (actor as any).memberships?.some(
-      (m: any) => m.tenantId === tenantId && m.isOwner,
-    );
-    if (isOwnerMem) return true;
-
-    const hasAdminRole = actor.roles?.some((r: string) => {
-      const lower = r.toLowerCase();
-      return (
-        lower === 'tenant-admin' ||
-        lower.includes('tenant administrator') ||
-        lower.includes('tenant admin')
-      );
-    });
-    if (hasAdminRole) return true;
-
-    const membership = await this.prisma.tenantMembership.findUnique({
-      where: { userId_tenantId: { userId: actor.id, tenantId } },
-    });
-    if (membership?.isOwner) return true;
-
-    const userAdminRole = await this.prisma.userRole.findFirst({
-      where: {
-        userId: actor.id,
-        tenantId,
-        role: { slug: { in: ['tenant-admin', 'admin', 'administrator'] } },
-      },
-    });
-
-    return Boolean(userAdminRole);
+  private async resolveLabAdminBranch(actor: AuthenticatedUser, tenantId: string): Promise<string> {
+    return this.connectionsService.assertStrictBranchAdmin(actor, tenantId, ConnectionSide.LAB);
   }
 
   /**
-   * Check whether an authenticated actor is a Lab Administrator.
+   * Format a LabClinic record with derived doctors, order metrics, and connection metadata.
    */
-  async isLabAdminUser(actor: AuthenticatedUser, tenantId: string): Promise<boolean> {
-    const hasLabAdminRole = actor.roles?.some((r: string) => {
-      const lower = r.toLowerCase();
-      return (
-        lower === 'lab admin' ||
-        lower === 'lab-admin' ||
-        lower.includes('lab administrator')
-      );
-    });
-    if (hasLabAdminRole) return true;
-
-    const userRole = await this.prisma.userRole.findFirst({
-      where: {
-        userId: actor.id,
-        tenantId,
-        role: { slug: 'lab-admin' },
-      },
-    });
-
-    return Boolean(userRole);
-  }
-
-  /**
-   * Restrict Lab Clinics endpoints strictly to Tenant Admin and Lab Admin roles.
-   */
-  private async assertCanAccessLabClinics(
-    actor: AuthenticatedUser,
-    tenantId: string,
-  ): Promise<{ isTenantAdmin: boolean; isLabAdmin: boolean }> {
-    const isTenantAdmin = await this.isTenantAdminUser(actor, tenantId);
-    if (isTenantAdmin) {
-      return { isTenantAdmin: true, isLabAdmin: false };
-    }
-
-    const isLabAdmin = await this.isLabAdminUser(actor, tenantId);
-    if (isLabAdmin) {
-      return { isTenantAdmin: false, isLabAdmin: true };
-    }
-
-    throw new ForbiddenException(
-      'Only Tenant Administrators and Lab Administrators can access Lab Clinics.',
-    );
-  }
-
-  /**
-   * Resolve branch ID for Lab Admin, or validate/resolve Lab branch for Tenant Admin.
-   */
-  private async resolveLabBranch(
-    actor: AuthenticatedUser,
-    tenantId: string,
-    isTenantAdmin: boolean,
-    requestedBranchId?: string,
-  ): Promise<string> {
-    if (isTenantAdmin) {
-      if (requestedBranchId && requestedBranchId !== 'all') {
-        const branch = await this.prisma.branch.findFirst({
-          where: { id: requestedBranchId, tenantId, moduleKey: 'LAB' },
-        });
-        if (!branch) {
-          throw new BadRequestException(
-            'Specified branch is invalid or does not belong to the Dental Lab module.',
-          );
-        }
-        return branch.id;
-      }
-
-      const defaultLabBranch = await this.prisma.branch.findFirst({
-        where: { tenantId, moduleKey: 'LAB', status: 'ACTIVE' },
-        orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
-      });
-
-      if (!defaultLabBranch) {
-        throw new BadRequestException('No active Dental Lab branch found in this organization.');
-      }
-      return defaultLabBranch.id;
-    }
-
-    const labAdminRole = await this.prisma.userRole.findFirst({
-      where: {
-        userId: actor.id,
-        tenantId,
-        role: { slug: 'lab-admin' },
-      },
-    });
-
-    if (labAdminRole?.branchId) {
-      return labAdminRole.branchId;
-    }
-
-    const userBranch = await this.prisma.userBranch.findFirst({
-      where: {
-        userId: actor.id,
-        branch: { tenantId, moduleKey: 'LAB', status: 'ACTIVE' },
-      },
-    });
-
-    if (userBranch?.branchId) {
-      return userBranch.branchId;
-    }
-
-    throw new BadRequestException(
-      'Your Lab Administrator account is not assigned to an active Dental Lab branch.',
-    );
-  }
-
-  /**
-   * Normalize clinic website URL so bare domains and full https/http URLs validate and render uniformly.
-   */
-  private normalizeWebsiteUrl(rawUrl: string): string {
-    const trimmed = rawUrl.trim();
-    if (!trimmed) {
-      throw new BadRequestException('Clinic Website URL is required.');
-    }
-
-    const withProtocol = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-
-    let parsed: URL;
-    try {
-      parsed = new URL(withProtocol);
-    } catch {
-      throw new BadRequestException('Please provide a valid clinic website URL.');
-    }
-
-    if (
-      (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
-      !parsed.hostname.includes('.')
-    ) {
-      throw new BadRequestException('Please provide a valid clinic website URL.');
-    }
-
-    if (parsed.pathname === '/' && !parsed.search && !parsed.hash) {
-      return parsed.origin;
-    }
-
-    return parsed.toString().replace(/\/$/, '');
-  }
-
-  /**
-   * Format a clinic entity with derived doctors, prosthesis types, orders, and pending payment metrics.
-   */
-  private formatClinicRecord(clinic: any) {
+  private formatClinicRecord(clinic: any, connMeta?: { remoteTenantName?: string; remoteBranchName?: string }) {
     const doctorsList = Array.isArray(clinic.doctors) ? clinic.doctors : [];
     const prosthesisIds = new Set<string>();
     let totalOrders = 0;
@@ -276,8 +119,19 @@ export class LabClinicsService {
       websiteUrl: clinic.websiteUrl,
       address: clinic.address,
       phone: clinic.phone,
+      partnerCode: clinic.partnerCode || null,
+      notes: clinic.notes || null,
       connectionStatus: clinic.connectionStatus,
+      connectionId: clinic.connectionId || null,
+      remoteTenantId: clinic.remoteTenantId || null,
+      remoteBranchId: clinic.remoteBranchId || null,
+      remoteTenantName: connMeta?.remoteTenantName || null,
+      remoteBranchName: connMeta?.remoteBranchName || null,
+      isSameTenant: Boolean(clinic.isSameTenant),
       integrationDate: clinic.integrationDate,
+      requestedAt: clinic.requestedAt || null,
+      rejectedReason: clinic.rejectedReason || null,
+      disconnectedAt: clinic.disconnectedAt || null,
       isActive: clinic.isActive,
       createdAt: clinic.createdAt,
       updatedAt: clinic.updatedAt,
@@ -291,36 +145,86 @@ export class LabClinicsService {
   }
 
   /**
-   * List Lab clinics with branch scoping, search, status filtering, KPI stats, and pagination.
+   * Enrich directory rows with partner tenant/branch names for linked records.
+   */
+  private async enrichRemoteMetadata(clinics: any[]) {
+    const connIds = clinics.map((c) => c.connectionId).filter(Boolean) as string[];
+    const metaMap = new Map<string, { remoteTenantName?: string; remoteBranchName?: string }>();
+
+    if (connIds.length > 0) {
+      const conns = await this.prisma.labClinicConnection.findMany({
+        where: { id: { in: connIds } },
+        select: {
+          id: true,
+          clinicTenant: { select: { name: true } },
+          clinicBranch: { select: { name: true } },
+        },
+      });
+      for (const conn of conns) {
+        metaMap.set(conn.id, {
+          remoteTenantName: conn.clinicTenant?.name,
+          remoteBranchName: conn.clinicBranch?.name,
+        });
+      }
+    }
+
+    return clinics.map((c) =>
+      this.formatClinicRecord(c, c.connectionId ? metaMap.get(c.connectionId) : undefined),
+    );
+  }
+
+  /**
+   * List Lab clinics scoped to the Lab Admin's branch with KPI stats, filters, and pagination.
    */
   async findAll(tenantId: string, actor: AuthenticatedUser, query: QueryLabClinicsDto) {
-    const { isTenantAdmin } = await this.assertCanAccessLabClinics(actor, tenantId);
-
-    let effectiveBranchId: string | undefined;
-    if (!isTenantAdmin) {
-      effectiveBranchId = await this.resolveLabBranch(actor, tenantId, false);
-    } else if (query.branchId && query.branchId !== 'all') {
-      effectiveBranchId = query.branchId;
-    }
+    const labBranchId = await this.resolveLabAdminBranch(actor, tenantId);
 
     const scopeWhere: any = {
       tenantId,
       moduleKey: 'LAB',
-      ...(effectiveBranchId && { branchId: effectiveBranchId }),
+      branchId: labBranchId,
     };
 
-    const [totalClinics, connectedCount, notConnectedCount, scopedClinics] = await Promise.all([
+    const [
+      totalClinics,
+      connectedCount,
+      pendingCount,
+      notConnectedCount,
+      rejectedCount,
+      disconnectedCount,
+      incomingRequestsCount,
+      scopedClinics,
+      branchPartnerInfo,
+    ] = await Promise.all([
       this.prisma.labClinic.count({ where: scopeWhere }),
       this.prisma.labClinic.count({
         where: { ...scopeWhere, connectionStatus: LabClinicConnectionStatus.CONNECTED },
       }),
       this.prisma.labClinic.count({
+        where: { ...scopeWhere, connectionStatus: LabClinicConnectionStatus.PENDING },
+      }),
+      this.prisma.labClinic.count({
         where: { ...scopeWhere, connectionStatus: LabClinicConnectionStatus.NOT_CONNECTED },
+      }),
+      this.prisma.labClinic.count({
+        where: { ...scopeWhere, connectionStatus: LabClinicConnectionStatus.REJECTED },
+      }),
+      this.prisma.labClinic.count({
+        where: { ...scopeWhere, connectionStatus: LabClinicConnectionStatus.DISCONNECTED },
+      }),
+      this.prisma.labClinicConnection.count({
+        where: {
+          labTenantId: tenantId,
+          labBranchId,
+          status: LabClinicConnectionStatus.PENDING,
+          initiatedBySide: ConnectionSide.CLINIC,
+        },
       }),
       this.prisma.labClinic.findMany({
         where: scopeWhere,
         select: { id: true },
       }),
+      this.connectionsService.getBranchPartnerInfo(tenantId, labBranchId),
     ]);
 
     const scopedClinicIds = scopedClinics.map((c) => c.id);
@@ -347,9 +251,9 @@ export class LabClinicsService {
       filteredWhere.OR = [
         { name: { contains: q, mode: 'insensitive' } },
         { websiteUrl: { contains: q, mode: 'insensitive' } },
+        { partnerCode: { contains: q, mode: 'insensitive' } },
         { address: { contains: q, mode: 'insensitive' } },
         { phone: { contains: q, mode: 'insensitive' } },
-        { branch: { name: { contains: q, mode: 'insensitive' } } },
       ];
     }
 
@@ -368,8 +272,10 @@ export class LabClinicsService {
       }),
     ]);
 
+    const items = await this.enrichRemoteMetadata(rawClinics);
+
     return {
-      items: rawClinics.map((c) => this.formatClinicRecord(c)),
+      items,
       meta: {
         total,
         page,
@@ -379,20 +285,74 @@ export class LabClinicsService {
       stats: {
         totalClinics,
         connectedCount,
+        pendingCount,
         notConnectedCount,
+        rejectedCount,
+        disconnectedCount,
+        incomingRequestsCount,
         totalOrders,
       },
+      branchPartnerInfo,
     };
+  }
+
+  /**
+   * Get incoming PENDING connection requests targeting the Lab Admin's branch.
+   */
+  async getIncomingRequests(
+    tenantId: string,
+    actor: AuthenticatedUser,
+    query: QueryIncomingRequestsDto,
+  ) {
+    const labBranchId = await this.resolveLabAdminBranch(actor, tenantId);
+    return this.connectionsService.getIncomingRequests(
+      ConnectionSide.LAB,
+      tenantId,
+      labBranchId,
+      query,
+    );
+  }
+
+  /**
+   * List active CLINIC branches within the same organization for Same-Tenant connections.
+   */
+  async getSameTenantBranches(tenantId: string, actor: AuthenticatedUser) {
+    const labBranchId = await this.resolveLabAdminBranch(actor, tenantId);
+    return this.connectionsService.getSameTenantOppositeBranches(
+      tenantId,
+      labBranchId,
+      ConnectionSide.LAB,
+    );
+  }
+
+  /**
+   * Verify a target Clinic branch (Same-Tenant picker OR Cross-Tenant Website URL + Partner Code).
+   */
+  async verifyTarget(
+    tenantId: string,
+    actor: AuthenticatedUser,
+    dto: VerifyPartnerTargetDto,
+  ) {
+    const labBranchId = await this.resolveLabAdminBranch(actor, tenantId);
+    return this.connectionsService.resolveTargetBranch({
+      sourceSide: ConnectionSide.LAB,
+      sourceTenantId: tenantId,
+      sourceBranchId: labBranchId,
+      connectionScope: dto.connectionScope,
+      targetBranchId: dto.targetBranchId,
+      websiteUrl: dto.websiteUrl,
+      partnerCode: dto.partnerCode,
+    });
   }
 
   /**
    * Get single Lab clinic with doctors and activity details.
    */
   async findOne(tenantId: string, id: string, actor: AuthenticatedUser) {
-    const { isTenantAdmin } = await this.assertCanAccessLabClinics(actor, tenantId);
+    const labBranchId = await this.resolveLabAdminBranch(actor, tenantId);
 
     const clinic = await this.prisma.labClinic.findFirst({
-      where: { id, tenantId, moduleKey: 'LAB' },
+      where: { id, tenantId, moduleKey: 'LAB', branchId: labBranchId },
       include: this.clinicInclude,
     });
 
@@ -400,29 +360,68 @@ export class LabClinicsService {
       throw new NotFoundException(`Clinic with ID "${id}" was not found.`);
     }
 
-    if (!isTenantAdmin) {
-      const labBranchId = await this.resolveLabBranch(actor, tenantId, false);
-      if (clinic.branchId && clinic.branchId !== labBranchId) {
-        throw new ForbiddenException('You do not have permission to view clinics outside your branch.');
-      }
-    }
-
-    return this.formatClinicRecord(clinic);
+    const [enriched] = await this.enrichRemoteMetadata([clinic]);
+    return enriched;
   }
 
   /**
-   * Create a new Non-Connected Clinic directly inside the Lab module.
+   * Create a Clinic entry inside the Lab module — either SAVE_FOR_LATER (NOT_CONNECTED)
+   * or CONNECT_NOW (immediately initiates PENDING approval request).
    */
   async create(dto: CreateLabClinicDto, tenantId: string, actor: AuthenticatedUser) {
-    const { isTenantAdmin } = await this.assertCanAccessLabClinics(actor, tenantId);
-    const branchId = await this.resolveLabBranch(actor, tenantId, isTenantAdmin, dto.branchId);
-    const normalizedName = dto.name.trim();
-    const normalizedWebsiteUrl = this.normalizeWebsiteUrl(dto.websiteUrl);
+    const labBranchId = await this.resolveLabAdminBranch(actor, tenantId);
+    const actionMode = dto.actionMode || 'SAVE_FOR_LATER';
+
+    if (actionMode === 'CONNECT_NOW') {
+      if (!dto.connectionScope) {
+        throw new BadRequestException('Connection scope is required when connecting now.');
+      }
+
+      const target = await this.connectionsService.resolveTargetBranch({
+        sourceSide: ConnectionSide.LAB,
+        sourceTenantId: tenantId,
+        sourceBranchId: labBranchId,
+        connectionScope: dto.connectionScope,
+        targetBranchId: dto.targetBranchId,
+        websiteUrl: dto.websiteUrl,
+        partnerCode: dto.partnerCode,
+      });
+
+      const { localRecord } = await this.connectionsService.initiateRequest({
+        sourceSide: ConnectionSide.LAB,
+        sourceTenantId: tenantId,
+        sourceBranchId: labBranchId,
+        actor,
+        target,
+        localMeta: {
+          name: dto.name?.trim() || target.branchName,
+          websiteUrl: dto.websiteUrl?.trim() || target.websiteUrl,
+          address: dto.address !== undefined ? dto.address : target.address,
+          phone: dto.phone !== undefined ? dto.phone : target.phone,
+          notes: dto.notes,
+        },
+      });
+
+      return this.findOne(tenantId, localRecord.id, actor);
+    }
+
+    // SAVE_FOR_LATER: Store local NOT_CONNECTED clinic record
+    const normalizedName = dto.name?.trim();
+    if (!normalizedName || normalizedName.length < 2) {
+      throw new BadRequestException('Clinic name must be at least 2 characters.');
+    }
+    if (!dto.websiteUrl?.trim()) {
+      throw new BadRequestException('Clinic Website URL is required.');
+    }
+    const normalizedWebsiteUrl = normalizeWebsiteUrl(dto.websiteUrl);
+    const normalizedPartnerCode = dto.partnerCode?.trim()
+      ? dto.partnerCode.trim().toUpperCase()
+      : null;
 
     const duplicate = await this.prisma.labClinic.findFirst({
       where: {
         tenantId,
-        branchId,
+        branchId: labBranchId,
         name: { equals: normalizedName, mode: 'insensitive' },
       },
     });
@@ -436,12 +435,14 @@ export class LabClinicsService {
     const created = await this.prisma.labClinic.create({
       data: {
         tenantId,
-        branchId,
+        branchId: labBranchId,
         moduleKey: 'LAB',
         name: normalizedName,
         websiteUrl: normalizedWebsiteUrl,
         address: dto.address?.trim() || null,
         phone: dto.phone?.trim() || null,
+        partnerCode: normalizedPartnerCode,
+        notes: dto.notes?.trim() || null,
         connectionStatus: LabClinicConnectionStatus.NOT_CONNECTED,
         integrationDate: null,
         createdById: actor.id,
@@ -451,13 +452,13 @@ export class LabClinicsService {
     });
 
     this.logger.log(
-      `Lab clinic created (NOT_CONNECTED): "${created.name}" in branch "${branchId}" for tenant "${tenantId}"`,
+      `Lab clinic created (NOT_CONNECTED): "${created.name}" in branch "${labBranchId}" for tenant "${tenantId}"`,
     );
 
     await this.prisma.auditLog.create({
       data: {
         tenantId,
-        branchId,
+        branchId: labBranchId,
         moduleKey: 'LAB',
         userId: actor.id,
         action: 'CREATE',
@@ -475,7 +476,151 @@ export class LabClinicsService {
   }
 
   /**
-   * Update basic clinic metadata (non-connection fields).
+   * Initiate or re-initiate a PENDING connection request from an existing LabClinic record.
+   */
+  async connectExisting(
+    id: string,
+    dto: ConnectPartnerDto,
+    tenantId: string,
+    actor: AuthenticatedUser,
+  ) {
+    const labBranchId = await this.resolveLabAdminBranch(actor, tenantId);
+
+    const existing = await this.prisma.labClinic.findFirst({
+      where: { id, tenantId, moduleKey: 'LAB', branchId: labBranchId },
+    });
+
+    if (!existing) {
+      throw new NotFoundException(`Clinic with ID "${id}" was not found.`);
+    }
+
+    if (existing.connectionStatus === LabClinicConnectionStatus.CONNECTED) {
+      throw new ConflictException(`Clinic "${existing.name}" is already connected.`);
+    }
+    if (existing.connectionStatus === LabClinicConnectionStatus.PENDING) {
+      throw new ConflictException(`A connection request for "${existing.name}" is already pending.`);
+    }
+
+    const target = await this.connectionsService.resolveTargetBranch({
+      sourceSide: ConnectionSide.LAB,
+      sourceTenantId: tenantId,
+      sourceBranchId: labBranchId,
+      connectionScope: dto.connectionScope,
+      targetBranchId: dto.targetBranchId,
+      websiteUrl: dto.websiteUrl || existing.websiteUrl,
+      partnerCode: dto.partnerCode || existing.partnerCode || undefined,
+    });
+
+    await this.connectionsService.initiateRequest({
+      sourceSide: ConnectionSide.LAB,
+      sourceTenantId: tenantId,
+      sourceBranchId: labBranchId,
+      actor,
+      target,
+      localMeta: {
+        localRecordId: existing.id,
+        name: dto.name?.trim() || existing.name,
+        websiteUrl: dto.websiteUrl?.trim() || existing.websiteUrl,
+        address: dto.address !== undefined ? dto.address : existing.address,
+        phone: dto.phone !== undefined ? dto.phone : existing.phone,
+        notes: dto.notes !== undefined ? dto.notes : existing.notes,
+      },
+    });
+
+    return this.findOne(tenantId, existing.id, actor);
+  }
+
+  /**
+   * Accept an incoming PENDING request from a Clinic branch.
+   */
+  async acceptRequest(connectionId: string, tenantId: string, actor: AuthenticatedUser) {
+    const labBranchId = await this.resolveLabAdminBranch(actor, tenantId);
+    const result = await this.connectionsService.acceptRequest({
+      connectionId,
+      receiverSide: ConnectionSide.LAB,
+      receiverTenantId: tenantId,
+      receiverBranchId: labBranchId,
+      actor,
+    });
+    return this.findOne(tenantId, result.receiverRecord.id, actor);
+  }
+
+  /**
+   * Reject an incoming PENDING request from a Clinic branch.
+   */
+  async rejectRequest(
+    connectionId: string,
+    tenantId: string,
+    actor: AuthenticatedUser,
+    reason?: string,
+  ) {
+    const labBranchId = await this.resolveLabAdminBranch(actor, tenantId);
+    return this.connectionsService.rejectRequest({
+      connectionId,
+      receiverSide: ConnectionSide.LAB,
+      receiverTenantId: tenantId,
+      receiverBranchId: labBranchId,
+      actor,
+      reason,
+    });
+  }
+
+  /**
+   * Cancel an outgoing PENDING connection request.
+   */
+  async cancelRequest(id: string, tenantId: string, actor: AuthenticatedUser) {
+    const labBranchId = await this.resolveLabAdminBranch(actor, tenantId);
+    const existing = await this.prisma.labClinic.findFirst({
+      where: { id, tenantId, moduleKey: 'LAB', branchId: labBranchId },
+    });
+
+    if (!existing) {
+      throw new NotFoundException(`Clinic with ID "${id}" was not found.`);
+    }
+    if (!existing.connectionId || existing.connectionStatus !== LabClinicConnectionStatus.PENDING) {
+      throw new BadRequestException('No pending outgoing connection request exists for this clinic.');
+    }
+
+    await this.connectionsService.cancelRequest({
+      connectionId: existing.connectionId,
+      initiatorSide: ConnectionSide.LAB,
+      initiatorTenantId: tenantId,
+      initiatorBranchId: labBranchId,
+      actor,
+    });
+
+    return this.findOne(tenantId, existing.id, actor);
+  }
+
+  /**
+   * Disconnect an active CONNECTED clinic.
+   */
+  async disconnect(id: string, tenantId: string, actor: AuthenticatedUser) {
+    const labBranchId = await this.resolveLabAdminBranch(actor, tenantId);
+    const existing = await this.prisma.labClinic.findFirst({
+      where: { id, tenantId, moduleKey: 'LAB', branchId: labBranchId },
+    });
+
+    if (!existing) {
+      throw new NotFoundException(`Clinic with ID "${id}" was not found.`);
+    }
+    if (!existing.connectionId || existing.connectionStatus !== LabClinicConnectionStatus.CONNECTED) {
+      throw new BadRequestException('This clinic is not currently connected.');
+    }
+
+    await this.connectionsService.disconnectConnection({
+      connectionId: existing.connectionId,
+      actorSide: ConnectionSide.LAB,
+      actorTenantId: tenantId,
+      actorBranchId: labBranchId,
+      actor,
+    });
+
+    return this.findOne(tenantId, existing.id, actor);
+  }
+
+  /**
+   * Update basic clinic metadata (Lab Admin only).
    */
   async update(
     id: string,
@@ -483,21 +628,14 @@ export class LabClinicsService {
     tenantId: string,
     actor: AuthenticatedUser,
   ) {
-    const { isTenantAdmin } = await this.assertCanAccessLabClinics(actor, tenantId);
+    const labBranchId = await this.resolveLabAdminBranch(actor, tenantId);
 
     const existing = await this.prisma.labClinic.findFirst({
-      where: { id, tenantId, moduleKey: 'LAB' },
+      where: { id, tenantId, moduleKey: 'LAB', branchId: labBranchId },
     });
 
     if (!existing) {
       throw new NotFoundException(`Clinic with ID "${id}" was not found.`);
-    }
-
-    if (!isTenantAdmin) {
-      const labBranchId = await this.resolveLabBranch(actor, tenantId, false);
-      if (existing.branchId && existing.branchId !== labBranchId) {
-        throw new ForbiddenException('You cannot modify clinics belonging to another branch.');
-      }
     }
 
     const normalizedName = dto.name !== undefined ? dto.name.trim() : undefined;
@@ -518,7 +656,13 @@ export class LabClinicsService {
     }
 
     const normalizedUrl =
-      dto.websiteUrl !== undefined ? this.normalizeWebsiteUrl(dto.websiteUrl) : undefined;
+      dto.websiteUrl !== undefined ? normalizeWebsiteUrl(dto.websiteUrl) : undefined;
+    const normalizedPartnerCode =
+      dto.partnerCode !== undefined
+        ? dto.partnerCode?.trim()
+          ? dto.partnerCode.trim().toUpperCase()
+          : null
+        : undefined;
 
     const updated = await this.prisma.labClinic.update({
       where: { id },
@@ -527,6 +671,8 @@ export class LabClinicsService {
         ...(normalizedUrl !== undefined && { websiteUrl: normalizedUrl }),
         ...(dto.address !== undefined && { address: dto.address?.trim() || null }),
         ...(dto.phone !== undefined && { phone: dto.phone?.trim() || null }),
+        ...(normalizedPartnerCode !== undefined && { partnerCode: normalizedPartnerCode }),
+        ...(dto.notes !== undefined && { notes: dto.notes?.trim() || null }),
         ...(dto.isActive !== undefined && { isActive: dto.isActive }),
       },
       include: this.clinicInclude,
@@ -554,20 +700,19 @@ export class LabClinicsService {
       },
     });
 
-    return this.formatClinicRecord(updated);
+    const [enriched] = await this.enrichRemoteMetadata([updated]);
+    return enriched;
   }
 
   /**
-   * Delete Lab Clinic — strictly restricted to Tenant Admin (or Super Admin in tenant context).
+   * Delete Lab Clinic — strictly restricted to Lab Admin on non-connected records with 0 doctors/work orders.
+   * Also cleans up any non-CONNECTED connection/counterparty records and notifies the associated clinic module.
    */
   async delete(id: string, tenantId: string, actor: AuthenticatedUser) {
-    const isTenantAdmin = await this.isTenantAdminUser(actor, tenantId);
-    if (!isTenantAdmin) {
-      throw new ForbiddenException('Only Tenant Administrators can delete clinics.');
-    }
+    const labBranchId = await this.resolveLabAdminBranch(actor, tenantId);
 
     const existing = await this.prisma.labClinic.findFirst({
-      where: { id, tenantId, moduleKey: 'LAB' },
+      where: { id, tenantId, moduleKey: 'LAB', branchId: labBranchId },
       include: {
         _count: {
           select: { doctors: true },
@@ -577,6 +722,12 @@ export class LabClinicsService {
 
     if (!existing) {
       throw new NotFoundException(`Clinic with ID "${id}" was not found.`);
+    }
+
+    if (existing.connectionStatus === LabClinicConnectionStatus.CONNECTED) {
+      throw new ConflictException(
+        'Please disconnect this clinic before deleting the entry.',
+      );
     }
 
     const workOrdersCount = await this.prisma.workOrder.count({
@@ -594,28 +745,15 @@ export class LabClinicsService {
       );
     }
 
-    await this.prisma.labClinic.delete({
-      where: { id },
+    await this.connectionsService.handlePartnerDeleted({
+      side: ConnectionSide.LAB,
+      tenantId,
+      branchId: labBranchId,
+      actor,
+      deletedRecord: existing,
     });
 
     this.logger.log(`Lab clinic deleted: "${existing.name}" (${id}) for tenant "${tenantId}"`);
-
-    await this.prisma.auditLog.create({
-      data: {
-        tenantId,
-        branchId: existing.branchId,
-        moduleKey: 'LAB',
-        userId: actor.id,
-        action: 'DELETE',
-        resourceType: 'LAB_CLINIC',
-        resourceId: id,
-        oldValues: {
-          name: existing.name,
-          websiteUrl: existing.websiteUrl,
-          connectionStatus: existing.connectionStatus,
-        },
-      },
-    });
 
     return { success: true, message: 'Clinic deleted successfully.' };
   }

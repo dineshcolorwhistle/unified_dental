@@ -41,6 +41,7 @@ import {
   Calendar,
   TrendingUp,
   ListChecks,
+  FlaskConical,
 } from 'lucide-react';
 
 export interface ClinicType {
@@ -128,6 +129,13 @@ export const CONFIGURABLE_CLINIC_MENUS: ConfigurableClinicMenu[] = [
     i18nKey: 'nav.income',
     description: 'Procedure fees, consultation invoices, and collection receipts',
     iconName: 'TrendingUp',
+  },
+  {
+    key: 'clinic_labs',
+    name: 'Labs',
+    i18nKey: 'nav.clinicLabs',
+    description: 'Dental laboratory directory, connection requests, and connected lab partnerships',
+    iconName: 'FlaskConical',
   },
   {
     key: 'dental_configuration',
@@ -420,6 +428,8 @@ export const ClinicTypesTab: React.FC = () => {
         return <Calendar size={size} />;
       case 'TrendingUp':
         return <TrendingUp size={size} />;
+      case 'FlaskConical':
+        return <FlaskConical size={size} />;
       case 'Sliders':
         return <Sliders size={size} />;
       default:

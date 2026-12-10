@@ -4,6 +4,7 @@ import { AuthModule } from '../../core/auth/auth.module';
 import { MailModule } from '../../core/mail/mail.module';
 import { BranchesModule } from '../../core/branches/branches.module';
 import { ModulesModule } from '../../core/modules/modules.module';
+import { ConnectionsModule } from '../../core/connections/connections.module';
 import { LabUsersController } from './users/lab-users.controller';
 import { LabTechniciansController } from './users/lab-technicians.controller';
 import { ProcessAreasController } from './process-areas/process-areas.controller';
@@ -34,6 +35,7 @@ import { BulkUploadModule } from './bulk-upload/bulk-upload.module';
     MailModule,
     BranchesModule,
     ModulesModule,
+    ConnectionsModule,
     WorkOrdersModule,
     BulkUploadModule,
   ],

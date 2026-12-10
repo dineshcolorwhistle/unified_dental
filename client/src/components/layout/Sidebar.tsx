@@ -1032,13 +1032,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     </>
                   )}
 
-                  <SidebarNavItem
-                    to="/lab/clinics"
-                    icon={<Building2 {...iconProps} />}
-                    label={t('nav.clinics')}
-                    category={t('header.labModule')}
-                    isCollapsed={isCollapsed}
-                  />
+                  {isLabAdmin && !isTenantAdmin && (
+                    <SidebarNavItem
+                      to="/lab/clinics"
+                      icon={<Building2 {...iconProps} />}
+                      label={t('nav.clinics')}
+                      category={t('header.labModule')}
+                      isCollapsed={isCollapsed}
+                    />
+                  )}
                   <SidebarNavItem
                     to="/lab/odontogram"
                     icon={<ToothIcon size={18} strokeWidth={1.75} />}
@@ -1187,6 +1189,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     hasClinicFeature('patients') ||
                     hasClinicFeature('appointments') ||
                     hasClinicFeature('income') ||
+                    hasClinicFeature('clinic_labs') ||
                     hasClinicFeature('dental_configuration')) && (
                   <div className="space-y-0.5">
                     <SidebarSectionLabel
@@ -1363,6 +1366,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         to="/clinic/income"
                         icon={<DollarSign {...iconProps} />}
                         label={t('nav.income')}
+                        isCollapsed={isCollapsed}
+                      />
+                    )}
+
+                    {isClinicAdmin && !isTenantAdmin && hasClinicFeature('clinic_labs') && (
+                      <SidebarNavItem
+                        to="/clinic/labs"
+                        icon={<FlaskConical {...iconProps} />}
+                        label={t('nav.clinicLabs', 'Labs')}
                         isCollapsed={isCollapsed}
                       />
                     )}

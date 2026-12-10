@@ -4,6 +4,7 @@ import { AuthModule } from '../../core/auth/auth.module';
 import { MailModule } from '../../core/mail/mail.module';
 import { BranchesModule } from '../../core/branches/branches.module';
 import { ModulesModule } from '../../core/modules/modules.module';
+import { ConnectionsModule } from '../../core/connections/connections.module';
 import { ClinicUsersService } from './users/clinic-users.service';
 import { ClinicAdminController } from './users/clinic-admin.controller';
 import { ClinicStaffController } from './users/clinic-staff.controller';
@@ -23,6 +24,8 @@ import { ClinicWhatsappTemplatesController } from './whatsapp-templates/clinic-w
 import { ClinicWhatsappTemplatesService } from './whatsapp-templates/clinic-whatsapp-templates.service';
 import { ClinicOdontogramController } from './odontogram/clinic-odontogram.controller';
 import { ClinicOdontogramService } from './odontogram/clinic-odontogram.service';
+import { ClinicLabsController } from './labs/clinic-labs.controller';
+import { ClinicLabsService } from './labs/clinic-labs.service';
 
 @Module({
   imports: [
@@ -31,6 +34,7 @@ import { ClinicOdontogramService } from './odontogram/clinic-odontogram.service'
     MailModule,
     BranchesModule,
     ModulesModule,
+    ConnectionsModule,
     ClinicTypesModule,
     PatientsModule,
     AppointmentsModule,
@@ -46,6 +50,7 @@ import { ClinicOdontogramService } from './odontogram/clinic-odontogram.service'
     ClinicServicesController,
     ClinicWhatsappTemplatesController,
     ClinicOdontogramController,
+    ClinicLabsController,
   ],
   providers: [
     ClinicUsersService,
@@ -54,6 +59,7 @@ import { ClinicOdontogramService } from './odontogram/clinic-odontogram.service'
     ClinicServicesService,
     ClinicWhatsappTemplatesService,
     ClinicOdontogramService,
+    ClinicLabsService,
   ],
   exports: [
     ClinicUsersService,
@@ -62,6 +68,7 @@ import { ClinicOdontogramService } from './odontogram/clinic-odontogram.service'
     ClinicServicesService,
     ClinicWhatsappTemplatesService,
     ClinicOdontogramService,
+    ClinicLabsService,
     ClinicTypesModule,
     PatientsModule,
     AppointmentsModule,

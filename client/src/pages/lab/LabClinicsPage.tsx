@@ -1,14 +1,18 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../core/context/AuthContext';
+import { useNotifications } from '../../core/context/NotificationContext';
 import { useToast } from '../../core/context/ToastContext';
-import api from '../../services/api';
 import {
   labClinicService,
+  type BranchPartnerInfo,
+  type IncomingConnectionRequest,
   type LabClinicItem,
   type LabClinicStats,
+  type PartnerConnectionStatus,
+  type SameTenantBranchesResponse,
 } from '../../services/labClinicService';
-import { SearchableSelect, type SearchableSelectOption } from '../../components/common/SearchableSelect';
 import { Tooltip } from '../../components/common/Tooltip';
 import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
 import { formatDate, formatCurrency } from '../../core/utils/dateUtils';
@@ -19,16 +23,28 @@ import {
   TableFilterBar,
   DataTableShell,
   ModalShell,
+  SegmentedTabs,
   StageBadge,
   IconWell,
   ActionWellButton,
   type StageFilterOption,
 } from '../../components/ui';
 import {
+  PartnerIdentityBanner,
+  PartnerDetailsCard,
+  PartnerConnectionFormModal,
+  RejectConnectionModal,
+  DisconnectConnectionModal,
+  CancelConnectionRequestModal,
+  IncomingRequestsView,
+  ConnectionStatusBadge,
+  getDisplayHost,
+  type PartnerModalMode,
+  type PartnerFormSubmitPayload,
+} from '../../components/connections';
+import {
   Building2,
   Plus,
-  CheckCircle2,
-  Clock,
   ChevronDown,
   ChevronUp,
   Globe,
@@ -36,57 +52,26 @@ import {
   Link2,
   Trash2,
   Eye,
-  MapPin,
-  Phone,
   Stethoscope,
-  Loader2,
+  Edit2,
+  Unlink,
+  RotateCcw,
+  XCircle,
+  Inbox,
+  ListChecks,
 } from 'lucide-react';
 
-const COUNTRY_DIALING_CODES: SearchableSelectOption[] = [
-  { value: '+52', label: '+52' },
-  { value: '+1', label: '+1' },
-  { value: '+51', label: '+51' },
-  { value: '+34', label: '+34' },
-  { value: '+57', label: '+57' },
-  { value: '+54', label: '+54' },
-  { value: '+56', label: '+56' },
-  { value: '+44', label: '+44' },
-];
-
-type StatusFilter = 'ALL' | 'CONNECTED' | 'NOT_CONNECTED';
-
-function getDisplayHost(rawUrl: string): string {
-  if (!rawUrl) return '—';
-  try {
-    const withProtocol = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
-    return new URL(withProtocol).host || rawUrl;
-  } catch {
-    return rawUrl.replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
-  }
-}
-
-function isValidClinicUrl(rawUrl: string): boolean {
-  const trimmed = rawUrl.trim();
-  if (!trimmed) return false;
-  try {
-    const withProtocol = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-    const parsed = new URL(withProtocol);
-    return (
-      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
-      parsed.hostname.includes('.') &&
-      parsed.hostname.split('.').every((part) => part.length > 0)
-    );
-  } catch {
-    return false;
-  }
-}
+type StatusFilter = 'ALL' | PartnerConnectionStatus;
+type PageViewTab = 'directory' | 'incoming';
 
 export const LabClinicsPage: React.FC = () => {
   const { t, i18n } = useTranslation();
-  const { user, isTenantAdmin } = useAuth();
+  const { user } = useAuth();
+  const { socket } = useNotifications();
   const { toast } = useToast();
   const toastRef = React.useRef(toast);
   toastRef.current = toast;
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const currency = user?.activeTenant?.settings?.currency || 'MXN';
   const currencyLocale = i18n.language?.startsWith('en') ? 'en' : 'es-MX';
@@ -95,83 +80,115 @@ export const LabClinicsPage: React.FC = () => {
     [currency, currencyLocale],
   );
 
-  // List, Filters & Pagination State
+  // Active Page Tab ('directory' | 'incoming')
+  const [activeViewTab, setActiveViewTab] = useState<PageViewTab>(() =>
+    searchParams.get('tab') === 'incoming' ? 'incoming' : 'directory',
+  );
+
+  useEffect(() => {
+    if (searchParams.get('tab') === 'incoming') {
+      setActiveViewTab('incoming');
+    }
+  }, [searchParams]);
+
+  const handleTabChange = (tab: PageViewTab) => {
+    setActiveViewTab(tab);
+    const next = new URLSearchParams(searchParams);
+    if (tab === 'incoming') {
+      next.set('tab', 'incoming');
+    } else {
+      next.delete('tab');
+    }
+    setSearchParams(next, { replace: true });
+  };
+
+  // Directory State
   const [clinics, setClinics] = useState<LabClinicItem[]>([]);
+  const [branchPartnerInfo, setBranchPartnerInfo] = useState<BranchPartnerInfo | null>(null);
+  const [sameTenantInfo, setSameTenantInfo] = useState<SameTenantBranchesResponse | null>(null);
   const [stats, setStats] = useState<LabClinicStats>({
     totalClinics: 0,
     connectedCount: 0,
+    pendingCount: 0,
     notConnectedCount: 0,
+    rejectedCount: 0,
+    disconnectedCount: 0,
+    incomingRequestsCount: 0,
     totalOrders: 0,
   });
-  const [branches, setBranches] = useState<
-    Array<{ id: string; name: string; code?: string | null; isDefault?: boolean }>
-  >([]);
   const [loading, setLoading] = useState(true);
 
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
-  const [selectedBranchFilter, setSelectedBranchFilter] = useState('all');
 
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
   const [totalItems, setTotalItems] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
 
-  // Expandable rows state
+  // Incoming Requests State
+  const [incomingRequests, setIncomingRequests] = useState<IncomingConnectionRequest[]>([]);
+  const [incomingLoading, setIncomingLoading] = useState(false);
+  const [incomingSearchInput, setIncomingSearchInput] = useState('');
+  const [debouncedIncomingSearch, setDebouncedIncomingSearch] = useState('');
+  const [incomingPage, setIncomingPage] = useState(1);
+  const [incomingLimit, setIncomingLimit] = useState(10);
+  const [incomingTotalItems, setIncomingTotalItems] = useState(0);
+  const [incomingTotalPages, setIncomingTotalPages] = useState(1);
+
+  // Expandable rows
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
-  // Modals state
-  const [showCreateModal, setShowCreateModal] = useState(false);
+  // Modals State
+  const [formModalState, setFormModalState] = useState<{
+    isOpen: boolean;
+    mode: PartnerModalMode;
+    record: LabClinicItem | null;
+  }>({ isOpen: false, mode: 'CREATE', record: null });
   const [viewingClinic, setViewingClinic] = useState<LabClinicItem | null>(null);
   const [deletingClinic, setDeletingClinic] = useState<LabClinicItem | null>(null);
+  const [rejectingRequest, setRejectingRequest] = useState<IncomingConnectionRequest | null>(null);
+  const [disconnectingClinic, setDisconnectingClinic] = useState<LabClinicItem | null>(null);
+  const [cancellingClinic, setCancellingClinic] = useState<LabClinicItem | null>(null);
+  const [processingConnectionId, setProcessingConnectionId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // Create Clinic Form State
-  const [formData, setFormData] = useState({
-    name: '',
-    websiteUrl: '',
-    address: '',
-    phoneCountryCode: '+52',
-    phoneNumber: '',
-    branchId: '',
-  });
-  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
-
-  // Debounce live search
+  // Debounce Searches
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setDebouncedSearch(searchInput.trim());
-    }, 250);
+    const timer = window.setTimeout(() => setDebouncedSearch(searchInput.trim()), 250);
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
-  // Reset pagination on filter changes
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => setDebouncedIncomingSearch(incomingSearchInput.trim()),
+      250,
+    );
+    return () => window.clearTimeout(timer);
+  }, [incomingSearchInput]);
+
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, statusFilter, selectedBranchFilter]);
+  }, [debouncedSearch, statusFilter]);
 
-  // Fetch active Lab branches for Tenant Admin
   useEffect(() => {
-    if (!isTenantAdmin) return;
-    api
-      .get('/branches', { params: { moduleKey: 'LAB' } })
-      .then((res) => {
-        const list = Array.isArray(res.data) ? res.data : res.data?.data || [];
-        const activeLabBranches = list.filter(
-          (b: any) => b.moduleKey === 'LAB' && b.status === 'ACTIVE',
-        );
-        setBranches(activeLabBranches);
-      })
-      .catch(() => {});
-  }, [isTenantAdmin]);
+    setIncomingPage(1);
+  }, [debouncedIncomingSearch]);
 
-  // Fetch Clinics
+  const fetchSameTenantInfo = useCallback(async () => {
+    try {
+      const data = await labClinicService.getSameTenantBranches();
+      setSameTenantInfo(data);
+    } catch {
+      setSameTenantInfo(null);
+    }
+  }, []);
+
   const fetchClinics = useCallback(async () => {
     setLoading(true);
     try {
       const response = await labClinicService.getAll({
-        branchId: isTenantAdmin && selectedBranchFilter !== 'all' ? selectedBranchFilter : undefined,
         search: debouncedSearch || undefined,
         status: statusFilter,
         page,
@@ -181,39 +198,72 @@ export const LabClinicsPage: React.FC = () => {
       setClinics(response.items || []);
       setTotalItems(response.meta?.total || 0);
       setTotalPages(response.meta?.totalPages || 1);
-      if (response.stats) {
-        setStats(response.stats);
-      }
+      if (response.stats) setStats(response.stats);
+      if (response.branchPartnerInfo) setBranchPartnerInfo(response.branchPartnerInfo);
     } catch (err) {
       toastRef.current.error(getApiErrorMessage(err, t('labClinics.alerts.loadFailed')));
     } finally {
       setLoading(false);
     }
-  }, [isTenantAdmin, selectedBranchFilter, debouncedSearch, statusFilter, page, limit, t]);
+  }, [debouncedSearch, statusFilter, page, limit, t]);
+
+  const fetchIncomingRequests = useCallback(async () => {
+    setIncomingLoading(true);
+    try {
+      const response = await labClinicService.getIncomingRequests({
+        search: debouncedIncomingSearch || undefined,
+        page: incomingPage,
+        limit: incomingLimit,
+      });
+      setIncomingRequests(response.items || []);
+      setIncomingTotalItems(response.meta?.total || 0);
+      setIncomingTotalPages(response.meta?.totalPages || 1);
+    } catch (err) {
+      toastRef.current.error(getApiErrorMessage(err, t('labClinics.alerts.loadFailed')));
+    } finally {
+      setIncomingLoading(false);
+    }
+  }, [debouncedIncomingSearch, incomingPage, incomingLimit, t]);
 
   useEffect(() => {
     fetchClinics();
   }, [fetchClinics]);
 
-  const branchOptions: SearchableSelectOption[] = useMemo(
-    () => [
-      { value: 'all', label: t('labClinics.filterAllBranches') },
-      ...branches.map((b) => ({
-        value: b.id,
-        label: `${b.name}${b.code ? ` (${b.code})` : ''}`,
-      })),
-    ],
-    [branches, t],
-  );
+  useEffect(() => {
+    fetchSameTenantInfo();
+  }, [fetchSameTenantInfo]);
 
-  const modalBranchOptions: SearchableSelectOption[] = useMemo(
-    () =>
-      branches.map((b) => ({
-        value: b.id,
-        label: `${b.name}${b.code ? ` (${b.code})` : ''}`,
-      })),
-    [branches],
-  );
+  useEffect(() => {
+    if (activeViewTab === 'incoming') {
+      fetchIncomingRequests();
+    }
+  }, [activeViewTab, fetchIncomingRequests]);
+
+  // Real-time refresh when connection notification arrives
+  useEffect(() => {
+    if (!socket) return;
+    const onNewNotification = (notification: any) => {
+      if (notification?.type?.startsWith('CONNECTION_')) {
+        fetchClinics();
+        fetchSameTenantInfo();
+        if (activeViewTab === 'incoming') {
+          fetchIncomingRequests();
+        }
+      }
+    };
+    socket.on('notification:new', onNewNotification);
+    return () => {
+      socket.off('notification:new', onNewNotification);
+    };
+  }, [socket, activeViewTab, fetchClinics, fetchIncomingRequests, fetchSameTenantInfo]);
+
+  const handleRefreshAll = async () => {
+    await Promise.all([
+      fetchClinics(),
+      fetchSameTenantInfo(),
+      ...(activeViewTab === 'incoming' ? [fetchIncomingRequests()] : []),
+    ]);
+  };
 
   const stageFilterOptions: StageFilterOption<StatusFilter>[] = useMemo(
     () => [
@@ -225,10 +275,28 @@ export const LabClinicsPage: React.FC = () => {
         variant: 'emerald',
       },
       {
+        key: 'PENDING',
+        label: t('labClinics.tabPending'),
+        count: stats.pendingCount,
+        variant: 'amber',
+      },
+      {
         key: 'NOT_CONNECTED',
         label: t('labClinics.tabNotConnected'),
         count: stats.notConnectedCount,
-        variant: 'amber',
+        variant: 'slate',
+      },
+      {
+        key: 'REJECTED',
+        label: t('labClinics.tabRejected'),
+        count: stats.rejectedCount,
+        variant: 'rose',
+      },
+      {
+        key: 'DISCONNECTED',
+        label: t('labClinics.tabDisconnected'),
+        count: stats.disconnectedCount,
+        variant: 'violet',
       },
     ],
     [t, stats],
@@ -241,79 +309,134 @@ export const LabClinicsPage: React.FC = () => {
     }));
   };
 
-  const handleOpenCreateModal = () => {
-    const defaultBranch =
-      (selectedBranchFilter !== 'all' ? selectedBranchFilter : undefined) ||
-      (!isTenantAdmin &&
-      user?.activeBranchId &&
-      user.activeBranchId !== 'all' &&
-      branches.some((b) => b.id === user.activeBranchId)
-        ? user.activeBranchId
-        : undefined) ||
-      branches.find((b) => b.isDefault)?.id ||
-      branches[0]?.id ||
-      '';
-
-    setFormData({
-      name: '',
-      websiteUrl: '',
-      address: '',
-      phoneCountryCode: '+52',
-      phoneNumber: '',
-      branchId: defaultBranch,
-    });
-    setFormErrors({});
-    setShowCreateModal(true);
-  };
-
-  const validateCreateForm = (): boolean => {
-    const errors: Record<string, string> = {};
-    if (formData.name.trim().length < 2) {
-      errors.name = t('labClinics.createModal.nameRequired');
-    }
-    if (!formData.websiteUrl.trim()) {
-      errors.websiteUrl = t('labClinics.createModal.websiteUrlRequired');
-    } else if (!isValidClinicUrl(formData.websiteUrl)) {
-      errors.websiteUrl = t('labClinics.createModal.websiteUrlInvalid');
-    }
-    setFormErrors(errors);
-    return Object.keys(errors).length === 0;
-  };
-
-  const handleCreateClinic = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!validateCreateForm()) return;
-
-    const fullPhone = formData.phoneNumber.trim()
-      ? `${formData.phoneCountryCode} ${formData.phoneNumber.trim()}`
-      : undefined;
-
-    setSubmitting(true);
+  const handleModalSubmit = async (payload: PartnerFormSubmitPayload) => {
+    const { mode, record } = formModalState;
     try {
-      await labClinicService.create({
-        name: formData.name.trim(),
-        websiteUrl: formData.websiteUrl.trim(),
-        address: formData.address.trim() || undefined,
-        phone: fullPhone,
-        ...(isTenantAdmin && formData.branchId ? { branchId: formData.branchId } : {}),
-      });
-      toast.success(t('labClinics.alerts.createSuccess', { name: formData.name.trim() }));
-      setShowCreateModal(false);
-      setPage(1);
-      await fetchClinics();
+      if (mode === 'CREATE') {
+        const created = await labClinicService.create({
+          name: payload.name,
+          websiteUrl: payload.websiteUrl,
+          address: payload.address,
+          phone: payload.phone,
+          partnerCode: payload.partnerCode,
+          notes: payload.notes,
+          actionMode: payload.actionMode,
+          connectionScope: payload.connectionScope,
+          targetBranchId: payload.targetBranchId,
+        });
+        if (payload.actionMode === 'CONNECT_NOW') {
+          toast.success(
+            t('partnerConnections.alerts.requestSent', { name: created.name }),
+          );
+        } else {
+          toast.success(
+            t('labClinics.alerts.createSuccess', { name: created.name }),
+          );
+        }
+        setPage(1);
+      } else if (mode === 'CONNECT_EXISTING' && record) {
+        const updated = await labClinicService.connect(record.id, {
+          connectionScope: payload.connectionScope || 'CROSS_TENANT',
+          targetBranchId: payload.targetBranchId,
+          websiteUrl: payload.websiteUrl,
+          partnerCode: payload.partnerCode,
+          name: payload.name,
+          address: payload.address,
+          phone: payload.phone,
+          notes: payload.notes,
+        });
+        toast.success(
+          t('partnerConnections.alerts.requestSent', { name: updated.name }),
+        );
+      } else if (mode === 'EDIT' && record) {
+        await labClinicService.update(record.id, {
+          name: payload.name,
+          websiteUrl: payload.websiteUrl,
+          address: payload.address,
+          phone: payload.phone,
+          partnerCode: payload.partnerCode,
+          notes: payload.notes,
+        });
+        toast.success(t('partnerConnections.alerts.updateSuccess'));
+      }
+
+      setFormModalState({ isOpen: false, mode: 'CREATE', record: null });
+      await Promise.all([fetchClinics(), fetchSameTenantInfo()]);
     } catch (err) {
       toast.error(getApiErrorMessage(err, t('labClinics.alerts.createFailed')));
+    }
+  };
+
+  const handleAcceptRequest = async (req: IncomingConnectionRequest) => {
+    setProcessingConnectionId(req.connectionId);
+    try {
+      await labClinicService.acceptRequest(req.connectionId);
+      toast.success(
+        t('partnerConnections.alerts.acceptSuccess', { name: req.partnerBranchName }),
+      );
+      await Promise.all([fetchClinics(), fetchIncomingRequests(), fetchSameTenantInfo()]);
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, t('partnerConnections.alerts.acceptFailed')));
+    } finally {
+      setProcessingConnectionId(null);
+    }
+  };
+
+  const handleConfirmReject = async (reason?: string) => {
+    if (!rejectingRequest) return;
+    setSubmitting(true);
+    try {
+      await labClinicService.rejectRequest(rejectingRequest.connectionId, reason);
+      toast.success(
+        t('partnerConnections.alerts.rejectSuccess', {
+          name: rejectingRequest.partnerBranchName,
+        }),
+      );
+      setRejectingRequest(null);
+      await Promise.all([fetchClinics(), fetchIncomingRequests(), fetchSameTenantInfo()]);
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, t('partnerConnections.alerts.rejectFailed')));
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleConnectPlaceholder = () => {
-    toast.info(t('labClinics.connectComingSoon'));
+  const handleConfirmCancelRequest = async () => {
+    if (!cancellingClinic) return;
+    setSubmitting(true);
+    try {
+      await labClinicService.cancelRequest(cancellingClinic.id);
+      toast.success(t('partnerConnections.alerts.cancelSuccess'));
+      setCancellingClinic(null);
+      await Promise.all([fetchClinics(), fetchSameTenantInfo()]);
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, t('partnerConnections.alerts.cancelFailed')));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleConfirmDisconnect = async () => {
+    if (!disconnectingClinic) return;
+    setSubmitting(true);
+    try {
+      await labClinicService.disconnect(disconnectingClinic.id);
+      toast.success(
+        t('partnerConnections.alerts.disconnectSuccess', {
+          name: disconnectingClinic.name,
+        }),
+      );
+      setDisconnectingClinic(null);
+      await Promise.all([fetchClinics(), fetchSameTenantInfo()]);
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, t('partnerConnections.alerts.disconnectFailed')));
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleDeleteClinic = async () => {
-    if (!deletingClinic || !isTenantAdmin) return;
+    if (!deletingClinic) return;
     setSubmitting(true);
     try {
       await labClinicService.delete(deletingClinic.id);
@@ -321,82 +444,45 @@ export const LabClinicsPage: React.FC = () => {
       setDeletingClinic(null);
       if (clinics.length === 1 && page > 1) {
         setPage((p) => p - 1);
+        await fetchSameTenantInfo();
       } else {
-        await fetchClinics();
+        await Promise.all([fetchClinics(), fetchSameTenantInfo()]);
       }
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, t('labClinics.alerts.deleteFailed')));
     } finally {
       setSubmitting(false);
     }
   };
 
-  const renderStatusBadge = (status: LabClinicItem['connectionStatus']) => {
-    const isConnected = status === 'CONNECTED';
-    return (
-      <StageBadge variant={isConnected ? 'emerald' : 'amber'} size="sm" showDot>
-        {isConnected ? t('labClinics.statusConnected') : t('labClinics.statusNotConnected')}
-      </StageBadge>
-    );
-  };
-
-  const renderExpandedDoctorsPanel = (clinic: LabClinicItem) => (
-    <div className="rounded-xl border border-hairline-border bg-light-surface p-4 flex flex-col gap-3.5">
-      <div className="flex items-center gap-2 flex-wrap">
-        <Building2 size={16} className="text-sky-500 shrink-0" />
-        <span className="text-[14px] font-bold text-light-on-surface">
-          {t('labClinics.doctorsAndActivity', { name: clinic.name })}
-        </span>
-      </div>
-
-      {/* Website & Connection Status Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg bg-light-surface-container-low border border-hairline-border">
-        <div className="flex items-center gap-2 flex-wrap min-w-0">
-          <Globe size={15} className="text-sky-500 shrink-0" />
-          <span className="text-[12.5px] font-semibold text-light-on-surface-variant">
-            {t('labClinics.clinicWebsiteUrl')}
-          </span>
-          <a
-            href={clinic.websiteUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-[13px] font-semibold text-light-primary hover:underline break-all"
-          >
-            {clinic.websiteUrl}
-          </a>
-        </div>
-        <div>{renderStatusBadge(clinic.connectionStatus)}</div>
-      </div>
-
-      {/* Optional Address & Contact Strip */}
-      {(clinic.address || clinic.phone) && (
-        <div className="flex flex-wrap gap-4 text-[12.5px] text-light-on-surface-variant">
-          {clinic.address && (
-            <div className="inline-flex items-center gap-1.5">
-              <MapPin size={14} className="opacity-70 shrink-0" />
-              <span>
-                <strong className="text-light-on-surface">{t('labClinics.addressLabel')}:</strong>{' '}
-                {clinic.address}
-              </span>
-            </div>
-          )}
-          {clinic.phone && (
-            <div className="inline-flex items-center gap-1.5">
-              <Phone size={14} className="opacity-70 shrink-0" />
-              <span>
-                <strong className="text-light-on-surface">{t('labClinics.contactLabel')}:</strong>{' '}
-                {clinic.phone}
-              </span>
-            </div>
-          )}
-        </div>
-      )}
-
+  const renderExpandedDoctorsPanel = (clinic: LabClinicItem, includeBranchName = false) => (
+    <PartnerDetailsCard
+      title={t('labClinics.doctorsAndActivity', { name: clinic.name })}
+      icon={<Building2 size={16} className="text-sky-500 shrink-0" />}
+      remoteTenantName={clinic.remoteTenantName}
+      branchName={includeBranchName ? clinic.branch?.name : undefined}
+      isSameTenant={clinic.isSameTenant}
+      hasConnectionContext={Boolean(clinic.connectionId)}
+      connectionStatus={clinic.connectionStatus}
+      partnerCode={clinic.partnerCode}
+      websiteUrl={clinic.websiteUrl}
+      websiteUrlLabel={t('labClinics.clinicWebsiteUrl')}
+      integrationDate={clinic.integrationDate}
+      requestedAt={clinic.requestedAt}
+      rejectedReason={clinic.rejectedReason}
+      address={clinic.address}
+      addressLabel={t('labClinics.addressLabel')}
+      phone={clinic.phone}
+      contactLabel={t('labClinics.contactLabel')}
+      notes={clinic.notes}
+    >
       {/* Doctors List / Empty State */}
       {clinic.doctors.length === 0 ? (
-        <div className="py-4 px-3 text-center text-[13px] text-light-on-surface-variant">
+        <div className="py-4 px-3 text-center text-[13px] text-light-on-surface-variant border-t border-hairline-border">
           {t('labClinics.noDoctorsRegistered')}
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-2 border-t border-hairline-border">
           {clinic.doctors.map((doc) => (
             <div
               key={doc.id}
@@ -440,81 +526,168 @@ export const LabClinicsPage: React.FC = () => {
           ))}
         </div>
       )}
-    </div>
+    </PartnerDetailsCard>
   );
 
   const renderRowActions = (clinic: LabClinicItem, isMobile = false) => {
-    const isConnected = clinic.connectionStatus === 'CONNECTED';
+    const status = clinic.connectionStatus;
+    const canConnect =
+      status === 'NOT_CONNECTED' || status === 'REJECTED' || status === 'DISCONNECTED';
+    const isPending = status === 'PENDING';
+    const isConnected = status === 'CONNECTED';
+    const deleteTooltip = isConnected
+      ? t('partnerConnections.deleteDisabledConnected')
+      : t('labClinics.deleteClinic');
 
     if (isMobile) {
       return (
-        <div className="flex items-center justify-end gap-2 w-full">
-          {!isConnected ? (
+        <div className="flex flex-wrap items-center justify-end gap-2 w-full">
+          {canConnect && (
             <button
               type="button"
-              onClick={handleConnectPlaceholder}
-              className="flex-1 min-h-[42px] px-3.5 py-2 rounded-xl border border-stage-blue-border bg-stage-blue-bg text-stage-blue-text text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 hover:brightness-95 transition-all cursor-pointer"
+              onClick={() =>
+                setFormModalState({ isOpen: true, mode: 'CONNECT_EXISTING', record: clinic })
+              }
+              className="flex-1 min-h-[42px] px-3 py-2 rounded-xl border border-stage-blue-border bg-stage-blue-bg text-stage-blue-text text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 hover:brightness-95 transition-all cursor-pointer"
             >
-              <Link2 size={14} />
-              <span>{t('labClinics.connectBtn')}</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setViewingClinic(clinic)}
-              className="flex-1 min-h-[42px] px-3.5 py-2 rounded-xl border border-stage-blue-border bg-stage-blue-bg text-stage-blue-text text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 hover:brightness-95 transition-all cursor-pointer"
-            >
-              <Eye size={15} />
-              <span>{t('labClinics.viewDetails')}</span>
+              {status === 'NOT_CONNECTED' ? <Link2 size={14} /> : <RotateCcw size={14} />}
+              <span>
+                {status === 'NOT_CONNECTED'
+                  ? t('partnerConnections.actionConnect')
+                  : t('partnerConnections.actionReconnect')}
+              </span>
             </button>
           )}
-          {isTenantAdmin && (
+          {isPending && (
+            <button
+              type="button"
+              onClick={() => setCancellingClinic(clinic)}
+              className="flex-1 min-h-[42px] px-3 py-2 rounded-xl border border-stage-amber-border bg-stage-amber-bg text-stage-amber-text text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 hover:brightness-95 transition-all cursor-pointer"
+            >
+              <XCircle size={14} />
+              <span>{t('partnerConnections.actionCancelRequest')}</span>
+            </button>
+          )}
+          {isConnected && (
+            <button
+              type="button"
+              onClick={() => setDisconnectingClinic(clinic)}
+              className="flex-1 min-h-[42px] px-3 py-2 rounded-xl border border-stage-amber-border bg-stage-amber-bg text-stage-amber-text text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 hover:brightness-95 transition-all cursor-pointer"
+            >
+              <Unlink size={14} />
+              <span>{t('partnerConnections.actionDisconnect')}</span>
+            </button>
+          )}
+
+          <ActionWellButton
+            icon={<Eye size={15} />}
+            label={t('labClinics.viewDetails')}
+            variant="blue"
+            onClick={() => setViewingClinic(clinic)}
+            className="!min-h-[42px] !min-w-[42px]"
+          />
+
+          {canConnect && (
             <ActionWellButton
-              icon={<Trash2 size={15} />}
-              label={t('labClinics.deleteClinic')}
-              variant="rose"
-              onClick={() => setDeletingClinic(clinic)}
+              icon={<Edit2 size={15} />}
+              label={t('partnerConnections.actionEdit')}
+              variant="slate"
+              onClick={() => setFormModalState({ isOpen: true, mode: 'EDIT', record: clinic })}
               className="!min-h-[42px] !min-w-[42px]"
             />
           )}
+
+          <Tooltip content={deleteTooltip}>
+            <ActionWellButton
+              icon={<Trash2 size={15} />}
+              label={deleteTooltip}
+              variant="rose"
+              disabled={isConnected}
+              onClick={() => !isConnected && setDeletingClinic(clinic)}
+              className={`!min-h-[42px] !min-w-[42px] ${
+                isConnected ? 'opacity-45 cursor-not-allowed' : ''
+              }`.trim()}
+            />
+          </Tooltip>
         </div>
       );
     }
 
     return (
       <div className="inline-flex items-center justify-end gap-1.5">
-        {!isConnected ? (
+        {canConnect && (
           <Tooltip content={t('labClinics.connectTooltip')}>
             <button
               type="button"
-              onClick={handleConnectPlaceholder}
+              onClick={() =>
+                setFormModalState({ isOpen: true, mode: 'CONNECT_EXISTING', record: clinic })
+              }
               className="min-h-[32px] px-3 py-1 rounded-lg border border-stage-blue-border bg-stage-blue-bg text-stage-blue-text text-[12px] font-bold inline-flex items-center justify-center gap-1.5 hover:brightness-95 transition-all cursor-pointer whitespace-nowrap"
             >
-              <Link2 size={13} />
-              <span>{t('labClinics.connectBtn')}</span>
+              {status === 'NOT_CONNECTED' ? <Link2 size={13} /> : <RotateCcw size={13} />}
+              <span>
+                {status === 'NOT_CONNECTED'
+                  ? t('partnerConnections.actionConnect')
+                  : t('partnerConnections.actionReconnect')}
+              </span>
             </button>
           </Tooltip>
-        ) : (
-          <Tooltip content={t('labClinics.viewDetails')}>
+        )}
+
+        {isPending && (
+          <Tooltip content={t('partnerConnections.actionCancelRequest')}>
+            <button
+              type="button"
+              onClick={() => setCancellingClinic(clinic)}
+              className="min-h-[32px] px-2.5 py-1 rounded-lg border border-stage-amber-border bg-stage-amber-bg text-stage-amber-text text-[12px] font-bold inline-flex items-center justify-center gap-1 hover:brightness-95 transition-all cursor-pointer whitespace-nowrap"
+            >
+              <XCircle size={13} />
+              <span>{t('partnerConnections.actionCancelRequest')}</span>
+            </button>
+          </Tooltip>
+        )}
+
+        {isConnected && (
+          <Tooltip content={t('partnerConnections.actionDisconnect')}>
             <ActionWellButton
-              icon={<Eye size={15} />}
-              label={t('labClinics.viewDetails')}
-              variant="blue"
-              onClick={() => setViewingClinic(clinic)}
+              icon={<Unlink size={15} />}
+              label={t('partnerConnections.actionDisconnect')}
+              variant="amber"
+              onClick={() => setDisconnectingClinic(clinic)}
             />
           </Tooltip>
         )}
 
-        {isTenantAdmin && (
-          <Tooltip content={t('labClinics.deleteClinic')}>
+        <Tooltip content={t('labClinics.viewDetails')}>
+          <ActionWellButton
+            icon={<Eye size={15} />}
+            label={t('labClinics.viewDetails')}
+            variant="blue"
+            onClick={() => setViewingClinic(clinic)}
+          />
+        </Tooltip>
+
+        {canConnect && (
+          <Tooltip content={t('partnerConnections.actionEdit')}>
             <ActionWellButton
-              icon={<Trash2 size={15} />}
-              label={t('labClinics.deleteClinic')}
-              variant="rose"
-              onClick={() => setDeletingClinic(clinic)}
+              icon={<Edit2 size={15} />}
+              label={t('partnerConnections.actionEdit')}
+              variant="slate"
+              onClick={() => setFormModalState({ isOpen: true, mode: 'EDIT', record: clinic })}
             />
           </Tooltip>
         )}
+
+        <Tooltip content={deleteTooltip}>
+          <ActionWellButton
+            icon={<Trash2 size={15} />}
+            label={deleteTooltip}
+            variant="rose"
+            disabled={isConnected}
+            className={isConnected ? 'opacity-45 cursor-not-allowed' : undefined}
+            onClick={() => !isConnected && setDeletingClinic(clinic)}
+          />
+        </Tooltip>
       </div>
     );
   };
@@ -526,13 +699,15 @@ export const LabClinicsPage: React.FC = () => {
         title={t('labClinics.pageTitle')}
         subtitle={t('labClinics.pageSubtitle')}
         leadingIcon={<IconWell icon="apartment" variant="blue" size="lg" />}
-        onRefresh={fetchClinics}
-        refreshing={loading}
+        onRefresh={handleRefreshAll}
+        refreshing={loading || incomingLoading}
         actions={
           <button
             type="button"
-            className="ui-btn-primary w-full sm:w-auto"
-            onClick={handleOpenCreateModal}
+            className="ui-btn-primary w-full sm:w-auto min-h-[42px]"
+            onClick={() =>
+              setFormModalState({ isOpen: true, mode: 'CREATE', record: null })
+            }
           >
             <Plus size={16} />
             <span>{t('labClinics.addClinic')}</span>
@@ -540,444 +715,401 @@ export const LabClinicsPage: React.FC = () => {
         }
       />
 
-      {/* ─── 4 KPI Summary Cards ────────────────────────── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* ─── Branch Partner Code & Subdomain Banner ─────── */}
+      <PartnerIdentityBanner info={branchPartnerInfo} />
+
+      {/* ─── KPI Summary Cards ──────────────────────────── */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <KpiStatCard
           label={t('labClinics.kpiTotalClinics')}
           value={stats.totalClinics}
           icon="apartment"
           variant="blue"
-          onClick={() => setStatusFilter('ALL')}
+          onClick={() => {
+            handleTabChange('directory');
+            setStatusFilter('ALL');
+          }}
         />
         <KpiStatCard
           label={t('labClinics.kpiConnected')}
           value={stats.connectedCount}
           icon="check_circle"
           variant="emerald"
-          onClick={() => setStatusFilter('CONNECTED')}
+          onClick={() => {
+            handleTabChange('directory');
+            setStatusFilter('CONNECTED');
+          }}
+        />
+        <KpiStatCard
+          label={t('labClinics.kpiPending')}
+          value={stats.pendingCount}
+          icon="schedule"
+          variant="amber"
+          onClick={() => {
+            handleTabChange('directory');
+            setStatusFilter('PENDING');
+          }}
         />
         <KpiStatCard
           label={t('labClinics.kpiNotConnected')}
           value={stats.notConnectedCount}
-          icon="schedule"
-          variant="amber"
-          onClick={() => setStatusFilter('NOT_CONNECTED')}
+          icon="link_off"
+          variant="slate"
+          onClick={() => {
+            handleTabChange('directory');
+            setStatusFilter('NOT_CONNECTED');
+          }}
         />
         <KpiStatCard
-          label={t('labClinics.kpiTotalOrders')}
-          value={stats.totalOrders}
-          icon="assignment"
+          label={t('labClinics.kpiIncoming')}
+          value={stats.incomingRequestsCount}
+          icon="move_to_inbox"
           variant="violet"
+          onClick={() => handleTabChange('incoming')}
         />
       </div>
 
-      {/* ─── Search & Stage Filter Bar ──────────────────── */}
-      <TableFilterBar<StatusFilter>
-        searchValue={searchInput}
-        onSearchChange={setSearchInput}
-        searchPlaceholder={t('labClinics.searchPlaceholder')}
-        stageFilters={stageFilterOptions}
-        activeStage={statusFilter}
-        onStageChange={setStatusFilter}
-        dropdownFilters={
-          isTenantAdmin && branches.length > 1 ? (
-            <div className="w-full sm:w-[240px]">
-              <SearchableSelect
-                options={branchOptions}
-                value={selectedBranchFilter}
-                onChange={setSelectedBranchFilter}
-                placeholder={t('labClinics.filterAllBranches')}
-                icon={<Building2 size={14} />}
-              />
-            </div>
-          ) : undefined
-        }
-      />
+      {/* ─── Directory vs Incoming Requests View Tabs ───── */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SegmentedTabs<PageViewTab>
+          value={activeViewTab}
+          onChange={handleTabChange}
+          items={[
+            {
+              key: 'directory',
+              label: t('partnerConnections.tabDirectory'),
+              icon: <ListChecks size={15} />,
+              count: stats.totalClinics,
+            },
+            {
+              key: 'incoming',
+              label: t('partnerConnections.tabIncomingRequests'),
+              icon: <Inbox size={15} />,
+              count: stats.incomingRequestsCount,
+            },
+          ]}
+        />
+      </div>
 
-      {/* ─── Clinics List Card (Desktop Table + Mobile Cards + Pagination) ─ */}
-      <DataTableShell
-        loading={loading}
-        isEmpty={!loading && clinics.length === 0}
-        emptyState={{
-          icon: 'apartment',
-          title: t('labClinics.emptyTitle'),
-          description: t('labClinics.emptyDesc'),
-          action: (
-            <button
-              type="button"
-              className="ui-btn-primary"
-              onClick={handleOpenCreateModal}
-            >
-              <Plus size={16} />
-              <span>{t('labClinics.emptyAction')}</span>
-            </button>
-          ),
-        }}
-        pagination={
-          totalItems > 0
-            ? {
-                currentPage: page,
-                totalPages,
-                totalItems,
-                pageSize: limit,
-                pageSizeOptions: [10, 25, 50, 100],
-                onPageChange: (p) => setPage(p),
-                onPageSizeChange: (sz) => {
-                  setLimit(sz);
-                  setPage(1);
-                },
-              }
-            : undefined
-        }
-        mobileCards={clinics.map((clinic) => {
-          const isExpanded = Boolean(expandedIds[clinic.id]);
-          const displayDate = clinic.integrationDate || clinic.createdAt;
-          return (
-            <div
-              key={clinic.id}
-              className="rounded-xl border border-hairline-border bg-light-surface p-4 flex flex-col gap-3 shadow-bento"
-            >
-              <div className="flex items-start justify-between gap-2.5">
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <Building2 size={15} className="text-sky-500 shrink-0" />
-                    <span className="text-[14.5px] font-bold text-light-on-surface">
-                      {clinic.name}
+      {activeViewTab === 'incoming' ? (
+        <IncomingRequestsView
+          requests={incomingRequests}
+          loading={incomingLoading}
+          searchValue={incomingSearchInput}
+          onSearchChange={setIncomingSearchInput}
+          page={incomingPage}
+          limit={incomingLimit}
+          totalItems={incomingTotalItems}
+          totalPages={incomingTotalPages}
+          onPageChange={setIncomingPage}
+          onPageSizeChange={(sz) => {
+            setIncomingLimit(sz);
+            setIncomingPage(1);
+          }}
+          processingConnectionId={processingConnectionId}
+          onAccept={handleAcceptRequest}
+          onReject={(req) => setRejectingRequest(req)}
+        />
+      ) : (
+        <>
+          <TableFilterBar<StatusFilter>
+            searchValue={searchInput}
+            onSearchChange={setSearchInput}
+            searchPlaceholder={t('labClinics.searchPlaceholder')}
+            stageFilters={stageFilterOptions}
+            activeStage={statusFilter}
+            onStageChange={setStatusFilter}
+          />
+
+          <DataTableShell
+            loading={loading}
+            isEmpty={!loading && clinics.length === 0}
+            disableHorizontalScroll
+            tableBreakpoint="lg"
+            emptyState={{
+              icon: 'apartment',
+              title: t('labClinics.emptyTitle'),
+              description: t('labClinics.emptyDesc'),
+              action: (
+                <button
+                  type="button"
+                  className="ui-btn-primary"
+                  onClick={() =>
+                    setFormModalState({ isOpen: true, mode: 'CREATE', record: null })
+                  }
+                >
+                  <Plus size={16} />
+                  <span>{t('labClinics.emptyAction')}</span>
+                </button>
+              ),
+            }}
+            pagination={
+              totalItems > 0
+                ? {
+                    currentPage: page,
+                    totalPages,
+                    totalItems,
+                    pageSize: limit,
+                    pageSizeOptions: [10, 25, 50, 100],
+                    onPageChange: (p) => setPage(p),
+                    onPageSizeChange: (sz) => {
+                      setLimit(sz);
+                      setPage(1);
+                    },
+                  }
+                : undefined
+            }
+            mobileCards={clinics.map((clinic) => {
+              const isExpanded = Boolean(expandedIds[clinic.id]);
+              const connectedOrRequestedDate =
+                clinic.integrationDate ||
+                (clinic.connectionStatus === 'PENDING' ? clinic.requestedAt : null);
+              return (
+                <div
+                  key={clinic.id}
+                  className="rounded-xl border border-hairline-border bg-light-surface p-4 flex flex-col gap-3 shadow-bento"
+                >
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <Building2 size={15} className="text-sky-500 shrink-0" />
+                        <span className="text-[14.5px] font-bold text-light-on-surface">
+                          {clinic.name}
+                        </span>
+                      </div>
+                      {clinic.remoteTenantName && (
+                        <div className="text-[12px] text-light-on-surface-variant mt-0.5">
+                          {clinic.remoteTenantName}
+                        </div>
+                      )}
+                      <div className="flex items-center gap-1.5 text-[12px] text-light-on-surface-variant mt-1">
+                        <Globe size={12} className="opacity-65 shrink-0" />
+                        <span className="break-all">{getDisplayHost(clinic.websiteUrl)}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <ConnectionStatusBadge status={clinic.connectionStatus} t={t} />
+                      <button
+                        type="button"
+                        onClick={() => toggleExpand(clinic.id)}
+                        aria-expanded={isExpanded}
+                        aria-label={clinic.name}
+                        className="w-10 h-10 rounded-lg border border-hairline-border bg-slate-well text-light-on-surface-variant inline-flex items-center justify-center cursor-pointer"
+                      >
+                        {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap justify-between gap-2 text-[12px] text-light-on-surface-variant">
+                    <span className="font-mono font-semibold text-light-primary">
+                      {clinic.partnerCode || '—'}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <Calendar size={12} />
+                      {connectedOrRequestedDate
+                        ? formatDate(connectedOrRequestedDate, { format: 'medium' })
+                        : t('partnerConnections.notYetConnectedDate')}
                     </span>
                   </div>
-                  <div className="flex items-center gap-1.5 text-[12px] text-light-on-surface-variant mt-1">
-                    <Globe size={12} className="opacity-65 shrink-0" />
-                    <span className="break-all">{getDisplayHost(clinic.websiteUrl)}</span>
+
+                  <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-light-surface-container-low border border-hairline-border">
+                    <div>
+                      <div className="text-[11px] text-light-on-surface-variant">
+                        {t('labClinics.colProsthesisTypes')}
+                      </div>
+                      <div className="text-[14px] font-bold text-light-on-surface tabular-nums">
+                        {clinic.prosthesisTypesCount}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-light-on-surface-variant">
+                        {t('labClinics.colDoctors')}
+                      </div>
+                      <div className="text-[14px] font-bold text-light-on-surface tabular-nums">
+                        {clinic.doctorsCount}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-light-on-surface-variant">
+                        {t('labClinics.colTotalOrders')}
+                      </div>
+                      <div className="text-[14px] font-bold text-stage-emerald-text tabular-nums">
+                        {clinic.totalOrders}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-light-on-surface-variant">
+                        {t('labClinics.colPendingPayment')}
+                      </div>
+                      <div
+                        className={`text-[14px] font-bold font-mono tabular-nums ${
+                          clinic.pendingPayment > 0
+                            ? 'text-stage-rose-text'
+                            : 'text-stage-emerald-text'
+                        }`}
+                      >
+                        {fmtMoney(clinic.pendingPayment)}
+                      </div>
+                    </div>
+                  </div>
+
+                  {isExpanded && renderExpandedDoctorsPanel(clinic)}
+
+                  <div className="pt-2 border-t border-hairline-border">
+                    {renderRowActions(clinic, true)}
                   </div>
                 </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  {renderStatusBadge(clinic.connectionStatus)}
-                  <button
-                    type="button"
-                    onClick={() => toggleExpand(clinic.id)}
-                    aria-expanded={isExpanded}
-                    aria-label={clinic.name}
-                    className="w-10 h-10 rounded-lg border border-hairline-border bg-slate-well text-light-on-surface-variant inline-flex items-center justify-center cursor-pointer"
-                  >
-                    {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap justify-between gap-2 text-[12px] text-light-on-surface-variant">
-                <span>
-                  <strong className="text-light-on-surface">{t('labClinics.colBranch')}:</strong>{' '}
-                  {clinic.branch?.name || '—'}
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <Calendar size={12} />
-                  {formatDate(displayDate, { format: 'medium' })}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-light-surface-container-low border border-hairline-border">
-                <div>
-                  <div className="text-[11px] text-light-on-surface-variant">
+              );
+            })}
+          >
+            <table className="w-full border-collapse">
+              <thead>
+                <tr className="bg-slate-well border-b border-hairline-border text-left">
+                  <th className="w-[44px] pl-3.5 pr-1 py-3" />
+                  <th className="px-3 xl:px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                    {t('labClinics.colClinicName')}
+                  </th>
+                  <th className="px-3 xl:px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                    {t('labClinics.colStatus')}
+                  </th>
+                  <th className="px-2.5 xl:px-3 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center">
                     {t('labClinics.colProsthesisTypes')}
-                  </div>
-                  <div className="text-[14px] font-bold text-light-on-surface tabular-nums">
-                    {clinic.prosthesisTypesCount}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-light-on-surface-variant">
+                  </th>
+                  <th className="px-2.5 xl:px-3 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center">
                     {t('labClinics.colDoctors')}
-                  </div>
-                  <div className="text-[14px] font-bold text-light-on-surface tabular-nums">
-                    {clinic.doctorsCount}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-light-on-surface-variant">
+                  </th>
+                  <th className="px-2.5 xl:px-3 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center">
                     {t('labClinics.colTotalOrders')}
-                  </div>
-                  <div className="text-[14px] font-bold text-stage-emerald-text tabular-nums">
-                    {clinic.totalOrders}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-light-on-surface-variant">
+                  </th>
+                  <th className="px-2.5 xl:px-3 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right">
                     {t('labClinics.colPendingPayment')}
-                  </div>
-                  <div
-                    className={`text-[14px] font-bold font-mono tabular-nums ${
-                      clinic.pendingPayment > 0 ? 'text-stage-rose-text' : 'text-stage-emerald-text'
-                    }`}
-                  >
-                    {fmtMoney(clinic.pendingPayment)}
-                  </div>
-                </div>
-              </div>
+                  </th>
+                  <th className="px-3 xl:px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right whitespace-nowrap">
+                    {t('labClinics.colActions')}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-hairline-border">
+                {clinics.map((clinic) => {
+                  const isExpanded = Boolean(expandedIds[clinic.id]);
+                  return (
+                    <React.Fragment key={clinic.id}>
+                      <tr className="hover:bg-slate-well/60 transition-colors duration-state-change">
+                        <td className="pl-3.5 pr-1 py-3.5 align-middle">
+                          <button
+                            type="button"
+                            onClick={() => toggleExpand(clinic.id)}
+                            aria-expanded={isExpanded}
+                            aria-label={clinic.name}
+                            className="w-8 h-8 rounded-lg border border-hairline-border bg-slate-well text-light-on-surface-variant inline-flex items-center justify-center hover:text-light-on-surface cursor-pointer transition-colors"
+                          >
+                            {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                          </button>
+                        </td>
 
-              {isExpanded && renderExpandedDoctorsPanel(clinic)}
-
-              <div className="pt-2 border-t border-hairline-border">
-                {renderRowActions(clinic, true)}
-              </div>
-            </div>
-          );
-        })}
-      >
-        <div className="overflow-x-auto">
-          <table className="ui-data-table w-full min-w-[1040px]">
-            <thead>
-              <tr>
-                <th className="w-[48px]" />
-                <th>{t('labClinics.colClinicName')}</th>
-                <th>{t('labClinics.colStatus')}</th>
-                <th>{t('labClinics.colBranch')}</th>
-                <th>{t('labClinics.colIntegrationDate')}</th>
-                <th className="text-center">{t('labClinics.colProsthesisTypes')}</th>
-                <th className="text-center">{t('labClinics.colDoctors')}</th>
-                <th className="text-center">{t('labClinics.colTotalOrders')}</th>
-                <th className="text-right">{t('labClinics.colPendingPayment')}</th>
-                <th className="text-right">{t('labClinics.colActions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {clinics.map((clinic) => {
-                const isExpanded = Boolean(expandedIds[clinic.id]);
-                const displayDate = clinic.integrationDate || clinic.createdAt;
-                return (
-                  <React.Fragment key={clinic.id}>
-                    <tr>
-                      <td className="pl-3.5 pr-1.5">
-                        <button
-                          type="button"
-                          onClick={() => toggleExpand(clinic.id)}
-                          aria-expanded={isExpanded}
-                          aria-label={clinic.name}
-                          className="w-8 h-8 rounded-lg border border-hairline-border bg-slate-well text-light-on-surface-variant inline-flex items-center justify-center hover:text-light-on-surface cursor-pointer transition-colors"
-                        >
-                          {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-                        </button>
-                      </td>
-
-                      <td>
-                        <div className="flex flex-col gap-0.5">
-                          <div className="flex items-center gap-2">
-                            <Building2 size={14} className="text-sky-500 shrink-0" />
-                            <span className="font-bold text-[13.5px] text-light-on-surface">
-                              {clinic.name}
-                            </span>
+                        <td className="px-3 xl:px-4 py-3.5 align-middle">
+                          <div className="flex flex-col gap-0.5 min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <Building2 size={14} className="text-sky-500 shrink-0" />
+                              <span className="font-bold text-[13.5px] text-light-on-surface">
+                                {clinic.name}
+                              </span>
+                              {clinic.remoteTenantName && (
+                                <span className="text-[11.5px] text-light-on-surface-variant">
+                                  ({clinic.remoteTenantName})
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1.5 text-[12px] text-light-on-surface-variant">
+                              <Globe size={12} className="opacity-65 shrink-0" />
+                              <span className="truncate">{getDisplayHost(clinic.websiteUrl)}</span>
+                            </div>
                           </div>
-                          <div className="flex items-center gap-1.5 text-[12px] text-light-on-surface-variant">
-                            <Globe size={12} className="opacity-65 shrink-0" />
-                            <span>{getDisplayHost(clinic.websiteUrl)}</span>
+                        </td>
+
+                        <td className="px-3 xl:px-4 py-3.5 align-middle">
+                          <div className="flex flex-col gap-1 items-start">
+                            <ConnectionStatusBadge status={clinic.connectionStatus} t={t} />
+                            {clinic.connectionId && (
+                              <span className="text-[10.5px] font-semibold text-light-on-surface-variant whitespace-nowrap">
+                                {clinic.isSameTenant
+                                  ? t('partnerConnections.sameOrgBadge')
+                                  : t('partnerConnections.crossTenantBadge')}
+                              </span>
+                            )}
                           </div>
-                        </div>
-                      </td>
+                        </td>
 
-                      <td>{renderStatusBadge(clinic.connectionStatus)}</td>
-
-                      <td>
-                        <span className="font-semibold text-[13px] text-light-on-surface">
-                          {clinic.branch?.name || '—'}
-                        </span>
-                      </td>
-
-                      <td>
-                        <div className="inline-flex items-center gap-1.5 text-[12.5px] text-light-on-surface-variant">
-                          <Calendar size={13} className="opacity-65 shrink-0" />
-                          <span>{formatDate(displayDate, { format: 'medium' })}</span>
-                        </div>
-                      </td>
-
-                      <td className="text-center">
-                        {clinic.prosthesisTypesCount === 0 ? (
-                          <StageBadge variant="amber" size="sm" mono>
-                            0
-                          </StageBadge>
-                        ) : (
-                          <span className="font-bold text-[13px] text-light-on-surface tabular-nums">
+                        <td className="px-2.5 xl:px-3 py-3.5 align-middle text-center">
+                          <StageBadge
+                            variant={clinic.prosthesisTypesCount === 0 ? 'amber' : 'blue'}
+                            size="sm"
+                            mono
+                          >
                             {clinic.prosthesisTypesCount}
+                          </StageBadge>
+                        </td>
+
+                        <td className="px-2.5 xl:px-3 py-3.5 align-middle text-center">
+                          <span className="font-bold text-[13px] text-light-on-surface tabular-nums">
+                            {clinic.doctorsCount}
                           </span>
-                        )}
-                      </td>
+                        </td>
 
-                      <td className="text-center">
-                        <span className="font-bold text-[13px] text-light-on-surface tabular-nums">
-                          {clinic.doctorsCount}
-                        </span>
-                      </td>
+                        <td className="px-2.5 xl:px-3 py-3.5 align-middle text-center">
+                          <StageBadge variant="emerald" size="sm" mono>
+                            {clinic.totalOrders}
+                          </StageBadge>
+                        </td>
 
-                      <td className="text-center">
-                        <StageBadge variant="emerald" size="sm" mono>
-                          {clinic.totalOrders}
-                        </StageBadge>
-                      </td>
+                        <td className="px-2.5 xl:px-3 py-3.5 align-middle text-right whitespace-nowrap">
+                          <StageBadge
+                            variant={clinic.pendingPayment > 0 ? 'rose' : 'emerald'}
+                            size="sm"
+                            mono
+                          >
+                            {fmtMoney(clinic.pendingPayment)}
+                          </StageBadge>
+                        </td>
 
-                      <td className="text-right">
-                        <StageBadge
-                          variant={clinic.pendingPayment > 0 ? 'rose' : 'emerald'}
-                          size="sm"
-                          mono
-                        >
-                          {fmtMoney(clinic.pendingPayment)}
-                        </StageBadge>
-                      </td>
-
-                      <td className="text-right">{renderRowActions(clinic)}</td>
-                    </tr>
-
-                    {isExpanded && (
-                      <tr className="bg-light-surface-container-low/60">
-                        <td colSpan={10} className="p-3.5">
-                          {renderExpandedDoctorsPanel(clinic)}
+                        <td className="px-3 xl:px-4 py-3.5 align-middle text-right">
+                          {renderRowActions(clinic)}
                         </td>
                       </tr>
-                    )}
-                  </React.Fragment>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </DataTableShell>
 
-      {/* ─── MODAL: ADD NEW CLINIC ───────────────────────── */}
-      <ModalShell
-        isOpen={showCreateModal}
-        onClose={() => !submitting && setShowCreateModal(false)}
-        title={t('labClinics.createModal.title')}
-        subtitle={t('labClinics.createModal.subtitle')}
-        icon="apartment"
-        iconVariant="blue"
-        size="md"
-        zIndex={1100}
-        disableClose={submitting}
-        footer={
-          <div className="flex flex-col-reverse sm:flex-row w-full justify-end gap-2.5">
-            <button
-              type="button"
-              className="ui-btn-secondary w-full sm:w-auto"
-              onClick={() => setShowCreateModal(false)}
-              disabled={submitting}
-            >
-              {t('labClinics.createModal.cancelBtn')}
-            </button>
-            <button
-              type="submit"
-              form="create-lab-clinic-form"
-              className="ui-btn-primary w-full sm:w-auto"
-              disabled={submitting}
-            >
-              {submitting ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />}
-              <span>{t('labClinics.createModal.submitBtn')}</span>
-            </button>
-          </div>
+                      {isExpanded && (
+                        <tr className="bg-light-surface-container-low/60">
+                          <td colSpan={8} className="p-3.5">
+                            {renderExpandedDoctorsPanel(clinic)}
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </DataTableShell>
+        </>
+      )}
+
+      {/* ─── ADD / CONNECT / EDIT CLINIC MODAL ───────────── */}
+      <PartnerConnectionFormModal
+        isOpen={formModalState.isOpen}
+        onClose={() =>
+          setFormModalState({ isOpen: false, mode: 'CREATE', record: null })
         }
-      >
-        <form
-          id="create-lab-clinic-form"
-          onSubmit={handleCreateClinic}
-          noValidate
-          className="flex flex-col gap-3.5"
-        >
-          {/* Clinic Name */}
-          <div className="flex flex-col gap-1.5">
-            <label className="text-[12.5px] font-semibold text-light-on-surface">
-              {t('labClinics.createModal.nameLabel')}{' '}
-              <span className="text-stage-rose-text">*</span>
-            </label>
-            <input
-              type="text"
-              autoFocus
-              className={`ui-input ${formErrors.name ? '!border-stage-rose-text' : ''}`}
-              placeholder={t('labClinics.createModal.namePlaceholder')}
-              value={formData.name}
-              onChange={(e) => {
-                setFormData({ ...formData, name: e.target.value });
-                if (formErrors.name) setFormErrors({ ...formErrors, name: '' });
-              }}
-            />
-            {formErrors.name && (
-              <span className="text-[12px] text-stage-rose-text">{formErrors.name}</span>
-            )}
-          </div>
+        side="LAB"
+        mode={formModalState.mode}
+        initialRecord={formModalState.record}
+        sameTenantInfo={sameTenantInfo}
+        onVerifyTarget={(payload) => labClinicService.verifyTarget(payload)}
+        onSubmit={handleModalSubmit}
+      />
 
-          {/* Clinic Website URL */}
-          <div className="flex flex-col gap-1.5">
-            <label className="text-[12.5px] font-semibold text-light-on-surface">
-              {t('labClinics.createModal.websiteUrlLabel')}{' '}
-              <span className="text-stage-rose-text">*</span>
-            </label>
-            <input
-              type="url"
-              className={`ui-input ${formErrors.websiteUrl ? '!border-stage-rose-text' : ''}`}
-              placeholder={t('labClinics.createModal.websiteUrlPlaceholder')}
-              value={formData.websiteUrl}
-              onChange={(e) => {
-                setFormData({ ...formData, websiteUrl: e.target.value });
-                if (formErrors.websiteUrl) setFormErrors({ ...formErrors, websiteUrl: '' });
-              }}
-            />
-            {formErrors.websiteUrl && (
-              <span className="text-[12px] text-stage-rose-text">{formErrors.websiteUrl}</span>
-            )}
-          </div>
-
-          {/* Address */}
-          <div className="flex flex-col gap-1.5">
-            <label className="text-[12.5px] font-semibold text-light-on-surface">
-              {t('labClinics.createModal.addressLabel')}
-            </label>
-            <input
-              type="text"
-              className="ui-input"
-              placeholder={t('labClinics.createModal.addressPlaceholder')}
-              value={formData.address}
-              onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-            />
-          </div>
-
-          {/* Contact Number (+52 default compact 90px SearchableSelect per Rule 6) */}
-          <div className="flex flex-col gap-1.5">
-            <label className="text-[12.5px] font-semibold text-light-on-surface">
-              {t('labClinics.createModal.contactNumberLabel')}
-            </label>
-            <div className="flex gap-2 items-center">
-              <div className="w-[90px] shrink-0">
-                <SearchableSelect
-                  options={COUNTRY_DIALING_CODES}
-                  value={formData.phoneCountryCode}
-                  onChange={(val) => setFormData({ ...formData, phoneCountryCode: val })}
-                />
-              </div>
-              <input
-                type="tel"
-                className="ui-input flex-1 min-w-0"
-                placeholder={t('labClinics.createModal.contactNumberPlaceholder')}
-                value={formData.phoneNumber}
-                onChange={(e) => setFormData({ ...formData, phoneNumber: e.target.value })}
-              />
-            </div>
-          </div>
-
-          {/* Conditional Branch Selector */}
-          {isTenantAdmin && branches.length > 1 && (
-            <div className="flex flex-col gap-1.5">
-              <label className="text-[12.5px] font-semibold text-light-on-surface">
-                {t('labClinics.createModal.branchLabel')}
-              </label>
-              <SearchableSelect
-                options={modalBranchOptions}
-                value={formData.branchId}
-                onChange={(val) => setFormData({ ...formData, branchId: val })}
-                icon={<Building2 size={14} />}
-              />
-            </div>
-          )}
-        </form>
-      </ModalShell>
-
-      {/* ─── MODAL: VIEW CONNECTED CLINIC DETAILS ────────── */}
+      {/* ─── VIEW CLINIC DETAILS MODAL ───────────────────── */}
       <ModalShell
         isOpen={Boolean(viewingClinic)}
         onClose={() => setViewingClinic(null)}
@@ -991,7 +1123,7 @@ export const LabClinicsPage: React.FC = () => {
           <div className="flex w-full justify-end">
             <button
               type="button"
-              className="ui-btn-secondary w-full sm:w-auto"
+              className="ui-btn-secondary w-full sm:w-auto min-h-[42px]"
               onClick={() => setViewingClinic(null)}
             >
               {t('labClinics.viewModal.closeBtn')}
@@ -999,76 +1131,70 @@ export const LabClinicsPage: React.FC = () => {
           </div>
         }
       >
-        {viewingClinic && (
-          <div className="flex flex-col gap-4">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-light-surface-container-low border border-hairline-border">
-              <div>
-                <div className="text-[11px] font-bold uppercase text-light-on-surface-variant">
-                  {t('labClinics.colStatus')}
-                </div>
-                <div className="mt-1.5">{renderStatusBadge(viewingClinic.connectionStatus)}</div>
-              </div>
-              <div>
-                <div className="text-[11px] font-bold uppercase text-light-on-surface-variant">
-                  {t('labClinics.colBranch')}
-                </div>
-                <div className="text-[13.5px] font-bold text-light-on-surface mt-1.5">
-                  {viewingClinic.branch?.name || '—'}
-                </div>
-              </div>
-              <div>
-                <div className="text-[11px] font-bold uppercase text-light-on-surface-variant">
-                  {t('labClinics.viewModal.integrationDateLabel')}
-                </div>
-                <div className="text-[13.5px] font-semibold text-light-on-surface mt-1.5">
-                  {formatDate(viewingClinic.integrationDate || viewingClinic.createdAt, {
-                    format: 'medium',
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {renderExpandedDoctorsPanel(viewingClinic)}
-          </div>
-        )}
+        {viewingClinic && renderExpandedDoctorsPanel(viewingClinic, true)}
       </ModalShell>
 
-      {/* ─── MODAL: DELETE CLINIC (TENANT ADMIN ONLY) ────── */}
-      {isTenantAdmin && (
-        <DeleteConfirmationModal
-          isOpen={Boolean(deletingClinic)}
-          onClose={() => !submitting && setDeletingClinic(null)}
-          onConfirm={handleDeleteClinic}
-          title={t('labClinics.deleteModal.title')}
-          entityName={deletingClinic?.name}
-          message={t('labClinics.deleteModal.confirm', { name: deletingClinic?.name || '' })}
-          warning={t('labClinics.deleteModal.warning')}
-          confirmText={t('labClinics.deleteModal.confirmBtn')}
-          loading={submitting}
-          isBlocked={Boolean(
-            deletingClinic && (deletingClinic.doctorsCount > 0 || deletingClinic.totalOrders > 0),
-          )}
-          blockedMessage={
-            deletingClinic
-              ? t('labClinics.deleteModal.blockedMessage', { name: deletingClinic.name })
-              : undefined
-          }
-          dependencies={
-            deletingClinic
-              ? [
-                  {
-                    label: t('labClinics.deleteModal.doctorsDepLabel'),
-                    count: deletingClinic.doctorsCount,
-                  },
-                  {
-                    label: t('labClinics.deleteModal.ordersDepLabel'),
-                    count: deletingClinic.totalOrders,
-                  },
-                ]
-              : undefined
-          }
-        />
-      )}
+      {/* ─── REJECT INCOMING REQUEST MODAL ───────────────── */}
+      <RejectConnectionModal
+        isOpen={Boolean(rejectingRequest)}
+        onClose={() => setRejectingRequest(null)}
+        partnerName={rejectingRequest?.partnerBranchName || ''}
+        submitting={submitting}
+        onConfirm={handleConfirmReject}
+      />
+
+      {/* ─── DISCONNECT MODAL ────────────────────────────── */}
+      <DisconnectConnectionModal
+        isOpen={Boolean(disconnectingClinic)}
+        onClose={() => setDisconnectingClinic(null)}
+        partnerName={disconnectingClinic?.name || ''}
+        submitting={submitting}
+        onConfirm={handleConfirmDisconnect}
+      />
+
+      {/* ─── CANCEL PENDING REQUEST MODAL ────────────────── */}
+      <CancelConnectionRequestModal
+        isOpen={Boolean(cancellingClinic)}
+        onClose={() => setCancellingClinic(null)}
+        partnerName={cancellingClinic?.name || ''}
+        submitting={submitting}
+        onConfirm={handleConfirmCancelRequest}
+      />
+
+      {/* ─── DELETE LOCAL CLINIC MODAL ───────────────────── */}
+      <DeleteConfirmationModal
+        isOpen={Boolean(deletingClinic)}
+        onClose={() => !submitting && setDeletingClinic(null)}
+        onConfirm={handleDeleteClinic}
+        title={t('labClinics.deleteModal.title')}
+        entityName={deletingClinic?.name}
+        message={t('labClinics.deleteModal.confirm', { name: deletingClinic?.name || '' })}
+        warning={t('labClinics.deleteModal.warning')}
+        confirmText={t('labClinics.deleteModal.confirmBtn')}
+        loading={submitting}
+        isBlocked={Boolean(
+          deletingClinic && (deletingClinic.doctorsCount > 0 || deletingClinic.totalOrders > 0),
+        )}
+        blockedMessage={
+          deletingClinic
+            ? t('labClinics.deleteModal.blockedMessage', { name: deletingClinic.name })
+            : undefined
+        }
+        dependencies={
+          deletingClinic
+            ? [
+                {
+                  label: t('labClinics.deleteModal.doctorsDepLabel'),
+                  count: deletingClinic.doctorsCount,
+                },
+                {
+                  label: t('labClinics.deleteModal.ordersDepLabel'),
+                  count: deletingClinic.totalOrders,
+                },
+              ]
+            : undefined
+        }
+      />
     </div>
   );
 };
