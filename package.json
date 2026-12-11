@@ -18,6 +18,7 @@
     "prisma:generate": "prisma generate",
     "prisma:generate:safe": "node scripts/generate-prisma.js",
     "prisma:migrate": "prisma migrate dev",
+    "prisma:migrate:deploy": "node scripts/prisma-deploy.js",
     "prisma:push": "prisma db push",
     "prisma:seed": "ts-node prisma/seed.ts",
     "prisma:studio": "prisma studio",

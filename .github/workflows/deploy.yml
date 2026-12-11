@@ -26,6 +26,9 @@ jobs:
       - name: Install Backend Dependencies
         run: npm ci
 
+      - name: Validate Prisma Schema
+        run: npx prisma validate
+
       - name: Generate Prisma Client
         run: npx prisma generate
 
@@ -88,7 +91,7 @@ jobs:
             npx prisma generate
 
             echo "🗄️ Applying Database Schema Migrations..."
-            npx prisma db push --skip-generate
+            npm run prisma:migrate:deploy
 
             echo "🌱 Seeding Essential Data (if first time or missing)..."
             npm run prisma:seed || echo "Seeding step completed or skipped."
@@ -172,7 +175,7 @@ jobs:
             npx prisma generate
 
             echo "🗄️ Applying Database Schema Migrations..."
-            npx prisma db push --skip-generate
+            npm run prisma:migrate:deploy
 
             echo "🌱 Seeding Essential Data (if first time or missing)..."
             npm run prisma:seed || echo "Seeding step completed or skipped."
