@@ -27,6 +27,8 @@ jobs:
         run: npm ci
 
       - name: Validate Prisma Schema
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/unified_dental?schema=public
         run: npx prisma validate
 
       - name: Generate Prisma Client
