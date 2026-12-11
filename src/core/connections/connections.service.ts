@@ -12,6 +12,7 @@ import {
   BranchStatus,
   ConnectionSide,
   LabClinicConnectionStatus,
+  Prisma,
   TenantStatus,
   UserStatus,
   WorkOrderStatus,
@@ -28,6 +29,17 @@ import {
 } from './partner-code.util';
 
 export type ConnectionScopeType = 'SAME_TENANT' | 'CROSS_TENANT';
+
+const DETACHED_DIRECTORY_DATA = {
+  connectionStatus: LabClinicConnectionStatus.NOT_CONNECTED,
+  connectionId: null as string | null,
+  remoteTenantId: null as string | null,
+  remoteBranchId: null as string | null,
+  rejectedReason: null as string | null,
+  requestedAt: null as Date | null,
+  integrationDate: null as Date | null,
+  disconnectedAt: null as Date | null,
+};
 
 export interface VerifiedTargetBranch {
   tenantId: string;
@@ -1886,15 +1898,8 @@ export class ConnectionsService implements OnModuleInit {
               await tx.labClinic.update({
                 where: { id: otherRow.id },
                 data: {
-                  connectionStatus: LabClinicConnectionStatus.NOT_CONNECTED,
-                  connectionId: null,
-                  remoteTenantId: null,
-                  remoteBranchId: null,
-                  connectedClinicId: null,
-                  rejectedReason: null,
-                  requestedAt: null,
-                  integrationDate: null,
-                  disconnectedAt: null,
+                  ...DETACHED_DIRECTORY_DATA,
+                  externalClinicId: null,
                 },
               });
               continue;
@@ -1996,34 +2001,23 @@ export class ConnectionsService implements OnModuleInit {
   /**
    * Detach remaining non-connected directory references before deleting a LabClinicConnection row.
    */
-  private async deleteNonConnectedLink(tx: any, connectionId: string): Promise<void> {
+  private async deleteNonConnectedLink(
+    tx: Prisma.TransactionClient,
+    connectionId: string,
+  ): Promise<void> {
     await Promise.all([
       tx.labClinic.updateMany({
         where: { connectionId },
         data: {
-          connectionStatus: LabClinicConnectionStatus.NOT_CONNECTED,
-          connectionId: null,
-          remoteTenantId: null,
-          remoteBranchId: null,
-          connectedClinicId: null,
-          rejectedReason: null,
-          requestedAt: null,
-          integrationDate: null,
-          disconnectedAt: null,
+          ...DETACHED_DIRECTORY_DATA,
+          externalClinicId: null,
         },
       }),
       tx.clinicLab.updateMany({
         where: { connectionId },
         data: {
-          connectionStatus: LabClinicConnectionStatus.NOT_CONNECTED,
-          connectionId: null,
-          remoteTenantId: null,
-          remoteBranchId: null,
+          ...DETACHED_DIRECTORY_DATA,
           externalLabId: null,
-          rejectedReason: null,
-          requestedAt: null,
-          integrationDate: null,
-          disconnectedAt: null,
         },
       }),
     ]);
