@@ -28,13 +28,23 @@ export class PatientsService {
   ) {}
 
   /**
-   * Generate an automated clinical record number (e.g. PAT-2026-0001)
+   * Format sequential clinical record number (e.g. PAT-2026-0001)
    */
-  private async generateRecordNumber(tenantId: string): Promise<string> {
-    const currentYear = new Date().getFullYear();
-    const prefix = `PAT-${currentYear}-`;
+  formatRecordNumber(year: number, seq: number): string {
+    return `PAT-${year}-${seq.toString().padStart(4, '0')}`;
+  }
 
-    const lastPatient = await this.prisma.patient.findFirst({
+  /**
+   * Resolve next available sequential clinical record index for a tenant and year
+   */
+  async getNextRecordSequence(
+    txOrPrisma: Prisma.TransactionClient | PrismaService,
+    tenantId: string,
+    year = new Date().getFullYear(),
+  ): Promise<number> {
+    const prefix = `PAT-${year}-`;
+
+    const lastPatient = await txOrPrisma.patient.findFirst({
       where: {
         tenantId,
         recordNumber: {
@@ -58,13 +68,22 @@ export class PatientsService {
       }
     }
 
-    return `${prefix}${nextSeq.toString().padStart(4, '0')}`;
+    return nextSeq;
+  }
+
+  /**
+   * Generate an automated clinical record number (e.g. PAT-2026-0001)
+   */
+  private async generateRecordNumber(tenantId: string): Promise<string> {
+    const currentYear = new Date().getFullYear();
+    const nextSeq = await this.getNextRecordSequence(this.prisma, tenantId, currentYear);
+    return this.formatRecordNumber(currentYear, nextSeq);
   }
 
   /**
    * Resolve assigned CLINIC branch ID for non-Tenant-Admin users.
    */
-  private async resolveClinicBranchId(
+  async resolveClinicBranchId(
     actor: AuthenticatedUser,
     tenantId: string,
   ): Promise<string | null> {

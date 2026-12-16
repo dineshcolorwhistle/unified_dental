@@ -11,6 +11,7 @@ import { Tooltip } from '../../components/common/Tooltip';
 import { AddPatientNoteModal } from '../../components/clinic/AddPatientNoteModal';
 import { PatientAdvancePaymentModal } from '../../components/clinic/PatientAdvancePaymentModal';
 import { PatientFormModal, computeAgeYears } from '../../components/clinic/PatientFormModal';
+import { PatientBulkUploadModal } from '../../components/clinic/PatientBulkUploadModal';
 import {
   PageHeader,
   KpiStatCard,
@@ -30,7 +31,7 @@ interface PatientStats {
 
 export const ClinicPatientsPage: React.FC = () => {
   const { t } = useTranslation();
-  const { user, isTenantAdmin: authIsTenantAdmin } = useAuth();
+  const { user, isTenantAdmin: authIsTenantAdmin, isClinicAdmin } = useAuth();
   const { success, error } = useToast();
   const navigate = useNavigate();
 
@@ -57,6 +58,7 @@ export const ClinicPatientsPage: React.FC = () => {
 
   // Modals state
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
+  const [isBulkUploadOpen, setIsBulkUploadOpen] = useState<boolean>(false);
   const [modalMode, setModalMode] = useState<'create' | 'edit'>('create');
   const [editingPatient, setEditingPatient] = useState<PatientRecord | null>(null);
 
@@ -91,6 +93,8 @@ export const ClinicPatientsPage: React.FC = () => {
   // Tenant Admin is strictly prohibited from editing or creating patient module data
   const canEditPatient = !isTenantAdmin;
   const canCreatePatient = !isTenantAdmin;
+  // Bulk Upload is strictly reserved for Clinic Admin role only
+  const canBulkUpload = Boolean(isClinicAdmin && !isTenantAdmin);
 
   // Load Branches (Tenant Admin only)
   useEffect(() => {
@@ -217,15 +221,29 @@ export const ClinicPatientsPage: React.FC = () => {
         }}
         refreshing={loading}
         actions={
-          canCreatePatient ? (
-            <button
-              type="button"
-              className="ui-btn-primary !min-h-[42px]"
-              onClick={handleOpenCreate}
-            >
-              <AppIcon name="person_add" size="sm" />
-              <span>{t('clinicPatients.addPatientBtn', 'New Patient')}</span>
-            </button>
+          canBulkUpload || canCreatePatient ? (
+            <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+              {canBulkUpload && (
+                <button
+                  type="button"
+                  className="ui-btn-secondary !min-h-[42px] flex-1 sm:flex-initial"
+                  onClick={() => setIsBulkUploadOpen(true)}
+                >
+                  <AppIcon name="upload_file" size="sm" />
+                  <span>{t('clinicPatients.bulkUpload.buttonLabel')}</span>
+                </button>
+              )}
+              {canCreatePatient && (
+                <button
+                  type="button"
+                  className="ui-btn-primary !min-h-[42px] flex-1 sm:flex-initial"
+                  onClick={handleOpenCreate}
+                >
+                  <AppIcon name="person_add" size="sm" />
+                  <span>{t('clinicPatients.addPatientBtn', 'New Patient')}</span>
+                </button>
+              )}
+            </div>
           ) : undefined
         }
       />
@@ -312,12 +330,31 @@ export const ClinicPatientsPage: React.FC = () => {
             'clinicPatients.table.emptyHelp',
             'Get started by clicking "+ New Patient" to register clinical records.',
           ),
-          action: canCreatePatient ? (
-            <button type="button" className="ui-btn-primary" onClick={handleOpenCreate}>
-              <AppIcon name="person_add" size="sm" />
-              <span>{t('clinicPatients.addPatientBtn', 'New Patient')}</span>
-            </button>
-          ) : undefined,
+          action:
+            canBulkUpload || canCreatePatient ? (
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
+                {canBulkUpload && (
+                  <button
+                    type="button"
+                    className="ui-btn-secondary !min-h-[42px]"
+                    onClick={() => setIsBulkUploadOpen(true)}
+                  >
+                    <AppIcon name="upload_file" size="sm" />
+                    <span>{t('clinicPatients.bulkUpload.buttonLabel')}</span>
+                  </button>
+                )}
+                {canCreatePatient && (
+                  <button
+                    type="button"
+                    className="ui-btn-primary !min-h-[42px]"
+                    onClick={handleOpenCreate}
+                  >
+                    <AppIcon name="person_add" size="sm" />
+                    <span>{t('clinicPatients.addPatientBtn', 'New Patient')}</span>
+                  </button>
+                )}
+              </div>
+            ) : undefined,
         }}
         pagination={
           totalCount > 0
@@ -788,6 +825,18 @@ export const ClinicPatientsPage: React.FC = () => {
         initialPatientId={advancePaymentPatient?.id || null}
         patientsList={patients}
       />
+
+      {/* Patient Bulk Upload Modal (Clinic Admin only) */}
+      {canBulkUpload && (
+        <PatientBulkUploadModal
+          isOpen={isBulkUploadOpen}
+          onClose={() => setIsBulkUploadOpen(false)}
+          onSuccess={() => {
+            fetchPatients(true);
+            fetchStats();
+          }}
+        />
+      )}
     </div>
   );
 };

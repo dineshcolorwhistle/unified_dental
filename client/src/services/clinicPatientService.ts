@@ -439,6 +439,85 @@ export interface PatientNotesResponse {
   totalPages: number;
 }
 
+export type PatientBulkRowErrorCode =
+  | 'REQUIRED_FIELD'
+  | 'MAX_LENGTH'
+  | 'INVALID_DATE'
+  | 'FUTURE_DATE'
+  | 'DATE_TOO_OLD'
+  | 'INVALID_PHONE'
+  | 'INVALID_COUNTRY_CODE'
+  | 'INVALID_EMAIL'
+  | 'INVALID_NUMBER'
+  | 'INVALID_ENUM'
+  | 'DUPLICATE_IN_DB'
+  | 'DUPLICATE_IN_FILE';
+
+export type PatientBulkStructureErrorCode =
+  | 'INVALID_FILE_TYPE'
+  | 'FILE_PARSE_ERROR'
+  | 'SHEET_MISSING'
+  | 'HEADER_MISMATCH'
+  | 'EMPTY_FILE'
+  | 'TOO_MANY_ROWS';
+
+export interface PatientBulkFieldError {
+  column: string;
+  field: string;
+  code: PatientBulkRowErrorCode;
+  value?: string;
+  params?: Record<string, string | number>;
+  message: string;
+}
+
+export interface PatientBulkRowFailure {
+  row: number;
+  patientName: string;
+  phoneNumber?: string;
+  email?: string;
+  category: 'VALIDATION' | 'DUPLICATE';
+  reasons: PatientBulkFieldError[];
+  summaryMessage: string;
+}
+
+export interface PatientBulkCreatedSummary {
+  id: string;
+  recordNumber: string;
+  fullName: string;
+  phoneNumber: string;
+}
+
+export interface PatientBulkValidationResponse {
+  structureValid: boolean;
+  structureErrorCode?: PatientBulkStructureErrorCode;
+  structureError?: string;
+  expectedHeaders: string[];
+  foundHeaders?: string[];
+  valid: boolean;
+  branchId: string;
+  branchName: string;
+  totalRows: number;
+  validCount: number;
+  failedCount: number;
+  invalidCount: number;
+  duplicateCount: number;
+  failures: PatientBulkRowFailure[];
+}
+
+export interface PatientBulkImportResponse {
+  success: boolean;
+  message: string;
+  branchId: string;
+  branchName: string;
+  totalRows: number;
+  successCount: number;
+  failedCount: number;
+  invalidCount: number;
+  duplicateCount: number;
+  createdPatients: PatientBulkCreatedSummary[];
+  failures: PatientBulkRowFailure[];
+}
+
 const buildActivityParams = (params?: {
   page?: number;
   limit?: number;
@@ -532,5 +611,53 @@ export const clinicPatientService = {
 
   deleteNote: async (patientId: string, noteId: string): Promise<void> => {
     await api.delete(`/clinic/patients/${patientId}/notes/${noteId}`);
+  },
+
+  downloadBulkTemplate: async (
+    format: 'xlsx' | 'csv' = 'xlsx',
+  ): Promise<{ blob: Blob; fileName: string }> => {
+    const res = await api.get(`/clinic/patients/bulk-upload/template?format=${format}`, {
+      responseType: 'blob',
+    });
+
+    let fileName =
+      format === 'csv'
+        ? 'Clinic_Patients_Upload_Template.csv'
+        : 'Clinic_Patients_Upload_Template.xlsx';
+    const disposition = res.headers['content-disposition'];
+    if (disposition && disposition.includes('filename=')) {
+      const match = disposition.match(/filename="?([^";]+)"?/);
+      if (match && match[1]) {
+        fileName = match[1];
+      }
+    }
+
+    return { blob: new Blob([res.data]), fileName };
+  },
+
+  validateBulkUpload: async (file: File): Promise<PatientBulkValidationResponse> => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const res = await api.post<PatientBulkValidationResponse>(
+      '/clinic/patients/bulk-upload/validate',
+      formData,
+      {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      },
+    );
+    return res.data;
+  },
+
+  executeBulkUpload: async (file: File): Promise<PatientBulkImportResponse> => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const res = await api.post<PatientBulkImportResponse>(
+      '/clinic/patients/bulk-upload',
+      formData,
+      {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      },
+    );
+    return res.data;
   },
 };
