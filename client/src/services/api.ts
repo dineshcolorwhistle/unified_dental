@@ -6,16 +6,22 @@ const api = axios.create({
 });
 
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('access_token');
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
+  const requestUrl = config.url || '';
+  const isPublicQrRoute =
+    requestUrl.startsWith('/public/user-registration/') || requestUrl.startsWith('/public/qr/');
+
+  if (!isPublicQrRoute) {
+    const token = localStorage.getItem('access_token');
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
   }
 
   // Subdomain is the primary source of truth for tenant context
   const subdomainSlug = getTenantSlug();
   if (subdomainSlug) {
     config.headers['X-Tenant-Slug'] = subdomainSlug;
-  } else {
+  } else if (!isPublicQrRoute) {
     // Fallback to localStorage for super admin switching into tenant context
     const storedSlug = localStorage.getItem('active_tenant_slug');
     if (storedSlug) {
@@ -23,9 +29,11 @@ api.interceptors.request.use((config) => {
     }
   }
 
-  const activeBranchId = localStorage.getItem('active_branch_id');
-  if (activeBranchId) {
-    config.headers['X-Branch-Id'] = activeBranchId;
+  if (!isPublicQrRoute) {
+    const activeBranchId = localStorage.getItem('active_branch_id');
+    if (activeBranchId) {
+      config.headers['X-Branch-Id'] = activeBranchId;
+    }
   }
 
   const lang = localStorage.getItem('i18nextLng') || 'en';
@@ -50,7 +58,12 @@ api.interceptors.response.use(
   (error) => {
     if (error.response && error.response.status === 401) {
       const pathname = window.location.pathname;
-      if (!pathname.includes('/login') && !pathname.includes('/auth/portal-callback')) {
+      if (
+        !pathname.includes('/login') &&
+        !pathname.includes('/auth/portal-callback') &&
+        !pathname.includes('/register/qr') &&
+        !pathname.includes('/qr/')
+      ) {
         localStorage.removeItem('access_token');
         localStorage.removeItem('refresh_token');
         window.location.href = '/login';

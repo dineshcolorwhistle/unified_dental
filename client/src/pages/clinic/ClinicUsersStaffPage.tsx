@@ -14,9 +14,22 @@ import {
   KpiStatCard,
   ModalShell,
   PageHeader,
+  SegmentedTabs,
   StageBadge,
   TableFilterBar,
 } from '../../components/ui';
+import {
+  COUNTRY_DIALING_CODES,
+  DEFAULT_COUNTRY_DIALING_CODE,
+} from '../../core/constants/phoneCodes';
+import { useUserRegistrationWorkflow, type UserManagementTab } from '../../hooks/useUserRegistrationWorkflow';
+import {
+  ApproveRegistrationModal,
+  RejectRegistrationModal,
+  UserIncomingRequestsTab,
+  UserRegistrationQrBanner,
+  UserRegistrationQrModal,
+} from '../../components/user-registration';
 import {
   UserCheck,
   Plus,
@@ -27,6 +40,8 @@ import {
   Trash2,
   Edit2,
   ShieldAlert,
+  Users,
+  Inbox,
 } from 'lucide-react';
 
 interface ClinicStaffRecord {
@@ -44,17 +59,6 @@ interface ClinicStaffRecord {
   } | null;
   roles: string[];
 }
-
-const COUNTRY_DIALING_CODES: SearchableSelectOption[] = [
-  { value: '+52', label: '+52' },
-  { value: '+1', label: '+1' },
-  { value: '+51', label: '+51' },
-  { value: '+34', label: '+34' },
-  { value: '+57', label: '+57' },
-  { value: '+54', label: '+54' },
-  { value: '+56', label: '+56' },
-  { value: '+44', label: '+44' },
-];
 
 export const ClinicUsersStaffPage: React.FC = () => {
   const { t } = useTranslation();
@@ -90,7 +94,7 @@ export const ClinicUsersStaffPage: React.FC = () => {
     firstName: '',
     lastName: '',
     email: '',
-    phoneCountryCode: '+52',
+    phoneCountryCode: DEFAULT_COUNTRY_DIALING_CODE,
     phoneNumber: '',
     roleTitle: '',
   });
@@ -99,7 +103,7 @@ export const ClinicUsersStaffPage: React.FC = () => {
   const [editFormData, setEditFormData] = useState({
     firstName: '',
     lastName: '',
-    phoneCountryCode: '+52',
+    phoneCountryCode: DEFAULT_COUNTRY_DIALING_CODE,
     phoneNumber: '',
     roleTitle: '',
     status: 'ACTIVE' as 'ACTIVE' | 'INACTIVE',
@@ -161,6 +165,15 @@ export const ClinicUsersStaffPage: React.FC = () => {
   useEffect(() => {
     loadData(true);
   }, [debouncedSearch]);
+
+  const canViewStaffRequests = Boolean(isClinicAdmin || isTenantAdmin || user?.isSuperAdmin);
+
+  const reg = useUserRegistrationWorkflow({
+    targetRole: 'CLINIC_STAFF',
+    canViewRequests: canViewStaffRequests,
+    canManageQr: isClinicAdmin,
+    onUserApproved: () => loadData(true),
+  });
 
   const branchFilterOptions: SearchableSelectOption[] = useMemo(() => {
     return [
@@ -386,8 +399,11 @@ export const ClinicUsersStaffPage: React.FC = () => {
           'Manage dental assistants, hygienists, receptionists, and frontline personnel.',
         )}
         leadingIcon={<IconWell icon="badge" variant="blue" size="lg" />}
-        onRefresh={() => loadData(false)}
-        refreshing={loading}
+        onRefresh={() => {
+          loadData(false);
+          reg.refreshRegistrationWorkflow();
+        }}
+        refreshing={loading || reg.requestsLoading}
         elevated
         actions={
           isTenantAdmin ? (
@@ -421,6 +437,69 @@ export const ClinicUsersStaffPage: React.FC = () => {
         }
       />
 
+      {/* QR Self-Registration Banner & View Tabs */}
+      {isClinicAdmin && (
+        <UserRegistrationQrBanner
+          qrInfo={reg.qrInfo}
+          loading={reg.qrLoading}
+          pendingCount={reg.counts.pending}
+          onOpenQrModal={() => reg.setQrModalOpen(true)}
+          onViewIncomingRequests={() => reg.setActiveTab('incoming')}
+        />
+      )}
+
+      {canViewStaffRequests && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <SegmentedTabs<UserManagementTab>
+            value={reg.activeTab}
+            onChange={reg.setActiveTab}
+            items={[
+              {
+                key: 'directory',
+                label: t('userRegistration.tabs.directory'),
+                icon: <Users size={15} />,
+                count: staffList.length,
+              },
+              {
+                key: 'incoming',
+                label: t('userRegistration.tabs.incomingRequests'),
+                icon: <Inbox size={15} />,
+                count: reg.counts.pending,
+              },
+            ]}
+          />
+        </div>
+      )}
+
+      {canViewStaffRequests && reg.activeTab === 'incoming' ? (
+        <UserIncomingRequestsTab
+          targetRole="CLINIC_STAFF"
+          requests={reg.requests}
+          loading={reg.requestsLoading}
+          canManage={reg.canManageRequests}
+          searchValue={reg.searchInput}
+          onSearchChange={reg.setSearchInput}
+          statusFilter={reg.statusFilter}
+          onStatusFilterChange={reg.setStatusFilter}
+          counts={reg.counts}
+          branchFilter={reg.branchFilter}
+          onBranchFilterChange={reg.setBranchFilter}
+          branches={branches}
+          showBranchFilter={isTenantAdmin}
+          page={reg.page}
+          limit={reg.limit}
+          totalItems={reg.totalItems}
+          totalPages={reg.totalPages}
+          onPageChange={reg.setPage}
+          onPageSizeChange={(sz) => {
+            reg.setLimit(sz);
+            reg.setPage(1);
+          }}
+          onApprove={(req) => reg.setApprovingRequest(req)}
+          onReject={(req) => reg.setRejectingRequest(req)}
+        />
+      ) : (
+        <>
       {/* KPI Summary Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <KpiStatCard
@@ -667,6 +746,34 @@ export const ClinicUsersStaffPage: React.FC = () => {
           </tbody>
         </table>
       </DataTableShell>
+        </>
+      )}
+
+      {/* QR REGISTRATION MODALS */}
+      <UserRegistrationQrModal
+        isOpen={reg.qrModalOpen}
+        onClose={() => reg.setQrModalOpen(false)}
+        qrInfo={reg.qrInfo}
+        regenerating={reg.regeneratingQr}
+        onRegenerate={reg.handleRegenerateQr}
+      />
+
+      <ApproveRegistrationModal
+        isOpen={Boolean(reg.approvingRequest)}
+        onClose={() => reg.setApprovingRequest(null)}
+        request={reg.approvingRequest}
+        branches={branches}
+        submitting={reg.reviewSubmitting}
+        onConfirm={reg.handleConfirmApprove}
+      />
+
+      <RejectRegistrationModal
+        isOpen={Boolean(reg.rejectingRequest)}
+        onClose={() => reg.setRejectingRequest(null)}
+        request={reg.rejectingRequest}
+        submitting={reg.reviewSubmitting}
+        onConfirm={reg.handleConfirmReject}
+      />
 
       {/* CREATE STAFF MODAL */}
       <ModalShell

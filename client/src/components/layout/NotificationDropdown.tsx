@@ -152,6 +152,41 @@ export const NotificationDropdown: React.FC = () => {
     );
   };
 
+  const isUserRegistrationNotification = (n: NotificationItem) => {
+    return Boolean(
+      n.type === 'USER_REGISTRATION_REQUEST' ||
+        n.data?.templateKey === 'USER_REGISTRATION_REQUEST',
+    );
+  };
+
+  const handleViewUserRegistrationNotification = (notification: NotificationItem) => {
+    if (!notification.readAt) {
+      markAsRead(notification.id);
+    }
+    setOpen(false);
+
+    const targetMod = notification.data?.moduleKey?.toUpperCase?.();
+    if (
+      canSwitchModules &&
+      (targetMod === 'LAB' || targetMod === 'CLINIC') &&
+      targetMod !== activeModuleMode
+    ) {
+      setActiveModuleMode(targetMod);
+    }
+
+    const roleRouteMap: Record<string, string> = {
+      LAB_ADMIN: '/lab/users/admin?tab=incoming',
+      CLINIC_ADMIN: '/clinic/users/admin?tab=incoming',
+      LAB_TECHNICIAN: '/lab/users/technicians?tab=incoming',
+      CLINIC_STAFF: '/clinic/users/staff?tab=incoming',
+    };
+    const destination =
+      roleRouteMap[String(notification.data?.targetRole || '').toUpperCase()] ||
+      (targetMod === 'CLINIC' ? '/clinic/users/staff?tab=incoming' : '/lab/users/technicians?tab=incoming');
+
+    navigate(destination);
+  };
+
   const handleViewConnectionNotification = (notification: NotificationItem) => {
     if (!notification.readAt) {
       markAsRead(notification.id);
@@ -322,6 +357,19 @@ export const NotificationDropdown: React.FC = () => {
             displayBody: t('notifications.messages.connectionRemoved', {
               partnerName: n.data?.partnerName || '',
               partnerTenantName: n.data?.partnerTenantName || '',
+              branchName: n.data?.branchName || '',
+              defaultValue: n.body,
+            }),
+          };
+        case 'USER_REGISTRATION_REQUEST':
+          return {
+            displayTitle: t(
+              'notifications.titles.userRegistrationRequest',
+              'New Registration Request',
+            ),
+            displayBody: t('notifications.messages.userRegistrationRequest', {
+              applicantName: n.data?.applicantName || '',
+              applicantEmail: n.data?.applicantEmail || '',
               branchName: n.data?.branchName || '',
               defaultValue: n.body,
             }),
@@ -575,6 +623,8 @@ export const NotificationDropdown: React.FC = () => {
                     onClick={() => {
                       if (isConnectionNotification(n)) {
                         handleViewConnectionNotification(n);
+                      } else if (isUserRegistrationNotification(n)) {
+                        handleViewUserRegistrationNotification(n);
                       } else if (isReminderNotification(n)) {
                         handleViewReminder(n);
                       } else if (!n.readAt) {

@@ -12,10 +12,23 @@ import {
   TableFilterBar,
   DataTableShell,
   ModalShell,
+  SegmentedTabs,
   StageBadge,
   IconWell,
   ActionWellButton,
 } from '../../components/ui';
+import {
+  COUNTRY_DIALING_CODES,
+  DEFAULT_COUNTRY_DIALING_CODE,
+} from '../../core/constants/phoneCodes';
+import { useUserRegistrationWorkflow, type UserManagementTab } from '../../hooks/useUserRegistrationWorkflow';
+import {
+  ApproveRegistrationModal,
+  RejectRegistrationModal,
+  UserIncomingRequestsTab,
+  UserRegistrationQrBanner,
+  UserRegistrationQrModal,
+} from '../../components/user-registration';
 import {
   Plus,
   Building2,
@@ -31,6 +44,8 @@ import {
   UserX,
   UserCheck,
   Filter,
+  Users,
+  Inbox,
 } from 'lucide-react';
 import {
   TechnicianDeactivateModal,
@@ -56,17 +71,6 @@ interface LabTechnicianRecord {
   } | null;
   roles: string[];
 }
-
-const COUNTRY_DIALING_CODES: SearchableSelectOption[] = [
-  { value: '+52', label: '+52' },
-  { value: '+1', label: '+1' },
-  { value: '+51', label: '+51' },
-  { value: '+34', label: '+34' },
-  { value: '+57', label: '+57' },
-  { value: '+54', label: '+54' },
-  { value: '+56', label: '+56' },
-  { value: '+44', label: '+44' },
-];
 
 export const LabUsersTechniciansPage: React.FC = () => {
   const { t } = useTranslation();
@@ -116,7 +120,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
     firstName: '',
     lastName: '',
     email: '',
-    phoneCountryCode: '+52',
+    phoneCountryCode: DEFAULT_COUNTRY_DIALING_CODE,
     phoneNumber: '',
     isDefaultTechnician: false,
   });
@@ -125,7 +129,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
   const [editFormData, setEditFormData] = useState({
     firstName: '',
     lastName: '',
-    phoneCountryCode: '+52',
+    phoneCountryCode: DEFAULT_COUNTRY_DIALING_CODE,
     phoneNumber: '',
     status: 'ACTIVE' as 'ACTIVE' | 'INACTIVE',
     isDefaultTechnician: false,
@@ -176,6 +180,13 @@ export const LabUsersTechniciansPage: React.FC = () => {
   useEffect(() => {
     loadData();
   }, [user?.activeTenant?.id, selectedBranchFilter]);
+
+  const reg = useUserRegistrationWorkflow({
+    targetRole: 'LAB_TECHNICIAN',
+    canViewRequests: canManageTechnicians,
+    canManageQr: isLabAdmin,
+    onUserApproved: loadData,
+  });
 
   const branchFilterOptions: SearchableSelectOption[] = useMemo(() => {
     return [
@@ -494,8 +505,11 @@ export const LabUsersTechniciansPage: React.FC = () => {
         title={t('labTechnicians.pageTitle')}
         subtitle={t('labTechnicians.pageDesc')}
         leadingIcon={<IconWell icon="engineering" variant="blue" size="lg" />}
-        onRefresh={loadData}
-        refreshing={loading}
+        onRefresh={() => {
+          loadData();
+          reg.refreshRegistrationWorkflow();
+        }}
+        refreshing={loading || reg.requestsLoading}
         actions={
           isLabAdmin ? (
             <button
@@ -510,6 +524,69 @@ export const LabUsersTechniciansPage: React.FC = () => {
         }
       />
 
+      {/* QR Self-Registration Banner & View Tabs */}
+      {isLabAdmin && (
+        <UserRegistrationQrBanner
+          qrInfo={reg.qrInfo}
+          loading={reg.qrLoading}
+          pendingCount={reg.counts.pending}
+          onOpenQrModal={() => reg.setQrModalOpen(true)}
+          onViewIncomingRequests={() => reg.setActiveTab('incoming')}
+        />
+      )}
+
+      {canManageTechnicians && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <SegmentedTabs<UserManagementTab>
+            value={reg.activeTab}
+            onChange={reg.setActiveTab}
+            items={[
+              {
+                key: 'directory',
+                label: t('userRegistration.tabs.directory'),
+                icon: <Users size={15} />,
+                count: technicians.length,
+              },
+              {
+                key: 'incoming',
+                label: t('userRegistration.tabs.incomingRequests'),
+                icon: <Inbox size={15} />,
+                count: reg.counts.pending,
+              },
+            ]}
+          />
+        </div>
+      )}
+
+      {canManageTechnicians && reg.activeTab === 'incoming' ? (
+        <UserIncomingRequestsTab
+          targetRole="LAB_TECHNICIAN"
+          requests={reg.requests}
+          loading={reg.requestsLoading}
+          canManage={reg.canManageRequests}
+          searchValue={reg.searchInput}
+          onSearchChange={reg.setSearchInput}
+          statusFilter={reg.statusFilter}
+          onStatusFilterChange={reg.setStatusFilter}
+          counts={reg.counts}
+          branchFilter={reg.branchFilter}
+          onBranchFilterChange={reg.setBranchFilter}
+          branches={branches}
+          showBranchFilter={isTenantAdmin}
+          page={reg.page}
+          limit={reg.limit}
+          totalItems={reg.totalItems}
+          totalPages={reg.totalPages}
+          onPageChange={reg.setPage}
+          onPageSizeChange={(sz) => {
+            reg.setLimit(sz);
+            reg.setPage(1);
+          }}
+          onApprove={(req) => reg.setApprovingRequest(req)}
+          onReject={(req) => reg.setRejectingRequest(req)}
+        />
+      ) : (
+        <>
       {/* Metric Cards Summary */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiStatCard
@@ -591,6 +668,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
       <DataTableShell
         loading={loading}
         isEmpty={!loading && paginatedTechnicians.length === 0}
+        tableBreakpoint="lg"
         emptyState={{
           icon: 'engineering',
           title: t('labTechnicians.table.noTechniciansTitle'),
@@ -636,7 +714,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
           return (
             <div
               key={tech.id}
-              className={`rounded-xl border border-hairline-border bg-light-surface p-4 flex flex-col gap-3 shadow-bento ${
+              className={`p-4 flex flex-col gap-3 bg-light-surface ${
                 tech.status === 'INACTIVE' ? 'opacity-75' : ''
               }`}
             >
@@ -787,36 +865,51 @@ export const LabUsersTechniciansPage: React.FC = () => {
           );
         })}
       >
-        <div className="overflow-x-auto">
-          <table className="ui-data-table w-full min-w-[820px]">
-            <thead>
-              <tr>
-                <th>{t('labTechnicians.table.technician')}</th>
-                {isTenantAdmin && <th>{t('labTechnicians.table.branch')}</th>}
-                <th>{t('labTechnicians.table.contact')}</th>
-                <th>{t('labTechnicians.table.status')}</th>
-                <th>{t('labTechnicians.table.created')}</th>
-                <th className="text-right">{t('labTechnicians.table.actions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {paginatedTechnicians.map((tech) => {
-                const initials = tech.name
-                  ? tech.name
-                      .split(' ')
-                      .filter(Boolean)
-                      .map((n) => n[0])
-                      .slice(0, 2)
-                      .join('')
-                      .toUpperCase()
-                  : 'LT';
+        <table className="ui-data-table w-full min-w-[780px] border-collapse">
+          <thead>
+            <tr className="bg-slate-well border-b border-hairline-border text-left">
+              <th className="px-4 py-3 font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant whitespace-nowrap">
+                {t('labTechnicians.table.technician')}
+              </th>
+              {isTenantAdmin && (
+                <th className="px-4 py-3 font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant whitespace-nowrap">
+                  {t('labTechnicians.table.branch')}
+                </th>
+              )}
+              <th className="px-4 py-3 font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant whitespace-nowrap">
+                {t('labTechnicians.table.contact')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant whitespace-nowrap">
+                {t('labTechnicians.table.status')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant whitespace-nowrap">
+                {t('labTechnicians.table.created')}
+              </th>
+              <th className="px-4 py-3 text-right font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant whitespace-nowrap">
+                {t('labTechnicians.table.actions')}
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-hairline-border bg-light-surface">
+            {paginatedTechnicians.map((tech) => {
+              const initials = tech.name
+                ? tech.name
+                    .split(' ')
+                    .filter(Boolean)
+                    .map((n) => n[0])
+                    .slice(0, 2)
+                    .join('')
+                    .toUpperCase()
+                : 'LT';
 
-                return (
-                  <tr
-                    key={tech.id}
-                    className={tech.status === 'INACTIVE' ? 'opacity-70' : ''}
-                  >
-                    <td>
+              return (
+                <tr
+                  key={tech.id}
+                  className={`hover:bg-light-surface-container-low transition-colors ${
+                    tech.status === 'INACTIVE' ? 'opacity-70' : ''
+                  }`.trim()}
+                >
+                  <td className="px-4 py-3.5 align-middle">
                       <div className="flex items-center gap-3">
                         <div
                           className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold text-[13px] shrink-0 ${
@@ -850,7 +943,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
                     </td>
 
                     {isTenantAdmin && (
-                      <td>
+                      <td className="px-4 py-3.5 align-middle">
                         {tech.branch ? (
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <Building2 size={14} className="text-light-primary shrink-0" />
@@ -869,7 +962,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
                       </td>
                     )}
 
-                    <td>
+                    <td className="px-4 py-3.5 align-middle">
                       {tech.phone ? (
                         <div className="flex items-center gap-1.5 text-[13px] text-light-on-surface">
                           <Phone size={13} className="text-light-on-surface-variant shrink-0" />
@@ -880,7 +973,7 @@ export const LabUsersTechniciansPage: React.FC = () => {
                       )}
                     </td>
 
-                    <td>
+                    <td className="px-4 py-3.5 align-middle">
                       {tech.status === 'ACTIVE' ? (
                         <StageBadge variant="emerald" size="sm" showDot>
                           <span className="inline-flex items-center gap-1">
@@ -905,11 +998,11 @@ export const LabUsersTechniciansPage: React.FC = () => {
                       )}
                     </td>
 
-                    <td className="text-[12px] text-light-on-surface-variant">
+                    <td className="px-4 py-3.5 align-middle text-[12px] text-light-on-surface-variant whitespace-nowrap">
                       {formatDate(tech.createdAt)}
                     </td>
 
-                    <td className="text-right">
+                    <td className="px-4 py-3.5 align-middle text-right">
                       <div className="inline-flex items-center justify-end gap-1.5">
                         {canManageTechnicians &&
                           tech.status === 'ACTIVE' &&
@@ -996,13 +1089,40 @@ export const LabUsersTechniciansPage: React.FC = () => {
                         )}
                       </div>
                     </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
       </DataTableShell>
+        </>
+      )}
+
+      {/* ─── QR REGISTRATION MODALS ─── */}
+      <UserRegistrationQrModal
+        isOpen={reg.qrModalOpen}
+        onClose={() => reg.setQrModalOpen(false)}
+        qrInfo={reg.qrInfo}
+        regenerating={reg.regeneratingQr}
+        onRegenerate={reg.handleRegenerateQr}
+      />
+
+      <ApproveRegistrationModal
+        isOpen={Boolean(reg.approvingRequest)}
+        onClose={() => reg.setApprovingRequest(null)}
+        request={reg.approvingRequest}
+        branches={branches}
+        submitting={reg.reviewSubmitting}
+        onConfirm={reg.handleConfirmApprove}
+      />
+
+      <RejectRegistrationModal
+        isOpen={Boolean(reg.rejectingRequest)}
+        onClose={() => reg.setRejectingRequest(null)}
+        request={reg.rejectingRequest}
+        submitting={reg.reviewSubmitting}
+        onConfirm={reg.handleConfirmReject}
+      />
 
       {/* ─── CREATE TECHNICIAN MODAL ─── */}
       <ModalShell

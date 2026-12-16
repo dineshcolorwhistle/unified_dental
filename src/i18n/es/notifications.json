@@ -10,5 +10,7 @@
   "reminder_overdue_title": "Recordatorio Vencido: {title}",
   "reminder_overdue_body": "Venció el {scheduled} y aún está pendiente de completarse.",
   "reminder_doctor_proxy_title": "Seguimiento con Doctor de Lab: {doctorName}",
-  "reminder_doctor_proxy_body": "El recordatorio \"{title}\" asignado al Dr. {doctorName} (Sin Acceso al Portal) está programado para {scheduled}."
+  "reminder_doctor_proxy_body": "El recordatorio \"{title}\" asignado al Dr. {doctorName} (Sin Acceso al Portal) está programado para {scheduled}.",
+  "user_registration_request_title": "Nueva Solicitud de Registro",
+  "user_registration_request_body": "{applicantName} ({applicantEmail}) envió una solicitud de registro para {branchName}."
 }

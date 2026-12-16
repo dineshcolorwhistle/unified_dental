@@ -22,6 +22,7 @@ import { RemindersPage } from './pages/RemindersPage';
 import { InventoryPage } from './pages/InventoryPage';
 import { ExpensesPage } from './pages/ExpensesPage';
 import { PublicQrTrackingPage } from './pages/PublicQrTrackingPage';
+import { PublicUserRegistrationPage } from './pages/PublicUserRegistrationPage';
 import { QrInquiriesPage } from './pages/QrInquiriesPage';
 // Lab Module Pages
 import { LabStaffPage } from './pages/lab/LabStaffPage';
@@ -223,6 +224,7 @@ export const App: React.FC = () => {
                   <Route path="/forgot-password" element={<ForgotPasswordPage />} />
                   <Route path="/reset-password" element={<ResetPasswordPage />} />
                   <Route path="/auth/portal-callback" element={<PortalCallbackPage />} />
+                  <Route path="/register/qr/:qrToken" element={<PublicUserRegistrationPage />} />
                   <Route path="/qr/:qrToken" element={<PublicQrTrackingPage />} />
 
                   <Route

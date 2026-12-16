@@ -16,9 +16,15 @@ import { UpdateClinicStaffDto } from './dto/update-clinic-staff.dto';
 import { CreateClinicDoctorDto } from './dto/create-clinic-doctor.dto';
 import { UpdateClinicDoctorDto } from './dto/update-clinic-doctor.dto';
 import { AuthenticatedUser } from '../../../shared/common/decorators/current-user.decorator';
-import { UserStatus } from '@prisma/client';
+import { Prisma, UserStatus } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { v4 as uuidv4 } from 'uuid';
+
+export interface ClinicUserProvisioningOptions {
+  preferredLocale?: string;
+  source?: 'DIRECT' | 'QR_REGISTRATION';
+  registrationRequestId?: string;
+}
 
 @Injectable()
 export class ClinicUsersService {
@@ -166,14 +172,14 @@ export class ClinicUsersService {
   // SYSTEM ROLES AUTO-PROVISIONING
   // ============================================================================
 
-  async ensureClinicAdminRole() {
-    let role = await this.prisma.role.findFirst({
+  async ensureClinicAdminRole(txOrPrisma: Prisma.TransactionClient | PrismaService = this.prisma) {
+    let role = await txOrPrisma.role.findFirst({
       where: { slug: 'clinic-admin' },
     });
 
     if (!role) {
       this.logger.log('🌱 Auto-provisioning system role "clinic-admin"...');
-      role = await this.prisma.role.create({
+      role = await txOrPrisma.role.create({
         data: {
           name: 'Clinic Admin',
           slug: 'clinic-admin',
@@ -188,14 +194,14 @@ export class ClinicUsersService {
     return role;
   }
 
-  async ensureClinicStaffRole() {
-    let role = await this.prisma.role.findFirst({
+  async ensureClinicStaffRole(txOrPrisma: Prisma.TransactionClient | PrismaService = this.prisma) {
+    let role = await txOrPrisma.role.findFirst({
       where: { slug: 'clinic-staff' },
     });
 
     if (!role) {
       this.logger.log('🌱 Auto-provisioning system role "clinic-staff"...');
-      role = await this.prisma.role.create({
+      role = await txOrPrisma.role.create({
         data: {
           name: 'Clinic Staff',
           slug: 'clinic-staff',
@@ -331,20 +337,55 @@ export class ClinicUsersService {
     });
   }
 
-  async createClinicAdmin(
+  /**
+   * Generate a single-use password reset token and dispatch welcome invite email.
+   */
+  async dispatchWelcomeInviteEmail(params: {
+    userId: string;
+    email: string;
+    name: string;
+    tenantName: string;
+    tenantSlug: string;
+    locale?: string;
+    roleDisplayNameEn: string;
+    roleDisplayNameEs: string;
+  }): Promise<void> {
+    let resetToken: string | undefined;
+    try {
+      resetToken = await this.authService.generatePasswordResetToken(params.userId);
+    } catch (tokenErr: any) {
+      this.logger.error(`Failed to generate password reset token: ${tokenErr.message}`);
+    }
+
+    const effectiveLocale = params.locale || 'en';
+    const isSpanish = effectiveLocale.toLowerCase().startsWith('es');
+    const roleDisplayName = isSpanish ? params.roleDisplayNameEs : params.roleDisplayNameEn;
+
+    try {
+      await this.mailService.sendWelcomeInvite(
+        params.email,
+        params.name,
+        params.tenantName,
+        resetToken,
+        effectiveLocale,
+        params.tenantSlug,
+        roleDisplayName,
+      );
+      this.logger.log(`📧 Welcome invite email dispatched to ${params.roleDisplayNameEn}: ${params.email}`);
+    } catch (mailErr: any) {
+      this.logger.warn(`⚠️ Failed to send welcome invite email to ${params.email}: ${mailErr.message}`);
+    }
+  }
+
+  async provisionClinicAdminInTx(
+    tx: Prisma.TransactionClient,
     dto: CreateClinicAdminDto,
     tenantId: string,
     actor: AuthenticatedUser,
+    options: ClinicUserProvisioningOptions = {},
   ) {
-    if (!tenantId) {
-      throw new BadRequestException('Tenant ID is required to create a Clinic Administrator');
-    }
-
-    // Rule 1: Only Tenant Admin can create Clinic Admin
-    await this.assertTenantAdmin(actor, tenantId);
-
     // Rule 3: Branch Requirement - branch must exist before creating Clinic Admin
-    const clinicBranchCount = await this.prisma.branch.count({
+    const clinicBranchCount = await tx.branch.count({
       where: { tenantId, moduleKey: 'CLINIC' },
     });
 
@@ -354,7 +395,7 @@ export class ClinicUsersService {
       );
     }
 
-    const branch = await this.prisma.branch.findFirst({
+    const branch = await tx.branch.findFirst({
       where: { id: dto.branchId, tenantId, moduleKey: 'CLINIC' },
     });
 
@@ -365,16 +406,30 @@ export class ClinicUsersService {
     }
 
     // Check organization member limit against plan
-    const tenant = await this.prisma.tenant.findUnique({
+    const tenant = await tx.tenant.findUnique({
       where: { id: tenantId },
-      include: { plan: true },
+      include: {
+        plan: true,
+        modules: {
+          where: { isEnabled: true },
+        },
+      },
     });
 
     if (!tenant) {
       throw new NotFoundException(`Tenant organization '${tenantId}' not found`);
     }
 
-    const currentMemberCount = await this.prisma.tenantMembership.count({
+    const hasClinicModule = tenant.modules.some(
+      (m) => m.moduleKey.toUpperCase() === 'CLINIC',
+    );
+    if (!hasClinicModule) {
+      throw new BadRequestException(
+        'The Dental Clinic module is not enabled for this organization. Please activate it in organization settings first.',
+      );
+    }
+
+    const currentMemberCount = await tx.tenantMembership.count({
       where: { tenantId },
     });
 
@@ -400,7 +455,7 @@ export class ClinicUsersService {
       formattedPhone = `${code} ${dto.phoneNumber.trim()}`;
     }
 
-    const existingUser = await this.prisma.user.findUnique({
+    const existingUser = await tx.user.findUnique({
       where: { email },
       include: {
         memberships: {
@@ -414,8 +469,7 @@ export class ClinicUsersService {
     }
 
     // Rule 4: First User for a Branch - Automatically assign as Default Admin
-    // Query existing Clinic Admins for this branch
-    const existingDefaultCount = await this.prisma.userBranch.count({
+    const existingDefaultCount = await tx.userBranch.count({
       where: {
         branchId: dto.branchId,
         isDefault: true,
@@ -430,167 +484,162 @@ export class ClinicUsersService {
       },
     });
 
-    // If 0 default admins exist, this first user is MANDATORILY the Default Admin
     const isDefaultAdmin = existingDefaultCount === 0 ? true : Boolean(dto.isDefaultAdmin);
+    const clinicAdminRole = await this.ensureClinicAdminRole(tx);
 
-    const clinicAdminRole = await this.ensureClinicAdminRole();
-
-    // Temporary password hash
+    // Temporary password hash only when creating brand-new user (Rule 9: preserve existing passwordHash)
     const temporaryPassword = `Temp@${uuidv4().substring(0, 8)}!2026`;
     const passwordHash = await bcrypt.hash(temporaryPassword, 10);
+    const targetLocale = options.preferredLocale || actor.locale || 'en';
 
-    // Atomic transaction
-    const createdUser = await this.prisma.$transaction(async (tx) => {
-      let user = existingUser;
-
-      if (!user) {
-        user = await tx.user.create({
-          data: {
-            email,
-            passwordHash,
-            name: fullName,
-            phone: formattedPhone,
-            status: UserStatus.ACTIVE,
-            locale: actor.locale || 'en',
-          },
-          include: { memberships: true },
-        });
-      } else {
-        user = await tx.user.update({
-          where: { id: user.id },
-          data: {
-            name: fullName,
-            phone: formattedPhone || user.phone,
-          },
-          include: { memberships: true },
-        });
-      }
-
-      // Create Tenant Membership
-      await tx.tenantMembership.create({
+    let user = existingUser;
+    if (!user) {
+      user = await tx.user.create({
         data: {
-          userId: user.id,
-          tenantId,
+          email,
+          passwordHash,
+          name: fullName,
+          phone: formattedPhone,
           status: UserStatus.ACTIVE,
-          isOwner: false,
+          locale: targetLocale,
         },
+        include: { memberships: true },
       });
-
-      // If marking as default admin, unset previous default admin for this branch (Rule 3)
-      if (isDefaultAdmin) {
-        await tx.userBranch.updateMany({
-          where: {
-            branchId: dto.branchId,
-            isDefault: true,
-          },
-          data: {
-            isDefault: false,
-          },
-        });
-      }
-
-      // Create UserBranch
-      await tx.userBranch.create({
+    } else {
+      user = await tx.user.update({
+        where: { id: user.id },
         data: {
-          userId: user.id,
-          branchId: dto.branchId,
-          isDefault: isDefaultAdmin,
+          name: fullName,
+          phone: formattedPhone || user.phone,
         },
+        include: { memberships: true },
       });
+    }
 
-      // Assign CLINIC Module Access
-      await tx.userModuleAccess.upsert({
-        where: {
-          userId_tenantId_moduleKey: {
-            userId: user.id,
-            tenantId,
-            moduleKey: 'CLINIC',
-          },
-        },
-        update: { isActive: true },
-        create: {
-          userId: user.id,
-          tenantId,
-          moduleKey: 'CLINIC',
-          isActive: true,
-        },
-      });
-
-      // Assign Clinic Admin Role
-      await tx.userRole.create({
-        data: {
-          userId: user.id,
-          tenantId,
-          branchId: dto.branchId,
-          roleId: clinicAdminRole.id,
-        },
-      });
-
-      // Record default admin reference in branch settings
-      if (isDefaultAdmin) {
-        const currentSettings = (branch.settings as Record<string, any>) || {};
-        await tx.branch.update({
-          where: { id: branch.id },
-          data: {
-            settings: {
-              ...currentSettings,
-              defaultClinicAdminId: user.id,
-              defaultClinicAdminName: fullName,
-            },
-          },
-        });
-      }
-
-      // Audit Log
-      await tx.auditLog.create({
-        data: {
-          tenantId,
-          branchId: dto.branchId,
-          userId: actor.id,
-          action: 'CREATE_CLINIC_ADMIN',
-          resourceType: 'USER',
-          resourceId: user.id,
-          moduleKey: 'CLINIC',
-          newValues: {
-            email,
-            name: fullName,
-            phone: formattedPhone,
-            branchId: dto.branchId,
-            branchName: branch.name,
-            isDefaultAdmin,
-            role: 'Clinic Admin',
-          },
-        },
-      });
-
-      return user;
+    await tx.tenantMembership.create({
+      data: {
+        userId: user.id,
+        tenantId,
+        status: UserStatus.ACTIVE,
+        isOwner: false,
+      },
     });
 
+    if (isDefaultAdmin) {
+      await tx.userBranch.updateMany({
+        where: {
+          branchId: dto.branchId,
+          isDefault: true,
+        },
+        data: {
+          isDefault: false,
+        },
+      });
+    }
+
+    await tx.userBranch.create({
+      data: {
+        userId: user.id,
+        branchId: dto.branchId,
+        isDefault: isDefaultAdmin,
+      },
+    });
+
+    await tx.userModuleAccess.upsert({
+      where: {
+        userId_tenantId_moduleKey: {
+          userId: user.id,
+          tenantId,
+          moduleKey: 'CLINIC',
+        },
+      },
+      update: { isActive: true },
+      create: {
+        userId: user.id,
+        tenantId,
+        moduleKey: 'CLINIC',
+        isActive: true,
+      },
+    });
+
+    await tx.userRole.create({
+      data: {
+        userId: user.id,
+        tenantId,
+        branchId: dto.branchId,
+        roleId: clinicAdminRole.id,
+      },
+    });
+
+    if (isDefaultAdmin) {
+      const currentSettings = (branch.settings as Record<string, any>) || {};
+      await tx.branch.update({
+        where: { id: branch.id },
+        data: {
+          settings: {
+            ...currentSettings,
+            defaultClinicAdminId: user.id,
+            defaultClinicAdminName: fullName,
+          },
+        },
+      });
+    }
+
+    await tx.auditLog.create({
+      data: {
+        tenantId,
+        branchId: dto.branchId,
+        userId: actor.id,
+        action: 'CREATE_CLINIC_ADMIN',
+        resourceType: 'USER',
+        resourceId: user.id,
+        moduleKey: 'CLINIC',
+        newValues: {
+          email,
+          name: fullName,
+          phone: formattedPhone,
+          branchId: dto.branchId,
+          branchName: branch.name,
+          isDefaultAdmin,
+          role: 'Clinic Admin',
+          source: options.source || 'DIRECT',
+          ...(options.registrationRequestId
+            ? { registrationRequestId: options.registrationRequestId }
+            : {}),
+        },
+      },
+    });
+
+    return { user, tenant, branch, isDefaultAdmin };
+  }
+
+  async createClinicAdmin(
+    dto: CreateClinicAdminDto,
+    tenantId: string,
+    actor: AuthenticatedUser,
+  ) {
+    if (!tenantId) {
+      throw new BadRequestException('Tenant ID is required to create a Clinic Administrator');
+    }
+
+    // Rule 1: Only Tenant Admin can create Clinic Admin
+    await this.assertTenantAdmin(actor, tenantId);
+
+    const { user: createdUser, tenant, branch, isDefaultAdmin } = await this.prisma.$transaction(
+      (tx) => this.provisionClinicAdminInTx(tx, dto, tenantId, actor),
+    );
+
     // Rule 5: Email Notification with login access information
-    let resetToken: string | undefined;
-    try {
-      resetToken = await this.authService.generatePasswordResetToken(createdUser.id);
-    } catch (tokenErr) {
-      this.logger.error(`Failed to generate password reset token: ${tokenErr.message}`);
-    }
-
-    try {
-      const isSpanish = (createdUser.locale || actor.locale || 'en').toLowerCase().startsWith('es');
-      const roleDisplayName = isSpanish ? 'Administrador de Clínica' : 'Clinic Administrator';
-
-      await this.mailService.sendWelcomeInvite(
-        createdUser.email,
-        createdUser.name,
-        tenant.name,
-        resetToken,
-        createdUser.locale || actor.locale || 'en',
-        tenant.slug,
-        roleDisplayName,
-      );
-      this.logger.log(`📧 Welcome invite email dispatched to Clinic Admin: ${createdUser.email}`);
-    } catch (mailErr) {
-      this.logger.warn(`⚠️ Failed to send welcome invite email to ${createdUser.email}: ${mailErr.message}`);
-    }
+    await this.dispatchWelcomeInviteEmail({
+      userId: createdUser.id,
+      email: createdUser.email,
+      name: createdUser.name,
+      tenantName: tenant.name,
+      tenantSlug: tenant.slug,
+      locale: createdUser.locale || actor.locale || 'en',
+      roleDisplayNameEn: 'Clinic Administrator',
+      roleDisplayNameEs: 'Administrador de Clínica',
+    });
 
     return {
       id: createdUser.id,
@@ -878,22 +927,15 @@ export class ClinicUsersService {
     });
   }
 
-  async createClinicStaff(
+  async provisionClinicStaffInTx(
+    tx: Prisma.TransactionClient,
     dto: CreateClinicStaffDto,
     tenantId: string,
+    branchId: string,
     actor: AuthenticatedUser,
+    options: ClinicUserProvisioningOptions = {},
   ) {
-    if (!tenantId) {
-      throw new BadRequestException('Tenant ID is required');
-    }
-
-    // Rule 1: Tenant Admin CANNOT create Staff users
-    await this.rejectTenantAdminFromStaffAndDoctor(actor, tenantId);
-
-    // Rule 2: Clinic Admin creates Staff and auto-assigns to Clinic Admin's branch
-    const branchId = await this.assertClinicAdmin(actor, tenantId);
-
-    const branch = await this.prisma.branch.findFirst({
+    const branch = await tx.branch.findFirst({
       where: { id: branchId, tenantId, moduleKey: 'CLINIC' },
     });
 
@@ -901,17 +943,31 @@ export class ClinicUsersService {
       throw new BadRequestException('The branch assigned to the Clinic Admin was not found or is not a Clinic branch.');
     }
 
-    // Check member limits
-    const tenant = await this.prisma.tenant.findUnique({
+    // Check member limits & module enablement
+    const tenant = await tx.tenant.findUnique({
       where: { id: tenantId },
-      include: { plan: true },
+      include: {
+        plan: true,
+        modules: {
+          where: { isEnabled: true },
+        },
+      },
     });
 
     if (!tenant) {
       throw new NotFoundException(`Tenant organization '${tenantId}' not found`);
     }
 
-    const currentMemberCount = await this.prisma.tenantMembership.count({
+    const hasClinicModule = tenant.modules.some(
+      (m) => m.moduleKey.toUpperCase() === 'CLINIC',
+    );
+    if (!hasClinicModule) {
+      throw new BadRequestException(
+        'The Dental Clinic module is not enabled for this organization.',
+      );
+    }
+
+    const currentMemberCount = await tx.tenantMembership.count({
       where: { tenantId },
     });
 
@@ -937,7 +993,7 @@ export class ClinicUsersService {
       formattedPhone = `${code} ${dto.phoneNumber.trim()}`;
     }
 
-    const existingUser = await this.prisma.user.findUnique({
+    const existingUser = await tx.user.findUnique({
       where: { email },
       include: {
         memberships: {
@@ -950,130 +1006,138 @@ export class ClinicUsersService {
       throw new ConflictException(`User ${email} is already a member of this organization.`);
     }
 
-    const clinicStaffRole = await this.ensureClinicStaffRole();
+    const clinicStaffRole = await this.ensureClinicStaffRole(tx);
 
+    // Temporary password hash only when creating brand-new user (Rule 9: preserve existing passwordHash)
     const temporaryPassword = `Temp@${uuidv4().substring(0, 8)}!2026`;
     const passwordHash = await bcrypt.hash(temporaryPassword, 10);
+    const targetLocale = options.preferredLocale || actor.locale || 'en';
 
-    const createdUser = await this.prisma.$transaction(async (tx) => {
-      let user = existingUser;
-
-      if (!user) {
-        user = await tx.user.create({
-          data: {
-            email,
-            passwordHash,
-            name: fullName,
-            phone: formattedPhone,
-            status: UserStatus.ACTIVE,
-            locale: actor.locale || 'en',
-          },
-          include: { memberships: true },
-        });
-      } else {
-        user = await tx.user.update({
-          where: { id: user.id },
-          data: {
-            name: fullName,
-            phone: formattedPhone || user.phone,
-          },
-          include: { memberships: true },
-        });
-      }
-
-      await tx.tenantMembership.create({
+    let user = existingUser;
+    if (!user) {
+      user = await tx.user.create({
         data: {
-          userId: user.id,
-          tenantId,
+          email,
+          passwordHash,
+          name: fullName,
+          phone: formattedPhone,
           status: UserStatus.ACTIVE,
-          isOwner: false,
+          locale: targetLocale,
         },
+        include: { memberships: true },
       });
-
-      // Auto-assign to Clinic Admin's branch
-      await tx.userBranch.create({
+    } else {
+      user = await tx.user.update({
+        where: { id: user.id },
         data: {
-          userId: user.id,
-          branchId,
-          isDefault: true,
+          name: fullName,
+          phone: formattedPhone || user.phone,
         },
+        include: { memberships: true },
       });
+    }
 
-      await tx.userModuleAccess.upsert({
-        where: {
-          userId_tenantId_moduleKey: {
-            userId: user.id,
-            tenantId,
-            moduleKey: 'CLINIC',
-          },
-        },
-        update: { isActive: true },
-        create: {
-          userId: user.id,
-          tenantId,
-          moduleKey: 'CLINIC',
-          isActive: true,
-        },
-      });
-
-      await tx.userRole.create({
-        data: {
-          userId: user.id,
-          tenantId,
-          branchId,
-          roleId: clinicStaffRole.id,
-        },
-      });
-
-      await tx.auditLog.create({
-        data: {
-          tenantId,
-          branchId,
-          userId: actor.id,
-          action: 'CREATE_CLINIC_STAFF',
-          resourceType: 'USER',
-          resourceId: user.id,
-          moduleKey: 'CLINIC',
-          newValues: {
-            email,
-            name: fullName,
-            phone: formattedPhone,
-            branchId,
-            branchName: branch.name,
-            roleTitle: dto.roleTitle,
-            role: 'Clinic Staff',
-          },
-        },
-      });
-
-      return user;
+    await tx.tenantMembership.create({
+      data: {
+        userId: user.id,
+        tenantId,
+        status: UserStatus.ACTIVE,
+        isOwner: false,
+      },
     });
 
+    await tx.userBranch.create({
+      data: {
+        userId: user.id,
+        branchId,
+        isDefault: true,
+      },
+    });
+
+    await tx.userModuleAccess.upsert({
+      where: {
+        userId_tenantId_moduleKey: {
+          userId: user.id,
+          tenantId,
+          moduleKey: 'CLINIC',
+        },
+      },
+      update: { isActive: true },
+      create: {
+        userId: user.id,
+        tenantId,
+        moduleKey: 'CLINIC',
+        isActive: true,
+      },
+    });
+
+    await tx.userRole.create({
+      data: {
+        userId: user.id,
+        tenantId,
+        branchId,
+        roleId: clinicStaffRole.id,
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        tenantId,
+        branchId,
+        userId: actor.id,
+        action: 'CREATE_CLINIC_STAFF',
+        resourceType: 'USER',
+        resourceId: user.id,
+        moduleKey: 'CLINIC',
+        newValues: {
+          email,
+          name: fullName,
+          phone: formattedPhone,
+          branchId,
+          branchName: branch.name,
+          roleTitle: dto.roleTitle,
+          role: 'Clinic Staff',
+          source: options.source || 'DIRECT',
+          ...(options.registrationRequestId
+            ? { registrationRequestId: options.registrationRequestId }
+            : {}),
+        },
+      },
+    });
+
+    return { user, tenant, branch };
+  }
+
+  async createClinicStaff(
+    dto: CreateClinicStaffDto,
+    tenantId: string,
+    actor: AuthenticatedUser,
+  ) {
+    if (!tenantId) {
+      throw new BadRequestException('Tenant ID is required');
+    }
+
+    // Rule 1: Tenant Admin CANNOT create Staff users
+    await this.rejectTenantAdminFromStaffAndDoctor(actor, tenantId);
+
+    // Rule 2: Clinic Admin creates Staff and auto-assigns to Clinic Admin's branch
+    const branchId = await this.assertClinicAdmin(actor, tenantId);
+
+    const { user: createdUser, tenant, branch } = await this.prisma.$transaction((tx) =>
+      this.provisionClinicStaffInTx(tx, dto, tenantId, branchId, actor),
+    );
+
     // Rule 5: Email Notification
-    let resetToken: string | undefined;
-    try {
-      resetToken = await this.authService.generatePasswordResetToken(createdUser.id);
-    } catch (tokenErr) {
-      this.logger.error(`Failed to generate password reset token for staff: ${tokenErr.message}`);
-    }
-
-    try {
-      const isSpanish = (createdUser.locale || actor.locale || 'en').toLowerCase().startsWith('es');
-      const roleDisplayName = isSpanish ? 'Personal de Clínica' : 'Clinic Staff';
-
-      await this.mailService.sendWelcomeInvite(
-        createdUser.email,
-        createdUser.name,
-        tenant.name,
-        resetToken,
-        createdUser.locale || actor.locale || 'en',
-        tenant.slug,
-        roleDisplayName,
-      );
-      this.logger.log(`📧 Welcome invite email dispatched to Clinic Staff: ${createdUser.email}`);
-    } catch (mailErr) {
-      this.logger.warn(`⚠️ Failed to send welcome invite email to ${createdUser.email}: ${mailErr.message}`);
-    }
+    await this.dispatchWelcomeInviteEmail({
+      userId: createdUser.id,
+      email: createdUser.email,
+      name: createdUser.name,
+      tenantName: tenant.name,
+      tenantSlug: tenant.slug,
+      locale: createdUser.locale || actor.locale || 'en',
+      roleDisplayNameEn: 'Clinic Staff',
+      roleDisplayNameEs: 'Personal de Clínica',
+    });
 
     return {
       id: createdUser.id,

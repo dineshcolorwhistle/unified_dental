@@ -4861,6 +4861,31 @@ button {
     @apply inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 rounded-md bg-light-primary text-light-on-primary shadow-bento font-label text-label-lg font-medium transition-all duration-state-change ease-state-change hover:opacity-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/40 disabled:opacity-55 disabled:cursor-not-allowed;
   }
 
+  /* ─── Shared Clinical Data Table Baseline (.ui-data-table) ─ */
+  .ui-data-table {
+    @apply w-full border-collapse;
+  }
+
+  .ui-data-table thead tr {
+    @apply bg-slate-well border-b border-hairline-border text-left;
+  }
+
+  .ui-data-table thead th {
+    @apply px-4 py-3 font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant whitespace-nowrap;
+  }
+
+  .ui-data-table tbody {
+    @apply divide-y divide-hairline-border bg-light-surface;
+  }
+
+  .ui-data-table tbody tr {
+    @apply hover:bg-light-surface-container-low transition-colors;
+  }
+
+  .ui-data-table tbody td {
+    @apply px-4 py-3.5 align-middle font-body text-body-sm text-light-on-surface;
+  }
+
   .ui-btn-secondary {
     @apply inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 rounded-md border border-hairline-border bg-light-surface text-light-on-surface shadow-bento font-label text-label-lg font-medium transition-colors duration-state-change ease-state-change hover:bg-slate-well focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/30 disabled:opacity-55 disabled:cursor-not-allowed;
   }

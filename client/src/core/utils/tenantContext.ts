@@ -107,24 +107,39 @@ export function isPlatformDomain(): boolean {
 }
 
 /**
- * Build a login URL for a specific tenant subdomain.
+ * Build a URL targeting a specific path on a tenant's subdomain.
  */
-export function getTenantLoginUrl(slug: string): string {
+export function buildTenantAppUrl(slug: string, path: string): string {
   const { protocol, hostname, port } = window.location;
   const portSuffix = port && port !== '80' && port !== '443' ? `:${port}` : '';
   const cleanSlug = slug.toLowerCase().trim();
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
 
   if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname.endsWith('.localhost')) {
-    return `${protocol}//${cleanSlug}.localhost${portSuffix}/login`;
+    return `${protocol}//${cleanSlug}.localhost${portSuffix}${normalizedPath}`;
   }
 
   const currentSlug = getTenantSlug();
   if (currentSlug) {
     const domainWithoutSlug = hostname.slice(currentSlug.length + 1);
-    return `${protocol}//${cleanSlug}.${domainWithoutSlug}${portSuffix}/login`;
+    return `${protocol}//${cleanSlug}.${domainWithoutSlug}${portSuffix}${normalizedPath}`;
   }
 
-  return `${protocol}//${cleanSlug}.${hostname}${portSuffix}/login`;
+  return `${protocol}//${cleanSlug}.${hostname}${portSuffix}${normalizedPath}`;
+}
+
+/**
+ * Build a login URL for a specific tenant subdomain.
+ */
+export function getTenantLoginUrl(slug: string): string {
+  return buildTenantAppUrl(slug, '/login');
+}
+
+/**
+ * Build the public QR self-registration URL for a specific tenant subdomain and QR token.
+ */
+export function getTenantPublicRegistrationUrl(slug: string, qrToken: string): string {
+  return buildTenantAppUrl(slug, `/register/qr/${encodeURIComponent(qrToken)}`);
 }
 
 /**

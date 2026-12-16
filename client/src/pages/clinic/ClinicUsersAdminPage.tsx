@@ -15,9 +15,22 @@ import {
   KpiStatCard,
   ModalShell,
   PageHeader,
+  SegmentedTabs,
   StageBadge,
   TableFilterBar,
 } from '../../components/ui';
+import {
+  COUNTRY_DIALING_CODES,
+  DEFAULT_COUNTRY_DIALING_CODE,
+} from '../../core/constants/phoneCodes';
+import { useUserRegistrationWorkflow, type UserManagementTab } from '../../hooks/useUserRegistrationWorkflow';
+import {
+  ApproveRegistrationModal,
+  RejectRegistrationModal,
+  UserIncomingRequestsTab,
+  UserRegistrationQrBanner,
+  UserRegistrationQrModal,
+} from '../../components/user-registration';
 import {
   ShieldCheck,
   Plus,
@@ -28,6 +41,8 @@ import {
   Trash2,
   Edit2,
   Star,
+  Users,
+  Inbox,
 } from 'lucide-react';
 
 interface ClinicAdminRecord {
@@ -46,17 +61,6 @@ interface ClinicAdminRecord {
   isDefaultAdmin: boolean;
   roles: string[];
 }
-
-const COUNTRY_DIALING_CODES: SearchableSelectOption[] = [
-  { value: '+52', label: '+52' },
-  { value: '+1', label: '+1' },
-  { value: '+51', label: '+51' },
-  { value: '+34', label: '+34' },
-  { value: '+57', label: '+57' },
-  { value: '+54', label: '+54' },
-  { value: '+56', label: '+56' },
-  { value: '+44', label: '+44' },
-];
 
 export const ClinicUsersAdminPage: React.FC = () => {
   const { t } = useTranslation();
@@ -84,7 +88,7 @@ export const ClinicUsersAdminPage: React.FC = () => {
     firstName: '',
     lastName: '',
     email: '',
-    phoneCountryCode: '+52',
+    phoneCountryCode: DEFAULT_COUNTRY_DIALING_CODE,
     phoneNumber: '',
     branchId: '',
     isDefaultAdmin: false,
@@ -94,7 +98,7 @@ export const ClinicUsersAdminPage: React.FC = () => {
   const [editFormData, setEditFormData] = useState({
     firstName: '',
     lastName: '',
-    phoneCountryCode: '+52',
+    phoneCountryCode: DEFAULT_COUNTRY_DIALING_CODE,
     phoneNumber: '',
     branchId: '',
     isDefaultAdmin: false,
@@ -163,6 +167,13 @@ export const ClinicUsersAdminPage: React.FC = () => {
   useEffect(() => {
     loadData(true);
   }, [debouncedSearch]);
+
+  const reg = useUserRegistrationWorkflow({
+    targetRole: 'CLINIC_ADMIN',
+    canViewRequests: Boolean(isTenantAdmin),
+    canManageQr: Boolean(isTenantAdmin),
+    onUserApproved: () => loadData(true),
+  });
 
   // Branch Options for Dropdown
   const branchOptions: SearchableSelectOption[] = useMemo(() => {
@@ -435,8 +446,11 @@ export const ClinicUsersAdminPage: React.FC = () => {
           'Manage clinic administrators, branch assignments, and administrative access.',
         )}
         leadingIcon={<IconWell icon="verified_user" variant="blue" size="lg" />}
-        onRefresh={() => loadData(false)}
-        refreshing={loading}
+        onRefresh={() => {
+          loadData(false);
+          reg.refreshRegistrationWorkflow();
+        }}
+        refreshing={loading || reg.requestsLoading}
         elevated
         actions={
           isTenantAdmin ? (
@@ -452,6 +466,69 @@ export const ClinicUsersAdminPage: React.FC = () => {
         }
       />
 
+      {/* QR Self-Registration Banner & View Tabs (Tenant Admin) */}
+      {isTenantAdmin && (
+        <>
+          <UserRegistrationQrBanner
+            qrInfo={reg.qrInfo}
+            loading={reg.qrLoading}
+            pendingCount={reg.counts.pending}
+            onOpenQrModal={() => reg.setQrModalOpen(true)}
+            onViewIncomingRequests={() => reg.setActiveTab('incoming')}
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <SegmentedTabs<UserManagementTab>
+              value={reg.activeTab}
+              onChange={reg.setActiveTab}
+              items={[
+                {
+                  key: 'directory',
+                  label: t('userRegistration.tabs.directory'),
+                  icon: <Users size={15} />,
+                  count: admins.length,
+                },
+                {
+                  key: 'incoming',
+                  label: t('userRegistration.tabs.incomingRequests'),
+                  icon: <Inbox size={15} />,
+                  count: reg.counts.pending,
+                },
+              ]}
+            />
+          </div>
+        </>
+      )}
+
+      {isTenantAdmin && reg.activeTab === 'incoming' ? (
+        <UserIncomingRequestsTab
+          targetRole="CLINIC_ADMIN"
+          requests={reg.requests}
+          loading={reg.requestsLoading}
+          canManage={reg.canManageRequests}
+          searchValue={reg.searchInput}
+          onSearchChange={reg.setSearchInput}
+          statusFilter={reg.statusFilter}
+          onStatusFilterChange={reg.setStatusFilter}
+          counts={reg.counts}
+          branchFilter={reg.branchFilter}
+          onBranchFilterChange={reg.setBranchFilter}
+          branches={branches}
+          showBranchFilter
+          page={reg.page}
+          limit={reg.limit}
+          totalItems={reg.totalItems}
+          totalPages={reg.totalPages}
+          onPageChange={reg.setPage}
+          onPageSizeChange={(sz) => {
+            reg.setLimit(sz);
+            reg.setPage(1);
+          }}
+          onApprove={(req) => reg.setApprovingRequest(req)}
+          onReject={(req) => reg.setRejectingRequest(req)}
+        />
+      ) : (
+        <>
       {/* KPI Summary Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <KpiStatCard
@@ -737,6 +814,34 @@ export const ClinicUsersAdminPage: React.FC = () => {
           </tbody>
         </table>
       </DataTableShell>
+        </>
+      )}
+
+      {/* QR REGISTRATION MODALS */}
+      <UserRegistrationQrModal
+        isOpen={reg.qrModalOpen}
+        onClose={() => reg.setQrModalOpen(false)}
+        qrInfo={reg.qrInfo}
+        regenerating={reg.regeneratingQr}
+        onRegenerate={reg.handleRegenerateQr}
+      />
+
+      <ApproveRegistrationModal
+        isOpen={Boolean(reg.approvingRequest)}
+        onClose={() => reg.setApprovingRequest(null)}
+        request={reg.approvingRequest}
+        branches={branches}
+        submitting={reg.reviewSubmitting}
+        onConfirm={reg.handleConfirmApprove}
+      />
+
+      <RejectRegistrationModal
+        isOpen={Boolean(reg.rejectingRequest)}
+        onClose={() => reg.setRejectingRequest(null)}
+        request={reg.rejectingRequest}
+        submitting={reg.reviewSubmitting}
+        onConfirm={reg.handleConfirmReject}
+      />
 
       {/* CREATE CLINIC ADMIN MODAL */}
       <ModalShell

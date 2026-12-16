@@ -751,6 +751,7 @@ export const LabDoctorsPage: React.FC = () => {
           <DataTableShell
             loading={loading}
             isEmpty={!loading && paginatedDoctors.length === 0}
+            tableBreakpoint="lg"
             emptyState={{
               icon: 'stethoscope',
               title: t('labDoctors.emptyTitle'),
@@ -787,7 +788,7 @@ export const LabDoctorsPage: React.FC = () => {
             mobileCards={paginatedDoctors.map((doc) => (
               <div
                 key={doc.id}
-                className="rounded-xl border border-hairline-border bg-light-surface p-4 flex flex-col gap-3 shadow-bento"
+                className="p-4 flex flex-col gap-3 bg-light-surface"
               >
                 <div className="flex items-start justify-between gap-2.5">
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -893,23 +894,41 @@ export const LabDoctorsPage: React.FC = () => {
               </div>
             ))}
           >
-            <div className="overflow-x-auto">
-              <table className="ui-data-table w-full min-w-[820px]">
-                <thead>
-                  <tr>
-                    <th>{t('labDoctors.colDoctor')}</th>
-                    <th>{t('labDoctors.colClinic')}</th>
-                    <th>{t('labDoctors.colType')}</th>
-                    <th>{t('labDoctors.colContact')}</th>
-                    {isTenantAdmin && <th>{t('labDoctors.colBranch')}</th>}
-                    <th>{t('labDoctors.colStatus')}</th>
-                    <th className="text-right">{t('labDoctors.colActions')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {paginatedDoctors.map((doc) => (
-                    <tr key={doc.id}>
-                      <td>
+            <table className="ui-data-table w-full min-w-[780px] border-collapse">
+              <thead>
+                <tr className="bg-slate-well border-b border-hairline-border text-left">
+                  <th className="px-4 py-3 font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant whitespace-nowrap">
+                    {t('labDoctors.colDoctor')}
+                  </th>
+                  <th className="px-4 py-3 font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant whitespace-nowrap">
+                    {t('labDoctors.colClinic')}
+                  </th>
+                  <th className="px-4 py-3 font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant whitespace-nowrap">
+                    {t('labDoctors.colType')}
+                  </th>
+                  <th className="px-4 py-3 font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant whitespace-nowrap">
+                    {t('labDoctors.colContact')}
+                  </th>
+                  {isTenantAdmin && (
+                    <th className="px-4 py-3 font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant whitespace-nowrap">
+                      {t('labDoctors.colBranch')}
+                    </th>
+                  )}
+                  <th className="px-4 py-3 font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant whitespace-nowrap">
+                    {t('labDoctors.colStatus')}
+                  </th>
+                  <th className="px-4 py-3 text-right font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant whitespace-nowrap">
+                    {t('labDoctors.colActions')}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-hairline-border bg-light-surface">
+                {paginatedDoctors.map((doc) => (
+                  <tr
+                    key={doc.id}
+                    className="hover:bg-light-surface-container-low transition-colors"
+                  >
+                    <td className="px-4 py-3.5 align-middle">
                         <div className="flex items-center gap-2.5">
                           <div className="w-8 h-8 rounded-lg bg-stage-blue-bg text-stage-blue-text flex items-center justify-center font-bold text-[13px] shrink-0">
                             {doc.name.charAt(0).toUpperCase()}
@@ -939,7 +958,7 @@ export const LabDoctorsPage: React.FC = () => {
                         </div>
                       </td>
 
-                      <td className="text-[13px] text-light-on-surface">
+                      <td className="px-4 py-3.5 align-middle text-[13px] text-light-on-surface">
                         {doc.clinicName ? (
                           <div className="flex items-center gap-1.5">
                             <Building2 size={13} className="text-light-on-surface-variant shrink-0" />
@@ -950,7 +969,7 @@ export const LabDoctorsPage: React.FC = () => {
                         )}
                       </td>
 
-                      <td>
+                      <td className="px-4 py-3.5 align-middle">
                         <StageBadge
                           variant={doc.type === 'LOCAL' ? 'emerald' : 'violet'}
                           size="sm"
@@ -967,7 +986,7 @@ export const LabDoctorsPage: React.FC = () => {
                         </StageBadge>
                       </td>
 
-                      <td className="text-[12px] text-light-on-surface-variant">
+                      <td className="px-4 py-3.5 align-middle text-[12px] text-light-on-surface-variant">
                         <div className="flex flex-col gap-0.5">
                           {doc.email && (
                             <div className="flex items-center gap-1.5">
@@ -988,7 +1007,7 @@ export const LabDoctorsPage: React.FC = () => {
                       </td>
 
                       {isTenantAdmin && (
-                        <td>
+                        <td className="px-4 py-3.5 align-middle">
                           {doc.branch ? (
                             <StageBadge variant="slate" size="sm">
                               {doc.branch.name}
@@ -1000,7 +1019,7 @@ export const LabDoctorsPage: React.FC = () => {
                         </td>
                       )}
 
-                      <td>
+                      <td className="px-4 py-3.5 align-middle">
                         <StageBadge variant={doc.isActive ? 'emerald' : 'slate'} size="sm" showDot>
                           {doc.isActive
                             ? t('labDoctors.filterStatusActive')
@@ -1008,7 +1027,7 @@ export const LabDoctorsPage: React.FC = () => {
                         </StageBadge>
                       </td>
 
-                      <td className="text-right">
+                      <td className="px-4 py-3.5 align-middle text-right">
                         <div className="inline-flex items-center justify-end gap-1.5">
                           <Tooltip
                             content={
@@ -1050,11 +1069,10 @@ export const LabDoctorsPage: React.FC = () => {
                           )}
                         </div>
                       </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </DataTableShell>
         </div>
       )}

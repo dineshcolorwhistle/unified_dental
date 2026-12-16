@@ -10,5 +10,7 @@
   "reminder_overdue_title": "Overdue Reminder: {title}",
   "reminder_overdue_body": "Was due at {scheduled} and is still pending completion.",
   "reminder_doctor_proxy_title": "Lab Doctor Follow-Up Reminder: {doctorName}",
-  "reminder_doctor_proxy_body": "Reminder \"{title}\" assigned to Dr. {doctorName} (No Portal Access) is scheduled for {scheduled}."
+  "reminder_doctor_proxy_body": "Reminder \"{title}\" assigned to Dr. {doctorName} (No Portal Access) is scheduled for {scheduled}.",
+  "user_registration_request_title": "New Registration Request",
+  "user_registration_request_body": "{applicantName} ({applicantEmail}) submitted a registration request for {branchName}."
 }

@@ -13,11 +13,24 @@ import {
   TableFilterBar,
   DataTableShell,
   ModalShell,
+  SegmentedTabs,
   StageBadge,
   IconWell,
   ActionWellButton,
   AlertBanner,
 } from '../../components/ui';
+import {
+  COUNTRY_DIALING_CODES,
+  DEFAULT_COUNTRY_DIALING_CODE,
+} from '../../core/constants/phoneCodes';
+import { useUserRegistrationWorkflow, type UserManagementTab } from '../../hooks/useUserRegistrationWorkflow';
+import {
+  ApproveRegistrationModal,
+  RejectRegistrationModal,
+  UserIncomingRequestsTab,
+  UserRegistrationQrBanner,
+  UserRegistrationQrModal,
+} from '../../components/user-registration';
 import {
   Plus,
   Building2,
@@ -27,6 +40,8 @@ import {
   Trash2,
   Star,
   Clock,
+  Users,
+  Inbox,
 } from 'lucide-react';
 
 interface LabAdminRecord {
@@ -45,17 +60,6 @@ interface LabAdminRecord {
   isDefaultAdmin: boolean;
   roles: string[];
 }
-
-const COUNTRY_DIALING_CODES: SearchableSelectOption[] = [
-  { value: '+52', label: '+52' },
-  { value: '+1', label: '+1' },
-  { value: '+51', label: '+51' },
-  { value: '+34', label: '+34' },
-  { value: '+57', label: '+57' },
-  { value: '+54', label: '+54' },
-  { value: '+56', label: '+56' },
-  { value: '+44', label: '+44' },
-];
 
 export const LabUsersAdminPage: React.FC = () => {
   const { t } = useTranslation();
@@ -83,7 +87,7 @@ export const LabUsersAdminPage: React.FC = () => {
     firstName: '',
     lastName: '',
     email: '',
-    phoneCountryCode: '+52',
+    phoneCountryCode: DEFAULT_COUNTRY_DIALING_CODE,
     phoneNumber: '',
     branchId: '',
     isDefaultAdmin: false,
@@ -126,6 +130,13 @@ export const LabUsersAdminPage: React.FC = () => {
   useEffect(() => {
     loadData();
   }, [user?.activeTenant?.id, selectedBranchFilter, search]);
+
+  const reg = useUserRegistrationWorkflow({
+    targetRole: 'LAB_ADMIN',
+    canViewRequests: Boolean(isTenantAdmin),
+    canManageQr: Boolean(isTenantAdmin),
+    onUserApproved: loadData,
+  });
 
   // Branch Options for Dropdown
   const branchOptions: SearchableSelectOption[] = useMemo(() => {
@@ -268,8 +279,11 @@ export const LabUsersAdminPage: React.FC = () => {
         title={t('labAdmin.pageTitle')}
         subtitle={t('labAdmin.pageDesc')}
         leadingIcon={<IconWell icon="verified_user" variant="emerald" size="lg" />}
-        onRefresh={loadData}
-        refreshing={loading}
+        onRefresh={() => {
+          loadData();
+          reg.refreshRegistrationWorkflow();
+        }}
+        refreshing={loading || reg.requestsLoading}
         actions={
           isTenantAdmin ? (
             <button
@@ -315,6 +329,69 @@ export const LabUsersAdminPage: React.FC = () => {
         />
       )}
 
+      {/* ───── QR Self-Registration Banner & View Tabs (Tenant Admin) ───── */}
+      {isTenantAdmin && (
+        <>
+          <UserRegistrationQrBanner
+            qrInfo={reg.qrInfo}
+            loading={reg.qrLoading}
+            pendingCount={reg.counts.pending}
+            onOpenQrModal={() => reg.setQrModalOpen(true)}
+            onViewIncomingRequests={() => reg.setActiveTab('incoming')}
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <SegmentedTabs<UserManagementTab>
+              value={reg.activeTab}
+              onChange={reg.setActiveTab}
+              items={[
+                {
+                  key: 'directory',
+                  label: t('userRegistration.tabs.directory'),
+                  icon: <Users size={15} />,
+                  count: admins.length,
+                },
+                {
+                  key: 'incoming',
+                  label: t('userRegistration.tabs.incomingRequests'),
+                  icon: <Inbox size={15} />,
+                  count: reg.counts.pending,
+                },
+              ]}
+            />
+          </div>
+        </>
+      )}
+
+      {isTenantAdmin && reg.activeTab === 'incoming' ? (
+        <UserIncomingRequestsTab
+          targetRole="LAB_ADMIN"
+          requests={reg.requests}
+          loading={reg.requestsLoading}
+          canManage={reg.canManageRequests}
+          searchValue={reg.searchInput}
+          onSearchChange={reg.setSearchInput}
+          statusFilter={reg.statusFilter}
+          onStatusFilterChange={reg.setStatusFilter}
+          counts={reg.counts}
+          branchFilter={reg.branchFilter}
+          onBranchFilterChange={reg.setBranchFilter}
+          branches={branches}
+          showBranchFilter
+          page={reg.page}
+          limit={reg.limit}
+          totalItems={reg.totalItems}
+          totalPages={reg.totalPages}
+          onPageChange={reg.setPage}
+          onPageSizeChange={(sz) => {
+            reg.setLimit(sz);
+            reg.setPage(1);
+          }}
+          onApprove={(req) => reg.setApprovingRequest(req)}
+          onReject={(req) => reg.setRejectingRequest(req)}
+        />
+      ) : (
+        <>
       {/* ───── Summary Stats Cards ───── */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <KpiStatCard
@@ -359,6 +436,7 @@ export const LabUsersAdminPage: React.FC = () => {
       <DataTableShell
         loading={loading}
         isEmpty={!loading && filteredAdmins.length === 0}
+        tableBreakpoint="lg"
         emptyState={{
           icon: 'groups',
           title: t('labAdmin.table.noAdminsTitle'),
@@ -405,7 +483,7 @@ export const LabUsersAdminPage: React.FC = () => {
           return (
             <div
               key={admin.id}
-              className="rounded-xl border border-hairline-border bg-light-surface p-4 flex flex-col gap-3 shadow-bento"
+              className="p-4 flex flex-col gap-3 bg-light-surface"
             >
               <div className="flex items-start justify-between gap-2.5">
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -493,85 +571,101 @@ export const LabUsersAdminPage: React.FC = () => {
           );
         })}
       >
-        <div className="overflow-x-auto">
-          <table className="ui-data-table w-full min-w-[820px]">
-            <thead>
-              <tr>
-                <th>{t('labAdmin.table.admin')}</th>
-                <th>{t('labAdmin.table.contact')}</th>
-                <th>{t('labAdmin.table.branch')}</th>
-                <th>{t('labAdmin.table.role')}</th>
-                <th>{t('labAdmin.table.status')}</th>
-                <th>{t('labAdmin.table.created')}</th>
-                <th className="text-right">{t('labAdmin.table.actions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {paginatedAdmins.map((admin) => {
-                const initials = admin.name
-                  ? admin.name
-                      .split(' ')
-                      .filter(Boolean)
-                      .map((n) => n[0])
-                      .slice(0, 2)
-                      .join('')
-                      .toUpperCase()
-                  : 'LA';
+        <table className="ui-data-table w-full min-w-[780px] border-collapse">
+          <thead>
+            <tr className="bg-slate-well border-b border-hairline-border text-left">
+              <th className="px-4 py-3 font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant whitespace-nowrap">
+                {t('labAdmin.table.admin')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant whitespace-nowrap">
+                {t('labAdmin.table.contact')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant whitespace-nowrap">
+                {t('labAdmin.table.branch')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant whitespace-nowrap">
+                {t('labAdmin.table.role')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant whitespace-nowrap">
+                {t('labAdmin.table.status')}
+              </th>
+              <th className="px-4 py-3 font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant whitespace-nowrap">
+                {t('labAdmin.table.created')}
+              </th>
+              <th className="px-4 py-3 text-right font-label text-label-sm font-bold uppercase tracking-wider text-light-on-surface-variant whitespace-nowrap">
+                {t('labAdmin.table.actions')}
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-hairline-border bg-light-surface">
+            {paginatedAdmins.map((admin) => {
+              const initials = admin.name
+                ? admin.name
+                    .split(' ')
+                    .filter(Boolean)
+                    .map((n) => n[0])
+                    .slice(0, 2)
+                    .join('')
+                    .toUpperCase()
+                : 'LA';
 
-                return (
-                  <tr key={admin.id}>
-                    {/* Name & Avatar */}
-                    <td>
-                      <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-xl bg-stage-emerald-bg text-stage-emerald-text flex items-center justify-center font-bold text-[13px] shrink-0">
-                          {initials}
+              return (
+                <tr
+                  key={admin.id}
+                  className="hover:bg-light-surface-container-low transition-colors"
+                >
+                  {/* Name & Avatar */}
+                  <td className="px-4 py-3.5 align-middle">
+                    <div className="flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-xl bg-stage-emerald-bg text-stage-emerald-text flex items-center justify-center font-bold text-[13px] shrink-0">
+                        {initials}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[13.5px] text-light-on-surface">
+                          {admin.name}
                         </div>
-                        <div className="min-w-0">
-                          <div className="font-semibold text-[13.5px] text-light-on-surface">
-                            {admin.name}
-                          </div>
-                          <div className="text-[12px] text-light-on-surface-variant">
-                            {admin.email}
-                          </div>
+                        <div className="text-[12px] text-light-on-surface-variant">
+                          {admin.email}
                         </div>
                       </div>
-                    </td>
+                    </div>
+                  </td>
 
-                    {/* Phone */}
-                    <td className="text-[13px] text-light-on-surface">
-                      {admin.phone ? (
-                        <div className="flex items-center gap-1.5">
-                          <Phone size={13} className="text-light-on-surface-variant shrink-0" />
-                          <span className="font-mono">{admin.phone}</span>
-                        </div>
-                      ) : (
-                        <span className="text-light-on-surface-variant/60">—</span>
-                      )}
-                    </td>
+                  {/* Phone */}
+                  <td className="px-4 py-3.5 align-middle text-[13px] text-light-on-surface">
+                    {admin.phone ? (
+                      <div className="flex items-center gap-1.5">
+                        <Phone size={13} className="text-light-on-surface-variant shrink-0" />
+                        <span className="font-mono">{admin.phone}</span>
+                      </div>
+                    ) : (
+                      <span className="text-light-on-surface-variant/60">—</span>
+                    )}
+                  </td>
 
-                    {/* Branch */}
-                    <td>
-                      {admin.branch ? (
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <Building2 size={14} className="text-light-primary shrink-0" />
-                          <span className="font-medium text-[13px] text-light-on-surface">
-                            {admin.branch.name}
-                          </span>
-                          {admin.branch.code && (
-                            <StageBadge variant="slate" size="sm" mono>
-                              {admin.branch.code}
-                            </StageBadge>
-                          )}
-                        </div>
-                      ) : (
-                        <span className="text-light-on-surface-variant/60 text-[13px]">
-                          {t('labAdmin.table.unassigned')}
+                  {/* Branch */}
+                  <td className="px-4 py-3.5 align-middle">
+                    {admin.branch ? (
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <Building2 size={14} className="text-light-primary shrink-0" />
+                        <span className="font-medium text-[13px] text-light-on-surface">
+                          {admin.branch.name}
                         </span>
-                      )}
-                    </td>
+                        {admin.branch.code && (
+                          <StageBadge variant="slate" size="sm" mono>
+                            {admin.branch.code}
+                          </StageBadge>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-light-on-surface-variant/60 text-[13px]">
+                        {t('labAdmin.table.unassigned')}
+                      </span>
+                    )}
+                  </td>
 
-                    {/* Role & Default Badge */}
-                    <td>
+                  {/* Role & Default Badge */}
+                  <td className="px-4 py-3.5 align-middle">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <StageBadge variant="emerald" size="sm">
                           {t('labUsers.labAdmin', 'Lab Admin')}
@@ -588,7 +682,7 @@ export const LabUsersAdminPage: React.FC = () => {
                     </td>
 
                     {/* Status */}
-                    <td>
+                    <td className="px-4 py-3.5 align-middle">
                       <StageBadge
                         variant={
                           admin.status === 'ACTIVE'
@@ -609,12 +703,12 @@ export const LabUsersAdminPage: React.FC = () => {
                     </td>
 
                     {/* Created Date */}
-                    <td className="text-[13px] text-light-on-surface-variant">
+                    <td className="px-4 py-3.5 align-middle text-[13px] text-light-on-surface-variant whitespace-nowrap">
                       {formatDate(admin.createdAt, { locale: user?.locale || 'en' })}
                     </td>
 
                     {/* Actions */}
-                    <td className="text-right">
+                    <td className="px-4 py-3.5 align-middle text-right">
                       <div className="inline-flex items-center justify-end gap-1.5">
                         {isTenantAdmin && (
                           <Tooltip content={t('labAdmin.table.resendTooltip')}>
@@ -645,13 +739,40 @@ export const LabUsersAdminPage: React.FC = () => {
                         )}
                       </div>
                     </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
       </DataTableShell>
+        </>
+      )}
+
+      {/* ───── QR REGISTRATION MODALS ───── */}
+      <UserRegistrationQrModal
+        isOpen={reg.qrModalOpen}
+        onClose={() => reg.setQrModalOpen(false)}
+        qrInfo={reg.qrInfo}
+        regenerating={reg.regeneratingQr}
+        onRegenerate={reg.handleRegenerateQr}
+      />
+
+      <ApproveRegistrationModal
+        isOpen={Boolean(reg.approvingRequest)}
+        onClose={() => reg.setApprovingRequest(null)}
+        request={reg.approvingRequest}
+        branches={branches}
+        submitting={reg.reviewSubmitting}
+        onConfirm={reg.handleConfirmApprove}
+      />
+
+      <RejectRegistrationModal
+        isOpen={Boolean(reg.rejectingRequest)}
+        onClose={() => reg.setRejectingRequest(null)}
+        request={reg.rejectingRequest}
+        submitting={reg.reviewSubmitting}
+        onConfirm={reg.handleConfirmReject}
+      />
 
       {/* ───── CREATE ADMIN MODAL ───── */}
       <ModalShell

@@ -16,9 +16,15 @@ import { UpdateLabAdminDto } from './dto/update-lab-admin.dto';
 import { CreateLabTechnicianDto } from './dto/create-lab-technician.dto';
 import { UpdateLabTechnicianDto } from './dto/update-lab-technician.dto';
 import { AuthenticatedUser } from '../../../shared/common/decorators/current-user.decorator';
-import { ProcessStatus, UserStatus, WorkOrderStatus } from '@prisma/client';
+import { Prisma, ProcessStatus, UserStatus, WorkOrderStatus } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { v4 as uuidv4 } from 'uuid';
+
+export interface LabUserProvisioningOptions {
+  preferredLocale?: string;
+  source?: 'DIRECT' | 'QR_REGISTRATION';
+  registrationRequestId?: string;
+}
 
 @Injectable()
 export class LabUsersService {
@@ -92,8 +98,8 @@ export class LabUsersService {
   /**
    * Find or auto-provision the system-level 'lab-admin' role
    */
-  async ensureLabAdminRole() {
-    let role = await this.prisma.role.findFirst({
+  async ensureLabAdminRole(txOrPrisma: Prisma.TransactionClient | PrismaService = this.prisma) {
+    let role = await txOrPrisma.role.findFirst({
       where: {
         slug: 'lab-admin',
       },
@@ -101,7 +107,7 @@ export class LabUsersService {
 
     if (!role) {
       this.logger.log('🌱 Auto-provisioning system role "lab-admin"...');
-      role = await this.prisma.role.create({
+      role = await txOrPrisma.role.create({
         data: {
           name: 'Lab Admin',
           slug: 'lab-admin',
@@ -119,8 +125,8 @@ export class LabUsersService {
   /**
    * Find or auto-provision the system-level 'lab-technician' role
    */
-  async ensureLabTechnicianRole() {
-    let role = await this.prisma.role.findFirst({
+  async ensureLabTechnicianRole(txOrPrisma: Prisma.TransactionClient | PrismaService = this.prisma) {
+    let role = await txOrPrisma.role.findFirst({
       where: {
         slug: 'lab-technician',
       },
@@ -128,7 +134,7 @@ export class LabUsersService {
 
     if (!role) {
       this.logger.log('🌱 Auto-provisioning system role "lab-technician"...');
-      role = await this.prisma.role.create({
+      role = await txOrPrisma.role.create({
         data: {
           name: 'Lab Technician',
           slug: 'lab-technician',
@@ -228,27 +234,57 @@ export class LabUsersService {
   }
 
   /**
-   * Create a new Lab Admin assigned to a branch within the tenant.
-   * Enforces:
-   * 1. Tenant Admin authorization
-   * 2. Branch prerequisite (tenant must have at least one branch)
-   * 3. LAB module enablement
-   * 4. Automatic welcome email with single-use password reset link
+   * Generate a single-use password reset token and dispatch welcome invite email.
    */
-  async createLabAdmin(
+  async dispatchWelcomeInviteEmail(params: {
+    userId: string;
+    email: string;
+    name: string;
+    tenantName: string;
+    tenantSlug: string;
+    locale?: string;
+    roleDisplayNameEn: string;
+    roleDisplayNameEs: string;
+  }): Promise<void> {
+    let resetToken: string | undefined;
+    try {
+      resetToken = await this.authService.generatePasswordResetToken(params.userId);
+    } catch (tokenErr: any) {
+      this.logger.error(`Failed to generate password reset token: ${tokenErr.message}`);
+    }
+
+    const effectiveLocale = params.locale || 'en';
+    const isSpanish = effectiveLocale.toLowerCase().startsWith('es');
+    const roleDisplayName = isSpanish ? params.roleDisplayNameEs : params.roleDisplayNameEn;
+
+    try {
+      await this.mailService.sendWelcomeInvite(
+        params.email,
+        params.name,
+        params.tenantName,
+        resetToken,
+        effectiveLocale,
+        params.tenantSlug,
+        roleDisplayName,
+      );
+      this.logger.log(`📧 Welcome invite email dispatched to ${params.roleDisplayNameEn}: ${params.email}`);
+    } catch (mailErr: any) {
+      this.logger.warn(`⚠️ Failed to send welcome invite email to ${params.email}: ${mailErr.message}`);
+    }
+  }
+
+  /**
+   * Provision a Lab Admin account and all tenant/branch/role associations inside an active transaction.
+   */
+  async provisionLabAdminInTx(
+    tx: Prisma.TransactionClient,
     dto: CreateLabAdminDto,
     tenantId: string,
     actor: AuthenticatedUser,
+    options: LabUserProvisioningOptions = {},
   ) {
-    if (!tenantId) {
-      throw new BadRequestException('Tenant ID is required to create a Lab Admin');
-    }
-
-    // 1. Enforce Tenant Admin authorization
-    await this.assertTenantAdmin(actor, tenantId);
-
-    // 2. Enforce Branch Prerequisite
-    const branchCount = await this.prisma.branch.count({
+    // 1. Enforce Branch Prerequisite
+    const branchCount = await tx.branch.count({
       where: { tenantId, moduleKey: 'LAB' },
     });
 
@@ -262,7 +298,7 @@ export class LabUsersService {
       throw new BadRequestException('Branch selection is mandatory for Lab Admin creation.');
     }
 
-    const branch = await this.prisma.branch.findFirst({
+    const branch = await tx.branch.findFirst({
       where: { id: dto.branchId, tenantId, moduleKey: 'LAB' },
     });
 
@@ -272,8 +308,8 @@ export class LabUsersService {
       );
     }
 
-    // 3. Enforce LAB Module Enablement
-    const tenant = await this.prisma.tenant.findUnique({
+    // 2. Enforce LAB Module Enablement
+    const tenant = await tx.tenant.findUnique({
       where: { id: tenantId },
       include: {
         plan: true,
@@ -296,8 +332,8 @@ export class LabUsersService {
       );
     }
 
-    // 4. Check Member Limit
-    const currentMemberCount = await this.prisma.tenantMembership.count({
+    // 3. Check Member Limit
+    const currentMemberCount = await tx.tenantMembership.count({
       where: { tenantId },
     });
 
@@ -314,7 +350,7 @@ export class LabUsersService {
       );
     }
 
-    // 5. Check if user already exists
+    // 4. Check if user already exists
     const email = dto.email.toLowerCase().trim();
     const fullName = `${dto.firstName.trim()} ${dto.lastName?.trim() || ''}`.trim();
 
@@ -324,7 +360,7 @@ export class LabUsersService {
       formattedPhone = `${code} ${dto.phoneNumber.trim()}`;
     }
 
-    const existingUser = await this.prisma.user.findUnique({
+    const existingUser = await tx.user.findUnique({
       where: { email },
       include: {
         memberships: {
@@ -339,9 +375,9 @@ export class LabUsersService {
       );
     }
 
-    // 5b. Enforce 1 Lab Admin : 1 Branch rule — same email cannot be a Lab Admin in another branch
+    // 4b. Enforce 1 Lab Admin : 1 Branch rule — same email cannot be a Lab Admin in another branch
     if (existingUser) {
-      const existingLabAdminRole = await this.prisma.userRole.findFirst({
+      const existingLabAdminRole = await tx.userRole.findFirst({
         where: {
           userId: existingUser.id,
           tenantId,
@@ -362,15 +398,15 @@ export class LabUsersService {
       }
     }
 
-    // 6. Ensure Role
-    const labAdminRole = await this.ensureLabAdminRole();
+    // 5. Ensure Role
+    const labAdminRole = await this.ensureLabAdminRole(tx);
 
-    // 7. Temporary password hash (user will set their own password via email link)
+    // 6. Temporary password hash only when creating a brand-new user (Rule 9: preserve existing user passwordHash)
     const temporaryPassword = `Temp@${uuidv4().substring(0, 8)}!2026`;
     const passwordHash = await bcrypt.hash(temporaryPassword, 10);
 
     // Every branch must have a default admin. If no default admin exists for this branch, this admin becomes default.
-    const existingDefaultCount = await this.prisma.userBranch.count({
+    const existingDefaultCount = await tx.userBranch.count({
       where: {
         branchId: dto.branchId,
         isDefault: true,
@@ -386,161 +422,164 @@ export class LabUsersService {
     });
 
     const isDefaultAdmin = existingDefaultCount === 0 ? true : Boolean(dto.isDefaultAdmin);
+    const targetLocale = options.preferredLocale || actor.locale || 'en';
 
-    // 8. Create user and all associations in a transaction
-    const createdUser = await this.prisma.$transaction(async (tx) => {
-      let user = existingUser;
-
-      if (!user) {
-        user = await tx.user.create({
-          data: {
-            email,
-            passwordHash,
-            name: fullName,
-            phone: formattedPhone,
-            status: UserStatus.ACTIVE,
-            locale: actor.locale || 'en',
-          },
-          include: { memberships: true },
-        });
-      } else {
-        // Update name and phone if provided
-        user = await tx.user.update({
-          where: { id: user.id },
-          data: {
-            name: fullName,
-            phone: formattedPhone || user.phone,
-          },
-          include: { memberships: true },
-        });
-      }
-
-      // Create membership
-      await tx.tenantMembership.create({
+    let user = existingUser;
+    if (!user) {
+      user = await tx.user.create({
         data: {
-          userId: user.id,
-          tenantId,
+          email,
+          passwordHash,
+          name: fullName,
+          phone: formattedPhone,
           status: UserStatus.ACTIVE,
-          isOwner: false,
+          locale: targetLocale,
         },
+        include: { memberships: true },
       });
-
-      // Assign branch
-      if (isDefaultAdmin) {
-        // If this admin is set as default for this branch, unset previous defaults
-        await tx.userBranch.updateMany({
-          where: {
-            branchId: dto.branchId,
-            isDefault: true,
-          },
-          data: {
-            isDefault: false,
-          },
-        });
-      }
-
-      await tx.userBranch.create({
+    } else {
+      user = await tx.user.update({
+        where: { id: user.id },
         data: {
-          userId: user.id,
-          branchId: dto.branchId,
-          isDefault: isDefaultAdmin,
+          name: fullName,
+          phone: formattedPhone || user.phone,
         },
+        include: { memberships: true },
       });
+    }
 
-      // Assign Module Access (LAB)
-      await tx.userModuleAccess.upsert({
-        where: {
-          userId_tenantId_moduleKey: {
-            userId: user.id,
-            tenantId,
-            moduleKey: 'LAB',
-          },
-        },
-        update: { isActive: true },
-        create: {
-          userId: user.id,
-          tenantId,
-          moduleKey: 'LAB',
-          isActive: true,
-        },
-      });
-
-      // Assign Lab Admin Role
-      await tx.userRole.create({
-        data: {
-          userId: user.id,
-          tenantId,
-          branchId: dto.branchId,
-          roleId: labAdminRole.id,
-        },
-      });
-
-      // If marked as default admin, record in branch settings as reference
-      if (isDefaultAdmin) {
-        const currentSettings = (branch.settings as Record<string, any>) || {};
-        await tx.branch.update({
-          where: { id: branch.id },
-          data: {
-            settings: {
-              ...currentSettings,
-              defaultLabAdminId: user.id,
-              defaultLabAdminName: fullName,
-            },
-          },
-        });
-      }
-
-      // Audit Log
-      await tx.auditLog.create({
-        data: {
-          tenantId,
-          branchId: dto.branchId,
-          userId: actor.id,
-          action: 'CREATE_LAB_ADMIN',
-          resourceType: 'USER',
-          resourceId: user.id,
-          moduleKey: 'LAB',
-          newValues: {
-            email,
-            name: fullName,
-            phone: formattedPhone,
-            branchId: dto.branchId,
-            branchName: branch.name,
-            isDefaultAdmin,
-            role: 'Lab Admin',
-          },
-        },
-      });
-
-      return user;
+    await tx.tenantMembership.create({
+      data: {
+        userId: user.id,
+        tenantId,
+        status: UserStatus.ACTIVE,
+        isOwner: false,
+      },
     });
 
-    // 9. Generate Single-Use 24h Password Reset Token
-    let resetToken: string | undefined;
-    try {
-      resetToken = await this.authService.generatePasswordResetToken(createdUser.id);
-    } catch (tokenErr) {
-      this.logger.error(`Failed to generate password reset token: ${tokenErr.message}`);
+    if (isDefaultAdmin) {
+      await tx.userBranch.updateMany({
+        where: {
+          branchId: dto.branchId,
+          isDefault: true,
+        },
+        data: {
+          isDefault: false,
+        },
+      });
     }
 
-    // 10. Send Welcome / Password Reset Email
-    try {
-      const isSpanish = (createdUser.locale || actor.locale || 'en').toLowerCase().startsWith('es');
-      const roleDisplayName = isSpanish ? 'Administrador de Laboratorio' : 'Lab Administrator';
+    await tx.userBranch.create({
+      data: {
+        userId: user.id,
+        branchId: dto.branchId,
+        isDefault: isDefaultAdmin,
+      },
+    });
 
-      await this.mailService.sendWelcomeInvite(
-        createdUser.email,
-        createdUser.name,
-        tenant.name,
-        resetToken,
-        createdUser.locale || actor.locale || 'en',
-        tenant.slug,
-        roleDisplayName,
-      );
-      this.logger.log(`📧 Welcome invite email dispatched to Lab Admin: ${createdUser.email}`);
-    } catch (mailErr) {
-      this.logger.warn(`⚠️ Failed to send welcome invite email to ${createdUser.email}: ${mailErr.message}`);
+    await tx.userModuleAccess.upsert({
+      where: {
+        userId_tenantId_moduleKey: {
+          userId: user.id,
+          tenantId,
+          moduleKey: 'LAB',
+        },
+      },
+      update: { isActive: true },
+      create: {
+        userId: user.id,
+        tenantId,
+        moduleKey: 'LAB',
+        isActive: true,
+      },
+    });
+
+    await tx.userRole.create({
+      data: {
+        userId: user.id,
+        tenantId,
+        branchId: dto.branchId,
+        roleId: labAdminRole.id,
+      },
+    });
+
+    if (isDefaultAdmin) {
+      const currentSettings = (branch.settings as Record<string, any>) || {};
+      await tx.branch.update({
+        where: { id: branch.id },
+        data: {
+          settings: {
+            ...currentSettings,
+            defaultLabAdminId: user.id,
+            defaultLabAdminName: fullName,
+          },
+        },
+      });
     }
+
+    await tx.auditLog.create({
+      data: {
+        tenantId,
+        branchId: dto.branchId,
+        userId: actor.id,
+        action: 'CREATE_LAB_ADMIN',
+        resourceType: 'USER',
+        resourceId: user.id,
+        moduleKey: 'LAB',
+        newValues: {
+          email,
+          name: fullName,
+          phone: formattedPhone,
+          branchId: dto.branchId,
+          branchName: branch.name,
+          isDefaultAdmin,
+          role: 'Lab Admin',
+          source: options.source || 'DIRECT',
+          ...(options.registrationRequestId
+            ? { registrationRequestId: options.registrationRequestId }
+            : {}),
+        },
+      },
+    });
+
+    return { user, tenant, branch, isDefaultAdmin };
+  }
+
+  /**
+   * Create a new Lab Admin assigned to a branch within the tenant.
+   * Enforces:
+   * 1. Tenant Admin authorization
+   * 2. Branch prerequisite (tenant must have at least one branch)
+   * 3. LAB module enablement
+   * 4. Automatic welcome email with single-use password reset link
+   */
+  async createLabAdmin(
+    dto: CreateLabAdminDto,
+    tenantId: string,
+    actor: AuthenticatedUser,
+  ) {
+    if (!tenantId) {
+      throw new BadRequestException('Tenant ID is required to create a Lab Admin');
+    }
+
+    // 1. Enforce Tenant Admin authorization
+    await this.assertTenantAdmin(actor, tenantId);
+
+    const { user: createdUser, tenant, branch, isDefaultAdmin } = await this.prisma.$transaction(
+      (tx) => this.provisionLabAdminInTx(tx, dto, tenantId, actor),
+    );
+
+    // Generate Single-Use 24h Password Reset Token & Send Welcome Email
+    await this.dispatchWelcomeInviteEmail({
+      userId: createdUser.id,
+      email: createdUser.email,
+      name: createdUser.name,
+      tenantName: tenant.name,
+      tenantSlug: tenant.slug,
+      locale: createdUser.locale || actor.locale || 'en',
+      roleDisplayNameEn: 'Lab Administrator',
+      roleDisplayNameEs: 'Administrador de Laboratorio',
+    });
 
     return {
       id: createdUser.id,
@@ -883,27 +922,17 @@ export class LabUsersService {
   }
 
   /**
-   * Create a new Lab Technician assigned automatically to the Lab Admin's branch.
-   * Enforces:
-   * 1. Lab Admin only (Tenant Admin cannot create technicians directly)
-   * 2. Automatic branch assignment to Lab Admin's branch
-   * 3. LAB module enablement
-   * 4. Member limit check
-   * 5. Welcome email with single-use password reset link
+   * Provision a Lab Technician account and branch/role associations inside an active transaction.
    */
-  async createLabTechnician(
+  async provisionLabTechnicianInTx(
+    tx: Prisma.TransactionClient,
     dto: CreateLabTechnicianDto,
     tenantId: string,
+    branchId: string,
     actor: AuthenticatedUser,
+    options: LabUserProvisioningOptions = {},
   ) {
-    if (!tenantId) {
-      throw new BadRequestException('Tenant ID is required to create a Lab Technician');
-    }
-
-    // 1. Enforce Lab Admin authorization & derive Lab Admin's branch
-    const branchId = await this.assertLabAdmin(actor, tenantId);
-
-    const branch = await this.prisma.branch.findFirst({
+    const branch = await tx.branch.findFirst({
       where: { id: branchId, tenantId, moduleKey: 'LAB' },
     });
 
@@ -911,8 +940,8 @@ export class LabUsersService {
       throw new BadRequestException('The branch assigned to the Lab Admin was not found or is not a Lab branch.');
     }
 
-    // 2. Enforce LAB Module Enablement
-    const tenant = await this.prisma.tenant.findUnique({
+    // Enforce LAB Module Enablement
+    const tenant = await tx.tenant.findUnique({
       where: { id: tenantId },
       include: {
         plan: true,
@@ -935,8 +964,8 @@ export class LabUsersService {
       );
     }
 
-    // 3. Check Member Limit
-    const currentMemberCount = await this.prisma.tenantMembership.count({
+    // Check Member Limit
+    const currentMemberCount = await tx.tenantMembership.count({
       where: { tenantId },
     });
 
@@ -953,7 +982,7 @@ export class LabUsersService {
       );
     }
 
-    // 4. Check if user already exists
+    // Check if user already exists
     const email = dto.email.toLowerCase().trim();
     const fullName = `${dto.firstName.trim()} ${dto.lastName.trim()}`.trim();
 
@@ -963,7 +992,7 @@ export class LabUsersService {
       formattedPhone = `${code} ${dto.phoneNumber.trim()}`;
     }
 
-    const existingUser = await this.prisma.user.findUnique({
+    const existingUser = await tx.user.findUnique({
       where: { email },
       include: {
         memberships: {
@@ -978,172 +1007,177 @@ export class LabUsersService {
       );
     }
 
-    // 5. Ensure System Role
-    const labTechRole = await this.ensureLabTechnicianRole();
+    // Ensure System Role
+    const labTechRole = await this.ensureLabTechnicianRole(tx);
 
-    // 6. Temporary password hash
+    // Temporary password hash only when creating a brand-new user (Rule 9: preserve existing passwordHash)
     const temporaryPassword = `Temp@${uuidv4().substring(0, 8)}!2026`;
     const passwordHash = await bcrypt.hash(temporaryPassword, 10);
+    const targetLocale = options.preferredLocale || actor.locale || 'en';
 
-    // 7. Transaction: User + Membership + Branch + Module Access + Role + Audit
-    const createdUser = await this.prisma.$transaction(async (tx) => {
-      let user = existingUser;
-
-      if (!user) {
-        user = await tx.user.create({
-          data: {
-            email,
-            passwordHash,
-            name: fullName,
-            phone: formattedPhone,
-            status: UserStatus.ACTIVE,
-            locale: actor.locale || 'en',
-          },
-          include: { memberships: true },
-        });
-      } else {
-        user = await tx.user.update({
-          where: { id: user.id },
-          data: {
-            name: fullName,
-            phone: formattedPhone || user.phone,
-            status: user.status === UserStatus.INACTIVE ? UserStatus.ACTIVE : user.status,
-          },
-          include: { memberships: true },
-        });
-      }
-
-      // Create membership
-      await tx.tenantMembership.create({
+    let user = existingUser;
+    if (!user) {
+      user = await tx.user.create({
         data: {
-          userId: user.id,
-          tenantId,
+          email,
+          passwordHash,
+          name: fullName,
+          phone: formattedPhone,
           status: UserStatus.ACTIVE,
-          isOwner: false,
+          locale: targetLocale,
         },
+        include: { memberships: true },
       });
-
-      // Assign branch (auto-assigned to Lab Admin's branch)
-      await tx.userBranch.create({
+    } else {
+      user = await tx.user.update({
+        where: { id: user.id },
         data: {
-          userId: user.id,
-          branchId,
-          isDefault: true,
+          name: fullName,
+          phone: formattedPhone || user.phone,
+          status: user.status === UserStatus.INACTIVE ? UserStatus.ACTIVE : user.status,
         },
+        include: { memberships: true },
       });
+    }
 
-      // Assign Module Access (LAB)
-      await tx.userModuleAccess.upsert({
-        where: {
-          userId_tenantId_moduleKey: {
-            userId: user.id,
-            tenantId,
-            moduleKey: 'LAB',
-          },
-        },
-        update: { isActive: true },
-        create: {
-          userId: user.id,
-          tenantId,
-          moduleKey: 'LAB',
-          isActive: true,
-        },
-      });
-
-      // Assign Lab Technician Role
-      await tx.userRole.create({
-        data: {
-          userId: user.id,
-          tenantId,
-          branchId,
-          roleId: labTechRole.id,
-        },
-      });
-
-      // Determine whether this technician becomes the branch default technician
-      const branchRecord = await tx.branch.findUnique({
-        where: { id: branchId },
-        select: { id: true, name: true, defaultTechnicianId: true },
-      });
-
-      let hasValidActiveDefault = false;
-      if (branchRecord?.defaultTechnicianId) {
-        const activeDefaultRole = await tx.userRole.findFirst({
-          where: {
-            tenantId,
-            branchId,
-            userId: branchRecord.defaultTechnicianId,
-            role: { slug: 'lab-technician' },
-            user: {
-              status: UserStatus.ACTIVE,
-              memberships: { some: { tenantId, status: UserStatus.ACTIVE } },
-            },
-          },
-        });
-        hasValidActiveDefault = Boolean(activeDefaultRole);
-      }
-
-      const shouldBecomeDefault = !hasValidActiveDefault || Boolean(dto.isDefaultTechnician);
-      if (shouldBecomeDefault) {
-        await tx.branch.update({
-          where: { id: branchId },
-          data: { defaultTechnicianId: user.id },
-        });
-      }
-
-      // Audit Log
-      await tx.auditLog.create({
-        data: {
-          tenantId,
-          branchId,
-          userId: actor.id,
-          action: 'CREATE_LAB_TECHNICIAN',
-          resourceType: 'USER',
-          resourceId: user.id,
-          moduleKey: 'LAB',
-          newValues: {
-            email,
-            name: fullName,
-            phone: formattedPhone,
-            branchId,
-            branchName: branch.name,
-            role: 'Lab Technician',
-            isDefaultTechnician: shouldBecomeDefault,
-          },
-        },
-      });
-
-      return { user, isDefaultTechnician: shouldBecomeDefault };
+    await tx.tenantMembership.create({
+      data: {
+        userId: user.id,
+        tenantId,
+        status: UserStatus.ACTIVE,
+        isOwner: false,
+      },
     });
 
-    const createdUserEntity = createdUser.user;
+    await tx.userBranch.create({
+      data: {
+        userId: user.id,
+        branchId,
+        isDefault: true,
+      },
+    });
 
-    // 8. Generate Single-Use 24h Password Reset Token
-    let resetToken: string | undefined;
-    try {
-      resetToken = await this.authService.generatePasswordResetToken(createdUserEntity.id);
-    } catch (tokenErr) {
-      this.logger.error(`Failed to generate password reset token for technician: ${tokenErr.message}`);
+    await tx.userModuleAccess.upsert({
+      where: {
+        userId_tenantId_moduleKey: {
+          userId: user.id,
+          tenantId,
+          moduleKey: 'LAB',
+        },
+      },
+      update: { isActive: true },
+      create: {
+        userId: user.id,
+        tenantId,
+        moduleKey: 'LAB',
+        isActive: true,
+      },
+    });
+
+    await tx.userRole.create({
+      data: {
+        userId: user.id,
+        tenantId,
+        branchId,
+        roleId: labTechRole.id,
+      },
+    });
+
+    const branchRecord = await tx.branch.findUnique({
+      where: { id: branchId },
+      select: { id: true, name: true, defaultTechnicianId: true },
+    });
+
+    let hasValidActiveDefault = false;
+    if (branchRecord?.defaultTechnicianId) {
+      const activeDefaultRole = await tx.userRole.findFirst({
+        where: {
+          tenantId,
+          branchId,
+          userId: branchRecord.defaultTechnicianId,
+          role: { slug: 'lab-technician' },
+          user: {
+            status: UserStatus.ACTIVE,
+            memberships: { some: { tenantId, status: UserStatus.ACTIVE } },
+          },
+        },
+      });
+      hasValidActiveDefault = Boolean(activeDefaultRole);
     }
 
-    // 9. Send Welcome / Password Reset Email
-    try {
-      const isSpanish = (createdUserEntity.locale || actor.locale || 'en').toLowerCase().startsWith('es');
-      const roleDisplayName = isSpanish ? 'Técnico de Laboratorio' : 'Lab Technician';
+    const shouldBecomeDefault = !hasValidActiveDefault || Boolean(dto.isDefaultTechnician);
+    if (shouldBecomeDefault) {
+      await tx.branch.update({
+        where: { id: branchId },
+        data: { defaultTechnicianId: user.id },
+      });
+    }
 
-      await this.mailService.sendWelcomeInvite(
-        createdUserEntity.email,
-        createdUserEntity.name,
-        tenant.name,
-        resetToken,
-        createdUserEntity.locale || actor.locale || 'en',
-        tenant.slug,
-        roleDisplayName,
+    await tx.auditLog.create({
+      data: {
+        tenantId,
+        branchId,
+        userId: actor.id,
+        action: 'CREATE_LAB_TECHNICIAN',
+        resourceType: 'USER',
+        resourceId: user.id,
+        moduleKey: 'LAB',
+        newValues: {
+          email,
+          name: fullName,
+          phone: formattedPhone,
+          branchId,
+          branchName: branch.name,
+          role: 'Lab Technician',
+          isDefaultTechnician: shouldBecomeDefault,
+          source: options.source || 'DIRECT',
+          ...(options.registrationRequestId
+            ? { registrationRequestId: options.registrationRequestId }
+            : {}),
+        },
+      },
+    });
+
+    return { user, tenant, branch, isDefaultTechnician: shouldBecomeDefault };
+  }
+
+  /**
+   * Create a new Lab Technician assigned automatically to the Lab Admin's branch.
+   * Enforces:
+   * 1. Lab Admin only (Tenant Admin cannot create technicians directly)
+   * 2. Automatic branch assignment to Lab Admin's branch
+   * 3. LAB module enablement
+   * 4. Member limit check
+   * 5. Welcome email with single-use password reset link
+   */
+  async createLabTechnician(
+    dto: CreateLabTechnicianDto,
+    tenantId: string,
+    actor: AuthenticatedUser,
+  ) {
+    if (!tenantId) {
+      throw new BadRequestException('Tenant ID is required to create a Lab Technician');
+    }
+
+    // 1. Enforce Lab Admin authorization & derive Lab Admin's branch
+    const branchId = await this.assertLabAdmin(actor, tenantId);
+
+    const { user: createdUserEntity, tenant, branch, isDefaultTechnician } =
+      await this.prisma.$transaction((tx) =>
+        this.provisionLabTechnicianInTx(tx, dto, tenantId, branchId, actor),
       );
-      this.logger.log(`📧 Welcome invite email dispatched to Lab Technician: ${createdUserEntity.email}`);
-    } catch (mailErr) {
-      this.logger.warn(`⚠️ Failed to send welcome invite email to ${createdUserEntity.email}: ${mailErr.message}`);
-    }
+
+    // Generate Single-Use 24h Password Reset Token & Send Welcome Email
+    await this.dispatchWelcomeInviteEmail({
+      userId: createdUserEntity.id,
+      email: createdUserEntity.email,
+      name: createdUserEntity.name,
+      tenantName: tenant.name,
+      tenantSlug: tenant.slug,
+      locale: createdUserEntity.locale || actor.locale || 'en',
+      roleDisplayNameEn: 'Lab Technician',
+      roleDisplayNameEs: 'Técnico de Laboratorio',
+    });
 
     return {
       id: createdUserEntity.id,
@@ -1151,7 +1185,7 @@ export class LabUsersService {
       name: createdUserEntity.name,
       phone: createdUserEntity.phone,
       status: createdUserEntity.status,
-      isDefaultTechnician: createdUser.isDefaultTechnician,
+      isDefaultTechnician,
       branch: {
         id: branch.id,
         name: branch.name,

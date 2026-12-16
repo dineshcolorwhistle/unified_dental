@@ -4,7 +4,7 @@ import { Activity, Building2, KeyRound, Lock, QrCode, ShieldCheck } from 'lucide
 import { ToothIcon } from '../common/ToothIcon';
 import { ThemeSwitcher } from '../layout/ThemeSwitcher';
 
-export type AuthShowcaseVariant = 'login' | 'recovery' | 'portal';
+export type AuthShowcaseVariant = 'login' | 'recovery' | 'portal' | 'registration';
 
 export interface AuthLayoutProps {
   children: React.ReactNode;
@@ -219,6 +219,8 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({
                       <KeyRound size={12} />
                     ) : variant === 'portal' ? (
                       <ShieldCheck size={12} />
+                    ) : variant === 'registration' ? (
+                      <QrCode size={12} />
                     ) : (
                       <Activity size={12} />
                     )}
@@ -227,6 +229,8 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({
                         ? t('auth.recoveryShowcaseEyebrow')
                         : variant === 'portal'
                         ? t('auth.portalShowcaseEyebrow')
+                        : variant === 'registration'
+                        ? t('auth.registrationShowcaseEyebrow')
                         : t('auth.showcaseEyebrow')}
                     </span>
                   </span>
@@ -236,6 +240,8 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({
                       t('auth.recoveryShowcaseHeadline')
                     ) : variant === 'portal' ? (
                       t('auth.portalShowcaseHeadline')
+                    ) : variant === 'registration' ? (
+                      t('auth.registrationShowcaseHeadline')
                     ) : (
                       <>
                         {t('auth.showcaseHeadlinePrefix')}{' '}
@@ -251,6 +257,8 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({
                       ? t('auth.recoveryShowcaseDesc')
                       : variant === 'portal'
                       ? t('auth.portalShowcaseDesc')
+                      : variant === 'registration'
+                      ? t('auth.registrationShowcaseDesc')
                       : t('auth.showcaseDescription')}
                   </p>
                 </div>
