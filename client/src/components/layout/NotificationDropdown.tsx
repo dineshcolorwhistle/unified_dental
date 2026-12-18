@@ -304,6 +304,18 @@ export const NotificationDropdown: React.FC = () => {
               defaultValue: n.body,
             }),
           };
+        case 'NEW_PUBLIC_DOCTOR_WORK_ORDER':
+          return {
+            displayTitle: t(
+              'notifications.titles.newPublicDoctorWo',
+              'New Work Order from Doctor',
+            ),
+            displayBody: t('notifications.messages.newPublicDoctorWo', {
+              folioNumber: n.data?.folioNumber || '',
+              doctorName: n.data?.doctorName || 'Doctor',
+              defaultValue: n.body,
+            }),
+          };
         case 'NEW_CHAT_MESSAGE':
           return {
             displayTitle: t('notifications.titles.newChatMessage', 'New Message'),

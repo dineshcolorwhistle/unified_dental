@@ -167,6 +167,7 @@ model Tenant {
   treatmentPlanAudits         TreatmentPlanAudit[]
   userRegistrationQrs         UserRegistrationQr[]
   userRegistrationRequests    UserRegistrationRequest[]
+  workOrderPublicLinks        WorkOrderPublicLink[]
 
   @@map("tenants")
 }
@@ -297,6 +298,7 @@ model Branch {
   treatmentPlanAudits         TreatmentPlanAudit[]
   userRegistrationQrs         UserRegistrationQr[]
   userRegistrationRequests    UserRegistrationRequest[]
+  workOrderPublicLinks        WorkOrderPublicLink[]
 
   @@index([tenantId])
   @@index([tenantId, moduleKey])
@@ -383,6 +385,7 @@ model User {
   createdRegistrationQrs         UserRegistrationQr[]      @relation("RegistrationQrCreatedBy")
   reviewedRegistrationRequests   UserRegistrationRequest[] @relation("RegistrationRequestReviewedBy")
   createdFromRegistrations       UserRegistrationRequest[] @relation("RegistrationRequestCreatedUser")
+  createdWorkOrderPublicLinks    WorkOrderPublicLink[]     @relation("WorkOrderPublicLinkCreatedBy")
 
   @@map("users")
 }
@@ -838,6 +841,9 @@ model Doctor {
   labClinic   LabClinic?         @relation(fields: [clinicId], references: [id], onDelete: SetNull)
   listMembers DoctorListMember[]
   workOrders  WorkOrder[]
+  createdWorkOrders WorkOrder[] @relation("WorkOrderCreatedByDoctor")
+  workOrderNotes    WorkOrderNote[] @relation("WorkOrderNoteDoctor")
+  workOrderPublicLinks WorkOrderPublicLink[]
   workOrderProcesses WorkOrderProcess[] @relation("WorkOrderProcessDoctor")
   reminderAssignments ReminderAssignee[]
 
@@ -976,16 +982,19 @@ model WorkOrder {
   qrToken                  String          @unique @default(uuid()) @map("qr_token")
   repetitionCount          Int             @default(0) @map("repetition_count")
   repetitionActive         Boolean         @default(false) @map("repetition_active")
-  createdById              String          @map("created_by_id")
+  createdById              String?         @map("created_by_id")
+  createdByDoctorId        String?         @map("created_by_doctor_id")
   createdAt                DateTime        @default(now()) @map("created_at")
   updatedAt                DateTime        @updatedAt @map("updated_at")
 
-  tenant         Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  branch         Branch                @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  doctor         Doctor                @relation(fields: [doctorId], references: [id], onDelete: Restrict)
-  prosthesisType ProsthesisType        @relation(fields: [prosthesisTypeId], references: [id], onDelete: Restrict)
-  createdBy      User                  @relation("WorkOrderCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  processes      WorkOrderProcess[]
+  tenant          Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch          Branch                @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  doctor          Doctor                @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  prosthesisType  ProsthesisType        @relation(fields: [prosthesisTypeId], references: [id], onDelete: Restrict)
+  createdBy       User?                 @relation("WorkOrderCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdByDoctor Doctor?               @relation("WorkOrderCreatedByDoctor", fields: [createdByDoctorId], references: [id], onDelete: SetNull)
+  publicLink      WorkOrderPublicLink?  @relation("WorkOrderPublicLinkOrder")
+  processes       WorkOrderProcess[]
   repetitions    WorkOrderRepetition[]
   notesHistory   WorkOrderNote[]
   payments       WorkOrderPayment[]
@@ -1004,6 +1013,7 @@ model WorkOrder {
   @@index([tenantId, branchId, status])
   @@index([tenantId, completedWoOutstanding])
   @@index([doctorId])
+  @@index([createdByDoctorId])
   @@index([prosthesisTypeId])
   @@map("work_orders")
 }
@@ -1081,16 +1091,19 @@ model WorkOrderRepetition {
 model WorkOrderNote {
   id          String   @id @default(uuid())
   workOrderId String   @map("work_order_id")
-  userId      String   @map("user_id")
+  userId      String?  @map("user_id")
+  doctorId    String?  @map("doctor_id")
   note        String
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
   workOrder WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  doctor    Doctor?   @relation("WorkOrderNoteDoctor", fields: [doctorId], references: [id], onDelete: SetNull)
 
   @@index([workOrderId])
   @@index([userId])
+  @@index([doctorId])
   @@map("work_order_notes")
 }
 
@@ -2459,4 +2472,41 @@ model UserRegistrationRequest {
   @@index([tenantId, email, status])
   @@index([createdAt])
   @@map("user_registration_requests")
+}
+
+// ─── Public Doctor Work Order Links (Single-Use, 30-Min TTL) ─
+
+enum WorkOrderPublicLinkStatus {
+  ACTIVE
+  USED
+  EXPIRED
+  REVOKED
+}
+
+model WorkOrderPublicLink {
+  id          String                    @id @default(uuid())
+  tenantId    String                    @map("tenant_id")
+  branchId    String                    @map("branch_id")
+  moduleKey   String                    @default("LAB") @map("module_key")
+  doctorId    String                    @map("doctor_id")
+  token       String                    @unique
+  status      WorkOrderPublicLinkStatus @default(ACTIVE)
+  expiresAt   DateTime                  @map("expires_at")
+  usedAt      DateTime?                 @map("used_at")
+  workOrderId String?                   @unique @map("work_order_id")
+  createdById String                    @map("created_by_id")
+  submittedIp String?                   @map("submitted_ip")
+  createdAt   DateTime                  @default(now()) @map("created_at")
+  updatedAt   DateTime                  @updatedAt @map("updated_at")
+
+  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch    Branch     @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  doctor    Doctor     @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  workOrder WorkOrder? @relation("WorkOrderPublicLinkOrder", fields: [workOrderId], references: [id], onDelete: SetNull)
+  createdBy User       @relation("WorkOrderPublicLinkCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, branchId])
+  @@index([tenantId, doctorId])
+  @@index([expiresAt])
+  @@map("work_order_public_links")
 }

@@ -23,6 +23,7 @@ import { InventoryPage } from './pages/InventoryPage';
 import { ExpensesPage } from './pages/ExpensesPage';
 import { PublicQrTrackingPage } from './pages/PublicQrTrackingPage';
 import { PublicUserRegistrationPage } from './pages/PublicUserRegistrationPage';
+import { PublicWorkOrderPage } from './pages/PublicWorkOrderPage';
 import { QrInquiriesPage } from './pages/QrInquiriesPage';
 // Lab Module Pages
 import { LabStaffPage } from './pages/lab/LabStaffPage';
@@ -226,6 +227,7 @@ export const App: React.FC = () => {
                   <Route path="/auth/portal-callback" element={<PortalCallbackPage />} />
                   <Route path="/register/qr/:qrToken" element={<PublicUserRegistrationPage />} />
                   <Route path="/qr/:qrToken" element={<PublicQrTrackingPage />} />
+                  <Route path="/public/work-order/:token" element={<PublicWorkOrderPage />} />
 
                   <Route
                     path="/"

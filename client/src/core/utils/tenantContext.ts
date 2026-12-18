@@ -143,6 +143,13 @@ export function getTenantPublicRegistrationUrl(slug: string, qrToken: string): s
 }
 
 /**
+ * Build the public Work Order URL for a specific tenant subdomain and single-use token.
+ */
+export function getTenantPublicWorkOrderUrl(slug: string, token: string): string {
+  return buildTenantAppUrl(slug, `/public/work-order/${encodeURIComponent(token)}`);
+}
+
+/**
  * Returns the primary platform domain URL (for returning from tenant subdomain to platform admin).
  */
 export function getPlatformRootUrl(path: string = ''): string {

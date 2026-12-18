@@ -958,7 +958,29 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                         </div>
                       </div>
 
-                      <div className="sm:col-span-2">
+                      <div>
+                        <span className="font-label text-label-sm font-bold uppercase text-light-on-surface-variant">
+                          {t('workOrders.viewModal.generalTab.createdBy', 'CREATED BY')}
+                        </span>
+                        <div className="mt-1">
+                          {currentWO.createdByDoctor || currentWO.createdBy?.isDoctor ? (
+                            <UserRoleBadge
+                              role="doctor"
+                              name={
+                                currentWO.createdByDoctor?.name ||
+                                currentWO.createdBy?.name ||
+                                '—'
+                              }
+                            />
+                          ) : (
+                            <span className="font-body text-body-sm font-semibold text-light-on-surface">
+                              {currentWO.createdBy?.name || '—'}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div>
                         <span className="font-label text-label-sm font-bold uppercase text-light-on-surface-variant">
                           {t('workOrders.viewModal.generalTab.createdAt', 'CREATED AT')}
                         </span>
@@ -1054,10 +1076,16 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                             </div>
                           ) : (
                             localNotes.map((item) => {
-                              const isAuthor =
-                                item.userId === user?.id || (item.user && item.user.id === user?.id);
+                              const isAuthor = Boolean(
+                                user?.id &&
+                                  (item.userId === user.id || (item.user && item.user.id === user.id)),
+                              );
                               const canEditOrDelete = isAdmin || isAuthor;
                               const isEditing = editingNoteId === item.id;
+                              const authorName =
+                                item.doctor?.name ||
+                                item.user?.name ||
+                                t('workOrders.viewModal.generalTab.adminNotes', 'ADMIN NOTES');
 
                               return (
                                 <div
@@ -1067,12 +1095,13 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                                   <div className="flex items-center justify-between gap-2 flex-wrap">
                                     <div className="flex items-center gap-1.5">
                                       <span className="font-label text-label-sm font-bold text-light-on-surface-variant uppercase tracking-wide">
-                                        {item.user?.name ||
-                                          t(
-                                            'workOrders.viewModal.generalTab.adminNotes',
-                                            'ADMIN NOTES',
-                                          )}
+                                        {authorName}
                                       </span>
+                                      {item.doctor && (
+                                        <StageBadge variant="blue" size="sm">
+                                          {t('workOrders.createdByDoctorBadge', 'Doctor')}
+                                        </StageBadge>
+                                      )}
                                       {isAuthor && (
                                         <StageBadge variant="blue" size="sm">
                                           {t('common.you', 'You')}

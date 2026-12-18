@@ -1208,7 +1208,7 @@ export class FinanceService {
             notes: 'Initial payment registered at order creation',
             reference: workOrder.paymentReferenceNumbers?.[0] || null,
             status: 'SETTLED',
-            recordedById: workOrder.createdById,
+            recordedById: workOrder.createdById || null,
             createdAt: workOrder.createdAt,
           },
         });

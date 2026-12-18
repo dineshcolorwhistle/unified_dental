@@ -5,6 +5,7 @@ import { VerificationBadge } from '../common/VerificationBadge';
 import { useToast } from '../../core/context/ToastContext';
 import { SearchableSelect } from '../common/SearchableSelect';
 import { Tooltip } from '../common/Tooltip';
+import { WorkOrderOrderDetailsFields } from './WorkOrderOrderDetailsFields';
 import api from '../../services/api';
 import { workOrderService, CreateWorkOrderPayload } from '../../services/workOrderService';
 import { doctorService, DoctorListItem } from '../../services/doctor.service';
@@ -778,227 +779,40 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
             <>
               {/* TAB 1: ORDER DETAILS */}
               {activeTab === 1 && (
-                <div className="flex flex-col gap-5">
-                  {/* Card 1: Order Information & Scheduling */}
-                  <BentoCard padding="md" className="flex flex-col gap-4">
-                    <div className="flex items-center gap-2.5 pb-3 border-b border-hairline-border">
-                      <IconWell icon="assignment" variant="blue" size="sm" />
-                      <h3 className="font-display text-title-md font-bold text-light-on-surface m-0">
-                        {t('workOrders.viewModal.orderInfo', 'Order Information')}
-                      </h3>
-                    </div>
-
-                    {/* Row 1: Doctor & Patient */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div>
-                        <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
-                          {t('workOrders.form.doctor', 'Doctor')}{' '}
-                          <span className="text-light-error">*</span>
-                        </label>
-                        <SearchableSelect
-                          options={doctorOptions}
-                          value={doctorId}
-                          onChange={(val) => {
-                            setDoctorId(val);
-                            setErrors((prev) => {
-                              const copy = { ...prev };
-                              delete copy.doctorId;
-                              return copy;
-                            });
-                          }}
-                          placeholder={t('workOrders.form.selectDoctor', 'Select a doctor')}
-                          searchPlaceholder={t(
-                            'workOrders.form.searchDoctor',
-                            'Search doctor or clinic...',
-                          )}
-                        />
-                        {errors.doctorId && (
-                          <p className="text-light-error text-label-md mt-1 m-0">{errors.doctorId}</p>
-                        )}
-                      </div>
-
-                      <div>
-                        <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
-                          {t('workOrders.form.patient', 'Patient')}
-                        </label>
-                        <input
-                          type="text"
-                          className="ui-input"
-                          placeholder={t('workOrders.form.patientPlaceholder', 'e.g., John Doe')}
-                          value={patient}
-                          onChange={(e) => setPatient(e.target.value)}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Row 2: Folio Number | File Number | Box Number | Delivery Date */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-                      <div>
-                        <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
-                          {t('workOrders.form.folioNumber', 'Folio Number')}
-                        </label>
-                        <input
-                          type="text"
-                          readOnly
-                          className="ui-input !bg-light-surface-container-low font-mono font-bold italic text-light-primary cursor-default"
-                          value={folioPreview}
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
-                          {t('workOrders.form.fileNumber', 'File Number')}
-                        </label>
-                        <input
-                          type="text"
-                          className="ui-input"
-                          placeholder="e.g., FILE-101"
-                          value={fileNumber}
-                          onChange={(e) => setFileNumber(e.target.value)}
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
-                          {t('workOrders.form.boxNumber', 'Box Number')}
-                        </label>
-                        <input
-                          type="text"
-                          className="ui-input"
-                          placeholder="e.g., BOX-42"
-                          value={boxNumber}
-                          onChange={(e) => setBoxNumber(e.target.value)}
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
-                          {t('workOrders.form.deliveryDate', 'Delivery Date')}
-                        </label>
-                        <input
-                          type="date"
-                          className="ui-input"
-                          value={deliveryDate}
-                          onChange={(e) => setDeliveryDate(e.target.value)}
-                        />
-                      </div>
-                    </div>
-                  </BentoCard>
-
-                  {/* Card 2: Clinical Specifications & Notes */}
-                  <BentoCard padding="md" className="flex flex-col gap-4">
-                    <div className="flex items-center gap-2.5 pb-3 border-b border-hairline-border">
-                      <IconWell icon="biotech" variant="violet" size="sm" />
-                      <h3 className="font-display text-title-md font-bold text-light-on-surface m-0">
-                        {t(
-                          'workOrders.modal.clinicalSpecsTitle',
-                          'Clinical Specifications & Notes',
-                        )}
-                      </h3>
-                    </div>
-
-                    {/* Prosthesis Type & Color / Shade */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div>
-                        <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
-                          {t('workOrders.form.prosthesisType', 'Prosthesis Type')}{' '}
-                          <span className="text-light-error">*</span>
-                        </label>
-                        <SearchableSelect
-                          options={prosthesisOptions}
-                          value={prosthesisTypeId}
-                          onChange={handleProsthesisTypeChange}
-                          placeholder={t(
-                            'workOrders.form.selectProsthesis',
-                            'Select prosthesis type',
-                          )}
-                          searchPlaceholder={t(
-                            'workOrders.form.searchProsthesis',
-                            'Search prosthesis types...',
-                          )}
-                        />
-                        {errors.prosthesisTypeId && (
-                          <p className="text-light-error text-label-md mt-1 m-0">
-                            {errors.prosthesisTypeId}
-                          </p>
-                        )}
-                      </div>
-
-                      <div>
-                        <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
-                          {t('workOrders.form.color', 'Color')}{' '}
-                          <span className="text-light-error">*</span>
-                        </label>
-                        <input
-                          type="text"
-                          className={`ui-input ${errors.color ? '!border-light-error' : ''}`}
-                          placeholder="e.g., A1, A2, B1..."
-                          value={color}
-                          onChange={(e) => {
-                            setColor(e.target.value);
-                            setErrors((prev) => {
-                              const copy = { ...prev };
-                              delete copy.color;
-                              return copy;
-                            });
-                          }}
-                        />
-                        {errors.color && (
-                          <p className="text-light-error text-label-md mt-1 m-0">{errors.color}</p>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Specification */}
-                    <div>
-                      <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
-                        {t('workOrders.form.specification', 'Specification')}{' '}
-                        <span className="text-light-error">*</span>
-                      </label>
-                      <textarea
-                        rows={3}
-                        className={`ui-textarea resize-y ${
-                          errors.specification ? '!border-light-error' : ''
-                        }`}
-                        placeholder={t(
-                          'workOrders.form.specificationPlaceholder',
-                          'Color, shade, units, material details...',
-                        )}
-                        value={specification}
-                        onChange={(e) => {
-                          setSpecification(e.target.value);
-                          setErrors((prev) => {
-                            const copy = { ...prev };
-                            delete copy.specification;
-                            return copy;
-                          });
-                        }}
-                      />
-                      {errors.specification && (
-                        <p className="text-light-error text-label-md mt-1 m-0">
-                          {errors.specification}
-                        </p>
-                      )}
-                    </div>
-
-                    {/* Notes */}
-                    <div>
-                      <label className="block font-label text-label-md font-semibold text-light-on-surface mb-1.5">
-                        {t('workOrders.form.notes', 'Notes')}
-                      </label>
-                      <textarea
-                        rows={2}
-                        className="ui-textarea resize-y"
-                        placeholder={t(
-                          'workOrders.form.notesPlaceholder',
-                          'General instructions, notes for technicians...',
-                        )}
-                        value={notes}
-                        onChange={(e) => setNotes(e.target.value)}
-                      />
-                    </div>
-                  </BentoCard>
-                </div>
+                <WorkOrderOrderDetailsFields
+                  doctorMode="select"
+                  doctorOptions={doctorOptions}
+                  doctorId={doctorId}
+                  onDoctorChange={setDoctorId}
+                  folioPreview={folioPreview}
+                  patient={patient}
+                  onPatientChange={setPatient}
+                  fileNumber={fileNumber}
+                  onFileNumberChange={setFileNumber}
+                  boxNumber={boxNumber}
+                  onBoxNumberChange={setBoxNumber}
+                  deliveryDate={deliveryDate}
+                  onDeliveryDateChange={setDeliveryDate}
+                  prosthesisOptions={prosthesisOptions}
+                  prosthesisTypeId={prosthesisTypeId}
+                  onProsthesisTypeChange={handleProsthesisTypeChange}
+                  color={color}
+                  onColorChange={setColor}
+                  specification={specification}
+                  onSpecificationChange={setSpecification}
+                  notes={notes}
+                  onNotesChange={setNotes}
+                  errors={errors}
+                  onClearError={(field) =>
+                    setErrors((prev) => {
+                      if (!prev[field]) return prev;
+                      const copy = { ...prev };
+                      delete copy[field];
+                      return copy;
+                    })
+                  }
+                  disabled={submitting}
+                />
               )}
 
               {/* TAB 2: PROCESS STEPS */}

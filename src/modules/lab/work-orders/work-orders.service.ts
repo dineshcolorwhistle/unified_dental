@@ -410,6 +410,106 @@ export class WorkOrdersService {
   }
 
   /**
+   * Populate default WorkOrderProcess rows from a ProsthesisType's workflow recipe.
+   * Shared across authenticated creation and public doctor Work Order submissions.
+   */
+  async populateDefaultProcessesFromRecipe(
+    tx: any,
+    tenantId: string,
+    branchId: string,
+    workOrderId: string,
+    prosthesisTypeId: string,
+    doctorId: string,
+    fallbackAdminUserId?: string,
+  ): Promise<void> {
+    const ptProcesses = await tx.prosthesisTypeProcess.findMany({
+      where: { prosthesisTypeId },
+      include: { process: true },
+      orderBy: { sequence: 'asc' },
+    });
+
+    const defaultLabAdmin = await this.findBranchDefaultAdmin(tenantId, branchId);
+    const defaultAdminId = defaultLabAdmin?.id || fallbackAdminUserId || null;
+
+    for (let i = 0; i < ptProcesses.length; i++) {
+      const ptp = ptProcesses[i];
+      const proc = ptp.process;
+      const isExt =
+        proc.type === ProcessType.EXTERNAL_VERIFICATION ||
+        proc.name?.toLowerCase().includes('external') ||
+        proc.name?.toLowerCase().includes('doctor');
+      const isInt =
+        proc.type === ProcessType.INTERNAL_VERIFICATION ||
+        proc.name?.toLowerCase().includes('internal');
+      const isVer = isExt || isInt || proc.name?.toLowerCase().includes('verif');
+
+      let stepTechId: string | null = null;
+      let stepDocId: string | null = null;
+      let stepProcessType = proc.type || ProcessType.PRODUCTION;
+
+      if (isExt) {
+        stepProcessType = ProcessType.EXTERNAL_VERIFICATION;
+        stepDocId = doctorId;
+        stepTechId = null;
+      } else if (isInt) {
+        stepProcessType = ProcessType.INTERNAL_VERIFICATION;
+        stepTechId = await this.resolveActiveFallbackAssignee(
+          tx,
+          tenantId,
+          branchId,
+          ProcessType.INTERNAL_VERIFICATION,
+          proc.defaultTechnicianId,
+          defaultAdminId,
+        );
+        stepDocId = null;
+      } else {
+        stepTechId = await this.resolveActiveFallbackAssignee(
+          tx,
+          tenantId,
+          branchId,
+          ProcessType.PRODUCTION,
+          proc.defaultTechnicianId,
+        );
+        stepDocId = null;
+      }
+
+      await tx.workOrderProcess.create({
+        data: {
+          workOrderId,
+          processId: proc.id,
+          processName: proc.name.trim(),
+          processType: stepProcessType,
+          technicianId: stepTechId,
+          doctorId: stepDocId,
+          sequence: i,
+          isVerification: Boolean(isVer),
+          status: ProcessStatus.NOT_STARTED,
+        },
+      });
+    }
+  }
+
+  /**
+   * Ensure Work Orders created by a doctor via a public link expose the doctor's name
+   * through the unified createdBy field as well as createdByDoctor.
+   */
+  private formatWorkOrderWithDoctorCreator<T extends Record<string, any>>(wo: T): T {
+    if (!wo) return wo;
+    if (!wo.createdBy && wo.createdByDoctor) {
+      return {
+        ...wo,
+        createdBy: {
+          id: wo.createdByDoctor.id,
+          name: wo.createdByDoctor.name,
+          email: '',
+          isDoctor: true,
+        },
+      };
+    }
+    return wo;
+  }
+
+  /**
    * Preview next sequential folio number for branch
    */
   async getNextFolioPreview(
@@ -628,71 +728,15 @@ export class WorkOrdersService {
         }
       } else {
         // Auto-populate default process steps from ProsthesisType recipe
-        const ptProcesses = await tx.prosthesisTypeProcess.findMany({
-          where: { prosthesisTypeId: dto.prosthesisTypeId },
-          include: { process: true },
-          orderBy: { sequence: 'asc' },
-        });
-
-        const defaultLabAdmin = await this.findBranchDefaultAdmin(tenantId, branchId);
-        const defaultAdminId = defaultLabAdmin?.id || actor.id;
-
-        for (let i = 0; i < ptProcesses.length; i++) {
-          const ptp = ptProcesses[i];
-          const proc = ptp.process;
-          const isExt =
-            proc.type === ProcessType.EXTERNAL_VERIFICATION ||
-            proc.name?.toLowerCase().includes('external') ||
-            proc.name?.toLowerCase().includes('doctor');
-          const isInt =
-            proc.type === ProcessType.INTERNAL_VERIFICATION ||
-            proc.name?.toLowerCase().includes('internal');
-          const isVer = isExt || isInt || proc.name?.toLowerCase().includes('verif');
-
-          let stepTechId: string | null = null;
-          let stepDocId: string | null = null;
-          let stepProcessType = proc.type || ProcessType.PRODUCTION;
-
-          if (isExt) {
-            stepProcessType = ProcessType.EXTERNAL_VERIFICATION;
-            stepDocId = dto.doctorId;
-            stepTechId = null;
-          } else if (isInt) {
-            stepProcessType = ProcessType.INTERNAL_VERIFICATION;
-            stepTechId = await this.resolveActiveFallbackAssignee(
-              tx,
-              tenantId,
-              branchId,
-              ProcessType.INTERNAL_VERIFICATION,
-              proc.defaultTechnicianId,
-              defaultAdminId,
-            );
-            stepDocId = null;
-          } else {
-            stepTechId = await this.resolveActiveFallbackAssignee(
-              tx,
-              tenantId,
-              branchId,
-              ProcessType.PRODUCTION,
-              proc.defaultTechnicianId,
-            );
-            stepDocId = null;
-          }
-
-          await tx.workOrderProcess.create({
-            data: {
-              workOrderId: wo.id,
-              processId: proc.id,
-              processName: proc.name.trim(),
-              processType: stepProcessType,
-              technicianId: stepTechId,
-              doctorId: stepDocId,
-              sequence: i,
-              isVerification: Boolean(isVer),
-              status: ProcessStatus.NOT_STARTED,
-            },
-          });
-        }
+        await this.populateDefaultProcessesFromRecipe(
+          tx,
+          tenantId,
+          branchId,
+          wo.id,
+          dto.prosthesisTypeId,
+          dto.doctorId,
+          actor.id,
+        );
       }
 
       await syncWorkOrderFinancials(tx, wo.id);
@@ -846,7 +890,7 @@ export class WorkOrdersService {
       ...(branchFilter && { branchId: branchFilter }),
       ...(query.status && query.status !== 'ALL' && { status: query.status as WorkOrderStatus }),
       ...(query.doctorId && { doctorId: query.doctorId }),
-      ...(myRequestedOnly && { createdById: actor.id }),
+      ...(myRequestedOnly && { createdById: actor.id, createdByDoctorId: null }),
     };
 
     if (query.hasUnreadChat === true || query.hasUnreadChat === 'true') {
@@ -875,6 +919,7 @@ export class WorkOrdersService {
           prosthesisType: { select: { id: true, name: true, price: true } },
           branch: { select: { id: true, name: true, code: true } },
           createdBy: { select: { id: true, name: true, email: true } },
+          createdByDoctor: { select: { id: true, name: true, clinicName: true, type: true } },
           processes: {
             orderBy: { sequence: 'asc' },
             select: {
@@ -914,7 +959,7 @@ export class WorkOrdersService {
     ]);
 
     return {
-      data,
+      data: data.map((wo) => this.formatWorkOrderWithDoctorCreator(wo)),
       meta: {
         total,
         page,
@@ -935,6 +980,7 @@ export class WorkOrdersService {
         prosthesisType: { select: { id: true, name: true, price: true } },
         branch: { select: { id: true, name: true, code: true } },
         createdBy: { select: { id: true, name: true, email: true } },
+        createdByDoctor: { select: { id: true, name: true, clinicName: true, type: true } },
         processes: {
           orderBy: { sequence: 'asc' },
           include: {
@@ -960,6 +1006,7 @@ export class WorkOrdersService {
           orderBy: { createdAt: 'desc' },
           include: {
             user: { select: { id: true, name: true, email: true } },
+            doctor: { select: { id: true, name: true } },
           },
         },
         payments: {
@@ -1007,7 +1054,7 @@ export class WorkOrdersService {
             notes: 'Initial payment registered at order creation',
             reference: workOrder.paymentReferenceNumbers?.[0] || null,
             status: 'SETTLED',
-            recordedById: workOrder.createdById,
+            recordedById: workOrder.createdById || null,
             recordedBy: workOrder.createdBy,
             createdAt: workOrder.createdAt,
           },
@@ -1023,7 +1070,7 @@ export class WorkOrdersService {
     (workOrder as any).totalCompletedStepsCount =
       completedTimeSummary.totalCompletedStepsCount;
 
-    return workOrder;
+    return this.formatWorkOrderWithDoctorCreator(workOrder);
   }
 
   /**
@@ -2632,7 +2679,7 @@ export class WorkOrdersService {
     });
 
     return {
-      data,
+      data: data.map((wo) => this.formatWorkOrderWithDoctorCreator(wo)),
       meta: {
         total,
         page,
@@ -5255,7 +5302,7 @@ export class WorkOrdersService {
             notes: 'Initial payment registered at order creation',
             reference: workOrder.paymentReferenceNumbers?.[0] || null,
             status: 'SETTLED',
-            recordedById: workOrder.createdById,
+            recordedById: workOrder.createdById || null,
             createdAt: workOrder.createdAt,
           },
         });

@@ -831,11 +831,13 @@ export const TechnicianWorkOrderDetailModal: React.FC<TechnicianWorkOrderDetailM
                                   <div className="flex flex-wrap justify-between items-center gap-2 mb-1.5">
                                     <UserRoleBadge
                                       role={
-                                        note.userId === workOrder.createdById
+                                        note.doctor
+                                          ? 'doctor'
+                                          : note.userId && note.userId === workOrder.createdById
                                           ? 'admin'
                                           : 'technician'
                                       }
-                                      name={note.user?.name || 'User'}
+                                      name={note.doctor?.name || note.user?.name || 'User'}
                                     />
                                     <span className="text-[12px] text-slate-500 dark:text-slate-400">
                                       {formatDate(note.createdAt)}, {formatTime(note.createdAt)}

@@ -24,6 +24,7 @@ import {
 } from '../../components/ui';
 import { workOrderService, WorkOrderListItem } from '../../services/workOrderService';
 import { CreateWorkOrderModal } from '../../components/lab/CreateWorkOrderModal';
+import { PublicWorkOrderLinkModal } from '../../components/lab/PublicWorkOrderLinkModal';
 import { ViewWorkOrderModal } from '../../components/lab/ViewWorkOrderModal';
 import { EditWorkOrderModal } from '../../components/lab/EditWorkOrderModal';
 import { QrCodeModal } from '../../components/lab/QrCodeModal';
@@ -166,8 +167,9 @@ export const LabWorkOrdersPage: React.FC = () => {
   const [sortField, setSortField] = useState<SortField>('createdAt');
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
 
-  // Role permissions: Lab Admins and Technicians can create Work Orders
+  // Role permissions: Lab Admins and Technicians can create Work Orders; Public WO link is strictly Lab Admin only
   const canCreate = isLabAdmin || isLabTechnician;
+  const canGeneratePublicWo = isLabAdmin && !isTenantAdmin && !user?.isSuperAdmin;
   const canDelete = isTenantAdmin || Boolean(user?.isSuperAdmin);
 
   // Data state
@@ -189,6 +191,7 @@ export const LabWorkOrdersPage: React.FC = () => {
 
   // Modals
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [isPublicWoModalOpen, setIsPublicWoModalOpen] = useState(false);
   const [orderToView, setOrderToView] = useState<WorkOrderListItem | null>(null);
   const [modalInitialTab, setModalInitialTab] = useState<'general' | 'chat'>('general');
   const [unreadChatCounts, setUnreadChatCounts] = useState<Record<string, number>>({});
@@ -605,6 +608,17 @@ export const LabWorkOrdersPage: React.FC = () => {
               </span>
             </button>
 
+            {canGeneratePublicWo && (
+              <button
+                type="button"
+                className="ui-btn-secondary"
+                onClick={() => setIsPublicWoModalOpen(true)}
+              >
+                <AppIcon name="link" size="md" />
+                <span>{t('workOrders.publicLinkBtn', 'Public WO')}</span>
+              </button>
+            )}
+
             {canCreate ? (
               <button
                 type="button"
@@ -929,9 +943,16 @@ export const LabWorkOrdersPage: React.FC = () => {
                       <span className="block text-label-sm uppercase font-semibold text-light-on-surface-variant">
                         {t('workOrders.table.createdBy', 'Created By')}
                       </span>
-                      <span className="text-light-on-surface font-medium truncate block">
-                        {order.createdBy?.name || '—'}
-                      </span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-light-on-surface font-medium truncate">
+                          {order.createdByDoctor?.name || order.createdBy?.name || '—'}
+                        </span>
+                        {(order.createdByDoctorId || order.createdBy?.isDoctor) && (
+                          <StageBadge variant="blue" size="sm">
+                            {t('workOrders.createdByDoctorBadge', 'Doctor')}
+                          </StageBadge>
+                        )}
+                      </div>
                     </div>
                     <div>
                       <span className="block text-label-sm uppercase font-semibold text-light-on-surface-variant">
@@ -1118,9 +1139,16 @@ export const LabWorkOrdersPage: React.FC = () => {
 
                       {/* 8. Created By */}
                       <td className={cellPad}>
-                        <span className="font-body text-body-sm font-medium text-light-on-surface">
-                          {order.createdBy?.name || '—'}
-                        </span>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-body text-body-sm font-medium text-light-on-surface">
+                            {order.createdByDoctor?.name || order.createdBy?.name || '—'}
+                          </span>
+                          {(order.createdByDoctorId || order.createdBy?.isDoctor) && (
+                            <StageBadge variant="blue" size="sm">
+                              {t('workOrders.createdByDoctorBadge', 'Doctor')}
+                            </StageBadge>
+                          )}
+                        </div>
                       </td>
 
                       {/* 9. Created At */}
@@ -1207,6 +1235,14 @@ export const LabWorkOrdersPage: React.FC = () => {
         }}
         branchId={selectedBranch !== 'ALL' ? selectedBranch : undefined}
       />
+
+      {/* Public Work Order Link Modal (Strictly Lab Admin only) */}
+      {canGeneratePublicWo && (
+        <PublicWorkOrderLinkModal
+          isOpen={isPublicWoModalOpen}
+          onClose={() => setIsPublicWoModalOpen(false)}
+        />
+      )}
 
       {/* View Work Order Modal */}
       <ViewWorkOrderModal

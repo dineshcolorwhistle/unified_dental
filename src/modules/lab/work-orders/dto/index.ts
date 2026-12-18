@@ -436,3 +436,4 @@ export class RecordWorkOrderPaymentDto {
 }
 
 export * from './work-order-chat.dto';
+export * from './public-work-order.dto';

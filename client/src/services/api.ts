@@ -7,10 +7,12 @@ const api = axios.create({
 
 api.interceptors.request.use((config) => {
   const requestUrl = config.url || '';
-  const isPublicQrRoute =
-    requestUrl.startsWith('/public/user-registration/') || requestUrl.startsWith('/public/qr/');
+  const isPublicRoute =
+    requestUrl.startsWith('/public/user-registration/') ||
+    requestUrl.startsWith('/public/qr/') ||
+    requestUrl.startsWith('/public/work-orders/');
 
-  if (!isPublicQrRoute) {
+  if (!isPublicRoute) {
     const token = localStorage.getItem('access_token');
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
@@ -21,7 +23,7 @@ api.interceptors.request.use((config) => {
   const subdomainSlug = getTenantSlug();
   if (subdomainSlug) {
     config.headers['X-Tenant-Slug'] = subdomainSlug;
-  } else if (!isPublicQrRoute) {
+  } else if (!isPublicRoute) {
     // Fallback to localStorage for super admin switching into tenant context
     const storedSlug = localStorage.getItem('active_tenant_slug');
     if (storedSlug) {
@@ -29,7 +31,7 @@ api.interceptors.request.use((config) => {
     }
   }
 
-  if (!isPublicQrRoute) {
+  if (!isPublicRoute) {
     const activeBranchId = localStorage.getItem('active_branch_id');
     if (activeBranchId) {
       config.headers['X-Branch-Id'] = activeBranchId;
@@ -62,7 +64,8 @@ api.interceptors.response.use(
         !pathname.includes('/login') &&
         !pathname.includes('/auth/portal-callback') &&
         !pathname.includes('/register/qr') &&
-        !pathname.includes('/qr/')
+        !pathname.includes('/qr/') &&
+        !pathname.includes('/public/work-order/')
       ) {
         localStorage.removeItem('access_token');
         localStorage.removeItem('refresh_token');

@@ -1318,8 +1318,10 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                         ) : (
                           <div className="flex flex-col gap-2.5 max-h-56 overflow-y-auto bento-thin-scroll pr-1">
                             {notesList.map((item) => {
-                              const isAuthor =
-                                item.userId === user?.id || (item.user && item.user.id === user?.id);
+                              const isAuthor = Boolean(
+                                user?.id &&
+                                  (item.userId === user.id || (item.user && item.user.id === user.id)),
+                              );
                               const canEditOrDelete = isAdmin || isAuthor;
                               const isEditing = editingNoteId === item.id;
 
@@ -1331,8 +1333,13 @@ export const EditWorkOrderModal: React.FC<EditWorkOrderModalProps> = ({
                                   <div className="flex items-center justify-between gap-2 flex-wrap">
                                     <div className="flex items-center gap-1.5">
                                       <span className="font-body text-label-md font-bold text-light-on-surface">
-                                        {item.user?.name || t('common.user', 'User')}
+                                        {item.doctor?.name || item.user?.name || t('common.user', 'User')}
                                       </span>
+                                      {item.doctor && (
+                                        <StageBadge variant="blue" size="sm">
+                                          {t('workOrders.createdByDoctorBadge', 'Doctor')}
+                                        </StageBadge>
+                                      )}
                                       {isAuthor && (
                                         <StageBadge variant="blue" size="sm">
                                           {t('common.you', 'You')}

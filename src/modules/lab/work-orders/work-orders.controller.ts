@@ -14,7 +14,20 @@ import {
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { WorkOrdersService } from './work-orders.service';
-import { AddWorkOrderNoteDto, CreateWorkOrderDto, InitiateRepetitionDto, InitiateReworkDto, QueryWorkOrdersDto, RecordWorkOrderPaymentDto, SendWorkOrderChatMessageDto, UpdateWorkOrderDto, VerificationEvaluateDto } from './dto';
+import { PublicWorkOrdersService } from './public-work-orders.service';
+import {
+  AddWorkOrderNoteDto,
+  CreateWorkOrderDto,
+  CreateWorkOrderPublicLinkDto,
+  InitiateRepetitionDto,
+  InitiateReworkDto,
+  QueryPublicLinkDoctorsDto,
+  QueryWorkOrdersDto,
+  RecordWorkOrderPaymentDto,
+  SendWorkOrderChatMessageDto,
+  UpdateWorkOrderDto,
+  VerificationEvaluateDto,
+} from './dto';
 import { CurrentUser, AuthenticatedUser } from '../../../shared/common/decorators/current-user.decorator';
 import { RequireModule } from '../../../core/modules/decorators/require-module.decorator';
 import { ModuleGuard } from '../../../core/modules/guards/module.guard';
@@ -25,7 +38,28 @@ import { ModuleGuard } from '../../../core/modules/guards/module.guard';
 @UseGuards(ModuleGuard)
 @Controller('lab/work-orders')
 export class WorkOrdersController {
-  constructor(private readonly workOrdersService: WorkOrdersService) {}
+  constructor(
+    private readonly workOrdersService: WorkOrdersService,
+    private readonly publicWorkOrdersService: PublicWorkOrdersService,
+  ) {}
+
+  @Get('public-links/doctors')
+  @ApiOperation({ summary: 'List active doctors for the current Lab Admin branch to generate public WO links (Lab Admin only)' })
+  getPublicLinkDoctors(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: QueryPublicLinkDoctorsDto,
+  ) {
+    return this.publicWorkOrdersService.listBranchDoctorsForPublicLink(user.activeTenantId, user, query);
+  }
+
+  @Post('public-links')
+  @ApiOperation({ summary: 'Generate a single-use, 30-minute public WO link for a branch doctor (Lab Admin only)' })
+  createPublicLink(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateWorkOrderPublicLinkDto,
+  ) {
+    return this.publicWorkOrdersService.createPublicLink(user.activeTenantId, user, dto);
+  }
 
   @Get('next-folio')
   @ApiOperation({ summary: 'Preview next sequential folio number for branch' })

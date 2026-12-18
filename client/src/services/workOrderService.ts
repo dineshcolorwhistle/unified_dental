@@ -130,14 +130,19 @@ export interface TechnicianDashboardData {
 export interface WorkOrderNoteItem {
   id: string;
   workOrderId: string;
-  userId: string;
+  userId?: string | null;
+  doctorId?: string | null;
   note: string;
   createdAt: string;
-  user: {
+  user?: {
     id: string;
     name: string;
     email: string;
-  };
+  } | null;
+  doctor?: {
+    id: string;
+    name: string;
+  } | null;
 }
 
 export interface WorkOrderPaymentItem {
@@ -186,7 +191,8 @@ export interface WorkOrderListItem {
   totalCompletedWorkTimeSeconds?: number;
   totalCompletedStepsCount?: number;
   myProcess?: WorkOrderProcessItem | null;
-  createdById: string;
+  createdById?: string | null;
+  createdByDoctorId?: string | null;
   createdAt: string;
   updatedAt: string;
   doctor: {
@@ -205,11 +211,18 @@ export interface WorkOrderListItem {
     name: string;
     code?: string | null;
   };
-  createdBy: {
+  createdBy?: {
     id: string;
     name: string;
-    email: string;
-  };
+    email?: string;
+    isDoctor?: boolean;
+  } | null;
+  createdByDoctor?: {
+    id: string;
+    name: string;
+    clinicName?: string | null;
+    type?: 'LOCAL' | 'INTEGRATED';
+  } | null;
   processes: WorkOrderProcessItem[];
   notesHistory?: WorkOrderNoteItem[];
   payments?: WorkOrderPaymentItem[];
@@ -752,4 +765,150 @@ export interface LabAdminDashboardData {
   technicianActivity: LabAdminTechnicianActivityItem[];
   repetitionWorkOrders: LabAdminRepetitionOrderItem[];
 }
+
+export interface PublicLinkDoctorItem {
+  id: string;
+  name: string;
+  clinicName?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  specialization?: string | null;
+  type: 'LOCAL' | 'INTEGRATED';
+  isActive: boolean;
+}
+
+export interface PublicLinkDoctorsResponse {
+  branch: {
+    id: string;
+    name: string;
+    code?: string | null;
+  };
+  doctors: PublicLinkDoctorItem[];
+}
+
+export interface GeneratedWorkOrderPublicLink {
+  id: string;
+  token: string;
+  status: 'ACTIVE' | 'USED' | 'EXPIRED' | 'REVOKED';
+  ttlMinutes: number;
+  expiresAt: string;
+  createdAt: string;
+  publicPath: string;
+  tenant: {
+    id: string;
+    name: string;
+    slug: string;
+  };
+  branch: {
+    id: string;
+    name: string;
+    code?: string | null;
+  };
+  doctor: {
+    id: string;
+    name: string;
+    clinicName?: string | null;
+    specialization?: string | null;
+    type: 'LOCAL' | 'INTEGRATED';
+  };
+}
+
+export interface PublicWorkOrderContext {
+  valid: boolean;
+  expiresAt: string;
+  ttlMinutes: number;
+  folioPreview: string;
+  tenant: {
+    name: string;
+    slug: string;
+    logoUrl?: string | null;
+    timezone?: string;
+  };
+  branch: {
+    id: string;
+    name: string;
+    code?: string | null;
+  };
+  doctor: {
+    id: string;
+    name: string;
+    clinicName?: string | null;
+  };
+  prosthesisTypes: Array<{
+    id: string;
+    name: string;
+    description?: string | null;
+  }>;
+}
+
+export interface SubmitPublicWorkOrderPayload {
+  patient?: string;
+  fileNumber?: string;
+  boxNumber?: string;
+  deliveryDate?: string;
+  prosthesisTypeId: string;
+  specification: string;
+  color: string;
+  notes?: string;
+}
+
+export interface PublicWorkOrderSubmitResult {
+  id: string;
+  folioNumber: string;
+  status: string;
+  patient?: string | null;
+  fileNumber?: string | null;
+  boxNumber?: string | null;
+  deliveryDate?: string | null;
+  specification: string;
+  color: string;
+  notes?: string | null;
+  createdAt: string;
+  doctor: {
+    id: string;
+    name: string;
+    clinicName?: string | null;
+  };
+  prosthesisType: {
+    id: string;
+    name: string;
+  };
+  branch: {
+    id: string;
+    name: string;
+    code?: string | null;
+  };
+  tenant: {
+    name: string;
+    slug: string;
+  };
+}
+
+export const publicWorkOrderService = {
+  getBranchDoctors: async (search?: string): Promise<PublicLinkDoctorsResponse> => {
+    const res = await api.get('/lab/work-orders/public-links/doctors', {
+      params: search ? { search } : undefined,
+    });
+    return res.data;
+  },
+
+  generateLink: async (doctorId: string): Promise<GeneratedWorkOrderPublicLink> => {
+    const res = await api.post('/lab/work-orders/public-links', { doctorId });
+    return res.data;
+  },
+
+  getPublicContext: async (token: string): Promise<PublicWorkOrderContext> => {
+    const res = await api.get(`/public/work-orders/${encodeURIComponent(token)}`);
+    return res.data;
+  },
+
+  submitPublicWorkOrder: async (
+    token: string,
+    payload: SubmitPublicWorkOrderPayload,
+  ): Promise<PublicWorkOrderSubmitResult> => {
+    const res = await api.post(`/public/work-orders/${encodeURIComponent(token)}`, payload);
+    return res.data;
+  },
+};
+
 
