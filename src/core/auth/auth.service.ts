@@ -6,13 +6,39 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { BranchStatus, UserStatus } from '@prisma/client';
 import { PrismaService } from '../../shared/prisma/prisma.service';
 import { MailService } from '../mail/mail.service';
-import { LoginDto, ResetPasswordDto } from './dto/auth.dto';
+import {
+  LoginDto,
+  ResetPasswordDto,
+  SelectRoleContextDto,
+  SwitchRoleContextDto,
+} from './dto/auth.dto';
+import {
+  ActiveRoleSessionContext,
+  AuthenticatedUser,
+} from '../../shared/common/decorators/current-user.decorator';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { v4 as uuidv4 } from 'uuid';
 import { DEFAULT_TIMEZONE, DEFAULT_CURRENCY } from '../../shared/common/utils/timezone.util';
+
+export interface RoleContextOption {
+  contextKey: string;
+  mode: 'OWNER' | 'SCOPED_ROLE';
+  userRoleId?: string;
+  moduleKey: 'CLINIC' | 'LAB' | null;
+  moduleLabel: string;
+  roleSlug: string;
+  roleName: string;
+  branchId: string | null;
+  branchName: string | null;
+  branchCode?: string | null;
+  displayLabel: string;
+}
+
+const ASSIGNABLE_OWNER_ROLE_SLUGS = ['clinic-admin', 'lab-admin'];
 
 @Injectable()
 export class AuthService {
@@ -86,14 +112,36 @@ export class AuthService {
       }
     }
 
-    // 2. Resolve Active Branch Context
+    // 2. Check Owner / Tenant Admin Multi-Role Context Eligibility
+    if (tenantId && !user.isSuperAdmin) {
+      const ownerContexts = await this.getAssignableOwnerContexts(user.id, tenantId);
+      if (ownerContexts.length > 1) {
+        const selectionToken = this.jwtService.sign(
+          {
+            purpose: 'ROLE_SELECT',
+            sub: user.id,
+            email: user.email,
+            tenantId,
+          },
+          { expiresIn: '5m' },
+        );
+
+        return {
+          requiresRoleSelection: true,
+          selectionToken,
+          contexts: ownerContexts,
+        };
+      }
+    }
+
+    // 3. Resolve Active Branch Context (Standard single-role login path)
     let branchId = dto.branchId || 'all';
 
-    // 3. Issue Tokens
+    // 4. Issue Tokens
     const tokenBranchId = branchId === 'all' ? undefined : branchId;
     const tokens = await this.generateTokens(user.id, user.email, user.isSuperAdmin, tenantId, tokenBranchId);
 
-    // 4. Log Audit
+    // 5. Log Audit
     await this.prisma.auditLog.create({
       data: {
         tenantId,
@@ -108,6 +156,277 @@ export class AuthService {
     });
 
     const userProfile = await this.getMe(user.id, tenantId, branchId);
+
+    return {
+      requiresRoleSelection: false,
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+      user: userProfile,
+    };
+  }
+
+  /**
+   * Returns selectable role/module/branch contexts for an eligible Tenant Owner / Tenant Admin.
+   * Returns an empty array for all non-owner roles and platform super admins.
+   */
+  async getAssignableOwnerContexts(
+    userId: string,
+    tenantId: string,
+  ): Promise<RoleContextOption[]> {
+    if (!userId || !tenantId) return [];
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: {
+        memberships: {
+          where: { tenantId },
+          include: {
+            tenant: {
+              include: {
+                modules: { where: { isEnabled: true } },
+              },
+            },
+          },
+        },
+        userRoles: {
+          where: { tenantId },
+          include: {
+            role: true,
+            branch: true,
+          },
+        },
+      },
+    });
+
+    if (!user || user.status === UserStatus.INACTIVE || user.isSuperAdmin) {
+      return [];
+    }
+
+    const membership = user.memberships[0];
+    if (!membership || membership.status === UserStatus.INACTIVE) {
+      return [];
+    }
+
+    const hasTenantAdminRole = user.userRoles.some((ur) =>
+      ['tenant-admin', 'admin', 'administrator'].includes(ur.role.slug.toLowerCase()),
+    );
+    const isEligibleOwner = Boolean(membership.isOwner) || hasTenantAdminRole;
+
+    if (!isEligibleOwner) {
+      return [];
+    }
+
+    const enabledModuleSet = new Set(
+      membership.tenant.modules.map((m) => m.moduleKey.toUpperCase()),
+    );
+
+    const contexts: RoleContextOption[] = [
+      {
+        contextKey: 'OWNER',
+        mode: 'OWNER',
+        moduleKey: null,
+        moduleLabel: 'Tenant',
+        roleSlug: 'tenant-admin',
+        roleName: 'Owner',
+        branchId: null,
+        branchName: null,
+        branchCode: null,
+        displayLabel: 'Tenant – Owner',
+      },
+    ];
+
+    const extraRoles = user.userRoles
+      .filter((ur) => {
+        if (!ur.branchId || !ur.branch || ur.branch.status !== BranchStatus.ACTIVE) {
+          return false;
+        }
+        const slug = ur.role.slug.toLowerCase();
+        if (!ASSIGNABLE_OWNER_ROLE_SLUGS.includes(slug)) {
+          return false;
+        }
+        const modKey = ((ur.branch as any).moduleKey || ur.role.moduleKey || '').toUpperCase();
+        return Boolean(modKey && enabledModuleSet.has(modKey));
+      })
+      .sort((a, b) => {
+        const modA = ((a.branch as any).moduleKey || a.role.moduleKey || '').toUpperCase();
+        const modB = ((b.branch as any).moduleKey || b.role.moduleKey || '').toUpperCase();
+        if (modA !== modB) return modA.localeCompare(modB);
+        return (a.branch?.name || '').localeCompare(b.branch?.name || '');
+      });
+
+    for (const ur of extraRoles) {
+      const modKey = (((ur.branch as any).moduleKey || ur.role.moduleKey || 'CLINIC').toUpperCase()) as
+        | 'CLINIC'
+        | 'LAB';
+      const moduleLabel = modKey === 'CLINIC' ? 'Clinic' : 'Lab';
+      const branchName = ur.branch!.name;
+      contexts.push({
+        contextKey: ur.id,
+        mode: 'SCOPED_ROLE',
+        userRoleId: ur.id,
+        moduleKey: modKey,
+        moduleLabel,
+        roleSlug: ur.role.slug,
+        roleName: ur.role.name,
+        branchId: ur.branch!.id,
+        branchName,
+        branchCode: ur.branch!.code,
+        displayLabel: `${moduleLabel} – ${branchName} – ${ur.role.name}`,
+      });
+    }
+
+    return contexts;
+  }
+
+  private buildSessionContextFromOption(option: RoleContextOption): ActiveRoleSessionContext {
+    if (option.mode === 'OWNER') {
+      return { mode: 'OWNER' };
+    }
+    return {
+      mode: 'SCOPED_ROLE',
+      userRoleId: option.userRoleId,
+      roleSlug: option.roleSlug,
+      moduleKey: option.moduleKey || undefined,
+      branchId: option.branchId || undefined,
+    };
+  }
+
+  /**
+   * Complete two-step Owner login by binding a selected role/module/branch context into the JWT.
+   */
+  async selectRoleContext(
+    dto: SelectRoleContextDto,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
+    let decoded: any;
+    try {
+      decoded = this.jwtService.verify(dto.selectionToken);
+    } catch {
+      throw new UnauthorizedException('Role selection session expired. Please sign in again.');
+    }
+
+    if (!decoded || decoded.purpose !== 'ROLE_SELECT' || !decoded.sub || !decoded.tenantId) {
+      throw new UnauthorizedException('Invalid role selection token.');
+    }
+
+    const user = await this.prisma.user.findUnique({ where: { id: decoded.sub } });
+    if (!user || user.status === UserStatus.INACTIVE) {
+      throw new ForbiddenException('Account is inactive.');
+    }
+
+    const contexts = await this.getAssignableOwnerContexts(user.id, decoded.tenantId);
+    const chosen = contexts.find((c) => c.contextKey === dto.contextKey);
+    if (!chosen) {
+      throw new ForbiddenException('Selected role context is not assigned to your account.');
+    }
+
+    const activeContext = this.buildSessionContextFromOption(chosen);
+    const tokenBranchId = chosen.mode === 'SCOPED_ROLE' ? chosen.branchId || undefined : undefined;
+
+    const tokens = await this.generateTokens(
+      user.id,
+      user.email,
+      false,
+      decoded.tenantId,
+      tokenBranchId,
+      activeContext,
+    );
+
+    await this.prisma.auditLog.create({
+      data: {
+        tenantId: decoded.tenantId,
+        branchId: tokenBranchId || null,
+        moduleKey: chosen.moduleKey || null,
+        userId: user.id,
+        action: 'LOGIN',
+        resourceType: 'AUTH',
+        resourceId: user.id,
+        ipAddress,
+        userAgent,
+        newValues: {
+          roleContext: chosen.displayLabel,
+          mode: chosen.mode,
+          roleSlug: chosen.roleSlug,
+          branchId: tokenBranchId || null,
+        },
+      },
+    });
+
+    const userProfile = await this.getMe(
+      user.id,
+      decoded.tenantId,
+      tokenBranchId || 'all',
+      activeContext,
+    );
+
+    return {
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+      user: userProfile,
+    };
+  }
+
+  /**
+   * Allow an already authenticated Owner (with multiple assigned contexts) to switch
+   * between Tenant – Owner and any assigned branch role without re-entering credentials.
+   */
+  async switchRoleContext(actor: AuthenticatedUser, dto: SwitchRoleContextDto) {
+    if (!actor || actor.isSuperAdmin || !actor.activeTenantId) {
+      throw new ForbiddenException('Role switching is only available for organization Owners.');
+    }
+
+    const contexts = await this.getAssignableOwnerContexts(actor.id, actor.activeTenantId);
+    if (contexts.length === 0) {
+      throw new ForbiddenException('Only Organization Owners can switch role workspaces.');
+    }
+
+    const chosen = contexts.find((c) => c.contextKey === dto.contextKey);
+    if (!chosen) {
+      throw new ForbiddenException('Selected role context is not assigned to your account.');
+    }
+
+    const user = await this.prisma.user.findUnique({ where: { id: actor.id } });
+    if (!user || user.status === UserStatus.INACTIVE) {
+      throw new ForbiddenException('Account is inactive.');
+    }
+
+    const activeContext = this.buildSessionContextFromOption(chosen);
+    const tokenBranchId = chosen.mode === 'SCOPED_ROLE' ? chosen.branchId || undefined : undefined;
+
+    const tokens = await this.generateTokens(
+      user.id,
+      user.email,
+      false,
+      actor.activeTenantId,
+      tokenBranchId,
+      activeContext,
+    );
+
+    await this.prisma.auditLog.create({
+      data: {
+        tenantId: actor.activeTenantId,
+        branchId: tokenBranchId || null,
+        moduleKey: chosen.moduleKey || null,
+        userId: user.id,
+        action: 'SWITCH_ROLE_CONTEXT',
+        resourceType: 'AUTH',
+        resourceId: user.id,
+        newValues: {
+          roleContext: chosen.displayLabel,
+          mode: chosen.mode,
+          roleSlug: chosen.roleSlug,
+          branchId: tokenBranchId || null,
+        },
+      },
+    });
+
+    const userProfile = await this.getMe(
+      user.id,
+      actor.activeTenantId,
+      tokenBranchId || 'all',
+      activeContext,
+    );
 
     return {
       accessToken: tokens.accessToken,
@@ -146,6 +465,7 @@ export class AuthService {
     isSuperAdmin: boolean,
     tenantId?: string,
     branchId?: string,
+    activeContext?: ActiveRoleSessionContext,
   ) {
     const payload = {
       sub: userId,
@@ -153,6 +473,7 @@ export class AuthService {
       isSuperAdmin,
       tenantId,
       branchId,
+      ...(activeContext ? { activeContext } : {}),
     };
 
     const accessToken = this.jwtService.sign(payload, {
@@ -164,11 +485,14 @@ export class AuthService {
     const expiresAt = new Date();
     expiresAt.setDate(expiresAt.getDate() + 7); // 7 days
 
-    await this.prisma.refreshToken.create({
+    await (this.prisma.refreshToken as any).create({
       data: {
         userId,
         tokenHash,
         expiresAt,
+        tenantId: tenantId || null,
+        branchId: branchId || null,
+        sessionContext: (activeContext || null) as any,
       },
     });
 
@@ -190,7 +514,7 @@ export class AuthService {
     }
 
     const tokenHash = this.hashRefreshToken(rawToken);
-    let matchedTokenRecord = await this.prisma.refreshToken.findFirst({
+    let matchedTokenRecord: any = await this.prisma.refreshToken.findFirst({
       where: {
         userId,
         tokenHash,
@@ -218,7 +542,17 @@ export class AuthService {
       throw new UnauthorizedException('User account inactive');
     }
 
-    const newTokens = await this.generateTokens(user.id, user.email, user.isSuperAdmin);
+    const savedContext = matchedTokenRecord.sessionContext as ActiveRoleSessionContext | undefined;
+    const effectiveIsSuperAdmin = savedContext?.mode === 'SCOPED_ROLE' ? false : user.isSuperAdmin;
+
+    const newTokens = await this.generateTokens(
+      user.id,
+      user.email,
+      effectiveIsSuperAdmin,
+      matchedTokenRecord.tenantId || undefined,
+      matchedTokenRecord.branchId || undefined,
+      savedContext || undefined,
+    );
 
     return {
       accessToken: newTokens.accessToken,
@@ -256,7 +590,12 @@ export class AuthService {
     return { success: true, message: 'Logged out successfully' };
   }
 
-  async getMe(userId: string, activeTenantId?: string, activeBranchId?: string) {
+  async getMe(
+    userId: string,
+    activeTenantId?: string,
+    activeBranchId?: string,
+    activeContext?: ActiveRoleSessionContext,
+  ) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       include: {
@@ -277,6 +616,7 @@ export class AuthService {
         moduleAccess: true,
         userRoles: {
           include: {
+            branch: true,
             role: {
               include: {
                 rolePermissions: {
@@ -308,6 +648,112 @@ export class AuthService {
           clinicType: true,
         },
       });
+    }
+
+    const tenantEnabledModules = effectiveTenant
+      ? effectiveTenant.modules.map((m) => m.moduleKey)
+      : [];
+
+    const isActualOwner = Boolean(
+      !user.isSuperAdmin &&
+        effectiveTenantId &&
+        (Boolean(membership?.isOwner) ||
+          user.userRoles.some(
+            (ur) =>
+              ur.tenantId === effectiveTenantId &&
+              ['tenant-admin', 'admin', 'administrator'].includes(ur.role.slug.toLowerCase()),
+          )),
+    );
+
+    const availableOwnerContexts =
+      isActualOwner && effectiveTenantId
+        ? await this.getAssignableOwnerContexts(user.id, effectiveTenantId)
+        : [];
+    const canSwitchOwnerRole = availableOwnerContexts.length > 1;
+
+    // Scoped role session for Tenant Owner operating as Clinic Admin / Lab Admin
+    if (activeContext?.mode === 'SCOPED_ROLE' && activeContext.userRoleId && effectiveTenant) {
+      const selectedUr = user.userRoles.find(
+        (ur) =>
+          ur.id === activeContext.userRoleId &&
+          ur.tenantId === effectiveTenant.id &&
+          ur.branchId &&
+          ur.branch &&
+          ur.branch.status === 'ACTIVE',
+      );
+
+      if (selectedUr && selectedUr.branch) {
+        const scopedModuleKey = (((selectedUr.branch as any).moduleKey ||
+          selectedUr.role.moduleKey ||
+          activeContext.moduleKey ||
+          'CLINIC').toUpperCase()) as 'CLINIC' | 'LAB';
+
+        const permissionKeys = new Set<string>();
+        for (const rp of selectedUr.role.rolePermissions) {
+          permissionKeys.add(rp.permission.key);
+        }
+
+        const scopedBranch = {
+          id: selectedUr.branch.id,
+          name: selectedUr.branch.name,
+          code: selectedUr.branch.code,
+          moduleKey: scopedModuleKey,
+          isDefault: true,
+        };
+
+        return {
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          phone: user.phone,
+          avatarUrl: user.avatarUrl,
+          isSuperAdmin: false,
+          isTenantAdmin: false,
+          isActualOwner: true,
+          isRoleScopedSession: true,
+          activeUserRoleId: selectedUr.id,
+          activeRoleSlug: selectedUr.role.slug,
+          activeModuleKey: scopedModuleKey,
+          canSwitchOwnerRole,
+          availableOwnerContexts,
+          locale: user.locale,
+          activeTenant: {
+            id: effectiveTenant.id,
+            name: effectiveTenant.name,
+            slug: effectiveTenant.slug,
+            settings: {
+              timezone: DEFAULT_TIMEZONE,
+              currency: DEFAULT_CURRENCY,
+              dateFormat: 'DD/MM/YYYY',
+              timeFormat: '12h',
+              ...((effectiveTenant.settings as Record<string, any>) || {}),
+            },
+            enabledModules: tenantEnabledModules,
+            clinicType: (effectiveTenant as any).clinicType
+              ? {
+                  id: (effectiveTenant as any).clinicType.id,
+                  code: (effectiveTenant as any).clinicType.code,
+                  name: (effectiveTenant as any).clinicType.name,
+                  features: (effectiveTenant as any).clinicType.features,
+                }
+              : null,
+          },
+          activeBranchId: selectedUr.branch.id,
+          allowedModules: tenantEnabledModules.includes(scopedModuleKey)
+            ? [scopedModuleKey]
+            : [],
+          availableBranches: [scopedBranch],
+          tenants: user.memberships.map((m) => ({
+            id: m.tenant.id,
+            name: m.tenant.name,
+            slug: m.tenant.slug,
+            isOwner: m.isOwner,
+            modules: m.tenant.modules.map((mod) => mod.moduleKey),
+          })),
+          roles: [selectedUr.role.name],
+          permissions: Array.from(permissionKeys),
+        };
+      }
     }
 
     // Compute roles and permissions scoped to effective tenant
@@ -344,10 +790,6 @@ export class AuthService {
     }
 
     // Determine allowed modules for this user
-    const tenantEnabledModules = effectiveTenant
-      ? effectiveTenant.modules.map((m) => m.moduleKey)
-      : [];
-
     let allowedModules: string[];
     if (isTenantAdmin) {
       // Tenant Admin can access all enabled modules
@@ -413,6 +855,10 @@ export class AuthService {
       avatarUrl: user.avatarUrl,
       isSuperAdmin: user.isSuperAdmin,
       isTenantAdmin,
+      isActualOwner,
+      isRoleScopedSession: false,
+      canSwitchOwnerRole,
+      availableOwnerContexts,
       locale: user.locale,
       activeTenant: effectiveTenant
         ? {
@@ -452,7 +898,18 @@ export class AuthService {
     };
   }
 
-  async switchBranch(userId: string, tenantId: string, branchId?: string) {
+  async switchBranch(
+    userId: string,
+    tenantId: string,
+    branchId?: string,
+    actor?: AuthenticatedUser,
+  ) {
+    if (actor?.isRoleScopedSession) {
+      throw new ForbiddenException(
+        'Branch switching is disabled while operating inside a role-scoped session. Switch role context instead.',
+      );
+    }
+
     let targetBranchId: string | undefined = branchId;
     if (targetBranchId && targetBranchId !== 'all' && targetBranchId !== 'null') {
       const branch = await this.prisma.branch.findFirst({

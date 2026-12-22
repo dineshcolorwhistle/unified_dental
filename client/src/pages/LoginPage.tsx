@@ -6,12 +6,14 @@ import { useAuth } from '../core/context/AuthContext';
 import api from '../services/api';
 import { getTenantSlug, isPlatformDomain } from '../core/utils/tenantContext';
 import { AuthLayout } from '../components/auth/AuthLayout';
+import { RoleSelectionModal } from '../components/auth/RoleSelectionModal';
+import type { RoleContextOption } from '../services/ownerRoleService';
 import { AlertBanner } from '../components/ui/AlertBanner';
 import { AppIcon } from '../components/ui/AppIcon';
 import { IconWell, StageBadge } from '../components/ui/StageBadge';
 
 export const LoginPage: React.FC = () => {
-  const { login } = useAuth();
+  const { login, selectRoleContext } = useAuth();
   const navigate = useNavigate();
   const { t } = useTranslation();
 
@@ -20,6 +22,11 @@ export const LoginPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [roleModalOpen, setRoleModalOpen] = useState(false);
+  const [selectionToken, setSelectionToken] = useState('');
+  const [roleContexts, setRoleContexts] = useState<RoleContextOption[]>([]);
+  const [roleSelectLoading, setRoleSelectLoading] = useState(false);
+  const [roleSelectError, setRoleSelectError] = useState('');
 
   // Dynamic Subdomain Detection
   const tenantSlug = getTenantSlug();
@@ -56,10 +63,17 @@ export const LoginPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setRoleSelectError('');
     setLoading(true);
 
     try {
-      await login(email, password, tenantSlug || undefined);
+      const outcome = await login(email, password, tenantSlug || undefined);
+      if (outcome.requiresRoleSelection && outcome.selectionToken) {
+        setSelectionToken(outcome.selectionToken);
+        setRoleContexts(outcome.contexts || []);
+        setRoleModalOpen(true);
+        return;
+      }
       navigate('/');
     } catch (err: any) {
       setError(
@@ -69,6 +83,25 @@ export const LoginPage: React.FC = () => {
       );
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleConfirmRoleContext = async (contextKey: string) => {
+    if (!selectionToken) return;
+    setRoleSelectError('');
+    setRoleSelectLoading(true);
+    try {
+      await selectRoleContext(selectionToken, contextKey);
+      setRoleModalOpen(false);
+      navigate('/');
+    } catch (err: any) {
+      setRoleSelectError(
+        err.response?.data?.error?.message ||
+          err.response?.data?.message ||
+          t('auth.roleSelect.sessionExpiredError', 'Your role selection session expired. Please sign in again.'),
+      );
+    } finally {
+      setRoleSelectLoading(false);
     }
   };
 
@@ -251,6 +284,21 @@ export const LoginPage: React.FC = () => {
           </button>
         </div>
       </form>
+
+      <RoleSelectionModal
+        isOpen={roleModalOpen}
+        onClose={() => {
+          setRoleModalOpen(false);
+          setSelectionToken('');
+          setRoleContexts([]);
+          setRoleSelectError('');
+        }}
+        contexts={roleContexts}
+        mode="login"
+        submitting={roleSelectLoading}
+        error={roleSelectError}
+        onConfirm={handleConfirmRoleContext}
+      />
     </AuthLayout>
   );
 };

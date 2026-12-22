@@ -58,6 +58,7 @@ interface LabAdminRecord {
     code?: string;
   } | null;
   isDefaultAdmin: boolean;
+  isOwner?: boolean;
   roles: string[];
 }
 
@@ -519,6 +520,11 @@ export const LabUsersAdminPage: React.FC = () => {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                {admin.isOwner && (
+                  <StageBadge variant="violet" size="sm">
+                    {t('labAdmin.ownerBadge', 'Owner')}
+                  </StageBadge>
+                )}
                 <StageBadge variant="emerald" size="sm">
                   {t('labUsers.labAdmin', 'Lab Admin')}
                 </StageBadge>
@@ -551,11 +557,15 @@ export const LabUsersAdminPage: React.FC = () => {
                 <div className="flex items-center justify-end gap-2 pt-2 border-t border-hairline-border">
                   <ActionWellButton
                     icon={<Send size={14} />}
-                    label={t('labAdmin.table.resendTooltip')}
-                    variant="blue"
-                    onClick={() => handleResendInvite(admin)}
-                    disabled={resendingId === admin.id}
-                    className="!min-h-[40px] !min-w-[40px]"
+                    label={
+                      admin.isOwner
+                        ? t('labAdmin.ownerProtectedTooltip', 'Organization Owner roles are managed in Organization Settings.')
+                        : t('labAdmin.table.resendTooltip')
+                    }
+                    variant={admin.isOwner ? 'slate' : 'blue'}
+                    onClick={() => !admin.isOwner && handleResendInvite(admin)}
+                    disabled={Boolean(admin.isOwner) || resendingId === admin.id}
+                    className={`!min-h-[40px] !min-w-[40px] ${admin.isOwner ? 'opacity-45 pointer-events-none' : ''}`}
                   />
                   <ActionWellButton
                     icon={<Trash2 size={14} />}
@@ -667,6 +677,11 @@ export const LabUsersAdminPage: React.FC = () => {
                   {/* Role & Default Badge */}
                   <td className="px-4 py-3.5 align-middle">
                       <div className="flex items-center gap-1.5 flex-wrap">
+                        {admin.isOwner && (
+                          <StageBadge variant="violet" size="sm">
+                            {t('labAdmin.ownerBadge', 'Owner')}
+                          </StageBadge>
+                        )}
                         <StageBadge variant="emerald" size="sm">
                           {t('labUsers.labAdmin', 'Lab Admin')}
                         </StageBadge>
@@ -711,14 +726,23 @@ export const LabUsersAdminPage: React.FC = () => {
                     <td className="px-4 py-3.5 align-middle text-right">
                       <div className="inline-flex items-center justify-end gap-1.5">
                         {isTenantAdmin && (
-                          <Tooltip content={t('labAdmin.table.resendTooltip')}>
-                            <ActionWellButton
-                              icon={<Send size={14} />}
-                              label={t('labAdmin.table.resendTooltip')}
-                              variant="blue"
-                              onClick={() => handleResendInvite(admin)}
-                              disabled={resendingId === admin.id}
-                            />
+                          <Tooltip
+                            content={
+                              admin.isOwner
+                                ? t('labAdmin.ownerProtectedTooltip', 'Organization Owner roles are managed in Organization Settings.')
+                                : t('labAdmin.table.resendTooltip')
+                            }
+                          >
+                            <span className="inline-flex">
+                              <ActionWellButton
+                                icon={<Send size={14} />}
+                                label={t('labAdmin.table.resendTooltip')}
+                                variant={admin.isOwner ? 'slate' : 'blue'}
+                                onClick={() => !admin.isOwner && handleResendInvite(admin)}
+                                disabled={Boolean(admin.isOwner) || resendingId === admin.id}
+                                className={admin.isOwner ? 'opacity-45 pointer-events-none' : ''}
+                              />
+                            </span>
                           </Tooltip>
                         )}
 

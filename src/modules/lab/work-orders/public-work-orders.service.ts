@@ -21,6 +21,7 @@ import { AuditService } from '../../../core/audit/audit.service';
 import { NotificationsService } from '../../../core/notifications/notifications.service';
 import { NotificationsGateway } from '../../../core/notifications/notifications.gateway';
 import { AuthenticatedUser } from '../../../shared/common/decorators/current-user.decorator';
+import { resolveActorAssignedBranchId } from '../../../shared/common/utils/actor-scope.util';
 import { DEFAULT_TIMEZONE, parseCalendarDate } from '../../../shared/common/utils/timezone.util';
 import { WorkOrdersService } from './work-orders.service';
 import { generateFolioNumber } from './utils/folio.util';
@@ -107,47 +108,23 @@ export class PublicWorkOrdersService {
       );
     }
 
-    const labAdminRole = await this.prisma.userRole.findFirst({
-      where: {
-        userId: actor.id,
-        tenantId,
-        role: { slug: 'lab-admin' },
-        branch: {
-          tenantId,
-          moduleKey: 'LAB',
-          status: BranchStatus.ACTIVE,
-        },
-      },
-      include: {
-        branch: {
-          select: { id: true, name: true, code: true, moduleKey: true, status: true },
-        },
-      },
-    });
+    const resolvedBranchId = await resolveActorAssignedBranchId(
+      this.prisma,
+      actor,
+      tenantId,
+      'LAB',
+      ['lab-admin'],
+      true,
+    );
 
-    if (labAdminRole?.branch) {
-      return labAdminRole.branch;
-    }
-
-    const defaultLabBranch = await this.prisma.userBranch.findFirst({
-      where: {
-        userId: actor.id,
-        branch: {
-          tenantId,
-          moduleKey: 'LAB',
-          status: BranchStatus.ACTIVE,
-        },
-      },
-      orderBy: [{ isDefault: 'desc' }, { id: 'asc' }],
-      include: {
-        branch: {
-          select: { id: true, name: true, code: true, moduleKey: true, status: true },
-        },
-      },
-    });
-
-    if (defaultLabBranch?.branch) {
-      return defaultLabBranch.branch;
+    if (resolvedBranchId) {
+      const branch = await this.prisma.branch.findUnique({
+        where: { id: resolvedBranchId },
+        select: { id: true, name: true, code: true, moduleKey: true, status: true },
+      });
+      if (branch) {
+        return branch;
+      }
     }
 
     throw new ForbiddenException(

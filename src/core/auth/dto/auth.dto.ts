@@ -71,3 +71,19 @@ export class ExchangePortalTokenDto {
   @IsString()
   token: string;
 }
+
+export class SelectRoleContextDto {
+  @IsNotEmpty()
+  @IsString()
+  selectionToken: string;
+
+  @IsNotEmpty()
+  @IsString()
+  contextKey: string;
+}
+
+export class SwitchRoleContextDto {
+  @IsNotEmpty()
+  @IsString()
+  contextKey: string;
+}

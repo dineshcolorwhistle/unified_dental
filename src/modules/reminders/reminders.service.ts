@@ -10,6 +10,11 @@ import { NotificationsService } from '../../core/notifications/notifications.ser
 import { NotificationsGateway } from '../../core/notifications/notifications.gateway';
 import { AuditService } from '../../core/audit/audit.service';
 import { AuthenticatedUser } from '../../shared/common/decorators/current-user.decorator';
+import {
+  resolveActorAssignedBranchId,
+  resolveActorRoleMatch,
+  resolveActorTenantAdmin,
+} from '../../shared/common/utils/actor-scope.util';
 import { CreateReminderDto } from './dto/create-reminder.dto';
 import { UpdateReminderDto } from './dto/update-reminder.dto';
 import { QueryRemindersDto } from './dto/query-reminders.dto';
@@ -70,87 +75,35 @@ export class RemindersService {
    * Helper to verify if the actor is a Tenant Administrator or Super Admin
    */
   async isTenantAdmin(actor: AuthenticatedUser, tenantId: string): Promise<boolean> {
-    if (actor.isSuperAdmin) return true;
-
-    const isOwnerMem = (actor as any).memberships?.some(
-      (m: any) => m.tenantId === tenantId && m.isOwner,
-    );
-    if (isOwnerMem) return true;
-
-    const hasAdminRole = actor.roles?.some((r: string) => {
-      const lower = r.toLowerCase();
-      return (
-        lower === 'tenant-admin' ||
-        lower.includes('tenant administrator') ||
-        lower.includes('tenant admin')
-      );
-    });
-    if (hasAdminRole) return true;
-
-    const membership = await this.prisma.tenantMembership.findUnique({
-      where: { userId_tenantId: { userId: actor.id, tenantId } },
-    });
-    if (membership?.isOwner) return true;
-
-    const userAdminRole = await this.prisma.userRole.findFirst({
-      where: {
-        userId: actor.id,
-        tenantId,
-        role: { slug: { in: ['tenant-admin', 'admin', 'administrator'] } },
-      },
-    });
-
-    return Boolean(userAdminRole);
+    return resolveActorTenantAdmin(this.prisma, actor, tenantId);
   }
 
   /**
    * Helper to verify if the actor has Lab Administrator privileges
    */
   async isLabAdmin(actor: AuthenticatedUser, tenantId: string): Promise<boolean> {
-    if (actor.isSuperAdmin) return true;
-
-    const hasLabRole = actor.roles?.some((r: string) => {
-      const lower = r.toLowerCase();
-      return lower === 'lab-admin' || lower.includes('lab admin') || lower.includes('lab administrator');
-    });
-    if (hasLabRole) return true;
-
-    const userRole = await this.prisma.userRole.findFirst({
-      where: {
-        userId: actor.id,
-        tenantId,
-        role: { slug: { in: ['lab-admin', 'lab_admin'] } },
-      },
-    });
-
-    return Boolean(userRole);
+    if (actor.isSuperAdmin && !actor.isRoleScopedSession) return true;
+    return resolveActorRoleMatch(
+      this.prisma,
+      actor,
+      tenantId,
+      ['lab-admin', 'lab_admin', 'lab-administrator'],
+      ['lab admin', 'lab administrator'],
+    );
   }
 
   /**
    * Helper to verify if the actor has Clinic Administrator privileges
    */
   async isClinicAdmin(actor: AuthenticatedUser, tenantId: string): Promise<boolean> {
-    if (actor.isSuperAdmin) return true;
-
-    const hasClinicRole = actor.roles?.some((r: string) => {
-      const lower = r.toLowerCase();
-      return (
-        lower === 'clinic-admin' ||
-        lower.includes('clinic admin') ||
-        lower.includes('clinic administrator')
-      );
-    });
-    if (hasClinicRole) return true;
-
-    const userRole = await this.prisma.userRole.findFirst({
-      where: {
-        userId: actor.id,
-        tenantId,
-        role: { slug: { in: ['clinic-admin', 'clinic_admin'] } },
-      },
-    });
-
-    return Boolean(userRole);
+    if (actor.isSuperAdmin && !actor.isRoleScopedSession) return true;
+    return resolveActorRoleMatch(
+      this.prisma,
+      actor,
+      tenantId,
+      ['clinic-admin', 'clinic_admin', 'clinic-administrator'],
+      ['clinic admin', 'clinic administrator'],
+    );
   }
 
   private async getActorScopeFlags(actor: AuthenticatedUser, tenantId: string) {
@@ -168,30 +121,12 @@ export class RemindersService {
   }
 
   private async resolveActorDefaultBranchId(
-    actorId: string,
+    actor: AuthenticatedUser,
     tenantId: string,
     moduleKey: string,
   ): Promise<string | null> {
-    const modUpper = moduleKey.toUpperCase();
-    const roleBranch = await this.prisma.userRole.findFirst({
-      where: {
-        userId: actorId,
-        tenantId,
-        branch: { tenantId, moduleKey: modUpper },
-      },
-      select: { branchId: true },
-    });
-    if (roleBranch?.branchId) return roleBranch.branchId;
-
-    const ub = await this.prisma.userBranch.findFirst({
-      where: {
-        userId: actorId,
-        branch: { tenantId, moduleKey: modUpper },
-      },
-      orderBy: [{ isDefault: 'desc' }, { id: 'asc' }],
-      select: { branchId: true },
-    });
-    return ub?.branchId || null;
+    const modUpper = moduleKey.toUpperCase() as 'CLINIC' | 'LAB';
+    return resolveActorAssignedBranchId(this.prisma, actor, tenantId, modUpper);
   }
 
   /**
@@ -706,7 +641,7 @@ export class RemindersService {
     let proxyOverdueCount = 0;
 
     if (isLabAdminUser && (!modUpper || modUpper === 'LAB')) {
-      const actorBranchId = await this.resolveActorDefaultBranchId(actor.id, tenantId, 'LAB');
+      const actorBranchId = await this.resolveActorDefaultBranchId(actor, tenantId, 'LAB');
       const proxyWhere: any = {
         ...baseWhere,
         moduleKey: 'LAB',
@@ -795,7 +730,7 @@ export class RemindersService {
     } else if (isManager && scope !== 'assigned_to_me') {
       const targetModule =
         moduleKey && moduleKey !== 'all' && moduleKey !== 'ALL' ? moduleKey.toUpperCase() : 'LAB';
-      const actorBranchId = await this.resolveActorDefaultBranchId(actor.id, tenantId, targetModule);
+      const actorBranchId = await this.resolveActorDefaultBranchId(actor, tenantId, targetModule);
       if (!actorBranchId) {
         return {
           data: [],
@@ -1034,7 +969,7 @@ export class RemindersService {
       }
     } else if (!isTenantAdminUser) {
       const actorBranchId = await this.resolveActorDefaultBranchId(
-        actor.id,
+        actor,
         tenantId,
         reminder.moduleKey || 'LAB',
       );
@@ -1256,8 +1191,9 @@ export class RemindersService {
     });
     const tz = (tenant?.settings as any)?.timezone || DEFAULT_TIMEZONE;
     const normTime = normalizeReminderTime(dto.reminderTime);
-    const resolvedBranchId =
-      dto.branchId || (await this.resolveActorDefaultBranchId(actor.id, tenantId, targetModule));
+    const resolvedBranchId = actor.isRoleScopedSession
+      ? await this.resolveActorDefaultBranchId(actor, tenantId, targetModule)
+      : dto.branchId || (await this.resolveActorDefaultBranchId(actor, tenantId, targetModule));
 
     const now = new Date();
     const reminder = await this.prisma.$transaction(async (tx) => {

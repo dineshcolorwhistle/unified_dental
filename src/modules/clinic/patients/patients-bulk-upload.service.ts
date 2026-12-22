@@ -10,6 +10,10 @@ import * as XLSX from 'xlsx';
 import { PatientStatus } from '@prisma/client';
 import { PrismaService } from '../../../shared/prisma/prisma.service';
 import { AuthenticatedUser } from '../../../shared/common/decorators/current-user.decorator';
+import {
+  resolveActorAssignedBranchId,
+  resolveActorRoleMatch,
+} from '../../../shared/common/utils/actor-scope.util';
 import { NotificationsGateway } from '../../../core/notifications/notifications.gateway';
 import { PatientsService } from './patients.service';
 import {
@@ -122,58 +126,40 @@ export class PatientBulkUploadService {
       );
     }
 
-    const clinicAdminRole = await this.prisma.userRole.findFirst({
-      where: {
-        userId: actor.id,
-        tenantId,
-        role: { slug: 'clinic-admin' },
-      },
-      include: {
-        branch: {
-          select: {
-            id: true,
-            name: true,
-            tenantId: true,
-            moduleKey: true,
-            status: true,
-          },
-        },
-      },
-    });
+    const hasClinicAdmin = await resolveActorRoleMatch(
+      this.prisma,
+      actor,
+      tenantId,
+      ['clinic-admin', 'clinic_admin'],
+      ['clinic admin', 'clinic administrator'],
+    );
 
-    if (!clinicAdminRole) {
+    if (!hasClinicAdmin) {
       throw new ForbiddenException(
         'Only Clinic Administrators can bulk upload patients.',
       );
     }
 
+    const assignedBranchId = await resolveActorAssignedBranchId(
+      this.prisma,
+      actor,
+      tenantId,
+      'CLINIC',
+      ['clinic-admin'],
+      true,
+    );
+
     let resolvedBranch: { id: string; name: string } | null = null;
-    if (
-      clinicAdminRole.branch &&
-      clinicAdminRole.branch.tenantId === tenantId &&
-      clinicAdminRole.branch.moduleKey === 'CLINIC' &&
-      clinicAdminRole.branch.status === 'ACTIVE'
-    ) {
-      resolvedBranch = {
-        id: clinicAdminRole.branch.id,
-        name: clinicAdminRole.branch.name,
-      };
-    } else {
-      const fallbackBranchId = await this.patientsService.resolveClinicBranchId(
-        actor,
-        tenantId,
-      );
-      if (fallbackBranchId) {
-        resolvedBranch = await this.prisma.branch.findFirst({
-          where: {
-            id: fallbackBranchId,
-            tenantId,
-            moduleKey: 'CLINIC',
-            status: 'ACTIVE',
-          },
-          select: { id: true, name: true },
-        });
-      }
+    if (assignedBranchId) {
+      resolvedBranch = await this.prisma.branch.findFirst({
+        where: {
+          id: assignedBranchId,
+          tenantId,
+          moduleKey: 'CLINIC',
+          status: 'ACTIVE',
+        },
+        select: { id: true, name: true },
+      });
     }
 
     if (!resolvedBranch) {

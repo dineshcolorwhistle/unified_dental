@@ -20,6 +20,11 @@ import {
 import { RemindersService } from '../../modules/reminders/reminders.service';
 import { computeReminderStatus } from '../../modules/reminders/utils/reminder-status.util';
 import { QuerySidebarMetricsDto } from './dto/query-sidebar-metrics.dto';
+import {
+  resolveActorAssignedBranchId,
+  resolveActorRoleMatch,
+  resolveActorTenantAdmin,
+} from '../../shared/common/utils/actor-scope.util';
 
 export interface SidebarMetricsResult {
   moduleKey: 'LAB' | 'CLINIC';
@@ -68,64 +73,13 @@ export class SidebarMetricsService {
     moduleKey: 'LAB' | 'CLINIC',
     preferredRoleSlugs: string[],
   ): Promise<string | null> {
-    if (preferredRoleSlugs.length > 0) {
-      const roleBranch = await this.prisma.userRole.findFirst({
-        where: {
-          userId: actor.id,
-          tenantId,
-          role: { slug: { in: preferredRoleSlugs } },
-          branch: { tenantId, moduleKey },
-        },
-        select: { branchId: true },
-      });
-      if (roleBranch?.branchId) {
-        return roleBranch.branchId;
-      }
-    }
-
-    const anyModuleRoleBranch = await this.prisma.userRole.findFirst({
-      where: {
-        userId: actor.id,
-        tenantId,
-        branch: { tenantId, moduleKey },
-      },
-      select: { branchId: true },
-    });
-    if (anyModuleRoleBranch?.branchId) {
-      return anyModuleRoleBranch.branchId;
-    }
-
-    const userBranch = await this.prisma.userBranch.findFirst({
-      where: {
-        userId: actor.id,
-        branch: { tenantId, moduleKey },
-      },
-      orderBy: [{ isDefault: 'desc' }, { id: 'asc' }],
-      select: { branchId: true },
-    });
-    if (userBranch?.branchId) {
-      return userBranch.branchId;
-    }
-
-    if (actor.activeBranchId && actor.activeBranchId !== 'all') {
-      const verifiedBranch = await this.prisma.branch.findFirst({
-        where: {
-          id: actor.activeBranchId,
-          tenantId,
-          moduleKey,
-          OR: [
-            { userBranches: { some: { userId: actor.id } } },
-            { userRoles: { some: { userId: actor.id, tenantId } } },
-          ],
-        },
-        select: { id: true },
-      });
-      if (verifiedBranch) {
-        return verifiedBranch.id;
-      }
-    }
-
-    return null;
+    return resolveActorAssignedBranchId(
+      this.prisma,
+      actor,
+      tenantId,
+      moduleKey,
+      preferredRoleSlugs,
+    );
   }
 
   async getMetrics(
@@ -169,23 +123,18 @@ export class SidebarMetricsService {
     }
 
     const dbRoleSlugs = userRoles.map((ur) => ur.role?.slug || '').filter(Boolean);
-    const isTenantAdmin =
-      actor.isSuperAdmin ||
-      Boolean(membership?.isOwner) ||
-      this.hasRoleMatch(
-        actor,
-        dbRoleSlugs,
-        ['tenant-admin', 'admin', 'administrator'],
-        ['tenant administrator', 'tenant admin'],
-      );
+    const isTenantAdmin = await resolveActorTenantAdmin(this.prisma, actor, tenantId);
 
     const enabledSet = new Set(enabledModules.map((m) => m.moduleKey.toUpperCase()));
-    const userAllowedSet = new Set<string>([
-      ...moduleAccess.map((m) => m.moduleKey.toUpperCase()),
-      ...userRoles.map((ur) => ur.role?.moduleKey?.toUpperCase()).filter((k): k is string => Boolean(k)),
-    ]);
+    const userAllowedSet = actor.isRoleScopedSession && actor.activeModuleKey
+      ? new Set<string>([actor.activeModuleKey.toUpperCase()])
+      : new Set<string>([
+          ...moduleAccess.map((m) => m.moduleKey.toUpperCase()),
+          ...userRoles.map((ur) => ur.role?.moduleKey?.toUpperCase()).filter((k): k is string => Boolean(k)),
+        ]);
 
     const resolvedModule: 'LAB' | 'CLINIC' =
+      (actor.isRoleScopedSession && actor.activeModuleKey) ||
       query.moduleKey ||
       (enabledSet.has('CLINIC') && (isTenantAdmin || userAllowedSet.has('CLINIC'))
         ? 'CLINIC'
@@ -201,28 +150,36 @@ export class SidebarMetricsService {
 
     const isLabAdmin =
       !isTenantAdmin &&
-      this.hasRoleMatch(actor, dbRoleSlugs, ['lab-admin', 'lab_admin'], ['lab admin', 'lab administrator']);
+      (actor.isRoleScopedSession
+        ? await resolveActorRoleMatch(this.prisma, actor, tenantId, ['lab-admin', 'lab_admin'], ['lab admin', 'lab administrator'])
+        : this.hasRoleMatch(actor, dbRoleSlugs, ['lab-admin', 'lab_admin'], ['lab admin', 'lab administrator']));
     const isClinicAdmin =
       !isTenantAdmin &&
-      this.hasRoleMatch(actor, dbRoleSlugs, ['clinic-admin', 'clinic_admin'], ['clinic admin', 'clinic administrator']);
+      (actor.isRoleScopedSession
+        ? await resolveActorRoleMatch(this.prisma, actor, tenantId, ['clinic-admin', 'clinic_admin'], ['clinic admin', 'clinic administrator'])
+        : this.hasRoleMatch(actor, dbRoleSlugs, ['clinic-admin', 'clinic_admin'], ['clinic admin', 'clinic administrator']));
     const isLabTechnician =
       !isTenantAdmin &&
       !isLabAdmin &&
-      this.hasRoleMatch(
-        actor,
-        dbRoleSlugs,
-        ['lab-technician', 'lab_technician', 'technician'],
-        ['technician'],
-      );
+      (actor.isRoleScopedSession
+        ? await resolveActorRoleMatch(this.prisma, actor, tenantId, ['lab-technician', 'lab_technician', 'technician'], ['technician'])
+        : this.hasRoleMatch(
+            actor,
+            dbRoleSlugs,
+            ['lab-technician', 'lab_technician', 'technician'],
+            ['technician'],
+          ));
     const isClinicDoctor =
       !isTenantAdmin &&
       !isClinicAdmin &&
-      this.hasRoleMatch(
-        actor,
-        dbRoleSlugs,
-        ['clinic-doctor', 'clinic_doctor', 'doctor', 'dentist'],
-        ['clinic doctor', 'clinic-doctor'],
-      );
+      (actor.isRoleScopedSession
+        ? await resolveActorRoleMatch(this.prisma, actor, tenantId, ['clinic-doctor', 'clinic_doctor', 'doctor', 'dentist'], ['clinic doctor', 'clinic-doctor'])
+        : this.hasRoleMatch(
+            actor,
+            dbRoleSlugs,
+            ['clinic-doctor', 'clinic_doctor', 'doctor', 'dentist'],
+            ['clinic doctor', 'clinic-doctor'],
+          ));
 
     const settings = (tenant.settings as Record<string, any>) || {};
     const currency = settings.currency || DEFAULT_CURRENCY;

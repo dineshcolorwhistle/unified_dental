@@ -16,6 +16,7 @@ import {
 } from '../core/utils/dateUtils';
 import { SearchableSelect } from '../components/common/SearchableSelect';
 import { Tooltip } from '../components/common/Tooltip';
+import { OwnerRoleAssignmentsCard } from '../components/settings/OwnerRoleAssignmentsCard';
 import {
   AppIcon,
   PageHeader,
@@ -565,7 +566,12 @@ export const TenantSettingsPage: React.FC = () => {
         </div>
       </BentoCard>
 
-      {/* 3. Organization Identity Card (Read-Only) */}
+      {/* 3. Owner Multi-Role & Branch Access (Organization Owner Only) */}
+      {Boolean(user?.isActualOwner && !user?.isRoleScopedSession) && (
+        <OwnerRoleAssignmentsCard />
+      )}
+
+      {/* 4. Organization Identity Card (Read-Only) */}
       <BentoCard padding="none">
         <div className="px-5 py-4 border-b border-hairline-border flex flex-wrap items-center justify-between gap-3">
           <div>

@@ -18,6 +18,7 @@ import * as bcrypt from 'bcrypt';
 import { v4 as uuidv4 } from 'uuid';
 import { DEFAULT_TIMEZONE, DEFAULT_CURRENCY, parseCalendarDate } from '../../shared/common/utils/timezone.util';
 import { AuthenticatedUser } from '../../shared/common/decorators/current-user.decorator';
+import { resolveActorTenantAdmin } from '../../shared/common/utils/actor-scope.util';
 
 @Injectable()
 export class TenancyService {
@@ -533,21 +534,8 @@ export class TenancyService {
     }
 
     if (actor) {
-      const membership = await this.prisma.tenantMembership.findUnique({
-        where: { userId_tenantId: { userId: actor.id, tenantId } },
-      });
-      const isOwner = membership?.isOwner;
-      const hasTenantAdminRole = actor.roles?.some((r: string) => {
-        const lower = r.toLowerCase();
-        return (
-          lower === 'tenant-admin' ||
-          lower === 'admin' ||
-          lower.includes('tenant administrator') ||
-          lower.includes('tenant admin')
-        );
-      });
-
-      if (!actor.isSuperAdmin && !isOwner && !hasTenantAdminRole) {
+      const isTenantAdmin = await resolveActorTenantAdmin(this.prisma, actor, tenantId);
+      if (!isTenantAdmin) {
         throw new ForbiddenException('Only Tenant Administrators can access the organizational dashboard.');
       }
     }

@@ -8,7 +8,17 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthService } from './auth.service';
-import { ForgotPasswordDto, LoginDto, LogoutDto, RefreshTokenDto, ResetPasswordDto, CreatePortalTokenDto, ExchangePortalTokenDto } from './dto/auth.dto';
+import {
+  ForgotPasswordDto,
+  LoginDto,
+  LogoutDto,
+  RefreshTokenDto,
+  ResetPasswordDto,
+  CreatePortalTokenDto,
+  ExchangePortalTokenDto,
+  SelectRoleContextDto,
+  SwitchRoleContextDto,
+} from './dto/auth.dto';
 import { Public } from '../../shared/common/decorators/public.decorator';
 import { CurrentUser, AuthenticatedUser } from '../../shared/common/decorators/current-user.decorator';
 import { Request } from 'express';
@@ -25,6 +35,25 @@ export class AuthController {
     const ip = req.ip || req.socket.remoteAddress;
     const userAgent = req.headers['user-agent'];
     return this.authService.login(loginDto, ip, userAgent);
+  }
+
+  @Public()
+  @Post('select-role')
+  @ApiOperation({ summary: 'Select an assigned Owner role/module/branch context to complete login' })
+  selectRoleContext(@Body() dto: SelectRoleContextDto, @Req() req: Request) {
+    const ip = req.ip || req.socket.remoteAddress;
+    const userAgent = req.headers['user-agent'];
+    return this.authService.selectRoleContext(dto, ip, userAgent);
+  }
+
+  @Post('switch-role')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Switch active Owner role/module/branch workspace' })
+  switchRoleContext(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: SwitchRoleContextDto,
+  ) {
+    return this.authService.switchRoleContext(user, dto);
   }
 
   @Public()
@@ -46,7 +75,12 @@ export class AuthController {
   @ApiOperation({ summary: 'Get current authenticated user session details' })
   getProfile(@CurrentUser() user: AuthenticatedUser, @Req() req: Request) {
     const effectiveTenantId = user.activeTenantId || req.tenant?.id;
-    return this.authService.getMe(user.id, effectiveTenantId, user.activeBranchId);
+    return this.authService.getMe(
+      user.id,
+      effectiveTenantId,
+      user.activeBranchId,
+      user.activeContext,
+    );
   }
 
   @Post('switch-branch')
@@ -57,7 +91,7 @@ export class AuthController {
     @Body('tenantId') tenantId: string,
     @Body('branchId') branchId: string,
   ) {
-    return this.authService.switchBranch(user.id, tenantId || user.activeTenantId, branchId);
+    return this.authService.switchBranch(user.id, tenantId || user.activeTenantId, branchId, user);
   }
 
   @Public()

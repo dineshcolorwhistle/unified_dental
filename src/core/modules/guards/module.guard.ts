@@ -53,6 +53,18 @@ export class ModuleGuard implements CanActivate {
 
     // If user is logged in and not super admin, check user module access
     if (request.user && !request.user.isSuperAdmin) {
+      if (
+        request.user.isRoleScopedSession &&
+        request.user.activeModuleKey &&
+        !requiredModules.some(
+          (mod) => mod.toUpperCase() === request.user.activeModuleKey.toUpperCase(),
+        )
+      ) {
+        throw new ForbiddenException(
+          `Your active role session (${request.user.activeModuleKey}) does not grant access to module (${requiredModules.join(', ')}).`,
+        );
+      }
+
       const userAccess = await this.prisma.userModuleAccess.findFirst({
         where: {
           userId: request.user.id,

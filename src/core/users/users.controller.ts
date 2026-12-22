@@ -11,6 +11,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { UsersService } from './users.service';
 import {
+  AssignOwnerRoleDto,
   AssignUserModulesDto,
   AssignUserRolesDto,
   CreateUserDto,
@@ -32,6 +33,30 @@ export class UsersController {
   ) {
     const tenantId = user.activeTenantId;
     return this.usersService.findAllForTenant(tenantId, search);
+  }
+
+  @Get('owner-roles')
+  @ApiOperation({ summary: 'Get Owner multi-role and branch assignment overview (Tenant Owner only)' })
+  getOwnerRoles(@CurrentUser() user: AuthenticatedUser) {
+    return this.usersService.getOwnerRoleAssignments(user, user.activeTenantId);
+  }
+
+  @Post('owner-roles')
+  @ApiOperation({ summary: 'Assign an extra module/branch role to the authenticated Tenant Owner' })
+  assignOwnerRole(
+    @Body() dto: AssignOwnerRoleDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.usersService.assignOwnerRole(user, user.activeTenantId, dto);
+  }
+
+  @Delete('owner-roles/:userRoleId')
+  @ApiOperation({ summary: 'Remove an extra branch role assignment from the authenticated Tenant Owner' })
+  removeOwnerRole(
+    @Param('userRoleId') userRoleId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.usersService.removeOwnerRole(user, user.activeTenantId, userRoleId);
   }
 
   @Get(':id')

@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Param,
   Patch,
@@ -40,6 +41,9 @@ export class BranchesController {
     @Body() dto: CreateBranchDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
+    if (user.isRoleScopedSession) {
+      throw new ForbiddenException('Only Tenant Administrators can create or modify branches.');
+    }
     return this.branchesService.create(dto, user.activeTenantId, user.id);
   }
 
@@ -50,6 +54,9 @@ export class BranchesController {
     @Body() dto: UpdateBranchDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
+    if (user.isRoleScopedSession) {
+      throw new ForbiddenException('Only Tenant Administrators can create or modify branches.');
+    }
     return this.branchesService.update(id, dto, user.activeTenantId, user.id);
   }
 
@@ -58,6 +65,9 @@ export class BranchesController {
   reset(
     @CurrentUser() user: AuthenticatedUser,
   ) {
+    if (user.isRoleScopedSession) {
+      throw new ForbiddenException('Only Tenant Administrators can create or modify branches.');
+    }
     return this.branchesService.resetBranches(user.activeTenantId, user.id);
   }
 
@@ -67,6 +77,9 @@ export class BranchesController {
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
+    if (user.isRoleScopedSession) {
+      throw new ForbiddenException('Only Tenant Administrators can create or modify branches.');
+    }
     return this.branchesService.remove(id, user.activeTenantId, user.id);
   }
 }

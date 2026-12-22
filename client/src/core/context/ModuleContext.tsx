@@ -57,10 +57,15 @@ export const ModuleProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const allowedModules = user?.allowedModules || enabledModules;
 
   // Only Tenant Admin (or Super Admin with tenant context) can switch between modules
-  const canSwitchModules = isTenantAdmin && allowedModules.length > 1;
+  const canSwitchModules = !user?.isRoleScopedSession && isTenantAdmin && allowedModules.length > 1;
 
   const resolveInitialMode = useCallback((): ModuleMode => {
     if (user?.isSuperAdmin && !tenant) return 'PLATFORM';
+
+    // Scoped Owner session forces exact module of the chosen role context
+    if (user?.isRoleScopedSession && user?.activeModuleKey) {
+      return user.activeModuleKey;
+    }
 
     // Non-tenant admin: force their allowed module dynamically
     if (!isTenantAdmin && allowedModules.length > 0) {
@@ -102,6 +107,8 @@ export const ModuleProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return 'PLATFORM';
   }, [
     user?.isSuperAdmin,
+    user?.isRoleScopedSession,
+    user?.activeModuleKey,
     tenant,
     isTenantAdmin,
     allowedModules,
@@ -116,7 +123,7 @@ export const ModuleProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [prevUserKey, setPrevUserKey] = useState<string>('');
 
   // Synchronously adjust state during render when user auth or allowed modules settle
-  const currentUserKey = `${user?.id || ''}_${user?.activeTenant?.id || ''}_${allowedModules.join(',')}_${isTenantAdmin}`;
+  const currentUserKey = `${user?.id || ''}_${user?.activeTenant?.id || ''}_${allowedModules.join(',')}_${isTenantAdmin}_${user?.isRoleScopedSession ? '1' : '0'}_${user?.activeModuleKey || ''}_${user?.activeBranchId || ''}`;
   if (currentUserKey !== prevUserKey) {
     setPrevUserKey(currentUserKey);
     const targetMode = resolveInitialMode();

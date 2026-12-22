@@ -2,6 +2,7 @@ import {
   IsArray,
   IsEmail,
   IsEnum,
+  IsIn,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -96,4 +97,18 @@ export class AssignUserModulesDto {
     moduleKey: string;
     isActive: boolean;
   }[];
+}
+
+export class AssignOwnerRoleDto {
+  @IsNotEmpty()
+  @IsIn(['CLINIC', 'LAB'])
+  moduleKey: 'CLINIC' | 'LAB';
+
+  @IsNotEmpty()
+  @IsString()
+  branchId: string;
+
+  @IsNotEmpty()
+  @IsIn(['clinic-admin', 'lab-admin'])
+  roleSlug: 'clinic-admin' | 'lab-admin';
 }

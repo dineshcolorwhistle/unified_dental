@@ -2,6 +2,13 @@ import React, { createContext, useContext, useState, useEffect, useRef, useCallb
 import api from '../../services/api';
 import { getTenantSlug } from '../utils/tenantContext';
 import { setActiveTimezone, DEFAULT_TIMEZONE } from '../utils/dateUtils';
+import type { RoleContextOption } from '../../services/ownerRoleService';
+
+export interface LoginOutcome {
+  requiresRoleSelection: boolean;
+  selectionToken?: string;
+  contexts?: RoleContextOption[];
+}
 
 export interface UserProfile {
   id: string;
@@ -11,6 +18,13 @@ export interface UserProfile {
   avatarUrl?: string;
   isSuperAdmin: boolean;
   isTenantAdmin?: boolean;
+  isActualOwner?: boolean;
+  isRoleScopedSession?: boolean;
+  activeUserRoleId?: string;
+  activeRoleSlug?: string;
+  activeModuleKey?: 'CLINIC' | 'LAB';
+  canSwitchOwnerRole?: boolean;
+  availableOwnerContexts?: RoleContextOption[];
   locale: string;
   activeTenant?: {
     id: string;
@@ -54,7 +68,9 @@ interface AuthContextType {
   isLabTechnician: boolean;
   isClinicAdmin: boolean;
   isClinicDoctor: boolean;
-  login: (email: string, pass: string, tenantSlug?: string) => Promise<void>;
+  login: (email: string, pass: string, tenantSlug?: string) => Promise<LoginOutcome>;
+  selectRoleContext: (selectionToken: string, contextKey: string) => Promise<void>;
+  switchRoleContext: (contextKey: string) => Promise<void>;
   logout: () => Promise<void>;
   switchBranch: (branchId: string) => Promise<void>;
   switchTenant: (tenantSlug: string) => Promise<void>;
@@ -89,6 +105,36 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setActiveTimezone(tz || DEFAULT_TIMEZONE);
   }, [user?.activeTenant?.settings?.timezone]);
 
+  const syncProfileStorage = useCallback((profile: UserProfile) => {
+    if (profile.activeTenant?.slug) {
+      localStorage.setItem('active_tenant_slug', profile.activeTenant.slug);
+    }
+    if (profile.isRoleScopedSession) {
+      if (profile.activeBranchId) {
+        localStorage.setItem('active_branch_id', profile.activeBranchId);
+      }
+      if (profile.activeModuleKey) {
+        localStorage.setItem('ud_active_module_mode', profile.activeModuleKey);
+      }
+    } else if (profile.isTenantAdmin) {
+      localStorage.setItem('active_branch_id', 'all');
+    } else if (profile.activeBranchId) {
+      localStorage.setItem('active_branch_id', profile.activeBranchId);
+    }
+  }, []);
+
+  const applyAuthenticatedSession = useCallback(
+    (payload: { accessToken: string; refreshToken: string; user: UserProfile }) => {
+      const { accessToken, refreshToken, user: profile } = payload;
+      localStorage.setItem('access_token', accessToken);
+      localStorage.setItem('refresh_token', refreshToken);
+      syncProfileStorage(profile);
+      localStorage.setItem('ud_last_activity', String(Date.now()));
+      setUser(profile);
+    },
+    [syncProfileStorage],
+  );
+
   const refreshProfile = useCallback(async () => {
     try {
       const token = localStorage.getItem('access_token');
@@ -101,53 +147,65 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const res = await api.get('/auth/me');
       const profile: UserProfile = res.data;
       setUser(profile);
-
-      if (profile.activeTenant?.slug) {
-        localStorage.setItem('active_tenant_slug', profile.activeTenant.slug);
-      }
-      if (profile.isTenantAdmin) {
-        localStorage.setItem('active_branch_id', 'all');
-      } else if (profile.activeBranchId) {
-        localStorage.setItem('active_branch_id', profile.activeBranchId);
-      }
+      syncProfileStorage(profile);
     } catch (e) {
       console.error('Failed to load user profile:', e);
       setUser(null);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [syncProfileStorage]);
 
   useEffect(() => {
     refreshProfile();
   }, [refreshProfile]);
 
-  const login = useCallback(async (email: string, pass: string, tenantSlug?: string) => {
-    // Subdomain is the primary source of truth for tenant context
-    const effectiveSlug = tenantSlug || getTenantSlug() || undefined;
+  const login = useCallback(
+    async (email: string, pass: string, tenantSlug?: string): Promise<LoginOutcome> => {
+      // Subdomain is the primary source of truth for tenant context
+      const effectiveSlug = tenantSlug || getTenantSlug() || undefined;
 
-    const res = await api.post('/auth/login', {
-      email,
-      password: pass,
-      tenantSlug: effectiveSlug,
-    });
+      const res = await api.post('/auth/login', {
+        email,
+        password: pass,
+        tenantSlug: effectiveSlug,
+      });
 
-    const { accessToken, refreshToken, user: profile } = res.data;
-    localStorage.setItem('access_token', accessToken);
-    localStorage.setItem('refresh_token', refreshToken);
+      const data = res.data;
+      if (data?.requiresRoleSelection) {
+        return {
+          requiresRoleSelection: true,
+          selectionToken: data.selectionToken,
+          contexts: data.contexts || [],
+        };
+      }
 
-    if (profile.activeTenant?.slug) {
-      localStorage.setItem('active_tenant_slug', profile.activeTenant.slug);
-    }
-    if (profile.isTenantAdmin) {
-      localStorage.setItem('active_branch_id', 'all');
-    } else if (profile.activeBranchId) {
-      localStorage.setItem('active_branch_id', profile.activeBranchId);
-    }
+      applyAuthenticatedSession(data);
+      return { requiresRoleSelection: false };
+    },
+    [applyAuthenticatedSession],
+  );
 
-    localStorage.setItem('ud_last_activity', String(Date.now()));
-    setUser(profile);
-  }, []);
+  const selectRoleContext = useCallback(
+    async (selectionToken: string, contextKey: string) => {
+      const res = await api.post('/auth/select-role', {
+        selectionToken,
+        contextKey,
+      });
+      applyAuthenticatedSession(res.data);
+    },
+    [applyAuthenticatedSession],
+  );
+
+  const switchRoleContext = useCallback(
+    async (contextKey: string) => {
+      const res = await api.post('/auth/switch-role', {
+        contextKey,
+      });
+      applyAuthenticatedSession(res.data);
+    },
+    [applyAuthenticatedSession],
+  );
 
   const logout = useCallback(async () => {
     if (loggingOutRef.current) return;
@@ -255,23 +313,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const isTenantAdmin = Boolean(
-    user?.isTenantAdmin ||
+    !user?.isRoleScopedSession &&
     (
-      user?.activeTenant &&
+      user?.isTenantAdmin ||
       (
-        user.tenants?.find((t) => t.id === user.activeTenant?.id)?.isOwner ||
-        user.roles?.some((r) => {
-          const lower = r.toLowerCase().replace(/_/g, '-');
-          return (
-            lower === 'tenant-admin' ||
-            lower === 'admin' ||
-            lower === 'administrator' ||
-            lower.includes('tenant-admin') ||
-            lower.includes('tenant administrator') ||
-            lower.includes('tenant admin')
-          );
-        }) ||
-        (user.isSuperAdmin && Boolean(user.activeTenant))
+        user?.activeTenant &&
+        (
+          user.tenants?.find((t) => t.id === user.activeTenant?.id)?.isOwner ||
+          user.roles?.some((r) => {
+            const lower = r.toLowerCase().replace(/_/g, '-');
+            return (
+              lower === 'tenant-admin' ||
+              lower === 'admin' ||
+              lower === 'administrator' ||
+              lower.includes('tenant-admin') ||
+              lower.includes('tenant administrator') ||
+              lower.includes('tenant admin')
+            );
+          }) ||
+          (user.isSuperAdmin && Boolean(user.activeTenant))
+        )
       )
     )
   );
@@ -346,6 +407,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       isClinicAdmin,
       isClinicDoctor,
       login,
+      selectRoleContext,
+      switchRoleContext,
       logout,
       switchBranch,
       switchTenant,
@@ -364,6 +427,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       isClinicAdmin,
       isClinicDoctor,
       login,
+      selectRoleContext,
+      switchRoleContext,
       logout,
       switchBranch,
       switchTenant,

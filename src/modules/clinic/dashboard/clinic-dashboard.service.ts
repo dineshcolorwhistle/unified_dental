@@ -14,6 +14,11 @@ import {
   startOfDayInTz,
 } from '../../../shared/common/utils/timezone.util';
 import { QueryClinicDashboardDto } from './dto/query-clinic-dashboard.dto';
+import {
+  resolveActorAssignedBranchId,
+  resolveActorRoleMatch,
+  resolveActorTenantAdmin,
+} from '../../../shared/common/utils/actor-scope.util';
 
 function round2(value: number): number {
   return Math.round((Number(value) || 0) * 100) / 100;
@@ -35,37 +40,33 @@ export class ClinicDashboardService {
       throw new ForbiddenException('Only Clinic Administrators can access the Clinic Dashboard.');
     }
 
-    const clinicAdminRole = await this.prisma.userRole.findFirst({
-      where: {
-        userId: actor.id,
-        tenantId,
-        role: { slug: 'clinic-admin' },
-      },
-      include: { branch: true },
-    });
-
-    if (!clinicAdminRole) {
+    const isTenantAdmin = await resolveActorTenantAdmin(this.prisma, actor, tenantId);
+    if (isTenantAdmin) {
       throw new ForbiddenException('Only Clinic Administrators can access the Clinic Dashboard.');
     }
 
-    if (clinicAdminRole.branchId) {
-      return clinicAdminRole.branchId;
+    const hasClinicAdminRole = await resolveActorRoleMatch(
+      this.prisma,
+      actor,
+      tenantId,
+      ['clinic-admin', 'clinic_admin'],
+      ['clinic admin', 'clinic administrator'],
+    );
+
+    if (!hasClinicAdminRole) {
+      throw new ForbiddenException('Only Clinic Administrators can access the Clinic Dashboard.');
     }
 
-    const userBranch = await this.prisma.userBranch.findFirst({
-      where: {
-        userId: actor.id,
-        branch: { tenantId, moduleKey: 'CLINIC' },
-      },
-      select: { branchId: true },
-    });
+    const resolvedBranchId = await resolveActorAssignedBranchId(
+      this.prisma,
+      actor,
+      tenantId,
+      'CLINIC',
+      ['clinic-admin', 'clinic_admin'],
+    );
 
-    if (userBranch?.branchId) {
-      return userBranch.branchId;
-    }
-
-    if (actor.activeBranchId && actor.activeBranchId !== 'all') {
-      return actor.activeBranchId;
+    if (resolvedBranchId) {
+      return resolvedBranchId;
     }
 
     throw new ForbiddenException(

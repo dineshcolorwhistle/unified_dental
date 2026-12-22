@@ -22,6 +22,11 @@ import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AuthenticatedUser } from '../../shared/common/decorators/current-user.decorator';
 import {
+  resolveActorAssignedBranchId,
+  resolveActorRoleMatch,
+  resolveActorTenantAdmin,
+} from '../../shared/common/utils/actor-scope.util';
+import {
   buildTenantWebsiteUrl,
   extractTenantSlugFromUrl,
   generateUniquePartnerCode,
@@ -150,40 +155,7 @@ export class ConnectionsService implements OnModuleInit {
    * Check whether an actor holds Tenant Admin / Platform Super Admin privileges.
    */
   async isTenantAdminUser(actor: AuthenticatedUser, tenantId: string): Promise<boolean> {
-    if (actor.isSuperAdmin) return true;
-
-    const isOwnerMem = (actor as any).memberships?.some(
-      (m: any) => m.tenantId === tenantId && m.isOwner,
-    );
-    if (isOwnerMem) return true;
-
-    const hasAdminRole = actor.roles?.some((r: string) => {
-      const lower = r.toLowerCase().replace(/_/g, '-');
-      return (
-        lower === 'tenant-admin' ||
-        lower === 'admin' ||
-        lower === 'administrator' ||
-        lower.includes('tenant-admin') ||
-        lower.includes('tenant administrator') ||
-        lower.includes('tenant admin')
-      );
-    });
-    if (hasAdminRole) return true;
-
-    const membership = await this.prisma.tenantMembership.findUnique({
-      where: { userId_tenantId: { userId: actor.id, tenantId } },
-    });
-    if (membership?.isOwner) return true;
-
-    const userAdminRole = await this.prisma.userRole.findFirst({
-      where: {
-        userId: actor.id,
-        tenantId,
-        role: { slug: { in: ['tenant-admin', 'admin', 'administrator'] } },
-      },
-    });
-
-    return Boolean(userAdminRole);
+    return resolveActorTenantAdmin(this.prisma, actor, tenantId);
   }
 
   /**
@@ -209,16 +181,15 @@ export class ConnectionsService implements OnModuleInit {
     }
 
     const targetSlug = side === ConnectionSide.LAB ? 'lab-admin' : 'clinic-admin';
-    const roleMatch = await this.prisma.userRole.findFirst({
-      where: {
-        userId: actor.id,
-        tenantId,
-        role: { slug: targetSlug },
-      },
-      include: { branch: true },
-    });
+    const hasTargetRole = await resolveActorRoleMatch(
+      this.prisma,
+      actor,
+      tenantId,
+      [targetSlug],
+      [side === ConnectionSide.LAB ? 'lab admin' : 'clinic admin'],
+    );
 
-    if (!roleMatch) {
+    if (!hasTargetRole) {
       throw new ForbiddenException(
         side === ConnectionSide.LAB
           ? 'Only Lab Administrators can access Lab Clinics.'
@@ -226,23 +197,14 @@ export class ConnectionsService implements OnModuleInit {
       );
     }
 
-    let resolvedBranchId = roleMatch.branchId || null;
-
-    if (!resolvedBranchId) {
-      const userBranch = await this.prisma.userBranch.findFirst({
-        where: {
-          userId: actor.id,
-          branch: {
-            tenantId,
-            moduleKey: side,
-            status: BranchStatus.ACTIVE,
-          },
-        },
-        orderBy: [{ isDefault: 'desc' }],
-        select: { branchId: true },
-      });
-      resolvedBranchId = userBranch?.branchId || null;
-    }
+    const resolvedBranchId = await resolveActorAssignedBranchId(
+      this.prisma,
+      actor,
+      tenantId,
+      side,
+      [targetSlug],
+      true,
+    );
 
     if (!resolvedBranchId) {
       throw new BadRequestException(

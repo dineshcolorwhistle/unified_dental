@@ -493,12 +493,15 @@ model UserRole {
 }
 
 model RefreshToken {
-  id        String   @id @default(uuid())
-  userId    String   @map("user_id")
-  tokenHash String   @map("token_hash")
-  revoked   Boolean  @default(false)
-  expiresAt DateTime @map("expires_at")
-  createdAt DateTime @default(now()) @map("created_at")
+  id             String   @id @default(uuid())
+  userId         String   @map("user_id")
+  tokenHash      String   @map("token_hash")
+  revoked        Boolean  @default(false)
+  expiresAt      DateTime @map("expires_at")
+  createdAt      DateTime @default(now()) @map("created_at")
+  tenantId       String?  @map("tenant_id")
+  branchId       String?  @map("branch_id")
+  sessionContext Json?    @map("session_context")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 

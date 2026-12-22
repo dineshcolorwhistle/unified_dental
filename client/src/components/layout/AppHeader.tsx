@@ -1,12 +1,15 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../core/context/AuthContext';
+import { useToast } from '../../core/context/ToastContext';
 import { useTranslation } from 'react-i18next';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { NotificationDropdown } from './NotificationDropdown';
 import { ThemeSwitcher } from './ThemeSwitcher';
 import { HeaderLiveClock } from './HeaderLiveClock';
+import { RoleSelectionModal } from '../auth/RoleSelectionModal';
 import { getPlatformRootUrl } from '../../core/utils/tenantContext';
+import { getApiErrorMessage } from '../../core/utils/apiError';
 import { AppIcon } from '../ui/AppIcon';
 
 interface AppHeaderProps {
@@ -31,12 +34,51 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   onToggleMobileSidebar,
   isSidebarCollapsed = false,
 }) => {
-  const { user, logout, loggingOut } = useAuth();
+  const { user, logout, loggingOut, switchRoleContext } = useAuth();
+  const { toast } = useToast();
   const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
   const [profileOpen, setProfileOpen] = useState(false);
+  const [switchRoleOpen, setSwitchRoleOpen] = useState(false);
+  const [switchingRole, setSwitchingRole] = useState(false);
+  const [switchRoleError, setSwitchRoleError] = useState('');
   const profileRef = useRef<HTMLDivElement>(null);
+
+  const canSwitchOwnerRole = Boolean(
+    user?.canSwitchOwnerRole && (user?.availableOwnerContexts?.length || 0) > 1,
+  );
+  const activeOwnerContextKey = user?.isRoleScopedSession
+    ? user?.activeUserRoleId || null
+    : user?.isActualOwner
+    ? 'OWNER'
+    : null;
+
+  const handleSwitchOwnerRole = async (contextKey: string) => {
+    setSwitchRoleError('');
+    setSwitchingRole(true);
+    try {
+      await switchRoleContext(contextKey);
+      const matched = user?.availableOwnerContexts?.find((c) => c.contextKey === contextKey);
+      toast.success(
+        t('header.switchRole.switchingToast', {
+          role: matched?.displayLabel || contextKey,
+          defaultValue: `Switched workspace to ${matched?.displayLabel || contextKey}`,
+        }),
+      );
+      setSwitchRoleOpen(false);
+      navigate('/');
+    } catch (err: any) {
+      setSwitchRoleError(
+        getApiErrorMessage(
+          err,
+          t('header.switchRole.switchFailed', 'Failed to switch role workspace. Please try again.'),
+        ),
+      );
+    } finally {
+      setSwitchingRole(false);
+    }
+  };
 
   const handleToggle = onToggleSidebar || onToggleMobileSidebar;
 
@@ -218,6 +260,24 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                     {t('nav.onboardingGuide', 'Onboarding Instructions')}
                   </span>
                 </button>
+
+                {canSwitchOwnerRole && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      setSwitchRoleError('');
+                      setSwitchRoleOpen(true);
+                    }}
+                    className="w-full flex items-center gap-2.5 min-h-[40px] px-3 py-2 rounded-md font-label text-body-sm text-left text-light-primary hover:bg-light-primary-container/50 font-semibold transition-colors"
+                  >
+                    <AppIcon name="swap_horiz" size="md" className="text-light-primary" />
+                    <span className="truncate">
+                      {t('header.switchRole.menuLabel', 'Switch Role / Workspace')}
+                    </span>
+                  </button>
+                )}
               </div>
 
               <div className="pt-1">
@@ -240,6 +300,19 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           )}
         </div>
       </div>
+
+      {canSwitchOwnerRole && (
+        <RoleSelectionModal
+          isOpen={switchRoleOpen}
+          onClose={() => !switchingRole && setSwitchRoleOpen(false)}
+          contexts={user?.availableOwnerContexts || []}
+          activeContextKey={activeOwnerContextKey}
+          mode="switch"
+          submitting={switchingRole}
+          error={switchRoleError}
+          onConfirm={handleSwitchOwnerRole}
+        />
+      )}
     </header>
   );
 };

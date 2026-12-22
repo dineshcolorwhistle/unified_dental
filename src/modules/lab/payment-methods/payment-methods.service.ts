@@ -8,6 +8,10 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../../shared/prisma/prisma.service';
 import { AuthenticatedUser } from '../../../shared/common/decorators/current-user.decorator';
+import {
+  resolveActorAssignedBranchId,
+  resolveActorTenantAdmin,
+} from '../../../shared/common/utils/actor-scope.util';
 import { CreatePaymentMethodDto, UpdatePaymentMethodDto, QueryPaymentMethodsDto } from './dto';
 
 @Injectable()
@@ -20,37 +24,7 @@ export class PaymentMethodsService {
    * Helper to verify if user is Tenant Admin or Super Admin
    */
   async isTenantAdmin(actor: AuthenticatedUser, tenantId: string): Promise<boolean> {
-    if (actor.isSuperAdmin) return true;
-
-    const isOwnerMem = (actor as any).memberships?.some(
-      (m: any) => m.tenantId === tenantId && m.isOwner,
-    );
-    if (isOwnerMem) return true;
-
-    const hasAdminRole = actor.roles?.some((r: string) => {
-      const lower = r.toLowerCase();
-      return (
-        lower === 'tenant-admin' ||
-        lower.includes('tenant administrator') ||
-        lower.includes('tenant admin')
-      );
-    });
-    if (hasAdminRole) return true;
-
-    const membership = await this.prisma.tenantMembership.findUnique({
-      where: { userId_tenantId: { userId: actor.id, tenantId } },
-    });
-    if (membership?.isOwner) return true;
-
-    const userAdminRole = await this.prisma.userRole.findFirst({
-      where: {
-        userId: actor.id,
-        tenantId,
-        role: { slug: { in: ['tenant-admin', 'admin', 'administrator'] } },
-      },
-    });
-
-    return Boolean(userAdminRole);
+    return resolveActorTenantAdmin(this.prisma, actor, tenantId);
   }
 
   /**
@@ -77,32 +51,13 @@ export class PaymentMethodsService {
       return branch.id;
     }
 
-    // For Lab Admin: Resolve from assigned role branch
-    const labAdminRole = await this.prisma.userRole.findFirst({
-      where: {
-        userId: actor.id,
-        tenantId,
-        role: { slug: 'lab-admin' },
-      },
-      include: { branch: true },
-    });
-
-    if (labAdminRole?.branchId) {
-      return labAdminRole.branchId;
-    }
-
-    const userBranch = await this.prisma.userBranch.findFirst({
-      where: {
-        userId: actor.id,
-        branch: { tenantId, moduleKey: 'LAB' },
-      },
-    });
-
-    if (userBranch?.branchId) {
-      return userBranch.branchId;
-    }
-
-    return null;
+    return resolveActorAssignedBranchId(
+      this.prisma,
+      actor,
+      tenantId,
+      'LAB',
+      ['lab-admin'],
+    );
   }
 
   /**

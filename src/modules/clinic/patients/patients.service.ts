@@ -7,6 +7,11 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../../shared/prisma/prisma.service';
 import { AuthenticatedUser } from '../../../shared/common/decorators/current-user.decorator';
+import {
+  resolveActorAssignedBranchId,
+  resolveActorRoleMatch,
+  resolveActorTenantAdmin,
+} from '../../../shared/common/utils/actor-scope.util';
 import { CreatePatientDto } from './dto/create-patient.dto';
 import { UpdatePatientDto } from './dto/update-patient.dto';
 import { QueryPatientDto } from './dto/query-patient.dto';
@@ -87,43 +92,12 @@ export class PatientsService {
     actor: AuthenticatedUser,
     tenantId: string,
   ): Promise<string | null> {
-    const roleBranch = await this.prisma.userRole.findFirst({
-      where: {
-        userId: actor.id,
-        tenantId,
-        branch: { tenantId, moduleKey: 'CLINIC' },
-      },
-      select: { branchId: true },
-    });
-    if (roleBranch?.branchId) return roleBranch.branchId;
-
-    const userBranch = await this.prisma.userBranch.findFirst({
-      where: {
-        userId: actor.id,
-        branch: { tenantId, moduleKey: 'CLINIC' },
-      },
-      orderBy: [{ isDefault: 'desc' }, { id: 'asc' }],
-      select: { branchId: true },
-    });
-    if (userBranch?.branchId) return userBranch.branchId;
-
-    if (actor.activeBranchId && actor.activeBranchId !== 'all') {
-      const verified = await this.prisma.branch.findFirst({
-        where: {
-          id: actor.activeBranchId,
-          tenantId,
-          moduleKey: 'CLINIC',
-          OR: [
-            { userBranches: { some: { userId: actor.id } } },
-            { userRoles: { some: { userId: actor.id, tenantId } } },
-          ],
-        },
-        select: { id: true },
-      });
-      if (verified) return verified.id;
-    }
-
-    return null;
+    return resolveActorAssignedBranchId(
+      this.prisma,
+      actor,
+      tenantId,
+      'CLINIC',
+    );
   }
 
   /**
@@ -395,68 +369,20 @@ export class PatientsService {
    * Helper to verify if actor has Tenant Administrator or Super Admin privileges
    */
   async isTenantAdmin(actor: AuthenticatedUser, tenantId: string): Promise<boolean> {
-    if (actor.isSuperAdmin) return true;
-
-    const isOwnerMem = (actor as any).memberships?.some(
-      (m: any) => m.tenantId === tenantId && m.isOwner,
-    );
-    if (isOwnerMem) return true;
-
-    const hasAdminRole = actor.roles?.some((r: string) => {
-      const lower = r.toLowerCase();
-      return (
-        lower === 'tenant-admin' ||
-        lower.includes('tenant administrator') ||
-        lower.includes('tenant admin')
-      );
-    });
-    if (hasAdminRole) return true;
-
-    const membership = await this.prisma.tenantMembership.findUnique({
-      where: { userId_tenantId: { userId: actor.id, tenantId } },
-    });
-    if (membership?.isOwner) return true;
-
-    const userAdminRole = await this.prisma.userRole.findFirst({
-      where: {
-        userId: actor.id,
-        tenantId,
-        role: { slug: { in: ['tenant-admin', 'admin', 'administrator'] } },
-      },
-    });
-
-    return Boolean(userAdminRole);
+    return resolveActorTenantAdmin(this.prisma, actor, tenantId);
   }
 
   /**
    * Helper to verify if actor has Clinic operational privileges (Clinic Admin, Doctor, Staff)
    */
   async isClinicOperational(actor: AuthenticatedUser, tenantId: string): Promise<boolean> {
-    const hasRole = actor.roles?.some((r: string) => {
-      const lower = r.toLowerCase();
-      return (
-        lower.includes('clinic-admin') ||
-        lower.includes('clinic admin') ||
-        lower.includes('clinic doctor') ||
-        lower.includes('clinic-doctor') ||
-        lower.includes('clinic staff') ||
-        lower.includes('clinic-staff') ||
-        lower === 'doctor'
-      );
-    });
-    if (hasRole) return true;
-
-    const userRole = await this.prisma.userRole.findFirst({
-      where: {
-        userId: actor.id,
-        tenantId,
-        role: {
-          slug: { in: ['clinic-admin', 'clinic-doctor', 'clinic-staff', 'doctor', 'staff'] },
-        },
-      },
-    });
-
-    return Boolean(userRole);
+    return resolveActorRoleMatch(
+      this.prisma,
+      actor,
+      tenantId,
+      ['clinic-admin', 'clinic-doctor', 'clinic-staff', 'doctor', 'staff'],
+      ['clinic admin', 'clinic-admin', 'clinic doctor', 'clinic-doctor', 'clinic staff', 'clinic-staff', 'doctor'],
+    );
   }
 
   /**

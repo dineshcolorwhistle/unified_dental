@@ -8,6 +8,10 @@ import {
 import { PrismaService } from '../../shared/prisma/prisma.service';
 import { NotificationsService } from '../../core/notifications/notifications.service';
 import { AuthenticatedUser } from '../../shared/common/decorators/current-user.decorator';
+import {
+  resolveActorRoleMatch,
+  resolveActorTenantAdmin,
+} from '../../shared/common/utils/actor-scope.util';
 import { CreateSupportTicketDto } from './dto/create-support-ticket.dto';
 import { UpdateSupportTicketDto } from './dto/update-support-ticket.dto';
 import { UpdateTicketStatusDto } from './dto/update-ticket-status.dto';
@@ -28,77 +32,21 @@ export class SupportService {
    * Helper: verify if the authenticated user has Tenant Admin privileges
    */
   async isTenantAdmin(user: AuthenticatedUser, tenantId?: string): Promise<boolean> {
-    if (user.isSuperAdmin) return true;
-    const targetTenantId = tenantId || user.activeTenantId;
-    if (!targetTenantId) return false;
-
-    // Check JWT roles
-    const hasRole = user.roles?.some((r) => {
-      const lower = r.toLowerCase().replace(/_/g, '-');
-      return (
-        lower === 'tenant-admin' ||
-        lower === 'admin' ||
-        lower === 'administrator' ||
-        lower.includes('tenant-admin') ||
-        lower.includes('tenant admin')
-      );
-    });
-    if (hasRole) return true;
-
-    // Direct DB check for tenant ownership / membership
-    const membership = await this.prisma.tenantMembership.findUnique({
-      where: {
-        userId_tenantId: {
-          userId: user.id,
-          tenantId: targetTenantId,
-        },
-      },
-    });
-    if (membership?.isOwner) return true;
-
-    const userRole = await this.prisma.userRole.findFirst({
-      where: {
-        userId: user.id,
-        tenantId: targetTenantId,
-        role: {
-          slug: { in: ['tenant-admin', 'admin', 'administrator'] },
-        },
-      },
-    });
-    return Boolean(userRole);
+    return resolveActorTenantAdmin(this.prisma, user, tenantId || user.activeTenantId);
   }
 
   /**
    * Helper: verify if the authenticated user has Lab Admin privileges
    */
   async isLabAdmin(user: AuthenticatedUser, tenantId?: string): Promise<boolean> {
-    if (user.isSuperAdmin) return false;
-    const targetTenantId = tenantId || user.activeTenantId;
-    if (!targetTenantId) return false;
-
-    // Check JWT roles
-    const hasRole = user.roles?.some((r) => {
-      const lower = r.toLowerCase().replace(/_/g, '-');
-      return (
-        lower === 'lab admin' ||
-        lower === 'lab-admin' ||
-        lower.includes('lab admin') ||
-        lower.includes('lab administrator')
-      );
-    });
-    if (hasRole) return true;
-
-    // Direct DB check
-    const userRole = await this.prisma.userRole.findFirst({
-      where: {
-        userId: user.id,
-        tenantId: targetTenantId,
-        role: {
-          slug: { in: ['lab-admin', 'lab_admin', 'lab-administrator'] },
-        },
-      },
-    });
-    return Boolean(userRole);
+    if (user.isSuperAdmin && !user.isRoleScopedSession) return false;
+    return resolveActorRoleMatch(
+      this.prisma,
+      user,
+      tenantId || user.activeTenantId,
+      ['lab-admin', 'lab_admin', 'lab-administrator'],
+      ['lab admin', 'lab administrator'],
+    );
   }
 
   /**

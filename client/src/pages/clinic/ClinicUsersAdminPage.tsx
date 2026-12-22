@@ -59,6 +59,7 @@ interface ClinicAdminRecord {
     code?: string;
   } | null;
   isDefaultAdmin: boolean;
+  isOwner?: boolean;
   roles: string[];
 }
 
@@ -391,30 +392,48 @@ export const ClinicUsersAdminPage: React.FC = () => {
 
   const renderRowActions = (admin: ClinicAdminRecord, isMobile = false) => {
     const dim = isMobile ? '!min-h-[40px] !min-w-[40px]' : '';
+    const isOwnerAccount = Boolean(admin.isOwner);
     return (
       <div className="inline-flex items-center justify-end gap-1.5">
-        <Tooltip content={t('clinicAdmin.actions.resendInvite', 'Resend Welcome Email')}>
-          <ActionWellButton
-            icon={
-              <Send size={14} className={resendingId === admin.id ? 'animate-spin' : ''} />
-            }
-            variant="blue"
-            label={t('clinicAdmin.actions.resendInvite', 'Resend Welcome Email')}
-            onClick={() => handleResendInvite(admin)}
-            disabled={resendingId === admin.id}
-            className={dim}
-          />
+        <Tooltip
+          content={
+            isOwnerAccount
+              ? t('clinicAdmin.ownerProtectedTooltip', 'Organization Owner roles are managed in Organization Settings.')
+              : t('clinicAdmin.actions.resendInvite', 'Resend Welcome Email')
+          }
+        >
+          <span className="inline-flex">
+            <ActionWellButton
+              icon={
+                <Send size={14} className={resendingId === admin.id ? 'animate-spin' : ''} />
+              }
+              variant={isOwnerAccount ? 'slate' : 'blue'}
+              label={t('clinicAdmin.actions.resendInvite', 'Resend Welcome Email')}
+              onClick={() => !isOwnerAccount && handleResendInvite(admin)}
+              disabled={isOwnerAccount || resendingId === admin.id}
+              className={`${dim} ${isOwnerAccount ? 'opacity-45 pointer-events-none' : ''}`}
+            />
+          </span>
         </Tooltip>
 
         {isTenantAdmin && (
-          <Tooltip content={t('clinicAdmin.actions.edit', 'Edit Administrator')}>
-            <ActionWellButton
-              icon={<Edit2 size={14} />}
-              variant="amber"
-              label={t('clinicAdmin.actions.edit', 'Edit Administrator')}
-              onClick={() => handleOpenEdit(admin)}
-              className={dim}
-            />
+          <Tooltip
+            content={
+              isOwnerAccount
+                ? t('clinicAdmin.ownerProtectedTooltip', 'Organization Owner roles are managed in Organization Settings.')
+                : t('clinicAdmin.actions.edit', 'Edit Administrator')
+            }
+          >
+            <span className="inline-flex">
+              <ActionWellButton
+                icon={<Edit2 size={14} />}
+                variant={isOwnerAccount ? 'slate' : 'amber'}
+                label={t('clinicAdmin.actions.edit', 'Edit Administrator')}
+                onClick={() => !isOwnerAccount && handleOpenEdit(admin)}
+                disabled={isOwnerAccount}
+                className={`${dim} ${isOwnerAccount ? 'opacity-45 pointer-events-none' : ''}`}
+              />
+            </span>
           </Tooltip>
         )}
 
@@ -650,6 +669,11 @@ export const ClinicUsersAdminPage: React.FC = () => {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {admin.isOwner && (
+                <StageBadge variant="violet" size="sm">
+                  {t('clinicAdmin.ownerBadge', 'Owner')}
+                </StageBadge>
+              )}
               {admin.isDefaultAdmin ? (
                 <StageBadge variant="amber" size="sm">
                   <Star size={11} className="inline shrink-0" />
@@ -788,16 +812,23 @@ export const ClinicUsersAdminPage: React.FC = () => {
                 </td>
 
                 <td className="px-4 py-3">
-                  {admin.isDefaultAdmin ? (
-                    <StageBadge variant="amber" size="sm">
-                      <Star size={11} className="inline shrink-0" />
-                      <span>{t('clinicAdmin.defaultAdminBadge', 'Default Admin')}</span>
-                    </StageBadge>
-                  ) : (
-                    <StageBadge variant="blue" size="sm">
-                      {t('clinicAdmin.secondaryAdminBadge', 'Clinic Admin')}
-                    </StageBadge>
-                  )}
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {admin.isOwner && (
+                      <StageBadge variant="violet" size="sm">
+                        {t('clinicAdmin.ownerBadge', 'Owner')}
+                      </StageBadge>
+                    )}
+                    {admin.isDefaultAdmin ? (
+                      <StageBadge variant="amber" size="sm">
+                        <Star size={11} className="inline shrink-0" />
+                        <span>{t('clinicAdmin.defaultAdminBadge', 'Default Admin')}</span>
+                      </StageBadge>
+                    ) : (
+                      <StageBadge variant="blue" size="sm">
+                        {t('clinicAdmin.secondaryAdminBadge', 'Clinic Admin')}
+                      </StageBadge>
+                    )}
+                  </div>
                 </td>
 
                 <td className="px-4 py-3 text-center">{renderStatusBadge(admin.status)}</td>

@@ -8,6 +8,11 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../../shared/prisma/prisma.service';
 import { AuthenticatedUser } from '../../../shared/common/decorators/current-user.decorator';
+import {
+  resolveActorAssignedBranchId,
+  resolveActorRoleMatch,
+  resolveActorTenantAdmin,
+} from '../../../shared/common/utils/actor-scope.util';
 import { CreateAppointmentDto } from './dto/create-appointment.dto';
 import { UpdateAppointmentDto } from './dto/update-appointment.dto';
 import { QueryAppointmentDto } from './dto/query-appointment.dto';
@@ -189,51 +194,34 @@ export class AppointmentsService {
    * Returns true if actor is a Tenant Admin or super admin.
    */
   private async isTenantAdmin(actor: AuthenticatedUser, tenantId: string): Promise<boolean> {
-    if (actor.isSuperAdmin) return true;
-    const isOwner = (actor as any).memberships?.some(
-      (m: any) => m.tenantId === tenantId && m.isOwner,
-    );
-    if (isOwner) return true;
-    const hasAdminRole = actor.roles?.some((r: string) => {
-      const lower = r.toLowerCase();
-      return (
-        lower === 'tenant-admin' ||
-        lower.includes('tenant administrator') ||
-        lower.includes('tenant admin')
-      );
-    });
-    if (hasAdminRole) return true;
-
-    const membership = await this.prisma.tenantMembership.findUnique({
-      where: { userId_tenantId: { userId: actor.id, tenantId } },
-    });
-    if (membership?.isOwner) return true;
-
-    const adminRole = await this.prisma.userRole.findFirst({
-      where: {
-        userId: actor.id,
-        tenantId,
-        role: { slug: { in: ['tenant-admin', 'admin', 'administrator'] } },
-      },
-    });
-    return !!adminRole;
+    return resolveActorTenantAdmin(this.prisma, actor, tenantId);
   }
 
   /**
    * Returns the branch ID if the actor is a Clinic Admin, otherwise throws.
    */
   private async assertClinicAdmin(actor: AuthenticatedUser, tenantId: string): Promise<string> {
-    const clinicAdminRole = await this.prisma.userRole.findFirst({
-      where: {
-        userId: actor.id,
-        tenantId,
-        role: { slug: 'clinic-admin' },
-      },
-    });
-    if (!clinicAdminRole || !clinicAdminRole.branchId) {
+    const hasClinicAdmin = await resolveActorRoleMatch(
+      this.prisma,
+      actor,
+      tenantId,
+      ['clinic-admin', 'clinic_admin'],
+      ['clinic admin', 'clinic administrator'],
+    );
+    if (!hasClinicAdmin) {
       throw new ForbiddenException('Only Clinic Administrators can perform this action.');
     }
-    return clinicAdminRole.branchId;
+    const branchId = await resolveActorAssignedBranchId(
+      this.prisma,
+      actor,
+      tenantId,
+      'CLINIC',
+      ['clinic-admin'],
+    );
+    if (!branchId) {
+      throw new ForbiddenException('Only Clinic Administrators can perform this action.');
+    }
+    return branchId;
   }
 
   /**
@@ -249,42 +237,52 @@ export class AppointmentsService {
       return { isAdmin: true, isClinicAdmin: false, branchId: null };
     }
 
-    // Check clinic admin
-    const clinicAdminRole = await this.prisma.userRole.findFirst({
-      where: { userId: actor.id, tenantId, role: { slug: 'clinic-admin' } },
-    });
-    if (clinicAdminRole?.branchId) {
-      return { isAdmin: false, isClinicAdmin: true, branchId: clinicAdminRole.branchId };
-    }
-
-    // Check clinic staff or doctor — read-only
-    const clinicRole = await this.prisma.userRole.findFirst({
-      where: {
-        userId: actor.id,
+    const isClinicAdmin = await resolveActorRoleMatch(
+      this.prisma,
+      actor,
+      tenantId,
+      ['clinic-admin', 'clinic_admin'],
+      ['clinic admin', 'clinic administrator'],
+    );
+    if (isClinicAdmin) {
+      const branchId = await resolveActorAssignedBranchId(
+        this.prisma,
+        actor,
         tenantId,
-        role: { slug: { in: ['clinic-staff', 'clinic-doctor'] } },
-      },
-    });
-    if (clinicRole) {
-      let resolvedBranchId = clinicRole.branchId || null;
-      if (!resolvedBranchId) {
-        const ub = await this.prisma.userBranch.findFirst({
-          where: { userId: actor.id, branch: { tenantId, moduleKey: 'CLINIC' } },
-          orderBy: [{ isDefault: 'desc' }, { id: 'asc' }],
-          select: { branchId: true },
-        });
-        resolvedBranchId = ub?.branchId || null;
+        'CLINIC',
+        ['clinic-admin'],
+      );
+      if (branchId) {
+        return { isAdmin: false, isClinicAdmin: true, branchId };
       }
-      return { isAdmin: false, isClinicAdmin: false, branchId: resolvedBranchId };
     }
 
-    const fallbackBranch = await this.prisma.userBranch.findFirst({
-      where: { userId: actor.id, branch: { tenantId, moduleKey: 'CLINIC' } },
-      orderBy: [{ isDefault: 'desc' }, { id: 'asc' }],
-      select: { branchId: true },
-    });
-    if (fallbackBranch?.branchId) {
-      return { isAdmin: false, isClinicAdmin: false, branchId: fallbackBranch.branchId };
+    const isStaffOrDoctor = await resolveActorRoleMatch(
+      this.prisma,
+      actor,
+      tenantId,
+      ['clinic-staff', 'clinic-doctor', 'doctor', 'staff'],
+      ['clinic staff', 'clinic doctor', 'doctor'],
+    );
+    if (isStaffOrDoctor) {
+      const branchId = await resolveActorAssignedBranchId(
+        this.prisma,
+        actor,
+        tenantId,
+        'CLINIC',
+        ['clinic-staff', 'clinic-doctor'],
+      );
+      return { isAdmin: false, isClinicAdmin: false, branchId };
+    }
+
+    const fallbackBranchId = await resolveActorAssignedBranchId(
+      this.prisma,
+      actor,
+      tenantId,
+      'CLINIC',
+    );
+    if (fallbackBranchId) {
+      return { isAdmin: false, isClinicAdmin: false, branchId: fallbackBranchId };
     }
 
     throw new ForbiddenException('No permission to access appointment data.');

@@ -16,6 +16,11 @@ import { UpdateLabAdminDto } from './dto/update-lab-admin.dto';
 import { CreateLabTechnicianDto } from './dto/create-lab-technician.dto';
 import { UpdateLabTechnicianDto } from './dto/update-lab-technician.dto';
 import { AuthenticatedUser } from '../../../shared/common/decorators/current-user.decorator';
+import {
+  resolveActorAssignedBranchId,
+  resolveActorRoleMatch,
+  resolveActorTenantAdmin,
+} from '../../../shared/common/utils/actor-scope.util';
 import { Prisma, ProcessStatus, UserStatus, WorkOrderStatus } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { v4 as uuidv4 } from 'uuid';
@@ -43,52 +48,8 @@ export class LabUsersService {
    * within the target tenant organization.
    */
   async assertTenantAdmin(actor: AuthenticatedUser, tenantId: string): Promise<void> {
-    if (actor.isSuperAdmin) {
-      return;
-    }
-
-    // Check in-memory actor roles / memberships if available
-    const isOwnerMem = (actor as any).memberships?.some(
-      (m: any) => m.tenantId === tenantId && m.isOwner,
-    );
-    const hasAdminRole = actor.roles?.some((r: string) => {
-      const lower = r.toLowerCase();
-      return (
-        lower === 'tenant-admin' ||
-        lower.includes('tenant administrator') ||
-        lower.includes('tenant admin')
-      );
-    });
-
-    if (isOwnerMem || hasAdminRole) {
-      return;
-    }
-
-    // Fallback: Direct DB verification
-    const membership = await this.prisma.tenantMembership.findUnique({
-      where: {
-        userId_tenantId: {
-          userId: actor.id,
-          tenantId,
-        },
-      },
-    });
-
-    if (membership?.isOwner) {
-      return;
-    }
-
-    const userAdminRole = await this.prisma.userRole.findFirst({
-      where: {
-        userId: actor.id,
-        tenantId,
-        role: {
-          slug: { in: ['tenant-admin', 'admin', 'administrator'] },
-        },
-      },
-    });
-
-    if (!userAdminRole) {
+    const isAdmin = await resolveActorTenantAdmin(this.prisma, actor, tenantId);
+    if (!isAdmin) {
       throw new ForbiddenException(
         'Only Tenant Administrators can create or manage Lab Administrators and Branches.',
       );
@@ -153,28 +114,7 @@ export class LabUsersService {
    * Check whether an authenticated actor is a Tenant Administrator
    */
   async isTenantAdminUser(actor: AuthenticatedUser, tenantId: string): Promise<boolean> {
-    if (actor.isSuperAdmin) return true;
-    const isOwnerMem = (actor as any).memberships?.some(
-      (m: any) => m.tenantId === tenantId && m.isOwner,
-    );
-    if (isOwnerMem) return true;
-    const hasAdminRole = actor.roles?.some((r: string) => {
-      const lower = r.toLowerCase();
-      return lower === 'tenant-admin' || lower.includes('tenant administrator') || lower.includes('tenant admin');
-    });
-    if (hasAdminRole) return true;
-    const membership = await this.prisma.tenantMembership.findUnique({
-      where: { userId_tenantId: { userId: actor.id, tenantId } },
-    });
-    if (membership?.isOwner) return true;
-    const userAdminRole = await this.prisma.userRole.findFirst({
-      where: {
-        userId: actor.id,
-        tenantId,
-        role: { slug: { in: ['tenant-admin', 'admin', 'administrator'] } },
-      },
-    });
-    return Boolean(userAdminRole);
+    return resolveActorTenantAdmin(this.prisma, actor, tenantId);
   }
 
   /**
@@ -182,38 +122,29 @@ export class LabUsersService {
    * Enforces: Lab Admin only (Tenant Admin cannot create technicians directly).
    */
   async assertLabAdmin(actor: AuthenticatedUser, tenantId: string): Promise<string> {
-    // 1. Check if actor has 'lab-admin' role in this tenant
-    const labAdminRole = await this.prisma.userRole.findFirst({
-      where: {
-        userId: actor.id,
+    const hasLabAdmin = await resolveActorRoleMatch(
+      this.prisma,
+      actor,
+      tenantId,
+      ['lab-admin', 'lab_admin'],
+      ['lab admin', 'lab administrator'],
+    );
+
+    if (hasLabAdmin) {
+      const branchId = await resolveActorAssignedBranchId(
+        this.prisma,
+        actor,
         tenantId,
-        role: {
-          slug: 'lab-admin',
-        },
-      },
-      include: {
-        branch: true,
-      },
-    });
-
-    if (labAdminRole?.branchId) {
-      return labAdminRole.branchId;
-    }
-
-    // Check userBranches fallback
-    const userBranch = await this.prisma.userBranch.findFirst({
-      where: {
-        userId: actor.id,
-        branch: { tenantId, moduleKey: 'LAB' },
-      },
-    });
-
-    if (labAdminRole && userBranch) {
-      return userBranch.branchId;
+        'LAB',
+        ['lab-admin'],
+      );
+      if (branchId) {
+        return branchId;
+      }
     }
 
     // For Super Admin in tenant context
-    if (actor.isSuperAdmin) {
+    if (actor.isSuperAdmin && !actor.isRoleScopedSession) {
       if (actor.activeBranchId && actor.activeBranchId !== 'all') {
         return actor.activeBranchId;
       }
@@ -680,6 +611,7 @@ export class LabUsersService {
             }
           : null,
         isDefaultAdmin: isDefault,
+        isOwner: Boolean(u.memberships?.[0]?.isOwner),
         roles: u.userRoles.map((ur) => ur.role.name),
       };
     });
@@ -700,10 +632,19 @@ export class LabUsersService {
         id: adminId,
         memberships: { some: { tenantId } },
       },
+      include: {
+        memberships: { where: { tenantId } },
+      },
     });
 
     if (!user) {
       throw new NotFoundException(`Lab Admin with ID '${adminId}' not found in this organization`);
+    }
+
+    if (user.memberships?.[0]?.isOwner) {
+      throw new BadRequestException(
+        'Organization Owner credentials cannot be reset from Lab Admin management.',
+      );
     }
 
     const tenant = await this.prisma.tenant.findUnique({
@@ -762,10 +703,27 @@ export class LabUsersService {
         id: adminId,
         memberships: { some: { tenantId } },
       },
+      include: {
+        memberships: { where: { tenantId } },
+      },
     });
 
     if (!user) {
       throw new NotFoundException(`Lab Admin with ID '${adminId}' not found in this organization`);
+    }
+
+    const isTargetOwner = Boolean(user.memberships?.[0]?.isOwner);
+    if (isTargetOwner) {
+      if (dto.status === UserStatus.INACTIVE) {
+        throw new BadRequestException(
+          'The Organization Owner account cannot be deactivated. Manage Owner role assignments in Organization Settings.',
+        );
+      }
+      if (dto.branchId) {
+        throw new BadRequestException(
+          'Organization Owner branch role assignments must be added or removed from Organization Settings.',
+        );
+      }
     }
 
     let fullName: string | undefined = undefined;

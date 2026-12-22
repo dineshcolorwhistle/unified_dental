@@ -9,6 +9,11 @@ import {
 import { PrismaService } from '../../../shared/prisma/prisma.service';
 import { AuthenticatedUser } from '../../../shared/common/decorators/current-user.decorator';
 import {
+  resolveActorAssignedBranchId,
+  resolveActorRoleMatch,
+  resolveActorTenantAdmin,
+} from '../../../shared/common/utils/actor-scope.util';
+import {
   CreateServiceDto,
   UpdateServiceDto,
   QueryServicesDto,
@@ -24,60 +29,21 @@ export class ClinicServicesService {
    * Helper to verify if actor has Tenant Administrator or Super Admin privileges
    */
   async isTenantAdmin(actor: AuthenticatedUser, tenantId: string): Promise<boolean> {
-    if (actor.isSuperAdmin) return true;
-
-    const isOwnerMem = (actor as any).memberships?.some(
-      (m: any) => m.tenantId === tenantId && m.isOwner,
-    );
-    if (isOwnerMem) return true;
-
-    const hasAdminRole = actor.roles?.some((r: string) => {
-      const lower = r.toLowerCase();
-      return (
-        lower === 'tenant-admin' ||
-        lower.includes('tenant administrator') ||
-        lower.includes('tenant admin')
-      );
-    });
-    if (hasAdminRole) return true;
-
-    const membership = await this.prisma.tenantMembership.findUnique({
-      where: { userId_tenantId: { userId: actor.id, tenantId } },
-    });
-    if (membership?.isOwner) return true;
-
-    const userAdminRole = await this.prisma.userRole.findFirst({
-      where: {
-        userId: actor.id,
-        tenantId,
-        role: { slug: { in: ['tenant-admin', 'admin', 'administrator'] } },
-      },
-    });
-
-    return Boolean(userAdminRole);
+    return resolveActorTenantAdmin(this.prisma, actor, tenantId);
   }
 
   /**
    * Helper to verify if actor has Clinic Administrator privileges
    */
   async isClinicAdmin(actor: AuthenticatedUser, tenantId: string): Promise<boolean> {
-    if (actor.isSuperAdmin) return true;
-
-    const hasClinicAdminRole = actor.roles?.some((r: string) => {
-      const lower = r.toLowerCase();
-      return lower === 'clinic-admin' || lower === 'clinic admin' || lower.includes('clinic administrator');
-    });
-    if (hasClinicAdminRole) return true;
-
-    const clinicAdminRole = await this.prisma.userRole.findFirst({
-      where: {
-        userId: actor.id,
-        tenantId,
-        role: { slug: { in: ['clinic-admin'] } },
-      },
-    });
-
-    return Boolean(clinicAdminRole);
+    if (actor.isSuperAdmin && !actor.isRoleScopedSession) return true;
+    return resolveActorRoleMatch(
+      this.prisma,
+      actor,
+      tenantId,
+      ['clinic-admin', 'clinic_admin'],
+      ['clinic admin', 'clinic administrator'],
+    );
   }
 
   /**
@@ -103,28 +69,13 @@ export class ClinicServicesService {
       return branch.id;
     }
 
-    // Clinic admin: resolve from assigned branch
-    const clinicAdminRole = await this.prisma.userRole.findFirst({
-      where: {
-        userId: actor.id,
-        tenantId,
-        role: { slug: 'clinic-admin' },
-      },
-      include: { branch: true },
-    });
-
-    if (clinicAdminRole?.branchId) {
-      return clinicAdminRole.branchId;
-    }
-
-    const userBranch = await this.prisma.userBranch.findFirst({
-      where: {
-        userId: actor.id,
-        branch: { tenantId, moduleKey: 'CLINIC' },
-      },
-    });
-
-    return userBranch?.branchId || null;
+    return resolveActorAssignedBranchId(
+      this.prisma,
+      actor,
+      tenantId,
+      'CLINIC',
+      ['clinic-admin'],
+    );
   }
 
   /**

@@ -13,6 +13,10 @@ import { PrismaService } from '../../../shared/prisma/prisma.service';
 import { AuthService } from '../../../core/auth/auth.service';
 import { MailService } from '../../../core/mail/mail.service';
 import { AuthenticatedUser } from '../../../shared/common/decorators/current-user.decorator';
+import {
+  resolveActorAssignedBranchId,
+  resolveActorRoleMatch,
+} from '../../../shared/common/utils/actor-scope.util';
 import { DoctorType, ProcessType, UserStatus } from '@prisma/client';
 import {
   BulkUploadImportResponseDto,
@@ -82,31 +86,29 @@ export class BulkUploadService {
    * Enforce that the actor is a Lab Admin and return their assigned branch ID.
    */
   async assertLabAdmin(actor: AuthenticatedUser, tenantId: string): Promise<string> {
-    const labAdminRole = await this.prisma.userRole.findFirst({
-      where: {
-        userId: actor.id,
+    const hasLabAdmin = await resolveActorRoleMatch(
+      this.prisma,
+      actor,
+      tenantId,
+      ['lab-admin', 'lab_admin'],
+      ['lab admin', 'lab administrator'],
+    );
+
+    if (hasLabAdmin) {
+      const assignedBranchId = await resolveActorAssignedBranchId(
+        this.prisma,
+        actor,
         tenantId,
-        role: { slug: 'lab-admin' },
-      },
-      include: { branch: true },
-    });
-
-    if (labAdminRole?.branchId) {
-      return labAdminRole.branchId;
+        'LAB',
+        ['lab-admin'],
+        true,
+      );
+      if (assignedBranchId) {
+        return assignedBranchId;
+      }
     }
 
-    const userBranch = await this.prisma.userBranch.findFirst({
-      where: {
-        userId: actor.id,
-        branch: { tenantId, moduleKey: 'LAB', status: 'ACTIVE' },
-      },
-    });
-
-    if (userBranch?.branchId) {
-      return userBranch.branchId;
-    }
-
-    if (actor.isSuperAdmin) {
+    if (actor.isSuperAdmin && !actor.isRoleScopedSession) {
       if (actor.activeBranchId && actor.activeBranchId !== 'all') {
         return actor.activeBranchId;
       }
