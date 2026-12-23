@@ -1,4 +1,6 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { ChevronDown, Check } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import api from '../../services/api';
 import { useAuth } from '../../core/context/AuthContext';
@@ -87,6 +89,289 @@ const mapRecordItemToInput = (item: any): PrescriptionItemInput => ({
   description: item.description || '',
 });
 
+interface MedicineNameComboboxProps {
+  value: string;
+  linkedCatalogId?: string | null;
+  medicines: ClinicMedicineItem[];
+  loading?: boolean;
+  hasError?: boolean;
+  placeholder: string;
+  emptyHint: string;
+  autoFocusTrigger?: boolean;
+  onChangeText: (val: string) => void;
+  onSelectCatalogMedicine: (med: ClinicMedicineItem) => void;
+}
+
+const MedicineNameCombobox: React.FC<MedicineNameComboboxProps> = ({
+  value,
+  linkedCatalogId,
+  medicines,
+  loading = false,
+  hasError = false,
+  placeholder,
+  emptyHint,
+  autoFocusTrigger = false,
+  onChangeText,
+  onSelectCatalogMedicine,
+}) => {
+  const { t } = useTranslation();
+  const [isOpen, setIsOpen] = useState(false);
+  const [filterByInput, setFilterByInput] = useState(false);
+  const [isPositioned, setIsPositioned] = useState(false);
+  const [coords, setCoords] = useState<{
+    top?: number;
+    bottom?: number;
+    left: number;
+    minWidth: number;
+    maxWidth: number;
+    listMaxHeight: number;
+  }>({
+    left: 0,
+    minWidth: 240,
+    maxWidth: 420,
+    listMaxHeight: 220,
+  });
+
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (autoFocusTrigger && inputRef.current) {
+      const timer = window.setTimeout(() => {
+        inputRef.current?.focus({ preventScroll: true });
+      }, 30);
+      return () => window.clearTimeout(timer);
+    }
+  }, [autoFocusTrigger]);
+
+  const filteredMedicines = useMemo(() => {
+    if (!filterByInput || !value.trim()) return medicines;
+    const term = value.toLowerCase().trim();
+    return medicines.filter(
+      (m) =>
+        m.name.toLowerCase().includes(term) ||
+        (m.dosage && m.dosage.toLowerCase().includes(term)) ||
+        (m.dosageForm && m.dosageForm.toLowerCase().includes(term)) ||
+        (m.category && m.category.toLowerCase().includes(term)),
+    );
+  }, [medicines, filterByInput, value]);
+
+  const calculatePosition = useCallback(() => {
+    if (!wrapperRef.current) return;
+    const rect = wrapperRef.current.getBoundingClientRect();
+
+    if (
+      rect.bottom < 0 ||
+      rect.top > window.innerHeight ||
+      rect.right < 0 ||
+      rect.left > window.innerWidth
+    ) {
+      setIsOpen(false);
+      setIsPositioned(false);
+      return;
+    }
+
+    const spaceBelow = Math.max(0, window.innerHeight - rect.bottom - 10);
+    const spaceAbove = Math.max(0, rect.top - 10);
+    const shouldDropUp = spaceBelow < 210 && spaceAbove > spaceBelow;
+    const availableHeight = shouldDropUp ? spaceAbove : spaceBelow;
+    const listMaxHeight = Math.max(110, Math.min(240, availableHeight - 20));
+
+    const maxWidth = Math.min(400, Math.max(220, window.innerWidth - 16));
+    const minWidth = Math.min(Math.max(rect.width, 260), maxWidth);
+
+    let left = rect.left;
+    if (left + minWidth > window.innerWidth - 8) {
+      left = rect.right - minWidth;
+    }
+    left = Math.max(8, Math.min(left, window.innerWidth - minWidth - 8));
+
+    setCoords({
+      top: shouldDropUp ? undefined : rect.bottom + 4,
+      bottom: shouldDropUp ? window.innerHeight - rect.top + 4 : undefined,
+      left,
+      minWidth,
+      maxWidth,
+      listMaxHeight,
+    });
+    setIsPositioned(true);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (isOpen) {
+      calculatePosition();
+    } else {
+      setIsPositioned(false);
+    }
+  }, [isOpen, filteredMedicines.length, calculatePosition]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleScroll = (e: Event) => {
+      if (dropdownRef.current && dropdownRef.current.contains(e.target as Node)) return;
+      calculatePosition();
+    };
+    window.addEventListener('scroll', handleScroll, true);
+    window.addEventListener('resize', calculatePosition);
+    return () => {
+      window.removeEventListener('scroll', handleScroll, true);
+      window.removeEventListener('resize', calculatePosition);
+    };
+  }, [isOpen, calculatePosition]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        wrapperRef.current &&
+        !wrapperRef.current.contains(target) &&
+        (!dropdownRef.current || !dropdownRef.current.contains(target))
+      ) {
+        setIsOpen(false);
+        setIsPositioned(false);
+        setFilterByInput(false);
+      }
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsOpen(false);
+        setIsPositioned(false);
+        setFilterByInput(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleEscape);
+    };
+  }, [isOpen]);
+
+  return (
+    <div ref={wrapperRef} className="relative w-full">
+      <input
+        ref={inputRef}
+        type="text"
+        className={`ui-input !min-h-[40px] !pr-8 !text-body-sm ${
+          hasError ? '!border-red-500' : ''
+        }`}
+        value={value}
+        placeholder={placeholder}
+        onFocus={() => {
+          setFilterByInput(false);
+          setIsOpen(true);
+        }}
+        onChange={(e) => {
+          setFilterByInput(true);
+          if (!isOpen) setIsOpen(true);
+          onChangeText(e.target.value);
+        }}
+      />
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label={t('clinicPatients.addPrescriptionModal.catalogSearchOrCustom', 'Select or type medicine...')}
+        onMouseDown={(e) => {
+          e.preventDefault();
+          if (isOpen) {
+            setIsOpen(false);
+            setIsPositioned(false);
+          } else {
+            setFilterByInput(false);
+            setIsOpen(true);
+            inputRef.current?.focus({ preventScroll: true });
+          }
+        }}
+        className="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-7 flex items-center justify-center rounded text-light-on-surface-variant hover:text-light-on-surface hover:bg-slate-well transition-colors cursor-pointer bg-transparent border-0"
+      >
+        <ChevronDown
+          size={14}
+          className={`transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`}
+        />
+      </button>
+
+      {isOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={dropdownRef}
+            className="bg-light-surface border border-hairline-border rounded-lg shadow-bento-lg overflow-hidden"
+            style={{
+              position: 'fixed',
+              zIndex: 1150,
+              top: coords.top !== undefined ? `${coords.top}px` : undefined,
+              bottom: coords.bottom !== undefined ? `${coords.bottom}px` : undefined,
+              left: `${coords.left}px`,
+              width: `${coords.minWidth}px`,
+              maxWidth: `${coords.maxWidth}px`,
+              visibility: isPositioned ? 'visible' : 'hidden',
+            }}
+          >
+            <div
+              className="p-1 overflow-y-auto bento-thin-scroll"
+              style={{ maxHeight: `${coords.listMaxHeight}px` }}
+            >
+              {loading ? (
+                <div className="px-3 py-3 text-center text-label-sm text-light-on-surface-variant">
+                  {t('common.loading', 'Loading...')}
+                </div>
+              ) : filteredMedicines.length === 0 ? (
+                <div className="px-3 py-2.5 text-label-sm text-light-on-surface-variant">
+                  {emptyHint}
+                </div>
+              ) : (
+                filteredMedicines.map((med) => {
+                  const isSelected = Boolean(linkedCatalogId && linkedCatalogId === med.id);
+                  const metaText = [med.dosageForm, med.category, med.defaultFrequency, med.defaultDuration]
+                    .filter(Boolean)
+                    .join(' • ');
+                  return (
+                    <button
+                      key={med.id}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        onSelectCatalogMedicine(med);
+                        setIsOpen(false);
+                        setIsPositioned(false);
+                        setFilterByInput(false);
+                      }}
+                      className={`w-full text-left px-2.5 py-2 rounded-md flex items-center justify-between gap-2 transition-colors cursor-pointer border-0 ${
+                        isSelected
+                          ? 'bg-light-primary-container text-light-on-primary-container'
+                          : 'bg-transparent text-light-on-surface hover:bg-slate-well'
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          {isSelected && <Check size={13} className="text-light-primary shrink-0" />}
+                          <span className="text-body-sm font-semibold truncate">{med.name}</span>
+                        </div>
+                        {metaText && (
+                          <div className="text-[11px] text-light-on-surface-variant truncate mt-0.5">
+                            {metaText}
+                          </div>
+                        )}
+                      </div>
+                      {med.dosage && (
+                        <span className="px-1.5 py-0.5 rounded bg-light-surface-container-low border border-hairline-border font-mono text-[10.5px] font-bold text-light-primary shrink-0">
+                          {med.dosage}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>,
+          document.body,
+        )}
+    </div>
+  );
+};
+
 export const AddPatientPrescriptionModal: React.FC<AddPatientPrescriptionModalProps> = ({
   isOpen,
   onClose,
@@ -119,8 +404,9 @@ export const AddPatientPrescriptionModal: React.FC<AddPatientPrescriptionModalPr
   const [doctorId, setDoctorId] = useState<string>('');
   const [diagnosis, setDiagnosis] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
-  const [catalogPickerValue, setCatalogPickerValue] = useState<string>('');
   const [items, setItems] = useState<PrescriptionItemInput[]>([createEmptyItem()]);
+  const [expandedExtra, setExpandedExtra] = useState<Record<number, boolean>>({});
+  const [autoFocusRowIdx, setAutoFocusRowIdx] = useState<number | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
 
@@ -245,7 +531,8 @@ export const AddPatientPrescriptionModal: React.FC<AddPatientPrescriptionModalPr
     setHistorySearch('');
     setHistoryPage(1);
     setCopiedRxId(null);
-    setCatalogPickerValue('');
+    setExpandedExtra({});
+    setAutoFocusRowIdx(null);
     setActiveMobileTab(canWritePrescription ? 'form' : 'history');
 
     if (initialEditingPrescription) {
@@ -344,15 +631,6 @@ export const AddPatientPrescriptionModal: React.FC<AddPatientPrescriptionModalPr
     ];
   }, [doctors, t]);
 
-  const medicineCatalogOptions: SearchableSelectOption[] = useMemo(() => {
-    return medicinesCatalog.map((m) => ({
-      value: m.id,
-      label: m.name,
-      sublabel: [m.category, m.dosageForm, m.dosage].filter(Boolean).join(' • '),
-      badge: [m.dosage, m.dosageForm].filter(Boolean).join(' · ') || undefined,
-    }));
-  }, [medicinesCatalog]);
-
   // Live duplicate / previous prescription cross-check
   const previousMatches = useMemo(() => {
     if (!recentHistoryForCheck.length || !items.length) return [];
@@ -392,39 +670,49 @@ export const AddPatientPrescriptionModal: React.FC<AddPatientPrescriptionModalPr
     return matches;
   }, [items, recentHistoryForCheck, editingRx]);
 
-  const handleSelectCatalogMedicine = (medicineId: string) => {
-    setCatalogPickerValue('');
-    const med = medicinesCatalog.find((m) => m.id === medicineId);
-    if (!med) return;
+  const handleSelectMedicineForRow = (idx: number, med: ClinicMedicineItem) => {
+    setItems((prev) =>
+      prev.map((row, i) =>
+        i === idx
+          ? {
+              ...row,
+              medicineId: med.id,
+              medicineName: med.name || '',
+              category: med.category || '',
+              dosageForm: med.dosageForm || '',
+              dosage: med.dosage || '',
+              frequency: med.defaultFrequency || '',
+              duration: med.defaultDuration || '',
+              instructions: med.instructions || '',
+              description: med.description || '',
+            }
+          : row,
+      ),
+    );
+    setValidationErrors((prev) => ({
+      ...prev,
+      items: '',
+      [`item_${idx}_name`]: '',
+    }));
+  };
 
-    const populated: PrescriptionItemInput = {
-      medicineId: med.id,
-      medicineName: med.name || '',
-      category: med.category || '',
-      dosageForm: med.dosageForm || '',
-      dosage: med.dosage || '',
-      frequency: med.defaultFrequency || '',
-      duration: med.defaultDuration || '',
-      quantity: '',
-      instructions: med.instructions || '',
-      description: med.description || '',
-    };
-
-    setItems((prev) => {
-      // Replace the single blank placeholder row if untouched
-      if (
-        prev.length === 1 &&
-        !prev[0].medicineName.trim() &&
-        !prev[0].category?.trim() &&
-        !prev[0].dosage?.trim()
-      ) {
-        return [populated];
-      }
-      return [...prev, populated];
-    });
-
-    if (validationErrors.items) {
-      setValidationErrors((prev) => ({ ...prev, items: '' }));
+  const handleChangeRowMedicineText = (idx: number, val: string) => {
+    setItems((prev) =>
+      prev.map((item, i) => {
+        if (i !== idx) return item;
+        const linkedMed = item.medicineId
+          ? medicinesCatalog.find((m) => m.id === item.medicineId)
+          : null;
+        const keepLinked = linkedMed && linkedMed.name === val;
+        return {
+          ...item,
+          medicineName: val,
+          medicineId: keepLinked ? item.medicineId : null,
+        };
+      }),
+    );
+    if (validationErrors[`item_${idx}_name`]) {
+      setValidationErrors((prev) => ({ ...prev, [`item_${idx}_name`]: '' }));
     }
   };
 
@@ -442,11 +730,31 @@ export const AddPatientPrescriptionModal: React.FC<AddPatientPrescriptionModalPr
   };
 
   const handleAddEmptyItem = () => {
+    const nextIdx = items.length;
     setItems((prev) => [...prev, createEmptyItem()]);
+    setAutoFocusRowIdx(nextIdx);
+    if (validationErrors.items) {
+      setValidationErrors((prev) => ({ ...prev, items: '' }));
+    }
   };
 
   const handleRemoveItem = (idx: number) => {
-    setItems((prev) => (prev.length <= 1 ? prev : prev.filter((_, i) => i !== idx)));
+    if (items.length <= 1) return;
+    setItems((prev) => prev.filter((_, i) => i !== idx));
+    setAutoFocusRowIdx(null);
+    setExpandedExtra((prev) => {
+      const next: Record<number, boolean> = {};
+      Object.entries(prev).forEach(([k, v]) => {
+        const num = Number(k);
+        if (num < idx) next[num] = v;
+        else if (num > idx) next[num - 1] = v;
+      });
+      return next;
+    });
+  };
+
+  const toggleItemExtra = (idx: number) => {
+    setExpandedExtra((prev) => ({ ...prev, [idx]: !prev[idx] }));
   };
 
   const handleCopyPrescriptionToForm = (rx: PatientPrescriptionRecord) => {
@@ -464,6 +772,8 @@ export const AddPatientPrescriptionModal: React.FC<AddPatientPrescriptionModalPr
     setValidationErrors({});
     setCopiedRxId(rx.id);
     setTimeout(() => setCopiedRxId(null), 2000);
+    setExpandedExtra({});
+    setAutoFocusRowIdx(null);
     success(
       t(
         'clinicPatients.addPrescriptionModal.copiedToForm',
@@ -488,6 +798,8 @@ export const AddPatientPrescriptionModal: React.FC<AddPatientPrescriptionModalPr
         : [createEmptyItem()],
     );
     setValidationErrors({});
+    setExpandedExtra({});
+    setAutoFocusRowIdx(null);
     setActiveMobileTab('form');
   };
 
@@ -704,7 +1016,7 @@ export const AddPatientPrescriptionModal: React.FC<AddPatientPrescriptionModalPr
           <div
             className={`${
               activeMobileTab === 'form' ? 'flex' : 'hidden md:flex'
-            } w-full md:w-[54%] md:border-r border-hairline-border flex-col min-h-0 overflow-y-auto bento-thin-scroll bg-light-surface`}
+            } w-full md:w-[58%] md:border-r border-hairline-border flex-col min-h-0 overflow-y-auto bento-thin-scroll bg-light-surface`}
           >
             {!canWritePrescription ? (
               <div className="p-6 space-y-4">
@@ -897,78 +1209,51 @@ export const AddPatientPrescriptionModal: React.FC<AddPatientPrescriptionModalPr
                     </div>
                   </div>
 
-                  {/* Quick Select From Medicine Catalog */}
-                  <div className="p-3 rounded-xl bg-light-surface-container-low border border-hairline-border space-y-2">
+                  {/* Prescribed Medicines List */}
+                  <div className="space-y-2.5">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <label className="text-label-md font-bold text-light-on-surface flex items-center gap-1.5 m-0">
+                      <div className="flex items-center gap-2">
                         <AppIcon name="medication" size="sm" className="text-violet-600" />
-                        <span>
+                        <span className="text-label-md font-bold text-light-on-surface">
                           {t(
-                            'clinicPatients.addPrescriptionModal.selectFromCatalog',
-                            'Add from Medicine Catalog',
-                          )}
+                            'clinicPatients.addPrescriptionModal.medicinesSection',
+                            'Prescribed Medicines',
+                          )}{' '}
+                          ({items.length})
                         </span>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={handleAddEmptyItem}
-                        className="ui-btn-secondary !min-h-[32px] px-2.5 text-label-sm"
-                      >
-                        <AppIcon name="add" size="xs" />
-                        <span>
-                          {t(
-                            'clinicPatients.addPrescriptionModal.addCustomMedicine',
-                            'Add Custom Row',
-                          )}
-                        </span>
-                      </button>
-                    </div>
+                      </div>
 
-                    <SearchableSelect
-                      options={medicineCatalogOptions}
-                      value={catalogPickerValue}
-                      onChange={handleSelectCatalogMedicine}
-                      placeholder={
-                        loadingCatalog
-                          ? t('common.loading', 'Loading...')
-                          : t(
-                              'clinicPatients.addPrescriptionModal.catalogPlaceholder',
-                              'Search & select medicine to auto-fill all medical fields...',
-                            )
-                      }
-                      searchPlaceholder={t(
-                        'clinicMedicines.searchPlaceholder',
-                        'Search by medicine name, generic ingredient, dosage...',
-                      )}
-                    />
-                  </div>
-
-                  {/* Prescribed Medicines List (Displaying ALL 12 General Medical Fields per row) */}
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-label-md font-bold text-light-on-surface">
-                        {t(
-                          'clinicPatients.addPrescriptionModal.medicinesSection',
-                          'Prescribed Medicines',
-                        )}{' '}
-                        ({items.length})
-                      </span>
-                      {historyTotal > 0 && (
+                      <div className="flex items-center gap-2">
+                        {historyTotal > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setActiveMobileTab('history')}
+                            className="md:hidden inline-flex items-center gap-1 text-label-sm font-semibold text-violet-600 cursor-pointer bg-transparent border-0 p-0"
+                          >
+                            <AppIcon name="history" size="xs" />
+                            <span>
+                              {t(
+                                'clinicPatients.addPrescriptionModal.tabHistory',
+                                'Previous Prescriptions',
+                              )}{' '}
+                              ({historyTotal})
+                            </span>
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={() => setActiveMobileTab('history')}
-                          className="md:hidden inline-flex items-center gap-1 text-label-sm font-semibold text-violet-600 cursor-pointer bg-transparent border-0 p-0"
+                          onClick={handleAddEmptyItem}
+                          className="ui-btn-secondary !min-h-[36px] px-3 text-label-sm font-semibold"
                         >
-                          <AppIcon name="history" size="xs" />
+                          <AppIcon name="add" size="xs" />
                           <span>
                             {t(
-                              'clinicPatients.addPrescriptionModal.tabHistory',
-                              'Previous Prescriptions',
-                            )}{' '}
-                            ({historyTotal})
+                              'clinicPatients.addPrescriptionModal.addMedicine',
+                              'Add Medicine',
+                            )}
                           </span>
                         </button>
-                      )}
+                      </div>
                     </div>
 
                     {validationErrors.items && (
@@ -999,212 +1284,304 @@ export const AddPatientPrescriptionModal: React.FC<AddPatientPrescriptionModalPr
                       ))}
                     </datalist>
 
-                    {items.map((item, idx) => (
-                      <div
-                        key={idx}
-                        className="p-3.5 rounded-xl border border-hairline-border bg-light-surface-container-low space-y-2.5"
-                      >
-                        <div className="flex items-center justify-between gap-2 pb-2 border-b border-hairline-border">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <StageBadge variant="violet" size="sm" mono>
-                              #{idx + 1}
-                            </StageBadge>
-                            <span className="text-body-sm font-bold text-light-on-surface truncate">
-                              {item.medicineName ||
-                                t(
-                                  'clinicPatients.addPrescriptionModal.newMedicineRow',
-                                  'Medicine Entry',
+                    {items.map((item, idx) => {
+                      const hasSecondaryDetails = Boolean(
+                        item.dosageForm ||
+                          item.category ||
+                          item.quantity ||
+                          item.instructions ||
+                          item.description,
+                      );
+                      const isExpanded = Boolean(expandedExtra[idx]);
+
+                      return (
+                        <div
+                          key={idx}
+                          className="px-3 py-2.5 rounded-xl border border-hairline-border bg-light-surface-container-low space-y-2"
+                        >
+                          {/* Primary Row: Medicine Name, Dosage, Interval, How Many Days + Delete */}
+                          <div
+                            className={`grid grid-cols-2 ${
+                              items.length > 1
+                                ? 'sm:grid-cols-[1.85fr_0.9fr_1.15fr_0.95fr_auto]'
+                                : 'sm:grid-cols-[1.85fr_0.9fr_1.15fr_0.95fr]'
+                            } gap-2 items-end`}
+                          >
+                            <div className="col-span-2 sm:col-span-1">
+                              <label className="block text-label-sm font-semibold text-light-on-surface mb-1 truncate">
+                                {t('clinicMedicines.fields.name', 'Medicine Name')}{' '}
+                                <span className="text-red-500">*</span>
+                              </label>
+                              <MedicineNameCombobox
+                                value={item.medicineName}
+                                linkedCatalogId={item.medicineId}
+                                medicines={medicinesCatalog}
+                                loading={loadingCatalog}
+                                hasError={Boolean(validationErrors[`item_${idx}_name`])}
+                                autoFocusTrigger={autoFocusRowIdx === idx}
+                                placeholder={t(
+                                  'clinicPatients.addPrescriptionModal.catalogSearchOrCustom',
+                                  'Select or type medicine...',
                                 )}
-                            </span>
-                            {item.medicineId && (
-                              <StageBadge variant="blue" size="sm">
-                                {t('clinicPatients.addPrescriptionModal.catalogBadge', 'Catalog')}
-                              </StageBadge>
+                                emptyHint={t(
+                                  'clinicPatients.addPrescriptionModal.noCatalogMatchCustom',
+                                  'No catalog match — using custom medicine name',
+                                )}
+                                onChangeText={(val) => handleChangeRowMedicineText(idx, val)}
+                                onSelectCatalogMedicine={(med) =>
+                                  handleSelectMedicineForRow(idx, med)
+                                }
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-label-sm font-semibold text-light-on-surface mb-1 truncate">
+                                {t('clinicPatients.addPrescriptionModal.dosage', 'Dosage')}
+                              </label>
+                              <input
+                                type="text"
+                                className="ui-input !min-h-[40px] !px-2.5 !text-body-sm"
+                                value={item.dosage || ''}
+                                onChange={(e) => handleUpdateItem(idx, 'dosage', e.target.value)}
+                                placeholder={t(
+                                  'clinicPatients.addPrescriptionModal.dosagePlaceholder',
+                                  'e.g., 500 mg',
+                                )}
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-label-sm font-semibold text-light-on-surface mb-1 truncate">
+                                {t('clinicPatients.addPrescriptionModal.interval', 'Interval')}
+                              </label>
+                              <input
+                                type="text"
+                                list="rx-frequency-presets"
+                                className="ui-input !min-h-[40px] !px-2.5 !text-body-sm"
+                                value={item.frequency || ''}
+                                onChange={(e) =>
+                                  handleUpdateItem(idx, 'frequency', e.target.value)
+                                }
+                                placeholder={t(
+                                  'clinicPatients.addPrescriptionModal.intervalPlaceholder',
+                                  'e.g., Every 8 hrs',
+                                )}
+                              />
+                            </div>
+
+                            <div
+                              className={
+                                items.length > 1 ? 'col-span-1' : 'col-span-2 sm:col-span-1'
+                              }
+                            >
+                              <label className="block text-label-sm font-semibold text-light-on-surface mb-1 truncate">
+                                {t(
+                                  'clinicPatients.addPrescriptionModal.howManyDays',
+                                  'How Many Days',
+                                )}
+                              </label>
+                              <input
+                                type="text"
+                                list="rx-duration-presets"
+                                className="ui-input !min-h-[40px] !px-2.5 !text-body-sm"
+                                value={item.duration || ''}
+                                onChange={(e) => handleUpdateItem(idx, 'duration', e.target.value)}
+                                placeholder={t(
+                                  'clinicPatients.addPrescriptionModal.howManyDaysPlaceholder',
+                                  'e.g., 7 days',
+                                )}
+                              />
+                            </div>
+
+                            {items.length > 1 && (
+                              <div className="col-span-1 flex justify-end sm:block">
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveItem(idx)}
+                                  aria-label={t('common.delete', 'Remove')}
+                                  className="ui-action-well-rose !w-[40px] !h-[40px]"
+                                >
+                                  <AppIcon name="delete" size="xs" />
+                                </button>
+                              </div>
                             )}
                           </div>
 
-                          {items.length > 1 && (
+                          {validationErrors[`item_${idx}_name`] && (
+                            <p className="text-[11px] text-red-500 font-medium m-0">
+                              {validationErrors[`item_${idx}_name`]}
+                            </p>
+                          )}
+
+                          {/* Auto-populated secondary details as small text */}
+                          <div className="flex items-start justify-between gap-2 pt-1.5 border-t border-hairline-border/70 text-[11px] leading-relaxed text-light-on-surface-variant">
+                            <div className="flex-1 min-w-0 space-y-0.5">
+                              {hasSecondaryDetails ? (
+                                <>
+                                  {(item.dosageForm || item.category || item.quantity) && (
+                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                      {item.dosageForm && (
+                                        <span className="font-semibold text-violet-700">
+                                          {item.dosageForm}
+                                        </span>
+                                      )}
+                                      {item.category && <span>• {item.category}</span>}
+                                      {item.quantity && (
+                                        <span>
+                                          •{' '}
+                                          {t(
+                                            'clinicPatients.addPrescriptionModal.qtyShort',
+                                            'Qty',
+                                          )}
+                                          : {item.quantity}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+                                  {item.instructions && (
+                                    <div className="text-light-on-surface break-words">
+                                      <span className="font-semibold text-light-on-surface-variant">
+                                        {t(
+                                          'clinicMedicines.fields.instructions',
+                                          'Usage Instructions',
+                                        )}
+                                        :
+                                      </span>{' '}
+                                      {item.instructions}
+                                    </div>
+                                  )}
+                                  {item.description && (
+                                    <div className="break-words">{item.description}</div>
+                                  )}
+                                </>
+                              ) : (
+                                <span className="text-light-on-surface-variant/80">
+                                  {t(
+                                    'clinicPatients.addPrescriptionModal.smallDetailsEmptyHint',
+                                    'Pick a medicine from catalog to auto-fill form, category & usage instructions.',
+                                  )}
+                                </span>
+                              )}
+                            </div>
+
                             <button
                               type="button"
-                              onClick={() => handleRemoveItem(idx)}
-                              aria-label={t('common.delete', 'Remove')}
-                              className="ui-action-well-rose !w-8 !h-8"
+                              onClick={() => toggleItemExtra(idx)}
+                              className="shrink-0 text-[11px] font-semibold text-light-primary hover:underline bg-transparent border-0 p-0 cursor-pointer whitespace-nowrap"
                             >
-                              <AppIcon name="delete" size="xs" />
+                              {isExpanded
+                                ? t('clinicPatients.addPrescriptionModal.hideDetails', 'Hide details')
+                                : hasSecondaryDetails
+                                  ? t(
+                                      'clinicPatients.addPrescriptionModal.editDetails',
+                                      'Edit details',
+                                    )
+                                  : t(
+                                      'clinicPatients.addPrescriptionModal.addDetails',
+                                      '+ Details',
+                                    )}
                             </button>
+                          </div>
+
+                          {/* Optional Inline Extra Fields Editor (toggled on demand) */}
+                          {isExpanded && (
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-hairline-border/70">
+                              <div>
+                                <label className="block text-[11px] font-semibold text-light-on-surface-variant mb-1">
+                                  {t('clinicMedicines.fields.category', 'Therapeutic Category')}
+                                </label>
+                                <input
+                                  type="text"
+                                  list="rx-category-presets"
+                                  className="ui-input !min-h-[34px] !text-[12px]"
+                                  value={item.category || ''}
+                                  onChange={(e) =>
+                                    handleUpdateItem(idx, 'category', e.target.value)
+                                  }
+                                  placeholder={t(
+                                    'clinicMedicines.fields.categoryPlaceholder',
+                                    'Category...',
+                                  )}
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-[11px] font-semibold text-light-on-surface-variant mb-1">
+                                  {t('clinicMedicines.fields.dosageForm', 'Dosage Form')}
+                                </label>
+                                <input
+                                  type="text"
+                                  list="rx-form-presets"
+                                  className="ui-input !min-h-[34px] !text-[12px]"
+                                  value={item.dosageForm || ''}
+                                  onChange={(e) =>
+                                    handleUpdateItem(idx, 'dosageForm', e.target.value)
+                                  }
+                                  placeholder={t(
+                                    'clinicMedicines.fields.dosageFormPlaceholder',
+                                    'e.g., Capsule',
+                                  )}
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-[11px] font-semibold text-light-on-surface-variant mb-1">
+                                  {t('clinicPatients.addPrescriptionModal.quantity', 'Quantity')}
+                                </label>
+                                <input
+                                  type="text"
+                                  className="ui-input !min-h-[34px] !text-[12px]"
+                                  value={item.quantity || ''}
+                                  onChange={(e) =>
+                                    handleUpdateItem(idx, 'quantity', e.target.value)
+                                  }
+                                  placeholder={t(
+                                    'clinicPatients.addPrescriptionModal.quantityPlaceholder',
+                                    'e.g., 21 capsules',
+                                  )}
+                                />
+                              </div>
+
+                              <div className="sm:col-span-3">
+                                <label className="block text-[11px] font-semibold text-light-on-surface-variant mb-1">
+                                  {t('clinicMedicines.fields.instructions', 'Usage Instructions')}
+                                </label>
+                                <input
+                                  type="text"
+                                  className="ui-input !min-h-[34px] !text-[12px]"
+                                  value={item.instructions || ''}
+                                  onChange={(e) =>
+                                    handleUpdateItem(idx, 'instructions', e.target.value)
+                                  }
+                                  placeholder={t(
+                                    'clinicMedicines.fields.instructionsPlaceholder',
+                                    'Take after meals...',
+                                  )}
+                                />
+                              </div>
+
+                              <div className="sm:col-span-3">
+                                <label className="block text-[11px] font-semibold text-light-on-surface-variant mb-1">
+                                  {t('clinicMedicines.fields.description', 'Description / Notes')}
+                                </label>
+                                <input
+                                  type="text"
+                                  className="ui-input !min-h-[34px] !text-[12px]"
+                                  value={item.description || ''}
+                                  onChange={(e) =>
+                                    handleUpdateItem(idx, 'description', e.target.value)
+                                  }
+                                  placeholder={t(
+                                    'clinicMedicines.fields.descPlaceholder',
+                                    'Optional clinical notes for this medicine...',
+                                  )}
+                                />
+                              </div>
+                            </div>
                           )}
                         </div>
-
-                        {/* Row 1: Medicine Name, Category, Dosage Form */}
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                          <div>
-                            <label className="block text-label-sm font-semibold text-light-on-surface mb-1">
-                              {t('clinicMedicines.fields.name', 'Medicine Name')}{' '}
-                              <span className="text-red-500">*</span>
-                            </label>
-                            <input
-                              type="text"
-                              className={`ui-input !min-h-[38px] !text-body-sm ${
-                                validationErrors[`item_${idx}_name`] ? '!border-red-500' : ''
-                              }`}
-                              value={item.medicineName}
-                              onChange={(e) =>
-                                handleUpdateItem(idx, 'medicineName', e.target.value)
-                              }
-                              placeholder={t(
-                                'clinicMedicines.fields.namePlaceholder',
-                                'e.g., Amoxicillin',
-                              )}
-                            />
-                            {validationErrors[`item_${idx}_name`] && (
-                              <span className="block text-[11px] text-red-500 mt-0.5">
-                                {validationErrors[`item_${idx}_name`]}
-                              </span>
-                            )}
-                          </div>
-
-                          <div>
-                            <label className="block text-label-sm font-semibold text-light-on-surface mb-1">
-                              {t('clinicMedicines.fields.category', 'Therapeutic Category')}
-                            </label>
-                            <input
-                              type="text"
-                              list="rx-category-presets"
-                              className="ui-input !min-h-[38px] !text-body-sm"
-                              value={item.category || ''}
-                              onChange={(e) => handleUpdateItem(idx, 'category', e.target.value)}
-                              placeholder={t(
-                                'clinicMedicines.fields.categoryPlaceholder',
-                                'Category...',
-                              )}
-                            />
-                          </div>
-
-                          <div>
-                            <label className="block text-label-sm font-semibold text-light-on-surface mb-1">
-                              {t('clinicMedicines.fields.dosageForm', 'Dosage Form')}
-                            </label>
-                            <input
-                              type="text"
-                              list="rx-form-presets"
-                              className="ui-input !min-h-[38px] !text-body-sm"
-                              value={item.dosageForm || ''}
-                              onChange={(e) => handleUpdateItem(idx, 'dosageForm', e.target.value)}
-                              placeholder={t(
-                                'clinicMedicines.fields.dosageFormPlaceholder',
-                                'e.g., Capsule',
-                              )}
-                            />
-                          </div>
-                        </div>
-
-                        {/* Row 2: Dosage, Frequency, Duration, Quantity */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          <div>
-                            <label className="block text-label-sm font-semibold text-light-on-surface mb-1">
-                              {t('clinicMedicines.fields.dosage', 'Dosage / Strength')}
-                            </label>
-                            <input
-                              type="text"
-                              className="ui-input !min-h-[38px] !text-body-sm"
-                              value={item.dosage || ''}
-                              onChange={(e) => handleUpdateItem(idx, 'dosage', e.target.value)}
-                              placeholder={t(
-                                'clinicMedicines.fields.dosagePlaceholder',
-                                'e.g., 500 mg',
-                              )}
-                            />
-                          </div>
-
-                          <div>
-                            <label className="block text-label-sm font-semibold text-light-on-surface mb-1">
-                              {t('clinicPatients.addPrescriptionModal.frequency', 'Frequency')}
-                            </label>
-                            <input
-                              type="text"
-                              list="rx-frequency-presets"
-                              className="ui-input !min-h-[38px] !text-body-sm"
-                              value={item.frequency || ''}
-                              onChange={(e) => handleUpdateItem(idx, 'frequency', e.target.value)}
-                              placeholder={t(
-                                'clinicMedicines.fields.frequencyPlaceholder',
-                                'Every 8 hours...',
-                              )}
-                            />
-                          </div>
-
-                          <div>
-                            <label className="block text-label-sm font-semibold text-light-on-surface mb-1">
-                              {t('clinicPatients.addPrescriptionModal.duration', 'Duration')}
-                            </label>
-                            <input
-                              type="text"
-                              list="rx-duration-presets"
-                              className="ui-input !min-h-[38px] !text-body-sm"
-                              value={item.duration || ''}
-                              onChange={(e) => handleUpdateItem(idx, 'duration', e.target.value)}
-                              placeholder={t(
-                                'clinicMedicines.fields.durationPlaceholder',
-                                '7 days...',
-                              )}
-                            />
-                          </div>
-
-                          <div>
-                            <label className="block text-label-sm font-semibold text-light-on-surface mb-1">
-                              {t('clinicPatients.addPrescriptionModal.quantity', 'Quantity')}
-                            </label>
-                            <input
-                              type="text"
-                              className="ui-input !min-h-[38px] !text-body-sm"
-                              value={item.quantity || ''}
-                              onChange={(e) => handleUpdateItem(idx, 'quantity', e.target.value)}
-                              placeholder={t(
-                                'clinicPatients.addPrescriptionModal.quantityPlaceholder',
-                                'e.g., 21 capsules',
-                              )}
-                            />
-                          </div>
-                        </div>
-
-                        {/* Row 3: Usage Instructions & Description / Clinical Notes */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          <div>
-                            <label className="block text-label-sm font-semibold text-light-on-surface mb-1">
-                              {t('clinicMedicines.fields.instructions', 'Usage Instructions')}
-                            </label>
-                            <input
-                              type="text"
-                              className="ui-input !min-h-[38px] !text-body-sm"
-                              value={item.instructions || ''}
-                              onChange={(e) =>
-                                handleUpdateItem(idx, 'instructions', e.target.value)
-                              }
-                              placeholder={t(
-                                'clinicMedicines.fields.instructionsPlaceholder',
-                                'Take after meals...',
-                              )}
-                            />
-                          </div>
-
-                          <div>
-                            <label className="block text-label-sm font-semibold text-light-on-surface mb-1">
-                              {t('clinicMedicines.fields.description', 'Description / Notes')}
-                            </label>
-                            <input
-                              type="text"
-                              className="ui-input !min-h-[38px] !text-body-sm"
-                              value={item.description || ''}
-                              onChange={(e) => handleUpdateItem(idx, 'description', e.target.value)}
-                              placeholder={t(
-                                'clinicMedicines.fields.descPlaceholder',
-                                'Optional clinical notes for this medicine...',
-                              )}
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
 
                   {/* Additional Notes */}
@@ -1279,7 +1656,7 @@ export const AddPatientPrescriptionModal: React.FC<AddPatientPrescriptionModalPr
           <div
             className={`${
               activeMobileTab === 'history' ? 'flex' : 'hidden md:flex'
-            } w-full md:w-[46%] flex-col min-h-0 bg-light-surface-container-low overflow-hidden`}
+            } w-full md:w-[42%] flex-col min-h-0 bg-light-surface-container-low overflow-hidden`}
           >
             {/* History Pane Header */}
             <div className="px-4 py-3.5 border-b border-hairline-border bg-light-surface flex flex-col gap-2.5 shrink-0">
