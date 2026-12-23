@@ -37,6 +37,7 @@ import {
   Loader2,
   X,
   FlaskConical,
+  Pill,
 } from 'lucide-react';
 import { useAuth } from '../../core/context/AuthContext';
 import { useModule } from '../../core/context/ModuleContext';
@@ -1189,6 +1190,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     hasClinicFeature('patients') ||
                     hasClinicFeature('appointments') ||
                     hasClinicFeature('income') ||
+                    ((isTenantAdmin || isClinicAdmin) && hasClinicFeature('medicines')) ||
                     hasClinicFeature('clinic_labs') ||
                     hasClinicFeature('dental_configuration')) && (
                   <div className="space-y-0.5">
@@ -1366,6 +1368,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         to="/clinic/income"
                         icon={<DollarSign {...iconProps} />}
                         label={t('nav.income')}
+                        isCollapsed={isCollapsed}
+                      />
+                    )}
+
+                    {(isTenantAdmin || isClinicAdmin) && hasClinicFeature('medicines') && (
+                      <SidebarNavItem
+                        to="/clinic/medicines"
+                        icon={<Pill {...iconProps} />}
+                        label={t('nav.medicines', 'Medicine')}
+                        category={clinicType?.name || t('nav.dentalClinic')}
                         isCollapsed={isCollapsed}
                       />
                     )}

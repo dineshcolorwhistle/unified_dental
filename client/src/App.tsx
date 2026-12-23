@@ -70,6 +70,7 @@ import { ClinicServicesPage } from './pages/clinic/ClinicServicesPage';
 import { ClinicWhatsappTemplatesPage } from './pages/clinic/ClinicWhatsappTemplatesPage';
 import { ClinicOdontogramSettingsPage } from './pages/clinic/ClinicOdontogramSettingsPage';
 import { ClinicLabsPage } from './pages/clinic/ClinicLabsPage';
+import { ClinicMedicinesPage } from './pages/clinic/ClinicMedicinesPage';
 import { PatientOdontogramPage } from './pages/clinic/PatientOdontogramPage';
 import { PatientTreatmentPlanPage } from './pages/clinic/PatientTreatmentPlanPage';
 import './i18n';
@@ -179,6 +180,27 @@ const ClinicOnlyAdminRoute: React.FC<{
   }
 
   if (!isClinicEnabled || activeModuleMode !== 'CLINIC' || isTenantAdmin || !isClinicAdmin) {
+    return <Navigate to="/" replace />;
+  }
+
+  return <>{children}</>;
+};
+
+const ClinicAdminOrTenantRoute: React.FC<{
+  children: React.ReactNode;
+}> = ({ children }) => {
+  const { isTenantAdmin, isClinicAdmin, isClinicDoctor, loading } = useAuth();
+  const { activeModuleMode, isClinicEnabled } = useModule();
+
+  if (loading) {
+    return null;
+  }
+
+  if (isClinicDoctor) {
+    return <Navigate to="/clinic/appointments" replace />;
+  }
+
+  if (!isClinicEnabled || activeModuleMode !== 'CLINIC' || (!isTenantAdmin && !isClinicAdmin)) {
     return <Navigate to="/" replace />;
   }
 
@@ -343,6 +365,7 @@ export const App: React.FC = () => {
                     <Route path="clinic/appointments/working-hours" element={<ProtectedRoute><FeatureProtectedRoute feature="appointments"><ClinicWorkingHoursPage /></FeatureProtectedRoute></ProtectedRoute>} />
                     <Route path="clinic/income" element={<ProtectedRoute><FeatureProtectedRoute feature="income"><ClinicIncomePage /></FeatureProtectedRoute></ProtectedRoute>} />
                     <Route path="clinic/income/:incomeId" element={<ProtectedRoute><FeatureProtectedRoute feature="income"><AppointmentIncomePage /></FeatureProtectedRoute></ProtectedRoute>} />
+                    <Route path="clinic/medicines" element={<ProtectedRoute blockClinicDoctor><FeatureProtectedRoute feature="medicines"><ClinicAdminOrTenantRoute><ClinicMedicinesPage /></ClinicAdminOrTenantRoute></FeatureProtectedRoute></ProtectedRoute>} />
                     <Route path="clinic/labs" element={<ProtectedRoute blockClinicDoctor><FeatureProtectedRoute feature="clinic_labs"><ClinicOnlyAdminRoute><ClinicLabsPage /></ClinicOnlyAdminRoute></FeatureProtectedRoute></ProtectedRoute>} />
                     <Route path="clinic/treatments" element={<ProtectedRoute><FeatureProtectedRoute feature="treatments"><ClinicTreatmentsPage /></FeatureProtectedRoute></ProtectedRoute>} />
                     <Route path="clinic/prescriptions" element={<ProtectedRoute><FeatureProtectedRoute feature="prescriptions"><ClinicPrescriptionsPage /></FeatureProtectedRoute></ProtectedRoute>} />

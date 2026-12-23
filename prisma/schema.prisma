@@ -70,6 +70,11 @@ enum ServiceStatus {
   INACTIVE
 }
 
+enum MedicineStatus {
+  ACTIVE
+  INACTIVE
+}
+
 enum LabClinicConnectionStatus {
   CONNECTED
   NOT_CONNECTED
@@ -168,6 +173,9 @@ model Tenant {
   userRegistrationQrs         UserRegistrationQr[]
   userRegistrationRequests    UserRegistrationRequest[]
   workOrderPublicLinks        WorkOrderPublicLink[]
+  medicines                   Medicine[]
+  patientPrescriptions        PatientPrescription[]
+  prescriptionItems           PrescriptionItem[]
 
   @@map("tenants")
 }
@@ -299,6 +307,8 @@ model Branch {
   userRegistrationQrs         UserRegistrationQr[]
   userRegistrationRequests    UserRegistrationRequest[]
   workOrderPublicLinks        WorkOrderPublicLink[]
+  medicines                   Medicine[]
+  patientPrescriptions        PatientPrescription[]
 
   @@index([tenantId])
   @@index([tenantId, moduleKey])
@@ -386,6 +396,9 @@ model User {
   reviewedRegistrationRequests   UserRegistrationRequest[] @relation("RegistrationRequestReviewedBy")
   createdFromRegistrations       UserRegistrationRequest[] @relation("RegistrationRequestCreatedUser")
   createdWorkOrderPublicLinks    WorkOrderPublicLink[]     @relation("WorkOrderPublicLinkCreatedBy")
+  createdMedicines               Medicine[]                @relation("MedicineCreatedBy")
+  doctorPrescriptions            PatientPrescription[]     @relation("PrescriptionDoctor")
+  createdPrescriptions           PatientPrescription[]     @relation("PrescriptionCreatedBy")
 
   @@map("users")
 }
@@ -1620,6 +1633,7 @@ model Patient {
   advancePayments             PatientAdvancePayment[]
   incomeRecords               IncomeRecord[]
   treatmentPlanAudits         TreatmentPlanAudit[]
+  prescriptions               PatientPrescription[]
 
   @@index([tenantId])
   @@index([tenantId, status])
@@ -1647,6 +1661,90 @@ model PatientNote {
   @@index([patientId, noteDate])
   @@index([createdById])
   @@map("patient_notes")
+}
+
+model Medicine {
+  id               String         @id @default(uuid())
+  tenantId         String         @map("tenant_id")
+  branchId         String?        @map("branch_id")
+  name             String
+  category         String?
+  dosageForm       String?        @map("dosage_form")
+  dosage           String?
+  defaultFrequency String?        @map("default_frequency")
+  defaultDuration  String?        @map("default_duration")
+  instructions     String?        @db.Text
+  description      String?        @db.Text
+  status           MedicineStatus @default(ACTIVE)
+  createdById      String?        @map("created_by_id")
+  createdAt        DateTime       @default(now()) @map("created_at")
+  updatedAt        DateTime       @updatedAt @map("updated_at")
+
+  tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch            Branch?            @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  createdBy         User?              @relation("MedicineCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  prescriptionItems PrescriptionItem[]
+
+  @@index([tenantId])
+  @@index([tenantId, branchId])
+  @@index([tenantId, status])
+  @@index([tenantId, name])
+  @@map("medicines")
+}
+
+model PatientPrescription {
+  id                 String   @id @default(uuid())
+  tenantId           String   @map("tenant_id")
+  branchId           String?  @map("branch_id")
+  patientId          String   @map("patient_id")
+  doctorId           String?  @map("doctor_id")
+  createdById        String   @map("created_by_id")
+  prescriptionNumber String   @map("prescription_number")
+  prescriptionDate   DateTime @map("prescription_date")
+  diagnosis          String?
+  notes              String?  @db.Text
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  tenant    Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch    Branch?            @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  patient   Patient            @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor    User?              @relation("PrescriptionDoctor", fields: [doctorId], references: [id], onDelete: SetNull)
+  createdBy User               @relation("PrescriptionCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
+  items     PrescriptionItem[]
+
+  @@index([tenantId, patientId])
+  @@index([patientId, prescriptionDate])
+  @@index([tenantId, branchId])
+  @@index([tenantId, doctorId])
+  @@index([prescriptionNumber])
+  @@map("patient_prescriptions")
+}
+
+model PrescriptionItem {
+  id             String   @id @default(uuid())
+  tenantId       String   @map("tenant_id")
+  prescriptionId String   @map("prescription_id")
+  medicineId     String?  @map("medicine_id")
+  medicineName   String   @map("medicine_name")
+  category       String?
+  dosageForm     String?  @map("dosage_form")
+  dosage         String?
+  frequency      String?
+  duration       String?
+  quantity       String?
+  instructions   String?  @db.Text
+  description    String?  @db.Text
+  sortOrder      Int      @default(0) @map("sort_order")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  tenant       Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  prescription PatientPrescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+  medicine     Medicine?           @relation(fields: [medicineId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, prescriptionId])
+  @@index([medicineId])
+  @@map("prescription_items")
 }
 
 enum AdvancePaymentStatus {

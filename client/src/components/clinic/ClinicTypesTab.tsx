@@ -42,6 +42,7 @@ import {
   TrendingUp,
   ListChecks,
   FlaskConical,
+  Pill,
 } from 'lucide-react';
 
 export interface ClinicType {
@@ -129,6 +130,13 @@ export const CONFIGURABLE_CLINIC_MENUS: ConfigurableClinicMenu[] = [
     i18nKey: 'nav.income',
     description: 'Procedure fees, consultation invoices, and collection receipts',
     iconName: 'TrendingUp',
+  },
+  {
+    key: 'medicines',
+    name: 'Medicine',
+    i18nKey: 'nav.medicines',
+    description: 'Clinic medicine catalog with dosages, forms, frequencies, and usage instructions',
+    iconName: 'Pill',
   },
   {
     key: 'clinic_labs',
@@ -430,6 +438,8 @@ export const ClinicTypesTab: React.FC = () => {
         return <TrendingUp size={size} />;
       case 'FlaskConical':
         return <FlaskConical size={size} />;
+      case 'Pill':
+        return <Pill size={size} />;
       case 'Sliders':
         return <Sliders size={size} />;
       default:

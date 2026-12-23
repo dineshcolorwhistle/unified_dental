@@ -50,6 +50,11 @@ export const DEFAULT_CONFIGURABLE_CLINIC_MENUS: ConfigurableClinicMenu[] = [
     description: 'Procedure fees, consultation invoices, and collection receipts',
   },
   {
+    key: 'medicines',
+    name: 'Medicine',
+    description: 'Clinic medicine catalog with dosages, forms, frequencies, and usage instructions',
+  },
+  {
     key: 'clinic_labs',
     name: 'Labs',
     description: 'Dental laboratory directory, connection requests, and connected lab partnerships',

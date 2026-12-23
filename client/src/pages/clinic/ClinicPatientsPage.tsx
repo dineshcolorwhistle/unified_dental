@@ -9,6 +9,7 @@ import { ToothIcon } from '../../components/common/ToothIcon';
 import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
 import { Tooltip } from '../../components/common/Tooltip';
 import { AddPatientNoteModal } from '../../components/clinic/AddPatientNoteModal';
+import { AddPatientPrescriptionModal } from '../../components/clinic/AddPatientPrescriptionModal';
 import { PatientAdvancePaymentModal } from '../../components/clinic/PatientAdvancePaymentModal';
 import { PatientFormModal, computeAgeYears } from '../../components/clinic/PatientFormModal';
 import { PatientBulkUploadModal } from '../../components/clinic/PatientBulkUploadModal';
@@ -70,6 +71,12 @@ export const ClinicPatientsPage: React.FC = () => {
   const [isAddNoteOpen, setIsAddNoteOpen] = useState<boolean>(false);
   const [addNoteInitialPatientId, setAddNoteInitialPatientId] = useState<string | null>(null);
 
+  // Add Prescription Modal State (Clinic Admin creates/edits/views; Tenant Admin views/deletes)
+  const [isAddPrescriptionOpen, setIsAddPrescriptionOpen] = useState<boolean>(false);
+  const [addPrescriptionInitialPatientId, setAddPrescriptionInitialPatientId] = useState<
+    string | null
+  >(null);
+
   // Advance Payment Modal State
   const [isAdvancePaymentOpen, setIsAdvancePaymentOpen] = useState<boolean>(false);
   const [advancePaymentPatient, setAdvancePaymentPatient] = useState<PatientRecord | null>(null);
@@ -95,6 +102,9 @@ export const ClinicPatientsPage: React.FC = () => {
   const canCreatePatient = !isTenantAdmin;
   // Bulk Upload is strictly reserved for Clinic Admin role only
   const canBulkUpload = Boolean(isClinicAdmin && !isTenantAdmin);
+  // Prescriptions: Clinic Admin creates/edits/updates/views; Tenant Admin views/deletes
+  const canViewPrescriptions = Boolean(isClinicAdmin || isTenantAdmin);
+  const canManagePrescriptions = Boolean(isClinicAdmin && !isTenantAdmin);
 
   // Load Branches (Tenant Admin only)
   useEffect(() => {
@@ -198,6 +208,11 @@ export const ClinicPatientsPage: React.FC = () => {
   const handleOpenAddNote = (patient?: PatientRecord | null) => {
     setAddNoteInitialPatientId(patient ? patient.id : null);
     setIsAddNoteOpen(true);
+  };
+
+  const handleOpenAddPrescription = (patient?: PatientRecord | null) => {
+    setAddPrescriptionInitialPatientId(patient ? patient.id : null);
+    setIsAddPrescriptionOpen(true);
   };
 
   const handleOpenAdvancePayment = (patient?: PatientRecord | null) => {
@@ -471,6 +486,20 @@ export const ClinicPatientsPage: React.FC = () => {
                   >
                     <AppIcon name="note_add" size="sm" />
                   </button>
+                  {canViewPrescriptions && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenAddPrescription(p)}
+                      aria-label={
+                        canManagePrescriptions
+                          ? t('clinicPatients.table.addPrescription', 'Add Prescription')
+                          : t('clinicPatients.table.viewPrescriptions', 'View Prescriptions')
+                      }
+                      className="w-10 h-10 rounded-lg inline-flex items-center justify-center bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/25 cursor-pointer"
+                    >
+                      <AppIcon name="prescriptions" size="sm" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => handleOpenAdvancePayment(p)}
@@ -519,7 +548,7 @@ export const ClinicPatientsPage: React.FC = () => {
               <tr className="bg-slate-well border-b border-hairline-border">
                 <th
                   className={`px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant ${
-                    isTenantAdmin ? 'w-[22%]' : 'w-[25%]'
+                    isTenantAdmin ? 'w-[20%]' : 'w-[23%]'
                   }`}
                 >
                   {t('clinicPatients.table.patient', 'Patient Name & Record')}
@@ -533,14 +562,14 @@ export const ClinicPatientsPage: React.FC = () => {
                 </th>
                 <th
                   className={`px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant ${
-                    isTenantAdmin ? 'w-[16%]' : 'w-[19%]'
+                    isTenantAdmin ? 'w-[15%]' : 'w-[18%]'
                   }`}
                 >
                   {t('clinicPatients.table.contact', 'Contact Info')}
                 </th>
                 <th
                   className={`px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant ${
-                    isTenantAdmin ? 'w-[14%]' : 'w-[16%]'
+                    isTenantAdmin ? 'w-[13%]' : 'w-[15%]'
                   }`}
                 >
                   {t('clinicPatients.table.medicalAlert', 'Medical Alert')}
@@ -557,7 +586,7 @@ export const ClinicPatientsPage: React.FC = () => {
                 >
                   {t('clinicPatients.table.status', 'Status')}
                 </th>
-                <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center w-[11%]">
+                <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center w-[15%]">
                   {t('clinicPatients.table.clinicalActions', 'Clinical Actions')}
                 </th>
                 <th
@@ -705,6 +734,32 @@ export const ClinicPatientsPage: React.FC = () => {
                           </button>
                         </Tooltip>
 
+                        {canViewPrescriptions && (
+                          <Tooltip
+                            content={
+                              canManagePrescriptions
+                                ? t('clinicPatients.table.addPrescription', 'Add Prescription')
+                                : t('clinicPatients.table.viewPrescriptions', 'View Prescriptions')
+                            }
+                          >
+                            <button
+                              type="button"
+                              onClick={() => handleOpenAddPrescription(p)}
+                              aria-label={
+                                canManagePrescriptions
+                                  ? t('clinicPatients.table.addPrescription', 'Add Prescription')
+                                  : t(
+                                      'clinicPatients.table.viewPrescriptions',
+                                      'View Prescriptions',
+                                    )
+                              }
+                              className="w-8 h-8 rounded-lg inline-flex items-center justify-center bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/25 hover:bg-violet-500/20 hover:border-violet-500 transition-colors cursor-pointer"
+                            >
+                              <AppIcon name="prescriptions" size="sm" />
+                            </button>
+                          </Tooltip>
+                        )}
+
                         <Tooltip content={t('clinicPatients.table.advancePayment', 'Advance Payment')}>
                           <button
                             type="button"
@@ -811,6 +866,22 @@ export const ClinicPatientsPage: React.FC = () => {
         initialPatientId={addNoteInitialPatientId}
         patientsList={patients}
       />
+
+      {/* Add / View Patient Prescription Modal */}
+      {canViewPrescriptions && (
+        <AddPatientPrescriptionModal
+          isOpen={isAddPrescriptionOpen}
+          onClose={() => {
+            setIsAddPrescriptionOpen(false);
+            setAddPrescriptionInitialPatientId(null);
+          }}
+          onSuccess={() => {
+            // Prescriptions refreshed automatically when reopening or viewing profile
+          }}
+          initialPatientId={addPrescriptionInitialPatientId}
+          patientsList={patients}
+        />
+      )}
 
       {/* Patient Advance Payment Modal */}
       <PatientAdvancePaymentModal

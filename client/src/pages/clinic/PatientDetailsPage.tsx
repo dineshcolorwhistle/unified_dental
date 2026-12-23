@@ -21,11 +21,17 @@ import {
   PatientAdvancePaymentItem,
   ClinicReceiptMeta,
 } from '../../services/clinicAdvancePaymentService';
+import {
+  clinicPrescriptionService,
+  PatientPrescriptionRecord,
+} from '../../services/clinicPrescriptionService';
 import { ToothIcon } from '../../components/common/ToothIcon';
 import { Pagination } from '../../components/common/Pagination';
 import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
 import { Tooltip } from '../../components/common/Tooltip';
 import { AddPatientNoteModal, PatientOptionItem } from '../../components/clinic/AddPatientNoteModal';
+import { AddPatientPrescriptionModal } from '../../components/clinic/AddPatientPrescriptionModal';
+import { PrescriptionPrintModal } from '../../components/clinic/PrescriptionPrintModal';
 import { PatientAdvancePaymentModal } from '../../components/clinic/PatientAdvancePaymentModal';
 import { AdvancePaymentReceiptModal } from '../../components/clinic/AdvancePaymentReceiptModal';
 import { PatientFormModal, computeAgeYears } from '../../components/clinic/PatientFormModal';
@@ -49,6 +55,7 @@ type ProfileTabKey =
   | 'products'
   | 'services'
   | 'clinical'
+  | 'prescriptions'
   | 'payments'
   | 'advances';
 
@@ -61,6 +68,7 @@ const VALID_TABS: ProfileTabKey[] = [
   'products',
   'services',
   'clinical',
+  'prescriptions',
   'payments',
   'advances',
 ];
@@ -107,7 +115,7 @@ export const PatientDetailsPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { t, i18n } = useTranslation();
-  const { user, isTenantAdmin: authIsTenantAdmin, isClinicDoctor } = useAuth();
+  const { user, isTenantAdmin: authIsTenantAdmin, isClinicAdmin, isClinicDoctor } = useAuth();
   const { success, error } = useToast();
 
   const isTenantAdmin = useMemo(() => {
@@ -127,10 +135,16 @@ export const PatientDetailsPage: React.FC = () => {
 
   const canEditPatient = !isTenantAdmin && !isClinicDoctor;
   const canAddNote = !isTenantAdmin;
+  const canViewPrescriptions = Boolean(isClinicAdmin || isTenantAdmin);
+  const canManagePrescriptions = Boolean(isClinicAdmin && !isTenantAdmin);
+  const canDeletePrescriptions = Boolean(isTenantAdmin);
 
   // URL-synced primary tab
   const rawTab = searchParams.get('tab') as ProfileTabKey | null;
-  const activeTab: ProfileTabKey = rawTab && VALID_TABS.includes(rawTab) ? rawTab : 'overview';
+  const activeTab: ProfileTabKey =
+    rawTab && VALID_TABS.includes(rawTab) && (rawTab !== 'prescriptions' || canViewPrescriptions)
+      ? rawTab
+      : 'overview';
 
   const handleSelectTab = (tab: ProfileTabKey) => {
     const next = new URLSearchParams(searchParams);
@@ -245,12 +259,37 @@ export const PatientDetailsPage: React.FC = () => {
   const [advancesRemaining, setAdvancesRemaining] = useState<number>(0);
   const [advancesClinicMeta, setAdvancesClinicMeta] = useState<ClinicReceiptMeta | null>(null);
 
+  // Tab H: Prescriptions
+  const [prescriptions, setPrescriptions] = useState<PatientPrescriptionRecord[]>([]);
+  const [prescriptionsLoading, setPrescriptionsLoading] = useState<boolean>(false);
+  const [prescriptionsSearch, setPrescriptionsSearch] = useState<string>('');
+  const [prescriptionsPage, setPrescriptionsPage] = useState<number>(1);
+  const [prescriptionsLimit, setPrescriptionsLimit] = useState<number>(10);
+  const [prescriptionsTotal, setPrescriptionsTotal] = useState<number>(0);
+  const [prescriptionsTotalPages, setPrescriptionsTotalPages] = useState<number>(1);
+  const [prescriptionsSummary, setPrescriptionsSummary] = useState<{
+    totalPrescriptions: number;
+    totalMedicinesCount: number;
+    lastPrescribedDate?: string | null;
+  }>({
+    totalPrescriptions: 0,
+    totalMedicinesCount: 0,
+    lastPrescribedDate: null,
+  });
+  const [isRxModalOpen, setIsRxModalOpen] = useState<boolean>(false);
+  const [editingRx, setEditingRx] = useState<PatientPrescriptionRecord | null>(null);
+  const [copyingRx, setCopyingRx] = useState<PatientPrescriptionRecord | null>(null);
+  const [printRxTarget, setPrintRxTarget] = useState<PatientPrescriptionRecord | null>(null);
+  const [deleteRxTarget, setDeleteRxTarget] = useState<PatientPrescriptionRecord | null>(null);
+  const [isDeletingRx, setIsDeletingRx] = useState<boolean>(false);
+
   const debouncedApptsSearch = useDebouncedValue(apptsSearch, 300);
   const debouncedProductsSearch = useDebouncedValue(productsSearch, 300);
   const debouncedServicesSearch = useDebouncedValue(servicesSearch, 300);
   const debouncedNotesSearch = useDebouncedValue(notesSearch, 300);
   const debouncedPaymentsSearch = useDebouncedValue(paymentsSearch, 300);
   const debouncedAdvancesSearch = useDebouncedValue(advancesSearch, 300);
+  const debouncedPrescriptionsSearch = useDebouncedValue(prescriptionsSearch, 300);
 
   const errorRef = useRef(error);
   useEffect(() => {
@@ -488,6 +527,33 @@ export const PatientDetailsPage: React.FC = () => {
     }
   }, [patientId, advancesPage, advancesLimit, debouncedAdvancesSearch, advancesStatus]);
 
+  // Fetch Tab H: Prescriptions
+  const fetchPrescriptions = useCallback(async () => {
+    if (!patientId || !canViewPrescriptions) return;
+    setPrescriptionsLoading(true);
+    try {
+      const res = await clinicPrescriptionService.getPatientPrescriptions(patientId, {
+        page: prescriptionsPage,
+        limit: prescriptionsLimit,
+        search: debouncedPrescriptionsSearch,
+      });
+      setPrescriptions(res.prescriptions || []);
+      setPrescriptionsTotal(res.total || 0);
+      setPrescriptionsTotalPages(res.totalPages || 1);
+      if (res.summary) setPrescriptionsSummary(res.summary);
+    } catch {
+      setPrescriptions([]);
+    } finally {
+      setPrescriptionsLoading(false);
+    }
+  }, [
+    patientId,
+    canViewPrescriptions,
+    prescriptionsPage,
+    prescriptionsLimit,
+    debouncedPrescriptionsSearch,
+  ]);
+
   // Lazy load active tab data only when selected
   useEffect(() => {
     if (activeTab === 'appointments') fetchAppointments();
@@ -496,7 +562,8 @@ export const PatientDetailsPage: React.FC = () => {
     else if (activeTab === 'clinical') {
       if (clinicalSubTab === 'notes') fetchNotes();
       else fetchClinicalHistory();
-    } else if (activeTab === 'payments') fetchPayments();
+    } else if (activeTab === 'prescriptions') fetchPrescriptions();
+    else if (activeTab === 'payments') fetchPayments();
     else if (activeTab === 'advances') fetchAdvances();
   }, [
     activeTab,
@@ -506,6 +573,7 @@ export const PatientDetailsPage: React.FC = () => {
     fetchServices,
     fetchNotes,
     fetchClinicalHistory,
+    fetchPrescriptions,
     fetchPayments,
     fetchAdvances,
   ]);
@@ -518,8 +586,36 @@ export const PatientDetailsPage: React.FC = () => {
     else if (activeTab === 'clinical') {
       if (clinicalSubTab === 'notes') fetchNotes();
       else fetchClinicalHistory();
-    } else if (activeTab === 'payments') fetchPayments();
+    } else if (activeTab === 'prescriptions') fetchPrescriptions();
+    else if (activeTab === 'payments') fetchPayments();
     else if (activeTab === 'advances') fetchAdvances();
+  };
+
+  const handleDeletePrescriptionConfirm = async () => {
+    if (!patientId || !deleteRxTarget || !canDeletePrescriptions) return;
+    setIsDeletingRx(true);
+    try {
+      await clinicPrescriptionService.deletePrescription(patientId, deleteRxTarget.id);
+      success(
+        t(
+          'clinicPatients.profile.prescriptions.deleteSuccess',
+          'Prescription deleted successfully.',
+        ),
+      );
+      setDeleteRxTarget(null);
+      fetchPrescriptions();
+      fetchOverview(true);
+    } catch (err: any) {
+      error(
+        err?.response?.data?.message ||
+          t(
+            'clinicPatients.profile.prescriptions.deleteFailed',
+            'Failed to delete prescription.',
+          ),
+      );
+    } finally {
+      setIsDeletingRx(false);
+    }
   };
 
   const handleDeleteNoteConfirm = async () => {
@@ -781,6 +877,21 @@ export const PatientDetailsPage: React.FC = () => {
               </button>
             )}
 
+            {canManagePrescriptions && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingRx(null);
+                  setCopyingRx(null);
+                  setIsRxModalOpen(true);
+                }}
+                className="ui-btn-secondary !min-h-[40px] !text-violet-700 dark:!text-violet-300"
+              >
+                <AppIcon name="prescriptions" size="sm" />
+                <span>{t('clinicPatients.table.addPrescription', 'Add Prescription')}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setIsAdvanceModalOpen(true)}
@@ -970,6 +1081,16 @@ export const PatientDetailsPage: React.FC = () => {
               icon: <AppIcon name="history" size="sm" />,
               count: totalClinicalCount,
             },
+            ...(canViewPrescriptions
+              ? [
+                  {
+                    key: 'prescriptions' as ProfileTabKey,
+                    label: t('clinicPatients.profile.tabs.prescriptions', 'Prescriptions'),
+                    icon: <AppIcon name="prescriptions" size="sm" />,
+                    count: stats.prescriptions?.totalCount ?? 0,
+                  },
+                ]
+              : []),
             {
               key: 'payments',
               label: t('clinicPatients.profile.tabs.paymentHistory', 'Payment History'),
@@ -1339,6 +1460,140 @@ export const PatientDetailsPage: React.FC = () => {
               </button>
             </div>
           </BentoCard>
+
+          {/* Card 5 (Full Width): Recent Prescriptions Summary */}
+          {canViewPrescriptions && (
+            <BentoCard padding="md" className="lg:col-span-2 flex flex-col gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-hairline-border">
+                <div className="flex items-center gap-2">
+                  <AppIcon name="prescriptions" size="sm" className="text-violet-600" />
+                  <h2 className="font-headline text-body-lg font-bold text-light-on-surface m-0">
+                    {t('clinicPatients.profile.prescriptions.recentTitle', 'Recent Prescriptions')}
+                  </h2>
+                  <StageBadge variant="violet" size="sm" mono>
+                    {stats.prescriptions?.totalCount ?? 0}
+                  </StageBadge>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {canManagePrescriptions && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingRx(null);
+                        setCopyingRx(null);
+                        setIsRxModalOpen(true);
+                      }}
+                      className="ui-btn-primary !min-h-[38px]"
+                    >
+                      <AppIcon name="prescriptions" size="xs" />
+                      <span>{t('clinicPatients.table.addPrescription', 'Add Prescription')}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleSelectTab('prescriptions')}
+                    className="ui-btn-secondary !min-h-[38px]"
+                  >
+                    <span>
+                      {t('clinicPatients.profile.prescriptions.viewAllBtn', 'View All Prescriptions')}
+                    </span>
+                    <AppIcon name="arrow_forward" size="xs" />
+                  </button>
+                </div>
+              </div>
+
+              {!overview?.recentPrescriptions || overview.recentPrescriptions.length === 0 ? (
+                <div className="p-4 rounded-xl bg-light-surface-container-low border border-hairline-border text-body-sm text-light-on-surface-variant">
+                  {t(
+                    'clinicPatients.profile.prescriptions.emptyDesc',
+                    'No prescriptions recorded for this patient yet.',
+                  )}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {overview.recentPrescriptions.map((rx) => (
+                    <div
+                      key={rx.id}
+                      className="rounded-xl border border-hairline-border bg-light-surface-container-low p-3.5 flex flex-col justify-between gap-2.5"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <StageBadge variant="violet" size="sm" mono>
+                            {rx.prescriptionNumber}
+                          </StageBadge>
+                          <span className="text-label-sm text-light-on-surface-variant tabular-nums">
+                            {formatDate(rx.prescriptionDate)}
+                          </span>
+                        </div>
+
+                        {rx.diagnosis && (
+                          <div className="text-label-md font-semibold text-light-on-surface truncate">
+                            {rx.diagnosis}
+                          </div>
+                        )}
+
+                        <div className="space-y-1">
+                          {(rx.items || []).slice(0, 3).map((item, idx) => (
+                            <div
+                              key={item.id || idx}
+                              className="text-label-sm bg-light-surface px-2.5 py-1.5 rounded-lg border border-hairline-border"
+                            >
+                              <div className="font-bold text-light-on-surface truncate">
+                                {item.medicineName}
+                                {item.dosage ? ` · ${item.dosage}` : ''}
+                              </div>
+                              <div className="text-[11px] text-light-on-surface-variant truncate">
+                                {[item.dosageForm, item.frequency, item.duration]
+                                  .filter(Boolean)
+                                  .join(' • ') || item.instructions || '—'}
+                              </div>
+                            </div>
+                          ))}
+                          {(rx.items?.length || 0) > 3 && (
+                            <div className="text-label-sm text-violet-600 font-semibold">
+                              +{(rx.items?.length || 0) - 3}{' '}
+                              {t('clinicPatients.profile.prescriptions.moreMedicines', 'more medicines')}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="pt-2 border-t border-hairline-border flex items-center justify-between gap-2 text-label-sm">
+                        <span className="text-light-on-surface-variant truncate">
+                          {rx.doctor?.name ? `Dr. ${rx.doctor.name}` : rx.createdBy?.name || '—'}
+                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setPrintRxTarget(rx)}
+                            className="ui-btn-secondary !min-h-[32px] px-2 text-label-sm"
+                          >
+                            <AppIcon name="print" size="xs" />
+                            <span>{t('clinicPatients.prescriptionPrint.printShort', 'Print')}</span>
+                          </button>
+                          {canManagePrescriptions && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCopyingRx(null);
+                                setEditingRx(rx);
+                                setIsRxModalOpen(true);
+                              }}
+                              className="ui-action-well-amber !w-8 !h-8"
+                              aria-label={t('common.edit', 'Edit')}
+                            >
+                              <AppIcon name="edit" size="xs" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </BentoCard>
+          )}
         </div>
       )}
 
@@ -3554,6 +3809,381 @@ export const PatientDetailsPage: React.FC = () => {
         </div>
       )}
 
+      {/* =================================================================== */}
+      {/* TAB H: PRESCRIPTIONS (Clinic Admin & Tenant Admin)                  */}
+      {/* =================================================================== */}
+      {activeTab === 'prescriptions' && canViewPrescriptions && (
+        <div className="flex flex-col gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <KpiStatCard
+              label={t(
+                'clinicPatients.profile.prescriptions.totalPrescriptions',
+                'Total Prescriptions',
+              )}
+              value={prescriptionsSummary.totalPrescriptions}
+              icon={<AppIcon name="prescriptions" size="md" />}
+              variant="violet"
+            />
+            <KpiStatCard
+              label={t(
+                'clinicPatients.profile.prescriptions.totalMedicines',
+                'Medicines Prescribed',
+              )}
+              value={prescriptionsSummary.totalMedicinesCount}
+              icon={<AppIcon name="medication" size="md" />}
+              variant="blue"
+            />
+            <KpiStatCard
+              label={t(
+                'clinicPatients.profile.prescriptions.lastPrescribed',
+                'Latest Prescription',
+              )}
+              value={
+                prescriptionsSummary.lastPrescribedDate
+                  ? formatDate(prescriptionsSummary.lastPrescribedDate)
+                  : '—'
+              }
+              icon={<AppIcon name="calendar_today" size="md" />}
+              variant="emerald"
+            />
+            <KpiStatCard
+              label={t('clinicPatients.modal.allergies', 'Known Allergies')}
+              value={
+                patient.allergies && patient.allergies.trim()
+                  ? t('clinicPatients.profile.prescriptions.allergyAlertYes', 'Alert Active')
+                  : t('clinicPatients.table.noAlerts', 'No alerts')
+              }
+              icon={<AppIcon name="warning" size="md" />}
+              variant={patient.allergies && patient.allergies.trim() ? 'rose' : 'slate'}
+            />
+          </div>
+
+          <TableFilterBar
+            searchValue={prescriptionsSearch}
+            onSearchChange={(val) => {
+              setPrescriptionsSearch(val);
+              setPrescriptionsPage(1);
+            }}
+            searchPlaceholder={t(
+              'clinicPatients.addPrescriptionModal.searchPlaceholder',
+              'Search past prescriptions by medicine, diagnosis, Rx #...',
+            )}
+            topRightActions={
+              canManagePrescriptions ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingRx(null);
+                    setCopyingRx(null);
+                    setIsRxModalOpen(true);
+                  }}
+                  className="ui-btn-primary !min-h-[40px]"
+                >
+                  <AppIcon name="add" size="sm" />
+                  <span>{t('clinicPatients.table.addPrescription', 'Add Prescription')}</span>
+                </button>
+              ) : undefined
+            }
+          />
+
+          <BentoCard padding="md" className="flex flex-col gap-3">
+            {prescriptionsLoading ? (
+              <div className="py-12 flex flex-col items-center justify-center gap-2 text-light-on-surface-variant">
+                <AppIcon name="progress_activity" size="lg" className="animate-spin text-violet-600" />
+                <span className="text-body-sm">{t('common.loading', 'Loading...')}</span>
+              </div>
+            ) : prescriptions.length === 0 ? (
+              <EmptyState
+                icon={<AppIcon name="prescriptions" size="lg" />}
+                title={t(
+                  'clinicPatients.profile.prescriptions.emptyTitle',
+                  'No Prescriptions Found',
+                )}
+                description={t(
+                  'clinicPatients.profile.prescriptions.emptyDesc',
+                  'No prescriptions recorded for this patient yet.',
+                )}
+                action={
+                  canManagePrescriptions ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingRx(null);
+                        setCopyingRx(null);
+                        setIsRxModalOpen(true);
+                      }}
+                      className="ui-btn-primary !min-h-[40px]"
+                    >
+                      <AppIcon name="prescriptions" size="sm" />
+                      <span>{t('clinicPatients.table.addPrescription', 'Add Prescription')}</span>
+                    </button>
+                  ) : undefined
+                }
+              />
+            ) : (
+              <div className="flex flex-col gap-4">
+                {prescriptions.map((rx) => (
+                  <div
+                    key={rx.id}
+                    className="rounded-xl border border-hairline-border bg-light-surface-container-low p-4 flex flex-col gap-3"
+                  >
+                    {/* Prescription Header */}
+                    <div className="flex items-start justify-between flex-wrap gap-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <StageBadge variant="violet" size="sm" mono>
+                          {rx.prescriptionNumber}
+                        </StageBadge>
+                        <StageBadge variant="blue" size="sm">
+                          <AppIcon name="calendar_today" size="xs" />
+                          <span>{formatDate(rx.prescriptionDate)}</span>
+                        </StageBadge>
+                        {rx.doctor?.name && (
+                          <StageBadge variant="emerald" size="sm">
+                            <AppIcon name="stethoscope" size="xs" />
+                            <span>Dr. {rx.doctor.name}</span>
+                          </StageBadge>
+                        )}
+                        {rx.diagnosis && (
+                          <StageBadge variant="amber" size="sm">
+                            <span>{rx.diagnosis}</span>
+                          </StageBadge>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setPrintRxTarget(rx)}
+                          className="ui-btn-secondary !min-h-[38px]"
+                        >
+                          <AppIcon name="print" size="xs" />
+                          <span>
+                            {t('clinicPatients.prescriptionPrint.printShort', 'Print')}
+                          </span>
+                        </button>
+
+                        {canManagePrescriptions && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingRx(null);
+                                setCopyingRx(rx);
+                                setIsRxModalOpen(true);
+                              }}
+                              className="ui-btn-secondary !min-h-[38px]"
+                            >
+                              <AppIcon name="content_copy" size="xs" />
+                              <span>
+                                {t('clinicPatients.addPrescriptionModal.repeatBtn', 'Repeat Rx')}
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCopyingRx(null);
+                                setEditingRx(rx);
+                                setIsRxModalOpen(true);
+                              }}
+                              className="ui-btn-secondary !min-h-[38px] !text-amber-700 dark:!text-amber-300"
+                            >
+                              <AppIcon name="edit" size="xs" />
+                              <span>{t('common.edit', 'Edit')}</span>
+                            </button>
+                          </>
+                        )}
+
+                        {canDeletePrescriptions && (
+                          <Tooltip content={t('common.delete', 'Delete')}>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteRxTarget(rx)}
+                              className="ui-action-well-rose !w-10 !h-10"
+                              aria-label={t('common.delete', 'Delete')}
+                            >
+                              <AppIcon name="delete" size="sm" />
+                            </button>
+                          </Tooltip>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Desktop Medicines Table */}
+                    <div className="hidden md:block overflow-x-auto bento-thin-scroll rounded-lg border border-hairline-border bg-light-surface">
+                      <table className="w-full min-w-[780px] border-collapse text-left">
+                        <thead>
+                          <tr className="bg-slate-well border-b border-hairline-border">
+                            <th className="px-3 py-2.5 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                              {t('clinicMedicines.fields.name', 'Medicine Name')}
+                            </th>
+                            <th className="px-3 py-2.5 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                              {t('clinicMedicines.fields.category', 'Category')}
+                            </th>
+                            <th className="px-3 py-2.5 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                              {t('clinicMedicines.table.dosageForm', 'Dosage & Form')}
+                            </th>
+                            <th className="px-3 py-2.5 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                              {t('clinicPatients.prescriptionPrint.colRegimen', 'Frequency & Duration')}
+                            </th>
+                            <th className="px-3 py-2.5 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                              {t('clinicPatients.addPrescriptionModal.quantity', 'Quantity')}
+                            </th>
+                            <th className="px-3 py-2.5 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                              {t('clinicMedicines.fields.instructions', 'Instructions & Notes')}
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-hairline-border">
+                          {(rx.items || []).map((item, idx) => (
+                            <tr key={item.id || idx}>
+                              <td className="px-3 py-2.5 align-top">
+                                <div className="font-bold text-body-sm text-light-on-surface">
+                                  {item.medicineName}
+                                </div>
+                              </td>
+                              <td className="px-3 py-2.5 align-top text-body-sm">
+                                {item.category ? (
+                                  <StageBadge variant="slate" size="sm">
+                                    {item.category}
+                                  </StageBadge>
+                                ) : (
+                                  '—'
+                                )}
+                              </td>
+                              <td className="px-3 py-2.5 align-top">
+                                <div className="flex flex-wrap gap-1">
+                                  {item.dosage && (
+                                    <StageBadge variant="blue" size="sm" mono>
+                                      {item.dosage}
+                                    </StageBadge>
+                                  )}
+                                  {item.dosageForm && (
+                                    <StageBadge variant="violet" size="sm">
+                                      {item.dosageForm}
+                                    </StageBadge>
+                                  )}
+                                  {!item.dosage && !item.dosageForm && (
+                                    <span className="text-body-sm text-light-on-surface-variant">—</span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="px-3 py-2.5 align-top text-body-sm">
+                                <div className="font-semibold text-light-on-surface">
+                                  {item.frequency || '—'}
+                                </div>
+                                {item.duration && (
+                                  <div className="text-label-sm text-light-on-surface-variant">
+                                    {item.duration}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="px-3 py-2.5 align-top text-body-sm font-semibold">
+                                {item.quantity || '—'}
+                              </td>
+                              <td className="px-3 py-2.5 align-top text-body-sm text-light-on-surface-variant max-w-[260px]">
+                                {item.instructions && (
+                                  <div className="text-light-on-surface">{item.instructions}</div>
+                                )}
+                                {item.description && (
+                                  <div className="text-label-sm mt-0.5">{item.description}</div>
+                                )}
+                                {!item.instructions && !item.description && '—'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Mobile Medicines Stack */}
+                    <div className="md:hidden space-y-2">
+                      {(rx.items || []).map((item, idx) => (
+                        <div
+                          key={item.id || idx}
+                          className="bg-light-surface rounded-lg border border-hairline-border p-3 space-y-1.5"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="font-bold text-body-sm text-light-on-surface">
+                              {item.medicineName}
+                            </div>
+                            {item.dosage && (
+                              <StageBadge variant="blue" size="sm" mono>
+                                {item.dosage}
+                              </StageBadge>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap gap-1">
+                            {item.category && (
+                              <StageBadge variant="slate" size="sm">
+                                {item.category}
+                              </StageBadge>
+                            )}
+                            {item.dosageForm && (
+                              <StageBadge variant="violet" size="sm">
+                                {item.dosageForm}
+                              </StageBadge>
+                            )}
+                          </div>
+
+                          <div className="text-label-sm text-light-on-surface-variant space-y-0.5">
+                            {(item.frequency || item.duration || item.quantity) && (
+                              <div className="font-semibold text-light-on-surface">
+                                {[item.frequency, item.duration, item.quantity ? `Qty: ${item.quantity}` : null]
+                                  .filter(Boolean)
+                                  .join(' • ')}
+                              </div>
+                            )}
+                            {item.instructions && (
+                              <div className="text-light-on-surface">{item.instructions}</div>
+                            )}
+                            {item.description && <div>{item.description}</div>}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {rx.notes && (
+                      <div className="bg-light-surface rounded-lg border border-hairline-border px-3 py-2 text-body-sm text-light-on-surface whitespace-pre-wrap">
+                        {rx.notes}
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between flex-wrap gap-2 pt-2 border-t border-dashed border-hairline-border text-label-sm text-light-on-surface-variant">
+                      <span>
+                        {t('clinicPatients.addPrescriptionModal.recordedBy', 'Recorded by')}:{' '}
+                        <strong className="text-light-on-surface">
+                          {rx.createdBy?.name || rx.createdBy?.email || 'Admin'}
+                        </strong>
+                      </span>
+                      <span className="tabular-nums">{formatDateTime(rx.createdAt)}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {prescriptionsTotal > 0 && (
+              <div className="pt-2 border-t border-hairline-border">
+                <Pagination
+                  currentPage={prescriptionsPage}
+                  totalPages={prescriptionsTotalPages}
+                  pageSize={prescriptionsLimit}
+                  pageSizeOptions={[10, 25, 50, 100]}
+                  totalItems={prescriptionsTotal}
+                  onPageChange={(p) => setPrescriptionsPage(p)}
+                  onPageSizeChange={(sz) => {
+                    setPrescriptionsLimit(sz);
+                    setPrescriptionsPage(1);
+                  }}
+                />
+              </div>
+            )}
+          </BentoCard>
+        </div>
+      )}
+
       {/* Embedded Modals */}
       <PatientFormModal
         isOpen={isEditOpen}
@@ -3579,6 +4209,57 @@ export const PatientDetailsPage: React.FC = () => {
         initialPatientId={patient.id}
         patientsList={singlePatientOption}
       />
+
+      {canViewPrescriptions && (
+        <AddPatientPrescriptionModal
+          isOpen={isRxModalOpen}
+          onClose={() => {
+            setIsRxModalOpen(false);
+            setEditingRx(null);
+            setCopyingRx(null);
+          }}
+          onSuccess={() => {
+            fetchOverview(true);
+            if (activeTab === 'prescriptions') {
+              fetchPrescriptions();
+            }
+          }}
+          initialPatientId={patient.id}
+          initialEditingPrescription={editingRx}
+          initialCopyPrescription={copyingRx}
+          patientsList={singlePatientOption}
+        />
+      )}
+
+      <PrescriptionPrintModal
+        isOpen={Boolean(printRxTarget)}
+        onClose={() => setPrintRxTarget(null)}
+        prescription={printRxTarget}
+        patient={patient}
+        clinicMeta={overview?.clinic || null}
+      />
+
+      {canDeletePrescriptions && (
+        <DeleteConfirmationModal
+          isOpen={Boolean(deleteRxTarget)}
+          onClose={() => !isDeletingRx && setDeleteRxTarget(null)}
+          onConfirm={handleDeletePrescriptionConfirm}
+          title={t(
+            'clinicPatients.profile.prescriptions.deleteTitle',
+            'Delete Prescription',
+          )}
+          entityName={deleteRxTarget?.prescriptionNumber}
+          message={t(
+            'clinicPatients.profile.prescriptions.deleteConfirm',
+            'Are you sure you want to delete prescription {{rxNumber}}? This action cannot be undone.',
+            { rxNumber: deleteRxTarget?.prescriptionNumber || '' },
+          )}
+          confirmText={t('common.delete', 'Delete')}
+          cancelText={t('common.cancel', 'Cancel')}
+          loading={isDeletingRx}
+          zIndex={1300}
+        />
+      )}
 
       <PatientAdvancePaymentModal
         isOpen={isAdvanceModalOpen}

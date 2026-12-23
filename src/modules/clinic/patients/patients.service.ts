@@ -372,6 +372,16 @@ export class PatientsService {
     return resolveActorTenantAdmin(this.prisma, actor, tenantId);
   }
 
+  async isClinicAdmin(actor: AuthenticatedUser, tenantId: string): Promise<boolean> {
+    return resolveActorRoleMatch(
+      this.prisma,
+      actor,
+      tenantId,
+      ['clinic-admin', 'clinic_admin'],
+      ['clinic admin', 'clinic administrator'],
+    );
+  }
+
   /**
    * Helper to verify if actor has Clinic operational privileges (Clinic Admin, Doctor, Staff)
    */
@@ -1308,6 +1318,11 @@ export class PatientsService {
   ) {
     const patient = await this.assertPatientAccess(tenantId, patientId, actor);
     const activeIncomeWhere = this.buildActivePatientIncomeWhere(tenantId, patientId);
+    const [isTenantAdminUser, isClinicAdminUser] = await Promise.all([
+      this.isTenantAdmin(actor, tenantId),
+      this.isClinicAdmin(actor, tenantId),
+    ]);
+    const canViewPrescriptions = isTenantAdminUser || isClinicAdminUser;
 
     const [
       appointmentGroups,
@@ -1322,6 +1337,9 @@ export class PatientsService {
       incomeAgg,
       incomePaymentAgg,
       clinicInfo,
+      prescriptionsCount,
+      prescriptionItemsCount,
+      recentPrescriptions,
     ] = await Promise.all([
       this.prisma.appointment.groupBy({
         by: ['status'],
@@ -1408,6 +1426,29 @@ export class PatientsService {
         _count: { _all: true },
       }),
       this.resolveClinicInfo(tenantId, patient.branchId),
+      canViewPrescriptions
+        ? this.prisma.patientPrescription.count({ where: { tenantId, patientId } })
+        : Promise.resolve(0),
+      canViewPrescriptions
+        ? this.prisma.prescriptionItem.count({
+            where: { tenantId, prescription: { patientId } },
+          })
+        : Promise.resolve(0),
+      canViewPrescriptions
+        ? this.prisma.patientPrescription.findMany({
+            where: { tenantId, patientId },
+            take: 3,
+            orderBy: [{ prescriptionDate: 'desc' }, { createdAt: 'desc' }],
+            include: {
+              branch: { select: { id: true, name: true, code: true } },
+              doctor: { select: { id: true, name: true, email: true, colorCode: true } },
+              createdBy: { select: { id: true, name: true, email: true } },
+              items: {
+                orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+              },
+            },
+          })
+        : Promise.resolve([]),
     ]);
 
     const apptCounts = {
@@ -1459,6 +1500,11 @@ export class PatientsService {
           odontogramTreatmentsCount: odontogramSummary?._count?.treatments || 0,
           treatmentPlansCount: proposedGroups.length,
         },
+        prescriptions: {
+          totalCount: prescriptionsCount,
+          totalItemsCount: prescriptionItemsCount,
+          lastPrescribedDate: recentPrescriptions[0]?.prescriptionDate || null,
+        },
         advances: {
           totalCount: advanceTotalCount,
           totalDeposited,
@@ -1475,6 +1521,7 @@ export class PatientsService {
           invoicesCount: incomeAgg._count._all || 0,
         },
       },
+      recentPrescriptions,
     };
   }
 

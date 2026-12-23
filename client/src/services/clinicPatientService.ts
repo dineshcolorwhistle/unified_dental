@@ -1,5 +1,6 @@
 import api from './api';
 import { ClinicBranchContact, ClinicReceiptMeta } from './clinicAdvancePaymentService';
+import type { PatientPrescriptionRecord } from './clinicPrescriptionService';
 
 export interface PatientRecord {
   id: string;
@@ -69,6 +70,11 @@ export interface PatientProfileStats {
     odontogramTreatmentsCount: number;
     treatmentPlansCount: number;
   };
+  prescriptions?: {
+    totalCount: number;
+    totalItemsCount: number;
+    lastPrescribedDate?: string | null;
+  };
   advances: {
     totalCount: number;
     totalDeposited: number;
@@ -90,6 +96,7 @@ export interface PatientProfileOverviewResponse {
   patient: PatientRecord;
   clinic: ClinicReceiptMeta;
   stats: PatientProfileStats;
+  recentPrescriptions?: PatientPrescriptionRecord[];
 }
 
 export interface PatientAppointmentItem {
