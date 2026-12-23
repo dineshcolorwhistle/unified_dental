@@ -23,6 +23,7 @@ import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { v4 as uuidv4 } from 'uuid';
 import { DEFAULT_TIMEZONE, DEFAULT_CURRENCY } from '../../shared/common/utils/timezone.util';
+import { OWNER_ASSIGNABLE_ROLE_SLUGS } from '../../shared/common/utils/tenant-member-usage.util';
 
 export interface RoleContextOption {
   contextKey: string;
@@ -38,7 +39,7 @@ export interface RoleContextOption {
   displayLabel: string;
 }
 
-const ASSIGNABLE_OWNER_ROLE_SLUGS = ['clinic-admin', 'lab-admin'];
+const ASSIGNABLE_OWNER_ROLE_SLUGS: readonly string[] = OWNER_ASSIGNABLE_ROLE_SLUGS;
 
 @Injectable()
 export class AuthService {

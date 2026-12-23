@@ -20,6 +20,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { AuthenticatedUser } from '../../shared/common/decorators/current-user.decorator';
 import { LabUsersService } from '../../modules/lab/users/lab-users.service';
 import { ClinicUsersService } from '../../modules/clinic/users/clinic-users.service';
+import { assertTenantMemberQuotaAvailable } from '../../shared/common/utils/tenant-member-usage.util';
 import { SubmitPublicRegistrationDto } from './dto/submit-public-registration.dto';
 import { QueryRegistrationRequestsDto } from './dto/query-registration-requests.dto';
 import { ApproveRegistrationRequestDto } from './dto/approve-registration-request.dto';
@@ -521,21 +522,12 @@ export class UserRegistrationService {
     }
 
     // Check organization member capacity without exposing internal plan limits
-    const currentMemberCount = await this.prisma.tenantMembership.count({
-      where: { tenantId: qr.tenantId },
-    });
-    const effectiveMaxMembers =
-      qr.tenant.maxMembers !== null && qr.tenant.maxMembers !== undefined
-        ? Number(qr.tenant.maxMembers)
-        : qr.tenant.plan?.memberCount !== null && qr.tenant.plan?.memberCount !== undefined
-        ? Number(qr.tenant.plan.memberCount)
-        : 10;
-
-    if (currentMemberCount >= effectiveMaxMembers) {
-      throw new BadRequestException(
-        'Registration is currently unavailable for this organization. Please contact your organization administrator.',
-      );
-    }
+    await assertTenantMemberQuotaAvailable(
+      this.prisma,
+      qr.tenantId,
+      1,
+      'Registration is currently unavailable for this organization. Please contact your organization administrator.',
+    );
 
     // Check existing tenant membership
     const existingUser = await this.prisma.user.findUnique({

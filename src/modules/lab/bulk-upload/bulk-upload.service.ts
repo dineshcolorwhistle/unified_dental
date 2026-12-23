@@ -17,6 +17,7 @@ import {
   resolveActorAssignedBranchId,
   resolveActorRoleMatch,
 } from '../../../shared/common/utils/actor-scope.util';
+import { computeTenantMemberUsage } from '../../../shared/common/utils/tenant-member-usage.util';
 import { DoctorType, ProcessType, UserStatus } from '@prisma/client';
 import {
   BulkUploadImportResponseDto,
@@ -756,21 +757,9 @@ export class BulkUploadService {
 
     // A. Tenant Member limit check
     if (parsedTechs.length > 0) {
-      const tenant = await this.prisma.tenant.findUnique({
-        where: { id: tenantId },
-        include: { plan: true },
-      });
-
-      const effectiveMaxMembers =
-        tenant?.maxMembers !== null && tenant?.maxMembers !== undefined
-          ? Number(tenant.maxMembers)
-          : tenant?.plan?.memberCount !== null && tenant?.plan?.memberCount !== undefined
-          ? Number(tenant.plan.memberCount)
-          : 10;
-
-      const currentMemberCount = await this.prisma.tenantMembership.count({
-        where: { tenantId },
-      });
+      const memberUsage = await computeTenantMemberUsage(this.prisma, tenantId);
+      const effectiveMaxMembers = memberUsage.effectiveMaxMembers;
+      const currentMemberCount = memberUsage.totalUsed;
 
       // Filter which technicians are truly new emails
       const existingUsersInDb = await this.prisma.user.findMany({

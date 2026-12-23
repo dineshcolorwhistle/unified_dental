@@ -74,6 +74,7 @@ interface ClinicDoctorRecord {
     name: string;
     code?: string;
   } | null;
+  isOwner?: boolean;
   roles: string[];
   services?: DoctorAssignedService[];
 }
@@ -839,7 +840,7 @@ export const ClinicUsersDoctorsPage: React.FC = () => {
         specialization: editFormData.specialization?.trim() || undefined,
         qualification: editFormData.qualification?.trim() || undefined,
         colorCode: editFormData.colorCode?.trim() || undefined,
-        status: editFormData.status,
+        status: editingDoctor.isOwner ? 'ACTIVE' : editFormData.status,
         services: assignedServicesPayload,
       });
       toast.success(
@@ -905,40 +906,72 @@ export const ClinicUsersDoctorsPage: React.FC = () => {
 
   const renderRowActions = (doc: ClinicDoctorRecord, isMobile = false) => {
     const dim = isMobile ? '!min-h-[40px] !min-w-[40px]' : '';
+    const isOwnerAccount = Boolean(doc.isOwner);
+    const ownerProtectedMsg = t(
+      'clinicDoctors.ownerProtectedTooltip',
+      'Organization Owner roles are managed in Organization Settings.',
+    );
+
     return (
       <div className="inline-flex items-center justify-end gap-1.5">
-        <Tooltip content={t('clinicDoctors.actions.resendInvite', 'Resend Welcome Email')}>
-          <ActionWellButton
-            icon={<Send size={14} className={resendingId === doc.id ? 'animate-spin' : ''} />}
-            variant="blue"
-            label={t('clinicDoctors.actions.resendInvite', 'Resend Welcome Email')}
-            onClick={() => handleResendInvite(doc)}
-            disabled={resendingId === doc.id}
-            className={dim}
-          />
+        <Tooltip
+          content={
+            isOwnerAccount
+              ? ownerProtectedMsg
+              : t('clinicDoctors.actions.resendInvite', 'Resend Welcome Email')
+          }
+        >
+          <span className="inline-flex">
+            <ActionWellButton
+              icon={<Send size={14} className={resendingId === doc.id ? 'animate-spin' : ''} />}
+              variant={isOwnerAccount ? 'slate' : 'blue'}
+              label={t('clinicDoctors.actions.resendInvite', 'Resend Welcome Email')}
+              onClick={() => !isOwnerAccount && handleResendInvite(doc)}
+              disabled={isOwnerAccount || resendingId === doc.id}
+              className={`${dim} ${isOwnerAccount ? 'opacity-45 pointer-events-none' : ''}`}
+            />
+          </span>
         </Tooltip>
 
         {(isClinicAdmin || isTenantAdmin) && (
-          <Tooltip content={t('clinicDoctors.actions.edit', 'Edit Profile')}>
-            <ActionWellButton
-              icon={<Edit2 size={14} />}
-              variant="amber"
-              label={t('clinicDoctors.actions.edit', 'Edit Profile')}
-              onClick={() => handleOpenEdit(doc)}
-              className={dim}
-            />
+          <Tooltip
+            content={
+              isOwnerAccount
+                ? ownerProtectedMsg
+                : t('clinicDoctors.actions.edit', 'Edit Profile')
+            }
+          >
+            <span className="inline-flex">
+              <ActionWellButton
+                icon={<Edit2 size={14} />}
+                variant={isOwnerAccount ? 'slate' : 'amber'}
+                label={t('clinicDoctors.actions.edit', 'Edit Profile')}
+                onClick={() => !isOwnerAccount && handleOpenEdit(doc)}
+                disabled={isOwnerAccount}
+                className={`${dim} ${isOwnerAccount ? 'opacity-45 pointer-events-none' : ''}`}
+              />
+            </span>
           </Tooltip>
         )}
 
         {isTenantAdmin && (
-          <Tooltip content={t('clinicDoctors.actions.delete', 'Remove Doctor')}>
-            <ActionWellButton
-              icon={<Trash2 size={14} />}
-              variant="rose"
-              label={t('clinicDoctors.actions.delete', 'Remove Doctor')}
-              onClick={() => setDeletingDoctor(doc)}
-              className={dim}
-            />
+          <Tooltip
+            content={
+              isOwnerAccount
+                ? ownerProtectedMsg
+                : t('clinicDoctors.actions.delete', 'Remove Doctor')
+            }
+          >
+            <span className="inline-flex">
+              <ActionWellButton
+                icon={<Trash2 size={14} />}
+                variant={isOwnerAccount ? 'slate' : 'rose'}
+                label={t('clinicDoctors.actions.delete', 'Remove Doctor')}
+                onClick={() => !isOwnerAccount && setDeletingDoctor(doc)}
+                disabled={isOwnerAccount}
+                className={`${dim} ${isOwnerAccount ? 'opacity-45 pointer-events-none' : ''}`}
+              />
+            </span>
           </Tooltip>
         )}
       </div>
@@ -1136,6 +1169,11 @@ export const ClinicUsersDoctorsPage: React.FC = () => {
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
+              {doc.isOwner && (
+                <StageBadge variant="violet" size="sm">
+                  {t('clinicDoctors.ownerBadge', 'Owner')}
+                </StageBadge>
+              )}
               {doc.specialization && (
                 <StageBadge variant="blue" size="sm">
                   <Award size={11} className="shrink-0" />
@@ -1262,6 +1300,11 @@ export const ClinicUsersDoctorsPage: React.FC = () => {
                         <span className="font-body text-body-md font-semibold text-light-on-surface">
                           {doc.name.startsWith('Dr.') ? doc.name : `Dr. ${doc.name}`}
                         </span>
+                        {doc.isOwner && (
+                          <StageBadge variant="violet" size="sm">
+                            {t('clinicDoctors.ownerBadge', 'Owner')}
+                          </StageBadge>
+                        )}
                         {doc.colorCode && (
                           <span
                             className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full font-mono text-[11px] font-semibold border"
@@ -1683,8 +1726,11 @@ export const ClinicUsersDoctorsPage: React.FC = () => {
                       {t('clinicDoctors.modal.status', 'Status')}
                     </label>
                     <select
-                      className="ui-select w-full"
-                      value={editFormData.status}
+                      className={`ui-select w-full ${
+                        editingDoctor.isOwner ? 'opacity-60 cursor-not-allowed' : ''
+                      }`}
+                      disabled={Boolean(editingDoctor.isOwner)}
+                      value={editingDoctor.isOwner ? 'ACTIVE' : editFormData.status}
                       onChange={(e) =>
                         setEditFormData({
                           ...editFormData,

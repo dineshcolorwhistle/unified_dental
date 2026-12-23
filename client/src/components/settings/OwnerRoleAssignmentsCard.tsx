@@ -46,7 +46,9 @@ export const OwnerRoleAssignmentsCard: React.FC = () => {
 
   const [selectedModule, setSelectedModule] = useState<'CLINIC' | 'LAB' | ''>('');
   const [selectedBranchId, setSelectedBranchId] = useState<string>('');
-  const [selectedRoleSlug, setSelectedRoleSlug] = useState<'clinic-admin' | 'lab-admin' | ''>('');
+  const [selectedRoleSlug, setSelectedRoleSlug] = useState<
+    'clinic-admin' | 'clinic-doctor' | 'lab-admin' | ''
+  >('');
 
   // Rule 11 Pagination state
   const [currentPage, setCurrentPage] = useState(1);
@@ -92,8 +94,26 @@ export const OwnerRoleAssignmentsCard: React.FC = () => {
     });
 
     const moduleRoles = overview.availableRolesByModule[selectedModule] || [];
-    setSelectedRoleSlug((moduleRoles[0]?.slug as 'clinic-admin' | 'lab-admin') || '');
+    setSelectedRoleSlug(
+      (prev) =>
+        (moduleRoles.some((r) => r.slug === prev)
+          ? prev
+          : moduleRoles[0]?.slug || '') as 'clinic-admin' | 'clinic-doctor' | 'lab-admin' | '',
+    );
   }, [overview, selectedModule]);
+
+  const getLocalizedRoleLabel = useCallback(
+    (slug: string) => {
+      if (slug === 'clinic-admin') {
+        return t('tenantSettings.ownerRoles.clinicAdminRole', 'Clinic Admin');
+      }
+      if (slug === 'clinic-doctor') {
+        return t('tenantSettings.ownerRoles.clinicDoctorRole', 'Clinic Doctor');
+      }
+      return t('tenantSettings.ownerRoles.labAdminRole', 'Lab Admin');
+    },
+    [t],
+  );
 
   const moduleOptions: SearchableSelectOption[] = useMemo(() => {
     if (!overview) return [];
@@ -121,12 +141,9 @@ export const OwnerRoleAssignmentsCard: React.FC = () => {
     if (!overview || !selectedModule) return [];
     return (overview.availableRolesByModule[selectedModule] || []).map((r) => ({
       value: r.slug,
-      label:
-        r.slug === 'clinic-admin'
-          ? t('tenantSettings.ownerRoles.clinicAdminRole', 'Clinic Admin')
-          : t('tenantSettings.ownerRoles.labAdminRole', 'Lab Admin'),
+      label: getLocalizedRoleLabel(r.slug),
     }));
-  }, [overview, selectedModule, t]);
+  }, [overview, selectedModule, getLocalizedRoleLabel]);
 
   const allRows: DisplayAssignmentRow[] = useMemo(() => {
     const tenantLabel = t('tenantSettings.ownerRoles.tenantModule', 'Tenant');
@@ -148,10 +165,7 @@ export const OwnerRoleAssignmentsCard: React.FC = () => {
         item.moduleKey === 'CLINIC'
           ? t('tenantSettings.ownerRoles.clinicModule', 'Clinic')
           : t('tenantSettings.ownerRoles.labModule', 'Lab');
-      const roleLabel =
-        item.roleSlug === 'clinic-admin'
-          ? t('tenantSettings.ownerRoles.clinicAdminRole', 'Clinic Admin')
-          : t('tenantSettings.ownerRoles.labAdminRole', 'Lab Admin');
+      const roleLabel = getLocalizedRoleLabel(item.roleSlug);
       rows.push({
         id: item.id,
         isBaseOwner: false,
@@ -166,7 +180,7 @@ export const OwnerRoleAssignmentsCard: React.FC = () => {
     }
 
     return rows;
-  }, [overview, t]);
+  }, [overview, t, getLocalizedRoleLabel]);
 
   const totalPages = Math.max(1, Math.ceil(allRows.length / pageSize));
   const safePage = Math.min(currentPage, totalPages);
@@ -309,7 +323,9 @@ export const OwnerRoleAssignmentsCard: React.FC = () => {
               <SearchableSelect
                 options={roleOptions}
                 value={selectedRoleSlug}
-                onChange={(val) => setSelectedRoleSlug(val as 'clinic-admin' | 'lab-admin')}
+                onChange={(val) =>
+                  setSelectedRoleSlug(val as 'clinic-admin' | 'clinic-doctor' | 'lab-admin')
+                }
                 placeholder={t('tenantSettings.ownerRoles.rolePlaceholder', 'Select Role')}
                 disabled={loading || roleOptions.length === 0}
               />

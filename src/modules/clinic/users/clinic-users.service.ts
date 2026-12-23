@@ -21,6 +21,7 @@ import {
   resolveActorRoleMatch,
   resolveActorTenantAdmin,
 } from '../../../shared/common/utils/actor-scope.util';
+import { assertTenantMemberQuotaAvailable } from '../../../shared/common/utils/tenant-member-usage.util';
 import { Prisma, UserStatus } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { v4 as uuidv4 } from 'uuid';
@@ -374,22 +375,7 @@ export class ClinicUsersService {
       );
     }
 
-    const currentMemberCount = await tx.tenantMembership.count({
-      where: { tenantId },
-    });
-
-    const effectiveMaxMembers =
-      tenant.maxMembers !== null && tenant.maxMembers !== undefined
-        ? Number(tenant.maxMembers)
-        : tenant.plan?.memberCount !== null && tenant.plan?.memberCount !== undefined
-        ? Number(tenant.plan.memberCount)
-        : 10;
-
-    if (currentMemberCount >= effectiveMaxMembers) {
-      throw new BadRequestException(
-        `Organization has reached the maximum allowed limit of ${effectiveMaxMembers} team member(s). Please upgrade your subscription plan or contact support.`,
-      );
-    }
+    await assertTenantMemberQuotaAvailable(tx, tenantId, 1);
 
     const email = dto.email.toLowerCase().trim();
     const fullName = `${dto.firstName.trim()} ${dto.lastName?.trim() || ''}`.trim();
@@ -624,16 +610,9 @@ export class ClinicUsersService {
 
     const isTargetOwner = Boolean(user.memberships?.[0]?.isOwner);
     if (isTargetOwner) {
-      if (dto.status === UserStatus.INACTIVE) {
-        throw new BadRequestException(
-          'The Organization Owner account cannot be deactivated. Manage Owner role assignments in Organization Settings.',
-        );
-      }
-      if (dto.branchId) {
-        throw new BadRequestException(
-          'Organization Owner branch role assignments must be added or removed from Organization Settings.',
-        );
-      }
+      throw new BadRequestException(
+        'Organization Owner roles can only be modified or removed in Organization Settings.',
+      );
     }
 
     if (dto.branchId) {
@@ -936,22 +915,7 @@ export class ClinicUsersService {
       );
     }
 
-    const currentMemberCount = await tx.tenantMembership.count({
-      where: { tenantId },
-    });
-
-    const effectiveMaxMembers =
-      tenant.maxMembers !== null && tenant.maxMembers !== undefined
-        ? Number(tenant.maxMembers)
-        : tenant.plan?.memberCount !== null && tenant.plan?.memberCount !== undefined
-        ? Number(tenant.plan.memberCount)
-        : 10;
-
-    if (currentMemberCount >= effectiveMaxMembers) {
-      throw new BadRequestException(
-        `Organization has reached the maximum allowed limit of ${effectiveMaxMembers} team member(s). Please upgrade your subscription plan or contact support.`,
-      );
-    }
+    await assertTenantMemberQuotaAvailable(tx, tenantId, 1);
 
     const email = dto.email.toLowerCase().trim();
     const fullName = `${dto.firstName.trim()} ${dto.lastName.trim()}`.trim();
@@ -1368,6 +1332,7 @@ export class ClinicUsersService {
               code: primaryUserBranch.branch.code,
             }
           : null,
+        isOwner: Boolean(u.memberships?.[0]?.isOwner),
         roles: ['Clinic Doctor'],
         services: doctorServicesMap.get(u.id) || [],
       };
@@ -1406,22 +1371,7 @@ export class ClinicUsersService {
       throw new NotFoundException(`Tenant organization '${tenantId}' not found`);
     }
 
-    const currentMemberCount = await this.prisma.tenantMembership.count({
-      where: { tenantId },
-    });
-
-    const effectiveMaxMembers =
-      tenant.maxMembers !== null && tenant.maxMembers !== undefined
-        ? Number(tenant.maxMembers)
-        : tenant.plan?.memberCount !== null && tenant.plan?.memberCount !== undefined
-        ? Number(tenant.plan.memberCount)
-        : 10;
-
-    if (currentMemberCount >= effectiveMaxMembers) {
-      throw new BadRequestException(
-        `Organization has reached the maximum allowed limit of ${effectiveMaxMembers} team member(s). Please upgrade your subscription plan or contact support.`,
-      );
-    }
+    await assertTenantMemberQuotaAvailable(this.prisma, tenantId, 1);
 
     const email = dto.email.toLowerCase().trim();
     const fullName = (
@@ -1682,12 +1632,20 @@ export class ClinicUsersService {
     const user = await this.prisma.user.findUnique({
       where: { id },
       include: {
+        memberships: { where: { tenantId } },
         userBranches: { where: { branch: { tenantId, moduleKey: 'CLINIC' } } },
       },
     });
 
     if (!user) {
       throw new NotFoundException(`Doctor '${id}' not found`);
+    }
+
+    const isTargetOwner = Boolean(user.memberships?.[0]?.isOwner);
+    if (isTargetOwner) {
+      throw new BadRequestException(
+        'Organization Owner roles can only be modified or removed in Organization Settings.',
+      );
     }
 
     if (clinicBranchId && !user.userBranches.some((ub) => ub.branchId === clinicBranchId)) {
@@ -1828,12 +1786,19 @@ export class ClinicUsersService {
     const user = await this.prisma.user.findUnique({
       where: { id },
       include: {
+        memberships: { where: { tenantId } },
         userBranches: { where: { branch: { tenantId, moduleKey: 'CLINIC' } } },
       },
     });
 
     if (!user) {
       throw new NotFoundException(`Doctor user '${id}' not found`);
+    }
+
+    if (user.memberships?.[0]?.isOwner) {
+      throw new BadRequestException(
+        'Organization Owner branch role assignments must be added or removed from Organization Settings.',
+      );
     }
 
     await this.prisma.$transaction(async (tx) => {
@@ -1874,8 +1839,19 @@ export class ClinicUsersService {
   }
 
   async resendDoctorInvite(id: string, tenantId: string, actor: AuthenticatedUser) {
-    const user = await this.prisma.user.findUnique({ where: { id } });
+    const user = await this.prisma.user.findUnique({
+      where: { id },
+      include: {
+        memberships: { where: { tenantId } },
+      },
+    });
     if (!user) throw new NotFoundException(`User '${id}' not found`);
+
+    if (user.memberships?.[0]?.isOwner) {
+      throw new BadRequestException(
+        'Organization Owner credentials cannot be reset from Clinic Doctor management.',
+      );
+    }
 
     const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId } });
     const resetToken = await this.authService.generatePasswordResetToken(id);

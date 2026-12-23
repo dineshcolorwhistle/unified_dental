@@ -85,6 +85,35 @@ export const TenantAdminDashboard: React.FC = () => {
     [branches],
   );
 
+  const moduleBranchRolesTotal = useMemo(
+    () =>
+      branches.reduce(
+        (sum, b) => sum + (b?.staffBreakdown?.total ?? b?._count?.userBranches ?? 0),
+        0,
+      ),
+    [branches],
+  );
+
+  const getLocalizedBranchRole = useCallback(
+    (role: string): string => {
+      switch (role) {
+        case 'Lab Admin':
+          return t('dashboard.tenantAdmin.subscription.roles.labAdmin', 'Lab Admin');
+        case 'Technician':
+          return t('dashboard.tenantAdmin.subscription.roles.technician', 'Technician');
+        case 'Clinic Admin':
+          return t('dashboard.tenantAdmin.subscription.roles.clinicAdmin', 'Clinic Admin');
+        case 'Doctor':
+          return t('dashboard.tenantAdmin.subscription.roles.doctor', 'Doctor');
+        case 'Staff':
+          return t('dashboard.tenantAdmin.subscription.roles.staff', 'Staff');
+        default:
+          return role;
+      }
+    },
+    [t],
+  );
+
   const totalBranchPages = Math.max(1, Math.ceil(branches.length / branchPageSize));
   const paginatedBranches = useMemo(() => {
     const start = (branchPage - 1) * branchPageSize;
@@ -182,12 +211,33 @@ export const TenantAdminDashboard: React.FC = () => {
             </div>
           </div>
 
-          <StageBadge variant="blue" mono bordered={false} size="md">
-            {t('dashboard.tenantAdmin.activeBranchesCountPill', {
-              count: activeBranchesCount,
-            })}
-          </StageBadge>
+          <div className="flex flex-wrap items-center gap-2">
+            <StageBadge variant="slate" mono bordered={false} size="md">
+              {t('dashboard.tenantAdmin.branchRolesCountPill', {
+                count: moduleBranchRolesTotal,
+                defaultValue: `${moduleBranchRolesTotal} Branch Roles`,
+              })}
+            </StageBadge>
+            <StageBadge variant="blue" mono bordered={false} size="md">
+              {t('dashboard.tenantAdmin.activeBranchesCountPill', {
+                count: activeBranchesCount,
+              })}
+            </StageBadge>
+          </div>
         </div>
+
+        {(data?.subscription?.quotas?.members?.ownerAssignedRoles ?? 0) > 0 && (
+          <div className="px-5 py-2.5 bg-slate-well/60 border-b border-hairline-border flex flex-wrap items-center justify-between gap-2 text-body-sm text-light-on-surface-variant">
+            <span>
+              {t('dashboard.tenantAdmin.reconciliationNote', {
+                total: data?.subscription?.quotas?.members?.used ?? 0,
+                unique: data?.subscription?.quotas?.members?.uniqueUsers ?? 1,
+                ownerRoles: data?.subscription?.quotas?.members?.ownerAssignedRoles ?? 0,
+                defaultValue: `Total Tenant Members (${data?.subscription?.quotas?.members?.used ?? 0}) includes ${data?.subscription?.quotas?.members?.uniqueUsers ?? 1} unique account(s) plus ${data?.subscription?.quotas?.members?.ownerAssignedRoles ?? 0} Owner branch role(s).`,
+              })}
+            </span>
+          </div>
+        )}
 
         {branches.length === 0 ? (
           <div className="p-4">
@@ -213,7 +263,7 @@ export const TenantAdminDashboard: React.FC = () => {
                     <th className="py-3 px-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
                       {t('dashboard.tenantAdmin.colModules')}
                     </th>
-                    <th className="py-3 px-3 text-center font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
+                    <th className="py-3 px-3 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
                       {t('dashboard.tenantAdmin.colStaff')}
                     </th>
                     <th className="py-3 px-5 text-right font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">
@@ -225,6 +275,9 @@ export const TenantAdminDashboard: React.FC = () => {
                   {paginatedBranches.map((branch) => {
                     const staffCount =
                       branch?.staffBreakdown?.total ?? branch?._count?.userBranches ?? 0;
+                    const roleDetails: Array<{ role: string; count: number; ownerCount?: number }> =
+                      branch?.staffBreakdown?.details || [];
+                    const ownerRolesInBranch = branch?.staffBreakdown?.ownerRolesCount ?? 0;
 
                     return (
                       <tr
@@ -246,8 +299,28 @@ export const TenantAdminDashboard: React.FC = () => {
                         <td className="py-3.5 px-3 text-light-on-surface-variant">
                           {formatBranchModules(branch)}
                         </td>
-                        <td className="py-3.5 px-3 text-center font-semibold text-light-on-surface tabular-nums">
-                          {staffCount}
+                        <td className="py-3.5 px-3">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <StageBadge variant={staffCount > 0 ? 'blue' : 'slate'} size="sm" mono>
+                              {staffCount} {t('branches.staff', { defaultValue: 'staff' })}
+                            </StageBadge>
+                            {roleDetails.map((item) => (
+                              <span
+                                key={item.role}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-stage-blue-bg border border-stage-blue-border text-stage-blue-text font-label text-label-sm font-medium whitespace-nowrap"
+                              >
+                                <strong>{item.count}</strong> {getLocalizedBranchRole(item.role)}
+                              </span>
+                            ))}
+                            {ownerRolesInBranch > 0 && (
+                              <StageBadge variant="violet" size="sm">
+                                {t('dashboard.tenantAdmin.includesOwnerBadge', {
+                                  count: ownerRolesInBranch,
+                                  defaultValue: `${ownerRolesInBranch} Owner`,
+                                })}
+                              </StageBadge>
+                            )}
+                          </div>
                         </td>
                         <td className="py-3.5 px-5 text-right">
                           <StageBadge
@@ -274,12 +347,15 @@ export const TenantAdminDashboard: React.FC = () => {
               {paginatedBranches.map((branch) => {
                 const staffCount =
                   branch?.staffBreakdown?.total ?? branch?._count?.userBranches ?? 0;
+                const roleDetails: Array<{ role: string; count: number; ownerCount?: number }> =
+                  branch?.staffBreakdown?.details || [];
+                const ownerRolesInBranch = branch?.staffBreakdown?.ownerRolesCount ?? 0;
 
                 return (
                   <div
                     key={branch.id}
                     onClick={() => navigate('/branches')}
-                    className="p-4 space-y-2 cursor-pointer active:bg-slate-well"
+                    className="p-4 space-y-2.5 cursor-pointer active:bg-slate-well"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
@@ -309,6 +385,27 @@ export const TenantAdminDashboard: React.FC = () => {
                         {t('dashboard.tenantAdmin.colStaff')}: {staffCount}
                       </span>
                     </div>
+
+                    {roleDetails.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {roleDetails.map((item) => (
+                          <span
+                            key={item.role}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-stage-blue-bg border border-stage-blue-border text-stage-blue-text font-label text-label-sm font-medium"
+                          >
+                            <strong>{item.count}</strong> {getLocalizedBranchRole(item.role)}
+                          </span>
+                        ))}
+                        {ownerRolesInBranch > 0 && (
+                          <StageBadge variant="violet" size="sm">
+                            {t('dashboard.tenantAdmin.includesOwnerBadge', {
+                              count: ownerRolesInBranch,
+                              defaultValue: `${ownerRolesInBranch} Owner`,
+                            })}
+                          </StageBadge>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}

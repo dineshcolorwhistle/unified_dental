@@ -17,6 +17,30 @@ import * as bcrypt from 'bcrypt';
 import { BranchStatus, Prisma, UserStatus } from '@prisma/client';
 import { AuthenticatedUser } from '../../shared/common/decorators/current-user.decorator';
 import { resolveActorTenantAdmin } from '../../shared/common/utils/actor-scope.util';
+import {
+  assertTenantMemberQuotaAvailable,
+  OWNER_ASSIGNABLE_ROLE_SLUGS,
+  OwnerAssignableRoleSlug,
+} from '../../shared/common/utils/tenant-member-usage.util';
+
+const OWNER_DOCTOR_COLOR_PALETTE = [
+  '#0EA5E9',
+  '#10B981',
+  '#6366F1',
+  '#8B5CF6',
+  '#EC4899',
+  '#F59E0B',
+  '#14B8A6',
+  '#F97316',
+  '#06B6D4',
+  '#84CC16',
+  '#3B82F6',
+  '#D946EF',
+  '#E11D48',
+  '#059669',
+  '#7C3AED',
+  '#D97706',
+];
 
 @Injectable()
 export class UsersService {
@@ -113,24 +137,18 @@ export class UsersService {
         throw new NotFoundException(`Tenant with ID ${targetTenantId} not found`);
       }
 
-      const currentMemberCount = await tx.tenantMembership.count({
-        where: {
-          tenantId: targetTenantId,
-        },
-      });
-
-      const effectiveMaxMembers =
-        tenant.maxMembers !== null && tenant.maxMembers !== undefined
-          ? Number(tenant.maxMembers)
-          : tenant.plan?.memberCount !== null && tenant.plan?.memberCount !== undefined
-          ? Number(tenant.plan.memberCount)
-          : 10;
-
-      if (currentMemberCount >= effectiveMaxMembers) {
-        throw new BadRequestException(
-          `Organization has reached the maximum allowed limit of ${effectiveMaxMembers} team member(s) (including tenant admin). Please upgrade your subscription plan or contact administrator for a limit override.`,
-        );
-      }
+      await assertTenantMemberQuotaAvailable(
+        tx,
+        targetTenantId,
+        1,
+        `Organization has reached the maximum allowed limit of ${
+          tenant.maxMembers !== null && tenant.maxMembers !== undefined
+            ? Number(tenant.maxMembers)
+            : tenant.plan?.memberCount !== null && tenant.plan?.memberCount !== undefined
+            ? Number(tenant.plan.memberCount)
+            : 10
+        } team member(s) (including tenant admin). Please upgrade your subscription plan or contact administrator for a limit override.`,
+      );
 
       let user = existing;
       if (!user) {
@@ -430,7 +448,7 @@ export class UsersService {
 
   private async ensureOwnerAssignableRole(
     tx: Prisma.TransactionClient,
-    roleSlug: 'clinic-admin' | 'lab-admin',
+    roleSlug: OwnerAssignableRoleSlug,
   ) {
     let role = await tx.role.findFirst({
       where: { slug: roleSlug },
@@ -443,6 +461,17 @@ export class UsersService {
             name: 'Clinic Admin',
             slug: 'clinic-admin',
             description: 'Administrator for Clinic operations, branch personnel, and clinical workflows',
+            moduleKey: 'CLINIC',
+            isSystem: true,
+            tenantId: null,
+          },
+        });
+      } else if (roleSlug === 'clinic-doctor') {
+        role = await tx.role.create({
+          data: {
+            name: 'Clinic Doctor',
+            slug: 'clinic-doctor',
+            description: 'Attending dentist, surgeon, or specialist practitioner',
             moduleKey: 'CLINIC',
             isSystem: true,
             tenantId: null,
@@ -463,6 +492,35 @@ export class UsersService {
     }
 
     return role;
+  }
+
+  private async resolveOwnerDoctorColorCode(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    existingUserColor?: string | null,
+  ): Promise<string> {
+    if (existingUserColor?.trim()) {
+      return existingUserColor.trim().toUpperCase();
+    }
+
+    const existingUsers = await tx.user.findMany({
+      where: {
+        colorCode: { not: null },
+        userBranches: { some: { branch: { tenantId, moduleKey: 'CLINIC' } } },
+      },
+      select: { colorCode: true },
+    });
+
+    const usedColors = new Set(
+      existingUsers
+        .map((u) => u.colorCode?.trim().toUpperCase())
+        .filter((c): c is string => Boolean(c)),
+    );
+
+    return (
+      OWNER_DOCTOR_COLOR_PALETTE.find((hex) => !usedColors.has(hex)) ||
+      OWNER_DOCTOR_COLOR_PALETTE[0]
+    );
   }
 
   /**
@@ -493,7 +551,7 @@ export class UsersService {
           userId: actor.id,
           tenantId: validTenantId,
           branchId: { not: null },
-          role: { slug: { in: ['clinic-admin', 'lab-admin'] } },
+          role: { slug: { in: [...OWNER_ASSIGNABLE_ROLE_SLUGS] } },
         },
         include: {
           role: { select: { id: true, name: true, slug: true, moduleKey: true } },
@@ -509,7 +567,10 @@ export class UsersService {
 
     const availableRolesByModule: Record<'CLINIC' | 'LAB', Array<{ slug: string; name: string }>> = {
       CLINIC: enabledModuleKeys.includes('CLINIC')
-        ? [{ slug: 'clinic-admin', name: 'Clinic Admin' }]
+        ? [
+            { slug: 'clinic-admin', name: 'Clinic Admin' },
+            { slug: 'clinic-doctor', name: 'Clinic Doctor' },
+          ]
         : [],
       LAB: enabledModuleKeys.includes('LAB')
         ? [{ slug: 'lab-admin', name: 'Lab Admin' }]
@@ -568,7 +629,7 @@ export class UsersService {
     dto: AssignOwnerRoleDto,
   ) {
     const validTenantId = await this.assertStrictOwnerUnscoped(actor, tenantId);
-    const expectedModule = dto.roleSlug === 'clinic-admin' ? 'CLINIC' : 'LAB';
+    const expectedModule = dto.roleSlug === 'lab-admin' ? 'LAB' : 'CLINIC';
 
     if (dto.moduleKey !== expectedModule) {
       throw new BadRequestException(
@@ -622,6 +683,8 @@ export class UsersService {
         );
       }
 
+      await assertTenantMemberQuotaAvailable(tx, validTenantId, 1);
+
       await tx.userModuleAccess.upsert({
         where: {
           userId_tenantId_moduleKey: {
@@ -649,29 +712,90 @@ export class UsersService {
       });
 
       if (!existingUserBranch) {
-        const existingDefaultAdminCount = await tx.userBranch.count({
-          where: {
-            branchId: branch.id,
-            isDefault: true,
-            user: {
-              userRoles: {
-                some: {
-                  tenantId: validTenantId,
-                  branchId: branch.id,
-                  role: { slug: dto.roleSlug },
+        let isDefaultBranchRole = false;
+        if (dto.roleSlug === 'clinic-admin' || dto.roleSlug === 'lab-admin') {
+          const existingDefaultAdminCount = await tx.userBranch.count({
+            where: {
+              branchId: branch.id,
+              isDefault: true,
+              user: {
+                userRoles: {
+                  some: {
+                    tenantId: validTenantId,
+                    branchId: branch.id,
+                    role: { slug: dto.roleSlug },
+                  },
                 },
               },
             },
-          },
-        });
+          });
+          isDefaultBranchRole = existingDefaultAdminCount === 0;
+        }
 
         await tx.userBranch.create({
           data: {
             userId: actor.id,
             branchId: branch.id,
-            isDefault: existingDefaultAdminCount === 0,
+            isDefault: isDefaultBranchRole,
           },
         });
+      }
+
+      if (dto.roleSlug === 'clinic-doctor') {
+        const ownerUser = await tx.user.findUnique({
+          where: { id: actor.id },
+          select: { id: true, name: true, email: true, phone: true, colorCode: true },
+        });
+        if (ownerUser) {
+          const resolvedColor = await this.resolveOwnerDoctorColorCode(
+            tx,
+            validTenantId,
+            ownerUser.colorCode,
+          );
+          if (!ownerUser.colorCode) {
+            await tx.user.update({
+              where: { id: ownerUser.id },
+              data: { colorCode: resolvedColor },
+            });
+          }
+
+          const existingDoctor = await tx.doctor.findFirst({
+            where: {
+              tenantId: validTenantId,
+              moduleKey: 'CLINIC',
+              email: { equals: ownerUser.email, mode: 'insensitive' },
+            },
+          });
+
+          if (existingDoctor) {
+            await tx.doctor.update({
+              where: { id: existingDoctor.id },
+              data: {
+                branchId: branch.id,
+                clinicName: branch.name,
+                name: ownerUser.name,
+                phone: ownerUser.phone,
+                colorCode: existingDoctor.colorCode || resolvedColor,
+                isActive: true,
+              },
+            });
+          } else {
+            await tx.doctor.create({
+              data: {
+                tenantId: validTenantId,
+                branchId: branch.id,
+                moduleKey: 'CLINIC',
+                name: ownerUser.name,
+                clinicName: branch.name,
+                email: ownerUser.email.toLowerCase().trim(),
+                phone: ownerUser.phone,
+                colorCode: resolvedColor,
+                type: 'LOCAL',
+                isActive: true,
+              },
+            });
+          }
+        }
       }
 
       const createdUserRole = await tx.userRole.create({
@@ -735,11 +859,12 @@ export class UsersService {
         userId: actor.id,
         tenantId: validTenantId,
         branchId: { not: null },
-        role: { slug: { in: ['clinic-admin', 'lab-admin'] } },
+        role: { slug: { in: [...OWNER_ASSIGNABLE_ROLE_SLUGS] } },
       },
       include: {
         role: true,
         branch: true,
+        user: { select: { email: true } },
       },
     });
 
@@ -767,6 +892,26 @@ export class UsersService {
             branchId: existing.branchId,
           },
         });
+      }
+
+      if (existing.role.slug === 'clinic-doctor' && existing.user?.email) {
+        const remainingDoctorRoles = await tx.userRole.count({
+          where: {
+            userId: actor.id,
+            tenantId: validTenantId,
+            role: { slug: 'clinic-doctor' },
+          },
+        });
+        if (remainingDoctorRoles === 0) {
+          await tx.doctor.updateMany({
+            where: {
+              tenantId: validTenantId,
+              moduleKey: 'CLINIC',
+              email: { equals: existing.user.email, mode: 'insensitive' },
+            },
+            data: { isActive: false },
+          });
+        }
       }
 
       await tx.auditLog.create({

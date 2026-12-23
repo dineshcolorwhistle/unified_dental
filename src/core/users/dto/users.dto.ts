@@ -109,6 +109,6 @@ export class AssignOwnerRoleDto {
   branchId: string;
 
   @IsNotEmpty()
-  @IsIn(['clinic-admin', 'lab-admin'])
-  roleSlug: 'clinic-admin' | 'lab-admin';
+  @IsIn(['clinic-admin', 'clinic-doctor', 'lab-admin'])
+  roleSlug: 'clinic-admin' | 'clinic-doctor' | 'lab-admin';
 }

@@ -756,7 +756,7 @@ export const TenantsPage: React.FC = () => {
               const plan = tItem.plan;
               const limits = getEffectiveLimits(tItem);
               const branchCount = tItem._count?.branches || tItem.branches?.length || 0;
-              const memberCount = tItem._count?.memberships || 0;
+              const memberCount = tItem.effectiveMemberCount ?? tItem._count?.memberships ?? 0;
 
               return (
                 <BentoCard key={tItem.id} padding="md" className="flex flex-col gap-3">
@@ -964,7 +964,7 @@ export const TenantsPage: React.FC = () => {
               const plan = tItem.plan;
               const limits = getEffectiveLimits(tItem);
               const branchCount = tItem._count?.branches || tItem.branches?.length || 0;
-              const memberCount = tItem._count?.memberships || 0;
+              const memberCount = tItem.effectiveMemberCount ?? tItem._count?.memberships ?? 0;
 
               return (
                 <tr key={tItem.id} className="hover:bg-slate-well transition-colors">

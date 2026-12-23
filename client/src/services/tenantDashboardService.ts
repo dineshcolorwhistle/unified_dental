@@ -1,11 +1,19 @@
 import api from './api';
 
+export interface SubscriptionMemberRoleBreakdown {
+  role: string;
+  count: number;
+  ownerCount?: number;
+}
+
 export interface SubscriptionQuotaItem {
   allocated: number;
   used: number;
+  uniqueUsers?: number;
+  ownerAssignedRoles?: number;
   remaining: number;
   percentage: number;
-  breakdown?: Array<{ role: string; count: number }>;
+  breakdown?: SubscriptionMemberRoleBreakdown[];
 }
 
 export interface SubscriptionModulesQuota {

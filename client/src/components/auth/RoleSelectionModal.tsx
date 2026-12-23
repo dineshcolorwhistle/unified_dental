@@ -1,6 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Building2, Check, ShieldCheck, Stethoscope, FlaskConical } from 'lucide-react';
+import {
+  Building2,
+  CalendarCheck,
+  Check,
+  FlaskConical,
+  ShieldCheck,
+  Stethoscope,
+} from 'lucide-react';
 import { ModalShell, AppIcon, StageBadge, AlertBanner } from '../ui';
 import type { RoleContextOption } from '../../services/ownerRoleService';
 
@@ -58,6 +65,20 @@ export const RoleSelectionModal: React.FC<RoleSelectionModalProps> = ({
 
     if (ctx.moduleKey === 'CLINIC') {
       const moduleLabel = t('auth.roleSelect.clinicScopeLabel', 'Clinic');
+      if (ctx.roleSlug === 'clinic-doctor') {
+        const roleLabel = t('auth.roleSelect.clinicDoctorRoleLabel', 'Clinic Doctor');
+        return {
+          displayTitle: `${moduleLabel} – ${ctx.branchName || ''} – ${roleLabel}`,
+          description: t(
+            'auth.roleSelect.clinicDoctorDesc',
+            'Branch-scoped clinical schedule, appointments, and assigned reminders',
+          ),
+          badgeLabel: moduleLabel,
+          badgeVariant: 'emerald' as const,
+          icon: <CalendarCheck size={20} strokeWidth={1.85} />,
+          wellClasses: 'bg-stage-amber-bg border-stage-amber-border text-stage-amber-text',
+        };
+      }
       const roleLabel = t('auth.roleSelect.clinicAdminRoleLabel', 'Clinic Admin');
       return {
         displayTitle: `${moduleLabel} – ${ctx.branchName || ''} – ${roleLabel}`,

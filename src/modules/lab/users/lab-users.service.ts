@@ -21,6 +21,7 @@ import {
   resolveActorRoleMatch,
   resolveActorTenantAdmin,
 } from '../../../shared/common/utils/actor-scope.util';
+import { assertTenantMemberQuotaAvailable } from '../../../shared/common/utils/tenant-member-usage.util';
 import { Prisma, ProcessStatus, UserStatus, WorkOrderStatus } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { v4 as uuidv4 } from 'uuid';
@@ -264,22 +265,7 @@ export class LabUsersService {
     }
 
     // 3. Check Member Limit
-    const currentMemberCount = await tx.tenantMembership.count({
-      where: { tenantId },
-    });
-
-    const effectiveMaxMembers =
-      tenant.maxMembers !== null && tenant.maxMembers !== undefined
-        ? Number(tenant.maxMembers)
-        : tenant.plan?.memberCount !== null && tenant.plan?.memberCount !== undefined
-        ? Number(tenant.plan.memberCount)
-        : 10;
-
-    if (currentMemberCount >= effectiveMaxMembers) {
-      throw new BadRequestException(
-        `Organization has reached the maximum allowed limit of ${effectiveMaxMembers} team member(s). Please upgrade your subscription plan or contact support.`,
-      );
-    }
+    await assertTenantMemberQuotaAvailable(tx, tenantId, 1);
 
     // 4. Check if user already exists
     const email = dto.email.toLowerCase().trim();
@@ -714,16 +700,9 @@ export class LabUsersService {
 
     const isTargetOwner = Boolean(user.memberships?.[0]?.isOwner);
     if (isTargetOwner) {
-      if (dto.status === UserStatus.INACTIVE) {
-        throw new BadRequestException(
-          'The Organization Owner account cannot be deactivated. Manage Owner role assignments in Organization Settings.',
-        );
-      }
-      if (dto.branchId) {
-        throw new BadRequestException(
-          'Organization Owner branch role assignments must be added or removed from Organization Settings.',
-        );
-      }
+      throw new BadRequestException(
+        'Organization Owner roles can only be modified or removed in Organization Settings.',
+      );
     }
 
     let fullName: string | undefined = undefined;
@@ -923,22 +902,7 @@ export class LabUsersService {
     }
 
     // Check Member Limit
-    const currentMemberCount = await tx.tenantMembership.count({
-      where: { tenantId },
-    });
-
-    const effectiveMaxMembers =
-      tenant.maxMembers !== null && tenant.maxMembers !== undefined
-        ? Number(tenant.maxMembers)
-        : tenant.plan?.memberCount !== null && tenant.plan?.memberCount !== undefined
-        ? Number(tenant.plan.memberCount)
-        : 10;
-
-    if (currentMemberCount >= effectiveMaxMembers) {
-      throw new BadRequestException(
-        `Organization has reached the maximum allowed limit of ${effectiveMaxMembers} team member(s). Please upgrade your subscription plan or contact support.`,
-      );
-    }
+    await assertTenantMemberQuotaAvailable(tx, tenantId, 1);
 
     // Check if user already exists
     const email = dto.email.toLowerCase().trim();

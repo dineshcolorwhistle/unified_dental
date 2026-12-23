@@ -20,6 +20,25 @@ export const SubscriptionPlanCard: React.FC<SubscriptionPlanCardProps> = ({ data
     return 'bg-light-primary';
   };
 
+  const getLocalizedMemberRole = (role: string): string => {
+    switch (role) {
+      case 'Tenant Owner':
+        return t('dashboard.tenantAdmin.subscription.roles.tenantOwner', 'Tenant Owner');
+      case 'Lab Admin':
+        return t('dashboard.tenantAdmin.subscription.roles.labAdmin', 'Lab Admin');
+      case 'Technician':
+        return t('dashboard.tenantAdmin.subscription.roles.technician', 'Technician');
+      case 'Clinic Admin':
+        return t('dashboard.tenantAdmin.subscription.roles.clinicAdmin', 'Clinic Admin');
+      case 'Doctor':
+        return t('dashboard.tenantAdmin.subscription.roles.doctor', 'Doctor');
+      case 'Staff':
+        return t('dashboard.tenantAdmin.subscription.roles.staff', 'Staff');
+      default:
+        return role;
+    }
+  };
+
   return (
     <BentoCard radius="xl" padding="md" className="space-y-5">
       {/* Top Row: Plan Identity, Renewal Date, and Enabled Modules */}
@@ -180,14 +199,33 @@ export const SubscriptionPlanCard: React.FC<SubscriptionPlanCardProps> = ({ data
               </span>
             </div>
 
+            {(quotas.members.ownerAssignedRoles ?? 0) > 0 && (
+              <div className="text-[11.5px] font-body text-light-on-surface-variant">
+                {t('dashboard.tenantAdmin.subscription.uniqueUsersAndOwnerRoles', {
+                  unique: quotas.members.uniqueUsers ?? quotas.members.used,
+                  extra: quotas.members.ownerAssignedRoles,
+                  defaultValue: `${quotas.members.uniqueUsers ?? quotas.members.used} unique user(s) • +${quotas.members.ownerAssignedRoles} Owner branch role(s)`,
+                })}
+              </div>
+            )}
+
             {quotas.members.breakdown && quotas.members.breakdown.length > 0 && (
               <div className="flex flex-wrap gap-1.5 pt-1">
                 {quotas.members.breakdown.map((item) => (
                   <span
                     key={item.role}
-                    className="px-2 py-0.5 rounded-full bg-light-surface border border-hairline-border font-label text-label-sm text-light-on-surface tabular-nums"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-surface border border-hairline-border font-label text-label-sm text-light-on-surface tabular-nums"
                   >
-                    <strong className="text-light-primary">{item.count}</strong> {item.role}
+                    <strong className="text-light-primary">{item.count}</strong>
+                    <span>{getLocalizedMemberRole(item.role)}</span>
+                    {(item.ownerCount ?? 0) > 0 && (
+                      <span className="text-[10px] font-semibold text-stage-violet-text">
+                        ({t('dashboard.tenantAdmin.subscription.includesOwnerShort', {
+                          count: item.ownerCount,
+                          defaultValue: `${item.ownerCount} Owner`,
+                        })})
+                      </span>
+                    )}
                   </span>
                 ))}
               </div>

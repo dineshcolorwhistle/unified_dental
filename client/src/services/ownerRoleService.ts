@@ -52,7 +52,7 @@ export interface OwnerRolesOverviewResponse {
 export interface AssignOwnerRolePayload {
   moduleKey: 'CLINIC' | 'LAB';
   branchId: string;
-  roleSlug: 'clinic-admin' | 'lab-admin';
+  roleSlug: 'clinic-admin' | 'clinic-doctor' | 'lab-admin';
 }
 
 export const ownerRoleService = {

@@ -104,9 +104,12 @@ export class BranchesService {
       const branchModule = (b.moduleKey || (b.settings as any)?.moduleKey || 'CLINIC').toUpperCase();
 
       let labAdminCount = 0;
+      let labAdminOwnerCount = 0;
       let technicianCount = 0;
       let clinicAdminCount = 0;
+      let clinicAdminOwnerCount = 0;
       let doctorCount = 0;
+      let doctorOwnerCount = 0;
       let clinicStaffCount = 0;
 
       for (const ub of b.userBranches || []) {
@@ -119,16 +122,16 @@ export class BranchesService {
 
         const isOwner = Boolean(user.memberships?.[0]?.isOwner);
 
-        // Filter roles scoped to this tenant and either specific to this branch or tenant-wide
+        // Filter roles scoped to this branch (or tenant-wide non-owner roles)
         const branchRoles = (user.userRoles || []).filter(
-          (ur) => !ur.branchId || ur.branchId === b.id,
+          (ur) => ur.branchId === b.id || (!ur.branchId && !isOwner),
         );
 
         const roleSlugs = branchRoles.map((ur) => ur.role?.slug?.toLowerCase() || '');
         const roleNames = branchRoles.map((ur) => ur.role?.name?.toLowerCase() || '');
 
-        // Branch Staff Members count ONLY roles matching this branch's module scope.
-        // Organization Owner and Tenant Admin are tenant-wide governance roles, NOT branch staff.
+        // Count each branch-scoped operational role independently so multi-role Owners
+        // (e.g. Clinic Admin + Clinic Doctor on the same branch) reconcile with member totals.
         if (branchModule === 'LAB') {
           const isLabAdmin =
             roleSlugs.some((s) => s === 'lab-admin' || s === 'lab_admin' || s === 'lab-administrator') ||
@@ -140,7 +143,9 @@ export class BranchesService {
 
           if (isLabAdmin) {
             labAdminCount++;
-          } else if (isTechnician) {
+            if (isOwner) labAdminOwnerCount++;
+          }
+          if (isTechnician && (!isOwner || !isLabAdmin)) {
             technicianCount++;
           }
         } else if (branchModule === 'CLINIC') {
@@ -158,22 +163,45 @@ export class BranchesService {
 
           if (isClinicAdmin) {
             clinicAdminCount++;
-          } else if (isDoctor) {
+            if (isOwner) clinicAdminOwnerCount++;
+          }
+          if (isDoctor) {
             doctorCount++;
-          } else if (isStaff && !isOwner) {
+            if (isOwner) doctorOwnerCount++;
+          }
+          if (isStaff && !isOwner && !isClinicAdmin && !isDoctor) {
             clinicStaffCount++;
           }
         }
       }
 
-      const details: Array<{ role: string; count: number }> = [];
-      if (labAdminCount > 0) details.push({ role: 'Lab Admin', count: labAdminCount });
+      const details: Array<{ role: string; count: number; ownerCount?: number }> = [];
+      if (labAdminCount > 0) {
+        details.push({
+          role: 'Lab Admin',
+          count: labAdminCount,
+          ...(labAdminOwnerCount > 0 ? { ownerCount: labAdminOwnerCount } : {}),
+        });
+      }
       if (technicianCount > 0) details.push({ role: 'Technician', count: technicianCount });
-      if (clinicAdminCount > 0) details.push({ role: 'Clinic Admin', count: clinicAdminCount });
-      if (doctorCount > 0) details.push({ role: 'Doctor', count: doctorCount });
+      if (clinicAdminCount > 0) {
+        details.push({
+          role: 'Clinic Admin',
+          count: clinicAdminCount,
+          ...(clinicAdminOwnerCount > 0 ? { ownerCount: clinicAdminOwnerCount } : {}),
+        });
+      }
+      if (doctorCount > 0) {
+        details.push({
+          role: 'Doctor',
+          count: doctorCount,
+          ...(doctorOwnerCount > 0 ? { ownerCount: doctorOwnerCount } : {}),
+        });
+      }
       if (clinicStaffCount > 0) details.push({ role: 'Staff', count: clinicStaffCount });
 
       const total = details.reduce((sum, d) => sum + d.count, 0);
+      const ownerRolesCount = details.reduce((sum, d) => sum + (d.ownerCount || 0), 0);
 
       return {
         ...b,
@@ -183,6 +211,7 @@ export class BranchesService {
         },
         staffBreakdown: {
           total,
+          ownerRolesCount,
           details,
         },
       };
