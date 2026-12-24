@@ -16,7 +16,7 @@ export const NotificationDropdown: React.FC = () => {
   const { notifications, unreadCount, markAsRead, markAllAsRead, removeNotification, removeAllRead } = useNotifications();
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
-  const { user, isTenantAdmin, isLabAdmin } = useAuth();
+  const { user, isTenantAdmin, isLabAdmin, isClinicDoctor } = useAuth();
   const { activeModuleMode, setActiveModuleMode, canSwitchModules } = useModule();
   const tenantTz = user?.activeTenant?.settings?.timezone;
   const [open, setOpen] = useState(false);
@@ -78,7 +78,33 @@ export const NotificationDropdown: React.FC = () => {
     }
     setOpen(false);
 
+    const targetMod = notification.data?.targetModule?.toUpperCase?.();
+    const templateKey = notification.data?.templateKey;
+
+    if (
+      canSwitchModules &&
+      (targetMod === 'LAB' || targetMod === 'CLINIC') &&
+      targetMod !== activeModuleMode
+    ) {
+      setActiveModuleMode(targetMod);
+    }
+
     let woId = notification.data?.workOrderId || notification.data?.work_order_id;
+
+    const isClinicWorkOrderFlow = Boolean(
+      isClinicDoctor ||
+        targetMod === 'CLINIC' ||
+        templateKey === 'EXTERNAL_VERIFICATION_DOCTOR_READY',
+    );
+
+    if (isClinicWorkOrderFlow) {
+      if (woId) {
+        navigate(`/clinic/labs/work-orders/${woId}`);
+      } else {
+        navigate('/clinic/labs/work-orders');
+      }
+      return;
+    }
 
     if (!woId) {
       const folio =
@@ -313,6 +339,48 @@ export const NotificationDropdown: React.FC = () => {
             displayBody: t('notifications.messages.newPublicDoctorWo', {
               folioNumber: n.data?.folioNumber || '',
               doctorName: n.data?.doctorName || 'Doctor',
+              defaultValue: n.body,
+            }),
+          };
+        case 'EXTERNAL_VERIFICATION_DOCTOR_READY':
+          return {
+            displayTitle: t(
+              'notifications.titles.extVerifDoctorReady',
+              'External Verification Ready',
+            ),
+            displayBody: t('notifications.messages.extVerifDoctorReady', {
+              folioNumber: n.data?.folioNumber || '',
+              processName: n.data?.processName || '',
+              defaultValue: n.body,
+            }),
+          };
+        case 'EXTERNAL_VERIFICATION_DOCTOR_COMPLETED':
+          return {
+            displayTitle: t(
+              'notifications.titles.extVerifDoctorCompleted',
+              'External Verification Completed',
+            ),
+            displayBody: t('notifications.messages.extVerifDoctorCompleted', {
+              doctorName: n.data?.doctorName || 'Doctor',
+              processName: n.data?.processName || '',
+              folioNumber: n.data?.folioNumber || '',
+              result:
+                n.data?.result === 'FAILURE'
+                  ? t('clinicWorkOrders.resultFailure', 'Failure')
+                  : t('clinicWorkOrders.resultSuccess', 'Success'),
+              defaultValue: n.body,
+            }),
+          };
+        case 'NEW_CLINIC_WORK_ORDER':
+          return {
+            displayTitle: t(
+              'notifications.titles.newClinicWorkOrder',
+              'New Clinic Work Order',
+            ),
+            displayBody: t('notifications.messages.newClinicWorkOrder', {
+              clinicName: n.data?.clinicName || '',
+              folioNumber: n.data?.folioNumber || '',
+              doctorName: n.data?.doctorName || '',
               defaultValue: n.body,
             }),
           };

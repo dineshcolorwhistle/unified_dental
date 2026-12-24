@@ -58,6 +58,8 @@ import { PatientDetailsPage } from './pages/clinic/PatientDetailsPage';
 import { ClinicAppointmentsPage } from './pages/clinic/ClinicAppointmentsPage';
 import { ClinicAppointmentEditPage } from './pages/clinic/ClinicAppointmentEditPage';
 import { ClinicWorkingHoursPage } from './pages/clinic/ClinicWorkingHoursPage';
+import { ClinicLabWorkOrdersPage } from './pages/clinic/ClinicLabWorkOrdersPage';
+import { ClinicWorkOrderDetailPage } from './pages/clinic/ClinicWorkOrderDetailPage';
 import { ClinicIncomePage } from './pages/clinic/ClinicIncomePage';
 import { AppointmentIncomePage } from './pages/clinic/AppointmentIncomePage';
 import { ClinicTreatmentsPage } from './pages/clinic/ClinicTreatmentsPage';
@@ -122,8 +124,13 @@ const FeatureProtectedRoute: React.FC<{
   const { isClinicDoctor } = useAuth();
   const { activeModuleMode, hasClinicFeature } = useModule();
 
-  // Clinic Doctors retain access strictly to their Appointments workspace and assigned Reminders (when enabled)
-  if (isClinicDoctor && feature !== 'appointments' && feature !== 'reminders') {
+  // Clinic Doctors retain access strictly to their Appointments, assigned Reminders, and Lab Work Orders (when enabled)
+  if (
+    isClinicDoctor &&
+    feature !== 'appointments' &&
+    feature !== 'reminders' &&
+    feature !== 'clinic_labs'
+  ) {
     return <Navigate to="/clinic/appointments" replace />;
   }
 
@@ -180,6 +187,28 @@ const ClinicOnlyAdminRoute: React.FC<{
   }
 
   if (!isClinicEnabled || activeModuleMode !== 'CLINIC' || isTenantAdmin || !isClinicAdmin) {
+    return <Navigate to="/" replace />;
+  }
+
+  return <>{children}</>;
+};
+
+const ClinicAdminOrDoctorRoute: React.FC<{
+  children: React.ReactNode;
+}> = ({ children }) => {
+  const { isTenantAdmin, isClinicAdmin, isClinicDoctor, loading } = useAuth();
+  const { activeModuleMode, isClinicEnabled } = useModule();
+
+  if (loading) {
+    return null;
+  }
+
+  if (
+    !isClinicEnabled ||
+    activeModuleMode !== 'CLINIC' ||
+    isTenantAdmin ||
+    (!isClinicAdmin && !isClinicDoctor)
+  ) {
     return <Navigate to="/" replace />;
   }
 
@@ -367,6 +396,8 @@ export const App: React.FC = () => {
                     <Route path="clinic/income/:incomeId" element={<ProtectedRoute><FeatureProtectedRoute feature="income"><AppointmentIncomePage /></FeatureProtectedRoute></ProtectedRoute>} />
                     <Route path="clinic/medicines" element={<ProtectedRoute blockClinicDoctor><FeatureProtectedRoute feature="medicines"><ClinicAdminOrTenantRoute><ClinicMedicinesPage /></ClinicAdminOrTenantRoute></FeatureProtectedRoute></ProtectedRoute>} />
                     <Route path="clinic/labs" element={<ProtectedRoute blockClinicDoctor><FeatureProtectedRoute feature="clinic_labs"><ClinicOnlyAdminRoute><ClinicLabsPage /></ClinicOnlyAdminRoute></FeatureProtectedRoute></ProtectedRoute>} />
+                    <Route path="clinic/labs/work-orders" element={<ProtectedRoute><FeatureProtectedRoute feature="clinic_labs"><ClinicAdminOrDoctorRoute><ClinicLabWorkOrdersPage /></ClinicAdminOrDoctorRoute></FeatureProtectedRoute></ProtectedRoute>} />
+                    <Route path="clinic/labs/work-orders/:workOrderId" element={<ProtectedRoute><FeatureProtectedRoute feature="clinic_labs"><ClinicAdminOrDoctorRoute><ClinicWorkOrderDetailPage /></ClinicAdminOrDoctorRoute></FeatureProtectedRoute></ProtectedRoute>} />
                     <Route path="clinic/treatments" element={<ProtectedRoute><FeatureProtectedRoute feature="treatments"><ClinicTreatmentsPage /></FeatureProtectedRoute></ProtectedRoute>} />
                     <Route path="clinic/prescriptions" element={<ProtectedRoute><FeatureProtectedRoute feature="prescriptions"><ClinicPrescriptionsPage /></FeatureProtectedRoute></ProtectedRoute>} />
                     <Route path="clinic/billing" element={<ProtectedRoute><FeatureProtectedRoute feature="billing"><ClinicBillingPage /></FeatureProtectedRoute></ProtectedRoute>} />

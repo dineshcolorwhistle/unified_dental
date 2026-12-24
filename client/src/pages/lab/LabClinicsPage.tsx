@@ -59,7 +59,9 @@ import {
   XCircle,
   Inbox,
   ListChecks,
+  Settings,
 } from 'lucide-react';
+import { ClinicProsthesisSettingsModal } from '../../components/lab/ClinicProsthesisSettingsModal';
 
 type StatusFilter = 'ALL' | PartnerConnectionStatus;
 type PageViewTab = 'directory' | 'incoming';
@@ -151,6 +153,7 @@ export const LabClinicsPage: React.FC = () => {
   const [rejectingRequest, setRejectingRequest] = useState<IncomingConnectionRequest | null>(null);
   const [disconnectingClinic, setDisconnectingClinic] = useState<LabClinicItem | null>(null);
   const [cancellingClinic, setCancellingClinic] = useState<LabClinicItem | null>(null);
+  const [settingsClinic, setSettingsClinic] = useState<LabClinicItem | null>(null);
   const [processingConnectionId, setProcessingConnectionId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -569,14 +572,24 @@ export const LabClinicsPage: React.FC = () => {
             </button>
           )}
           {isConnected && (
-            <button
-              type="button"
-              onClick={() => setDisconnectingClinic(clinic)}
-              className="flex-1 min-h-[42px] px-3 py-2 rounded-xl border border-stage-amber-border bg-stage-amber-bg text-stage-amber-text text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 hover:brightness-95 transition-all cursor-pointer"
-            >
-              <Unlink size={14} />
-              <span>{t('partnerConnections.actionDisconnect')}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setSettingsClinic(clinic)}
+                className="flex-1 min-h-[42px] px-3 py-2 rounded-xl border border-stage-blue-border bg-stage-blue-bg text-stage-blue-text text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 hover:brightness-95 transition-all cursor-pointer"
+              >
+                <Settings size={14} />
+                <span>{t('labClinics.settingsBtn')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDisconnectingClinic(clinic)}
+                className="flex-1 min-h-[42px] px-3 py-2 rounded-xl border border-stage-amber-border bg-stage-amber-bg text-stage-amber-text text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 hover:brightness-95 transition-all cursor-pointer"
+              >
+                <Unlink size={14} />
+                <span>{t('partnerConnections.actionDisconnect')}</span>
+              </button>
+            </>
           )}
 
           <ActionWellButton
@@ -648,14 +661,24 @@ export const LabClinicsPage: React.FC = () => {
         )}
 
         {isConnected && (
-          <Tooltip content={t('partnerConnections.actionDisconnect')}>
-            <ActionWellButton
-              icon={<Unlink size={15} />}
-              label={t('partnerConnections.actionDisconnect')}
-              variant="amber"
-              onClick={() => setDisconnectingClinic(clinic)}
-            />
-          </Tooltip>
+          <>
+            <Tooltip content={t('labClinics.settingsTooltip')}>
+              <ActionWellButton
+                icon={<Settings size={15} />}
+                label={t('labClinics.settingsTooltip')}
+                variant="blue"
+                onClick={() => setSettingsClinic(clinic)}
+              />
+            </Tooltip>
+            <Tooltip content={t('partnerConnections.actionDisconnect')}>
+              <ActionWellButton
+                icon={<Unlink size={15} />}
+                label={t('partnerConnections.actionDisconnect')}
+                variant="amber"
+                onClick={() => setDisconnectingClinic(clinic)}
+              />
+            </Tooltip>
+          </>
         )}
 
         <Tooltip content={t('labClinics.viewDetails')}>
@@ -1107,6 +1130,15 @@ export const LabClinicsPage: React.FC = () => {
         sameTenantInfo={sameTenantInfo}
         onVerifyTarget={(payload) => labClinicService.verifyTarget(payload)}
         onSubmit={handleModalSubmit}
+      />
+
+      {/* ─── CLINIC PROSTHESIS SETTINGS MODAL ────────────── */}
+      <ClinicProsthesisSettingsModal
+        isOpen={Boolean(settingsClinic)}
+        onClose={() => setSettingsClinic(null)}
+        clinic={settingsClinic}
+        currency={currency}
+        onSaved={fetchClinics}
       />
 
       {/* ─── VIEW CLINIC DETAILS MODAL ───────────────────── */}

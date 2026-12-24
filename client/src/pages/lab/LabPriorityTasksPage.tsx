@@ -92,6 +92,9 @@ export const LabPriorityTasksPage: React.FC = () => {
     processType: string;
     doctorName?: string | null;
     doctorType?: string | null;
+    externalResult?: 'SUCCESS' | 'FAILURE' | null;
+    externalNotes?: string | null;
+    externalCompletedAt?: string | null;
   } | null>(null);
   const [whatsappTarget, setWhatsappTarget] = useState<WhatsappTargetData | null>(null);
   const [detailWOId, setDetailWOId] = useState<string | null>(null);
@@ -322,10 +325,19 @@ export const LabPriorityTasksPage: React.FC = () => {
   };
 
   const renderStatusPill = (status: string) => {
+    const isFailed = status === 'FAILED';
     const isInProgress = status === 'IN_PROGRESS';
     const isPaused = status === 'PAUSED';
-    const variant: StageVariant = isInProgress ? 'blue' : isPaused ? 'amber' : 'slate';
-    const label = isInProgress
+    const variant: StageVariant = isFailed
+      ? 'rose'
+      : isInProgress
+      ? 'blue'
+      : isPaused
+      ? 'amber'
+      : 'slate';
+    const label = isFailed
+      ? t('enums.processStatus.FAILED', 'Failed')
+      : isInProgress
       ? t('dashboard.labAdmin.statusInProgress', 'In Progress')
       : isPaused
       ? t('dashboard.labAdmin.statusPaused', 'Paused')
@@ -792,6 +804,14 @@ export const LabPriorityTasksPage: React.FC = () => {
                 const isExternal = item.processType === 'EXTERNAL_VERIFICATION';
                 const isAutoStartedLocalExternal =
                   isExternal && item.doctorType === 'LOCAL' && isDefaultAdmin;
+                const isIntegratedExternal =
+                  isExternal && item.doctorType === 'INTEGRATED';
+                const isAwaitingExternalDoctor = Boolean(
+                  item.awaitingExternalDoctor ??
+                    (isIntegratedExternal && !item.externalCompletedAt),
+                );
+                const hasDoctorCompletedExternal =
+                  isIntegratedExternal && Boolean(item.externalCompletedAt);
 
                 return (
                   <BentoCard
@@ -880,6 +900,36 @@ export const LabPriorityTasksPage: React.FC = () => {
                           {t('dashboard.labAdmin.autoStartedNotice')}
                         </div>
                       )}
+                      {isAwaitingExternalDoctor && (
+                        <div className="mt-1.5">
+                          <StageBadge variant="amber" size="sm">
+                            {t('labDashboard.awaitingExternalDoctor')}
+                          </StageBadge>
+                        </div>
+                      )}
+                      {hasDoctorCompletedExternal && (
+                        <div className="mt-1.5 flex flex-col gap-1">
+                          <div>
+                            <StageBadge
+                              variant={
+                                item.externalResult === 'FAILURE'
+                                  ? 'rose'
+                                  : 'emerald'
+                              }
+                              size="sm"
+                            >
+                              {item.externalResult === 'FAILURE'
+                                ? t('labDashboard.doctorVerifiedFailure')
+                                : t('labDashboard.doctorVerifiedSuccess')}
+                            </StageBadge>
+                          </div>
+                          {item.externalNotes && (
+                            <p className="font-body text-label-sm text-light-on-surface-variant line-clamp-2 m-0">
+                              {item.externalNotes}
+                            </p>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     {/* Actions */}
@@ -917,93 +967,132 @@ export const LabPriorityTasksPage: React.FC = () => {
                       </div>
 
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        {item.status === 'NOT_STARTED' && (
+                        {hasDoctorCompletedExternal ? (
                           <button
                             type="button"
                             disabled={isBusy}
-                            onClick={() => handleStartVerification(item.workOrderId, item.processId)}
-                            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-sm bg-light-secondary text-white font-label text-label-md font-semibold hover:opacity-90 disabled:opacity-50 transition-opacity"
+                            onClick={() =>
+                              setVerifyModal({
+                                open: true,
+                                workOrderId: item.workOrderId,
+                                folioNumber: item.folioNumber,
+                                patient: item.patient || '',
+                                processId: item.processId,
+                                processName: item.processName,
+                                processType: item.processType,
+                                doctorName: item.doctorName || null,
+                                doctorType: item.doctorType || 'LOCAL',
+                                externalResult: item.externalResult || null,
+                                externalNotes: item.externalNotes || null,
+                                externalCompletedAt: item.externalCompletedAt || null,
+                              })
+                            }
+                            className={`inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-sm text-white font-label text-label-md font-semibold hover:opacity-90 disabled:opacity-50 transition-opacity ${
+                              item.externalResult === 'FAILURE'
+                                ? 'bg-stage-rose-text'
+                                : 'bg-success'
+                            }`}
                           >
-                            <AppIcon name="play_arrow" size="sm" />
-                            <span>
-                              {t('dashboard.labAdmin.startVerification', 'Start Verification')}
-                            </span>
+                            <AppIcon name="fact_check" size="sm" />
+                            <span>{t('labDashboard.reviewResultBtn')}</span>
                           </button>
-                        )}
-
-                        {item.status === 'IN_PROGRESS' && (
+                        ) : isAwaitingExternalDoctor ? null : (
                           <>
-                            {!isAutoStartedLocalExternal && (
+                            {item.status === 'NOT_STARTED' && (
                               <button
                                 type="button"
                                 disabled={isBusy}
-                                onClick={() => handlePauseProcess(item.workOrderId, item.processId)}
-                                className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 rounded-sm bg-stage-amber-bg text-stage-amber-text border border-stage-amber-border font-label text-label-md font-semibold hover:opacity-90 disabled:opacity-50 transition-opacity"
+                                onClick={() => handleStartVerification(item.workOrderId, item.processId)}
+                                className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-sm bg-light-secondary text-white font-label text-label-md font-semibold hover:opacity-90 disabled:opacity-50 transition-opacity"
                               >
-                                <AppIcon name="pause" size="sm" />
+                                <AppIcon name="play_arrow" size="sm" />
                                 <span>
-                                  {t('dashboard.labAdmin.pauseProcessBtn', 'Pause Process')}
+                                  {t('dashboard.labAdmin.startVerification', 'Start Verification')}
                                 </span>
                               </button>
                             )}
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() =>
-                                setVerifyModal({
-                                  open: true,
-                                  workOrderId: item.workOrderId,
-                                  folioNumber: item.folioNumber,
-                                  patient: item.patient || '',
-                                  processId: item.processId,
-                                  processName: item.processName,
-                                  processType: item.processType,
-                                  doctorName: item.doctorName || null,
-                                  doctorType: item.doctorType || 'LOCAL',
-                                })
-                              }
-                              className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-sm bg-success text-white font-label text-label-md font-semibold hover:opacity-90 disabled:opacity-50 transition-opacity"
-                            >
-                              <AppIcon name="check_circle" size="sm" />
-                              <span>{t('dashboard.labAdmin.endProcessBtn', 'End Process')}</span>
-                            </button>
-                          </>
-                        )}
 
-                        {item.status === 'PAUSED' && (
-                          <>
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleResumeProcess(item.workOrderId, item.processId)}
-                              className="ui-btn-primary min-h-[36px] px-3 py-1.5 text-label-md"
-                            >
-                              <AppIcon name="play_arrow" size="sm" />
-                              <span>
-                                {t('dashboard.labAdmin.resumeProcessBtn', 'Resume Process')}
-                              </span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() =>
-                                setVerifyModal({
-                                  open: true,
-                                  workOrderId: item.workOrderId,
-                                  folioNumber: item.folioNumber,
-                                  patient: item.patient || '',
-                                  processId: item.processId,
-                                  processName: item.processName,
-                                  processType: item.processType,
-                                  doctorName: item.doctorName || null,
-                                  doctorType: item.doctorType || 'LOCAL',
-                                })
-                              }
-                              className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-sm bg-success text-white font-label text-label-md font-semibold hover:opacity-90 disabled:opacity-50 transition-opacity"
-                            >
-                              <AppIcon name="check_circle" size="sm" />
-                              <span>{t('dashboard.labAdmin.endProcessBtn', 'End Process')}</span>
-                            </button>
+                            {item.status === 'IN_PROGRESS' && (
+                              <>
+                                {!isAutoStartedLocalExternal && (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => handlePauseProcess(item.workOrderId, item.processId)}
+                                    className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 rounded-sm bg-stage-amber-bg text-stage-amber-text border border-stage-amber-border font-label text-label-md font-semibold hover:opacity-90 disabled:opacity-50 transition-opacity"
+                                  >
+                                    <AppIcon name="pause" size="sm" />
+                                    <span>
+                                      {t('dashboard.labAdmin.pauseProcessBtn', 'Pause Process')}
+                                    </span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    setVerifyModal({
+                                      open: true,
+                                      workOrderId: item.workOrderId,
+                                      folioNumber: item.folioNumber,
+                                      patient: item.patient || '',
+                                      processId: item.processId,
+                                      processName: item.processName,
+                                      processType: item.processType,
+                                      doctorName: item.doctorName || null,
+                                      doctorType: item.doctorType || 'LOCAL',
+                                      externalResult: item.externalResult || null,
+                                      externalNotes: item.externalNotes || null,
+                                      externalCompletedAt: item.externalCompletedAt || null,
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-sm bg-success text-white font-label text-label-md font-semibold hover:opacity-90 disabled:opacity-50 transition-opacity"
+                                >
+                                  <AppIcon name="check_circle" size="sm" />
+                                  <span>{t('dashboard.labAdmin.endProcessBtn', 'End Process')}</span>
+                                </button>
+                              </>
+                            )}
+
+                            {item.status === 'PAUSED' && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleResumeProcess(item.workOrderId, item.processId)}
+                                  className="ui-btn-primary min-h-[36px] px-3 py-1.5 text-label-md"
+                                >
+                                  <AppIcon name="play_arrow" size="sm" />
+                                  <span>
+                                    {t('dashboard.labAdmin.resumeProcessBtn', 'Resume Process')}
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    setVerifyModal({
+                                      open: true,
+                                      workOrderId: item.workOrderId,
+                                      folioNumber: item.folioNumber,
+                                      patient: item.patient || '',
+                                      processId: item.processId,
+                                      processName: item.processName,
+                                      processType: item.processType,
+                                      doctorName: item.doctorName || null,
+                                      doctorType: item.doctorType || 'LOCAL',
+                                      externalResult: item.externalResult || null,
+                                      externalNotes: item.externalNotes || null,
+                                      externalCompletedAt: item.externalCompletedAt || null,
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-sm bg-success text-white font-label text-label-md font-semibold hover:opacity-90 disabled:opacity-50 transition-opacity"
+                                >
+                                  <AppIcon name="check_circle" size="sm" />
+                                  <span>{t('dashboard.labAdmin.endProcessBtn', 'End Process')}</span>
+                                </button>
+                              </>
+                            )}
                           </>
                         )}
                       </div>
@@ -1047,6 +1136,9 @@ export const LabPriorityTasksPage: React.FC = () => {
           processType={verifyModal.processType}
           doctorName={verifyModal.doctorName}
           doctorType={verifyModal.doctorType}
+          externalResult={verifyModal.externalResult}
+          externalNotes={verifyModal.externalNotes}
+          externalCompletedAt={verifyModal.externalCompletedAt}
           onComplete={() => {
             setVerifyModal(null);
             fetchTasks(true);

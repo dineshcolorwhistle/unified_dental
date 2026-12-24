@@ -36,8 +36,13 @@ export interface WorkOrderProcessItem {
   reworkActive?: boolean;
   repetitionCount?: number;
   repetitionActive?: boolean;
+  externalResult?: 'SUCCESS' | 'FAILURE' | null;
+  externalNotes?: string | null;
+  externalCompletedAt?: string | null;
+  externalCompletedById?: string | null;
+  externalCompletedBy?: { id: string; name: string; email?: string | null } | null;
   technician?: { id: string; name: string } | null;
-  doctor?: { id: string; name: string; clinicName?: string | null } | null;
+  doctor?: { id: string; name: string; clinicName?: string | null; type?: 'LOCAL' | 'INTEGRATED' } | null;
   activityLogs?: ProcessActivityLogItem[];
 }
 
@@ -613,6 +618,11 @@ export interface LabAdminVerificationAlertItem {
   repetitionCount?: number;
   startedAt?: string | null;
   totalActiveDuration?: number;
+  externalResult?: 'SUCCESS' | 'FAILURE' | null;
+  externalNotes?: string | null;
+  externalCompletedAt?: string | null;
+  externalCompletedByName?: string | null;
+  awaitingExternalDoctor?: boolean;
   deliveryDate?: string | null;
   createdAt?: string;
   updatedAt?: string;

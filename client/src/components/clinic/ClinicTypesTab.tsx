@@ -142,7 +142,7 @@ export const CONFIGURABLE_CLINIC_MENUS: ConfigurableClinicMenu[] = [
     key: 'clinic_labs',
     name: 'Labs',
     i18nKey: 'nav.clinicLabs',
-    description: 'Dental laboratory directory, connection requests, and connected lab partnerships',
+    description: 'Dental laboratory directory, connected lab partnerships, work orders, and external doctor verification',
     iconName: 'FlaskConical',
   },
   {

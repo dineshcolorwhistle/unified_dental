@@ -13,6 +13,7 @@ import {
 import { PrismaService } from '../../../shared/prisma/prisma.service';
 import { AuthenticatedUser } from '../../../shared/common/decorators/current-user.decorator';
 import { ConnectionsService } from '../../../core/connections/connections.service';
+import { NotificationsGateway } from '../../../core/notifications/notifications.gateway';
 import {
   ConnectPartnerDto,
   QueryIncomingRequestsDto,
@@ -23,7 +24,13 @@ import {
   computeWorkOrderFinancials,
   roundCurrency2,
 } from '../work-orders/utils/work-order-financials.util';
-import { CreateLabClinicDto, QueryLabClinicsDto, UpdateLabClinicDto } from './dto';
+import {
+  CreateLabClinicDto,
+  QueryLabClinicsDto,
+  UpdateClinicProsthesisSettingsDto,
+  UpdateLabClinicDto,
+} from './dto';
+import { Decimal } from '@prisma/client/runtime/library';
 
 @Injectable()
 export class LabClinicsService {
@@ -32,11 +39,20 @@ export class LabClinicsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly connectionsService: ConnectionsService,
+    private readonly notificationsGateway: NotificationsGateway,
   ) {}
 
   private readonly clinicInclude = {
     branch: {
       select: { id: true, name: true, code: true },
+    },
+    clinicProstheses: {
+      where: { isActive: true },
+      select: {
+        id: true,
+        prosthesisTypeId: true,
+        price: true,
+      },
     },
     doctors: {
       select: {
@@ -77,6 +93,9 @@ export class LabClinicsService {
    */
   private formatClinicRecord(clinic: any, connMeta?: { remoteTenantName?: string; remoteBranchName?: string }) {
     const doctorsList = Array.isArray(clinic.doctors) ? clinic.doctors : [];
+    const assignedProstheses = Array.isArray(clinic.clinicProstheses)
+      ? clinic.clinicProstheses
+      : [];
     const prosthesisIds = new Set<string>();
     let totalOrders = 0;
     let totalPending = 0;
@@ -136,7 +155,11 @@ export class LabClinicsService {
       createdAt: clinic.createdAt,
       updatedAt: clinic.updatedAt,
       branch: clinic.branch || null,
-      prosthesisTypesCount: prosthesisIds.size,
+      prosthesisTypesCount:
+        clinic.connectionStatus === LabClinicConnectionStatus.CONNECTED ||
+        assignedProstheses.length > 0
+          ? assignedProstheses.length
+          : prosthesisIds.size,
       doctorsCount: doctors.length,
       totalOrders,
       pendingPayment: roundCurrency2(totalPending),
@@ -362,6 +385,230 @@ export class LabClinicsService {
 
     const [enriched] = await this.enrichRemoteMetadata([clinic]);
     return enriched;
+  }
+
+  /**
+   * Get all available Lab branch prosthesis types along with clinic-specific assignments & custom prices.
+   */
+  async getProsthesisSettings(id: string, tenantId: string, actor: AuthenticatedUser) {
+    const labBranchId = await this.resolveLabAdminBranch(actor, tenantId);
+
+    const clinic = await this.prisma.labClinic.findFirst({
+      where: { id, tenantId, moduleKey: 'LAB', branchId: labBranchId },
+      select: {
+        id: true,
+        name: true,
+        connectionStatus: true,
+        connectionId: true,
+        remoteTenantId: true,
+        remoteBranchId: true,
+      },
+    });
+
+    if (!clinic) {
+      throw new NotFoundException(`Clinic with ID "${id}" was not found.`);
+    }
+
+    if (clinic.connectionStatus !== LabClinicConnectionStatus.CONNECTED) {
+      throw new BadRequestException(
+        'Prosthesis settings can only be configured for connected clinics.',
+      );
+    }
+
+    const [allProsthesisTypes, existingAssignments] = await Promise.all([
+      this.prisma.prosthesisType.findMany({
+        where: {
+          tenantId,
+          branchId: labBranchId,
+          moduleKey: 'LAB',
+        },
+        orderBy: { name: 'asc' },
+        select: {
+          id: true,
+          name: true,
+          description: true,
+          price: true,
+        },
+      }),
+      this.prisma.labClinicProsthesis.findMany({
+        where: {
+          labClinicId: clinic.id,
+          isActive: true,
+        },
+        select: {
+          prosthesisTypeId: true,
+          price: true,
+        },
+      }),
+    ]);
+
+    const assignmentMap = new Map(
+      existingAssignments.map((a) => [a.prosthesisTypeId, Number(a.price)]),
+    );
+
+    return {
+      clinic: {
+        id: clinic.id,
+        name: clinic.name,
+        connectionStatus: clinic.connectionStatus,
+      },
+      items: allProsthesisTypes.map((pt) => {
+        const defaultPrice = roundCurrency2(Number(pt.price || 0));
+        const assigned = assignmentMap.has(pt.id);
+        return {
+          prosthesisTypeId: pt.id,
+          name: pt.name,
+          description: pt.description || null,
+          defaultPrice,
+          assigned,
+          customPrice: assigned
+            ? roundCurrency2(assignmentMap.get(pt.id) ?? defaultPrice)
+            : defaultPrice,
+        };
+      }),
+    };
+  }
+
+  /**
+   * Persist assigned prosthesis types and clinic-specific amounts for a connected clinic.
+   */
+  async updateProsthesisSettings(
+    id: string,
+    dto: UpdateClinicProsthesisSettingsDto,
+    tenantId: string,
+    actor: AuthenticatedUser,
+  ) {
+    const labBranchId = await this.resolveLabAdminBranch(actor, tenantId);
+
+    const clinic = await this.prisma.labClinic.findFirst({
+      where: { id, tenantId, moduleKey: 'LAB', branchId: labBranchId },
+      select: {
+        id: true,
+        name: true,
+        connectionStatus: true,
+        connectionId: true,
+        remoteTenantId: true,
+        remoteBranchId: true,
+      },
+    });
+
+    if (!clinic) {
+      throw new NotFoundException(`Clinic with ID "${id}" was not found.`);
+    }
+
+    if (clinic.connectionStatus !== LabClinicConnectionStatus.CONNECTED) {
+      throw new BadRequestException(
+        'Prosthesis settings can only be configured for connected clinics.',
+      );
+    }
+
+    const dedupedMap = new Map<string, number>();
+    for (const item of dto.assignments || []) {
+      dedupedMap.set(item.prosthesisTypeId, roundCurrency2(Number(item.price || 0)));
+    }
+    const selectedIds = Array.from(dedupedMap.keys());
+
+    if (selectedIds.length > 0) {
+      const validTypes = await this.prisma.prosthesisType.findMany({
+        where: {
+          id: { in: selectedIds },
+          tenantId,
+          branchId: labBranchId,
+          moduleKey: 'LAB',
+        },
+        select: { id: true },
+      });
+      const validSet = new Set(validTypes.map((pt) => pt.id));
+      const invalidIds = selectedIds.filter((pid) => !validSet.has(pid));
+      if (invalidIds.length > 0) {
+        throw new BadRequestException(
+          'One or more selected prosthesis types do not belong to your Dental Lab branch.',
+        );
+      }
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      if (selectedIds.length === 0) {
+        await tx.labClinicProsthesis.deleteMany({
+          where: { labClinicId: clinic.id },
+        });
+      } else {
+        await tx.labClinicProsthesis.deleteMany({
+          where: {
+            labClinicId: clinic.id,
+            prosthesisTypeId: { notIn: selectedIds },
+          },
+        });
+
+        for (const [prosthesisTypeId, customPrice] of dedupedMap.entries()) {
+          await tx.labClinicProsthesis.upsert({
+            where: {
+              labClinicId_prosthesisTypeId: {
+                labClinicId: clinic.id,
+                prosthesisTypeId,
+              },
+            },
+            update: {
+              tenantId,
+              branchId: labBranchId,
+              price: new Decimal(customPrice),
+              isActive: true,
+            },
+            create: {
+              tenantId,
+              branchId: labBranchId,
+              labClinicId: clinic.id,
+              prosthesisTypeId,
+              price: new Decimal(customPrice),
+              isActive: true,
+              createdById: actor.id,
+            },
+          });
+        }
+      }
+
+      await tx.auditLog.create({
+        data: {
+          tenantId,
+          branchId: labBranchId,
+          moduleKey: 'LAB',
+          userId: actor.id,
+          action: 'UPDATE_CLINIC_PROSTHESIS_SETTINGS',
+          resourceType: 'LAB_CLINIC',
+          resourceId: clinic.id,
+          newValues: {
+            assignedCount: selectedIds.length,
+            assignments: Array.from(dedupedMap.entries()).map(([prosthesisTypeId, price]) => ({
+              prosthesisTypeId,
+              price,
+            })),
+          },
+        },
+      });
+    });
+
+    try {
+      this.notificationsGateway.sendToTenant(tenantId, 'lab_clinic:prosthesis_updated', {
+        labClinicId: clinic.id,
+      });
+      if (clinic.remoteTenantId) {
+        this.notificationsGateway.sendToTenant(
+          clinic.remoteTenantId,
+          'clinic_lab:prosthesis_updated',
+          {
+            labBranchId,
+            clinicBranchId: clinic.remoteBranchId,
+            connectionId: clinic.connectionId,
+          },
+        );
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Failed to broadcast prosthesis settings update: ${(err as any)?.message || err}`,
+      );
+    }
+
+    return this.getProsthesisSettings(id, tenantId, actor);
   }
 
   /**

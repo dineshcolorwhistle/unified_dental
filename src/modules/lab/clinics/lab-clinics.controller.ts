@@ -6,12 +6,18 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { LabClinicsService } from './lab-clinics.service';
-import { CreateLabClinicDto, QueryLabClinicsDto, UpdateLabClinicDto } from './dto';
+import {
+  CreateLabClinicDto,
+  QueryLabClinicsDto,
+  UpdateClinicProsthesisSettingsDto,
+  UpdateLabClinicDto,
+} from './dto';
 import {
   ConnectPartnerDto,
   QueryIncomingRequestsDto,
@@ -83,6 +89,25 @@ export class LabClinicsController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.labClinicsService.rejectRequest(connectionId, user.activeTenantId, user, dto.reason);
+  }
+
+  @Get(':id/prosthesis-settings')
+  @ApiOperation({ summary: 'List all available prosthesis types and assigned clinic-specific prices for a connected clinic (Lab Admin only)' })
+  getProsthesisSettings(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.labClinicsService.getProsthesisSettings(id, user.activeTenantId, user);
+  }
+
+  @Put(':id/prosthesis-settings')
+  @ApiOperation({ summary: 'Save assigned prosthesis types and clinic-specific prices for a connected clinic (Lab Admin only)' })
+  updateProsthesisSettings(
+    @Param('id') id: string,
+    @Body() dto: UpdateClinicProsthesisSettingsDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.labClinicsService.updateProsthesisSettings(id, dto, user.activeTenantId, user);
   }
 
   @Get(':id')

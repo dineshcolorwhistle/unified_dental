@@ -12,3 +12,4 @@ export * from './LabBulkUploadModal';
 export * from './SendWhatsappModal';
 export * from './InitiateRepetitionModal';
 export * from './TechnicianActivityModal';
+export * from './ClinicProsthesisSettingsModal';

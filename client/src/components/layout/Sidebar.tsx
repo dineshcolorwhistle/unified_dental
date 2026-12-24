@@ -500,6 +500,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [isClinicAppointmentsOpen, setIsClinicAppointmentsOpen] = useState<boolean>(() => {
     return location.pathname.startsWith('/clinic/appointments');
   });
+  const [isClinicLabsOpen, setIsClinicLabsOpen] = useState<boolean>(() => {
+    return location.pathname.startsWith('/clinic/labs');
+  });
   const [isDentalConfigOpen, setIsDentalConfigOpen] = useState<boolean>(() => {
     return (
       location.pathname.startsWith('/clinic/configurations') ||
@@ -523,6 +526,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
     if (p.startsWith('/clinic/appointments')) {
       setIsClinicAppointmentsOpen(true);
+    }
+    if (p.startsWith('/clinic/labs')) {
+      setIsClinicLabsOpen(true);
     }
     if (p.startsWith('/clinic/configurations') || p.startsWith('/clinic/payment-methods')) {
       setIsDentalConfigOpen(true);
@@ -601,6 +607,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const isClinicUsersActive =
     location.pathname.startsWith('/clinic/users') || location.pathname.startsWith('/clinic/staff');
   const isClinicAppointmentsActive = location.pathname.startsWith('/clinic/appointments');
+  const isClinicLabsActive = location.pathname.startsWith('/clinic/labs');
   const isDentalConfigActive =
     location.pathname.startsWith('/clinic/configurations') ||
     location.pathname.startsWith('/clinic/payment-methods');
@@ -1185,7 +1192,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </div>
 
                 {(isClinicDoctor
-                  ? hasClinicFeature('appointments')
+                  ? hasClinicFeature('appointments') || hasClinicFeature('clinic_labs')
                   : hasClinicFeature('clinic_users') ||
                     hasClinicFeature('patients') ||
                     hasClinicFeature('appointments') ||
@@ -1382,14 +1389,75 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       />
                     )}
 
-                    {isClinicAdmin && !isTenantAdmin && hasClinicFeature('clinic_labs') && (
-                      <SidebarNavItem
-                        to="/clinic/labs"
-                        icon={<FlaskConical {...iconProps} />}
-                        label={t('nav.clinicLabs', 'Labs')}
-                        isCollapsed={isCollapsed}
-                      />
-                    )}
+                    {((isClinicAdmin && !isTenantAdmin) || isClinicDoctor) &&
+                      hasClinicFeature('clinic_labs') &&
+                      (!isCollapsed ? (
+                        <div className="space-y-0.5">
+                          <button
+                            type="button"
+                            onClick={() => setIsClinicLabsOpen((prev) => !prev)}
+                            aria-expanded={isClinicLabsOpen}
+                            className={`w-full flex items-center justify-between gap-2.5 min-h-[38px] px-3 py-2 rounded-[10px] font-body text-[13.5px] leading-5 bg-transparent transition-colors ${
+                              isClinicLabsActive
+                                ? 'text-light-on-surface font-semibold bg-slate-well/60'
+                                : 'text-[#475569] dark:text-[#94A3B8] hover:bg-slate-well hover:text-light-on-surface font-medium'
+                            }`}
+                          >
+                            <span className="flex items-center gap-3 min-w-0">
+                              <FlaskConical
+                                {...iconProps}
+                                className="text-[#64748B] dark:text-[#64748B] shrink-0"
+                              />
+                              <span className="truncate">
+                                {t('nav.clinicLabs', 'Labs')}
+                              </span>
+                            </span>
+                            <ChevronRight
+                              size={14}
+                              strokeWidth={1.8}
+                              className={`text-[#94A3B8] shrink-0 transition-transform duration-state-change ${
+                                isClinicLabsOpen ? 'rotate-90' : ''
+                              }`}
+                            />
+                          </button>
+
+                          {isClinicLabsOpen && (
+                            <div className="ml-[21px] pl-3.5 border-l border-hairline-border space-y-0.5 mt-0.5">
+                              {isClinicAdmin && !isTenantAdmin && (
+                                <SidebarSubLink
+                                  to="/clinic/labs"
+                                  end
+                                  icon={<List size={15} strokeWidth={1.75} />}
+                                  label={t('nav.clinicLabsList', 'List')}
+                                />
+                              )}
+                              <SidebarSubLink
+                                to="/clinic/labs/work-orders"
+                                icon={<ClipboardList size={15} strokeWidth={1.75} />}
+                                label={t('nav.clinicLabsWorkOrders', 'Work Orders')}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <>
+                          {isClinicAdmin && !isTenantAdmin && (
+                            <SidebarNavItem
+                              to="/clinic/labs"
+                              end
+                              icon={<FlaskConical {...iconProps} />}
+                              label={t('nav.clinicLabsList', 'List')}
+                              isCollapsed={isCollapsed}
+                            />
+                          )}
+                          <SidebarNavItem
+                            to="/clinic/labs/work-orders"
+                            icon={<ClipboardList {...iconProps} />}
+                            label={t('nav.clinicLabsWorkOrders', 'Work Orders')}
+                            isCollapsed={isCollapsed}
+                          />
+                        </>
+                      ))}
 
                     {!isClinicDoctor &&
                       hasClinicFeature('dental_configuration') &&

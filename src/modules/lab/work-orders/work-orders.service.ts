@@ -868,8 +868,13 @@ export class WorkOrdersService {
               endedAt: true,
               reworkCount: true,
               reworkActive: true,
+              externalResult: true,
+              externalNotes: true,
+              externalCompletedAt: true,
+              externalCompletedById: true,
               technician: { select: { id: true, name: true } },
-              doctor: { select: { id: true, name: true, clinicName: true } },
+              doctor: { select: { id: true, name: true, clinicName: true, type: true } },
+              externalCompletedBy: { select: { id: true, name: true } },
             },
           },
           payments: {
@@ -918,7 +923,8 @@ export class WorkOrdersService {
           orderBy: { sequence: 'asc' },
           include: {
             technician: { select: { id: true, name: true, email: true } },
-            doctor: { select: { id: true, name: true, clinicName: true } },
+            doctor: { select: { id: true, name: true, clinicName: true, type: true } },
+            externalCompletedBy: { select: { id: true, name: true, email: true } },
             activityLogs: {
               orderBy: { timestamp: 'desc' },
               include: {
@@ -1897,6 +1903,11 @@ export class WorkOrdersService {
       technicianId: string;
       processId: string;
     }> = [];
+    let externalVerifToNotify: {
+      processId: string;
+      processName: string;
+      doctorId: string | null;
+    } | null = null;
 
     await this.prisma.$transaction(async (tx) => {
       // Record new note if provided
@@ -2099,6 +2110,23 @@ export class WorkOrdersService {
                 // Condition 3: When previous process is completed, a notification should be sent to the assigned technician for the next process.
                 if (i + 1 < dto.processes.length) {
                   const nextStep = dto.processes[i + 1];
+                  if (nextStep.processType === ProcessType.EXTERNAL_VERIFICATION) {
+                    const allPriorCompletedForExt = dto.processes
+                      .slice(0, i + 1)
+                      .every((step) => {
+                        const stepExisting = step.id ? existingMap.get(step.id) : null;
+                        const stepStatus =
+                          step.status || stepExisting?.status || ProcessStatus.NOT_STARTED;
+                        return stepStatus === ProcessStatus.COMPLETED;
+                      });
+                    if (allPriorCompletedForExt) {
+                      externalVerifToNotify = {
+                        processId: nextStep.id || '',
+                        processName: nextStep.processName,
+                        doctorId: nextStep.doctorId || dto.doctorId || workOrder.doctorId || null,
+                      };
+                    }
+                  }
                   const nextTechId = nextStep.processType === ProcessType.EXTERNAL_VERIFICATION ? null : nextStep.technicianId || null;
                   if (nextTechId) {
                     completedStepsForNotification.push({
@@ -2188,6 +2216,8 @@ export class WorkOrdersService {
         // Automatic Work Order Status progression
         if (allCompleted && workOrder.status !== WorkOrderStatus.COMPLETED) {
           updateData.status = WorkOrderStatus.COMPLETED;
+        } else if (externalVerifToNotify && !allCompleted) {
+          updateData.status = WorkOrderStatus.EXTERNAL_VERIFICATION;
         } else if (anyInProgress && (workOrder.status === WorkOrderStatus.ASSIGNED || workOrder.status === WorkOrderStatus.CREATED)) {
           updateData.status = WorkOrderStatus.IN_PROGRESS;
         }
@@ -2296,6 +2326,38 @@ export class WorkOrdersService {
         this.notificationsGateway.sendToUser(unassigned.technicianId, 'notification:refresh', {});
       } catch (err) {
         this.logger.warn(`Failed to send unassigned socket event to tech ${unassigned.technicianId}: ${(err as any).message}`);
+      }
+    }
+
+    if (externalVerifToNotify && updateData.status === WorkOrderStatus.EXTERNAL_VERIFICATION) {
+      const targetDocId = externalVerifToNotify.doctorId || workOrder.doctorId;
+      const extDoctor = targetDocId
+        ? await this.prisma.doctor.findFirst({ where: { id: targetDocId, tenantId } })
+        : null;
+      if (extDoctor?.type === DoctorType.INTEGRATED) {
+        let resolvedProcessId = externalVerifToNotify.processId;
+        if (!resolvedProcessId) {
+          const matchedStep = await this.prisma.workOrderProcess.findFirst({
+            where: {
+              workOrderId: id,
+              processType: ProcessType.EXTERNAL_VERIFICATION,
+              status: { not: ProcessStatus.COMPLETED },
+            },
+            orderBy: { sequence: 'asc' },
+          });
+          resolvedProcessId = matchedStep?.id || '';
+        }
+        if (resolvedProcessId) {
+          await this.notifyIntegratedDoctorForExternalVerification(
+            workOrder,
+            {
+              id: resolvedProcessId,
+              processName: externalVerifToNotify.processName,
+              doctorId: extDoctor.id,
+            },
+            extDoctor,
+          );
+        }
       }
     }
 
@@ -2673,6 +2735,18 @@ export class WorkOrdersService {
       );
     }
 
+    if (currentProcess.processType === ProcessType.EXTERNAL_VERIFICATION) {
+      const assignedDocId = currentProcess.doctorId || workOrder.doctorId;
+      const doctorRecord = assignedDocId
+        ? await this.prisma.doctor.findFirst({ where: { id: assignedDocId, tenantId } })
+        : null;
+      if (doctorRecord?.type === DoctorType.INTEGRATED) {
+        throw new ForbiddenException(
+          'External verification for an integrated doctor must be started by the assigned doctor in the Clinic module.',
+        );
+      }
+    }
+
     const now = new Date();
 
     await this.prisma.$transaction(async (tx) => {
@@ -2835,6 +2909,11 @@ export class WorkOrdersService {
       const doctorRecord = assignedDocId
         ? await this.prisma.doctor.findFirst({ where: { id: assignedDocId, tenantId } })
         : null;
+      if (doctorRecord?.type === DoctorType.INTEGRATED) {
+        throw new ForbiddenException(
+          'External verification for an integrated doctor is managed by the assigned doctor in the Clinic module.',
+        );
+      }
       if (doctorRecord?.type === DoctorType.LOCAL || !doctorRecord?.type) {
         const isDefaultAdmin = await this.isBranchDefaultAdmin(actor, tenantId, workOrder.branchId);
         if (!isDefaultAdmin) {
@@ -2958,6 +3037,11 @@ export class WorkOrdersService {
       const doctorRecord = assignedDocId
         ? await this.prisma.doctor.findFirst({ where: { id: assignedDocId, tenantId } })
         : null;
+      if (doctorRecord?.type === DoctorType.INTEGRATED) {
+        throw new ForbiddenException(
+          'External verification for an integrated doctor is managed by the assigned doctor in the Clinic module.',
+        );
+      }
       if (doctorRecord?.type === DoctorType.LOCAL || !doctorRecord?.type) {
         const isDefaultAdmin = await this.isBranchDefaultAdmin(actor, tenantId, workOrder.branchId);
         if (!isDefaultAdmin) {
@@ -3108,6 +3192,19 @@ export class WorkOrdersService {
       doctorName: string;
     } | null = null;
 
+    let integratedExtVerifToNotify: {
+      processId: string;
+      processName: string;
+      doctorRecord: {
+        id: string;
+        name: string;
+        email: string | null;
+        type: DoctorType;
+        externalId: string | null;
+        clinicId: string | null;
+      };
+    } | null = null;
+
     await this.prisma.$transaction(async (tx) => {
       await tx.workOrderProcess.update({
         where: { id: processId },
@@ -3202,10 +3299,20 @@ export class WorkOrdersService {
                   doctorName: doctorRecord?.name || 'Assigned Doctor',
                 };
               } else if (doctorRecord?.type === DoctorType.INTEGRATED) {
-                // [INTEGRATED DOCTOR WORKFLOW - FUTURE PHASE 4 CLINIC INTEGRATION]
-                // For integrated doctors, verification remains NOT_STARTED awaiting confirmation/signal from Clinic module.
+                integratedExtVerifToNotify = {
+                  processId: nextIncomplete.id,
+                  processName: nextIncomplete.processName,
+                  doctorRecord: {
+                    id: doctorRecord.id,
+                    name: doctorRecord.name,
+                    email: doctorRecord.email,
+                    type: doctorRecord.type,
+                    externalId: doctorRecord.externalId,
+                    clinicId: doctorRecord.clinicId,
+                  },
+                };
                 this.logger.log(
-                  `External verification step ${nextIncomplete.id} on WO ${workOrder.folioNumber} assigned to integrated doctor ${doctorRecord.name} (${doctorRecord.id}). Awaiting clinic synchronization.`,
+                  `External verification step ${nextIncomplete.id} on WO ${workOrder.folioNumber} assigned to integrated doctor ${doctorRecord.name} (${doctorRecord.id}). Dispatching clinic notification.`,
                 );
               }
             }
@@ -3220,6 +3327,19 @@ export class WorkOrdersService {
         }
       }
     });
+
+    // Notify External Integrated Doctor when External Verification stage is reached
+    if (integratedExtVerifToNotify) {
+      await this.notifyIntegratedDoctorForExternalVerification(
+        workOrder,
+        {
+          id: integratedExtVerifToNotify.processId,
+          processName: integratedExtVerifToNotify.processName,
+          doctorId: integratedExtVerifToNotify.doctorRecord.id,
+        },
+        integratedExtVerifToNotify.doctorRecord,
+      );
+    }
 
     // Auto-start audit and notification for local doctor external verification
     if (autoStartedExtVerif) {
@@ -3312,12 +3432,13 @@ export class WorkOrdersService {
       }
     }
 
-    // Notify Lab Administrators if next step is verification
+    // Notify Lab Administrators if next step is verification (except External Verification waiting for an Integrated Doctor first)
     const nextIncompleteProcess = sortedProcs.find(
       (p) => p.sequence > currentProcess.sequence && p.id !== processId && p.status !== ProcessStatus.COMPLETED,
     );
     if (
       nextIncompleteProcess &&
+      !integratedExtVerifToNotify &&
       (nextIncompleteProcess.isVerification ||
         nextIncompleteProcess.processType === ProcessType.INTERNAL_VERIFICATION ||
         nextIncompleteProcess.processType === ProcessType.EXTERNAL_VERIFICATION)
@@ -3479,6 +3600,7 @@ export class WorkOrdersService {
           include: {
             technician: { select: { id: true, name: true } },
             doctor: { select: { id: true, name: true, type: true } },
+            externalCompletedBy: { select: { id: true, name: true } },
           },
         },
       },
@@ -3623,13 +3745,15 @@ export class WorkOrdersService {
 
         const assignedDoc = currentStep.doctor || wo.doctor;
         const docType = assignedDoc?.type || 'LOCAL';
+        const hasDoctorCompleted = Boolean(currentStep.externalCompletedAt);
 
-        // Keep NOT_STARTED, IN_PROGRESS, and PAUSED visible for BOTH Internal and External verifications
-        // so starting or pausing a verification never removes it from Priority Tasks & Alerts.
+        // Keep NOT_STARTED, IN_PROGRESS, PAUSED, and doctor-submitted FAILED integrated external verifications visible
+        // so starting, pausing, or submitting failure never removes them from Priority Tasks & Alerts.
         if (
           currentStep.status === ProcessStatus.NOT_STARTED ||
           currentStep.status === ProcessStatus.IN_PROGRESS ||
-          currentStep.status === ProcessStatus.PAUSED
+          currentStep.status === ProcessStatus.PAUSED ||
+          (isExtVerif && docType === 'INTEGRATED' && currentStep.status === ProcessStatus.FAILED && hasDoctorCompleted)
         ) {
           pendingVerificationAlerts.push({
             workOrderId: wo.id,
@@ -3657,6 +3781,11 @@ export class WorkOrdersService {
             repetitionCount: wo.repetitionCount || 0,
             startedAt: currentStep.startedAt,
             totalActiveDuration: currentStep.totalActiveDuration,
+            externalResult: currentStep.externalResult || null,
+            externalNotes: currentStep.externalNotes || null,
+            externalCompletedAt: currentStep.externalCompletedAt || null,
+            externalCompletedByName: (currentStep as any).externalCompletedBy?.name || null,
+            awaitingExternalDoctor: isExtVerif && docType === 'INTEGRATED' && !hasDoctorCompleted,
             deliveryDate: wo.deliveryDate,
             createdAt: wo.createdAt,
             updatedAt: currentStep.updatedAt || wo.updatedAt,
@@ -3678,14 +3807,15 @@ export class WorkOrdersService {
       return new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime();
     });
 
-    // Sort verification alerts: IN_PROGRESS -> PAUSED -> NOT_STARTED; newest updated first within tier
+    // Sort verification alerts: External Doctor completions waiting admin approval -> IN_PROGRESS -> PAUSED -> NOT_STARTED
     pendingVerificationAlerts.sort((a, b) => {
-      const getPriority = (status: string) => {
-        if (status === ProcessStatus.IN_PROGRESS) return 1;
-        if (status === ProcessStatus.PAUSED) return 2;
+      const getPriority = (item: any) => {
+        if (item.externalCompletedAt) return 0;
+        if (item.status === ProcessStatus.IN_PROGRESS) return 1;
+        if (item.status === ProcessStatus.PAUSED) return 2;
         return 3;
       };
-      const pDiff = getPriority(a.status) - getPriority(b.status);
+      const pDiff = getPriority(a) - getPriority(b);
       if (pDiff !== 0) return pDiff;
       return new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime();
     });
@@ -4428,6 +4558,10 @@ export class WorkOrdersService {
             totalPauseDuration: 0,
             pauseCount: 0,
             reworkActive: false,
+            externalResult: null,
+            externalNotes: null,
+            externalCompletedAt: null,
+            externalCompletedById: null,
             ...(shouldMarkProcRepetition
               ? {
                   repetitionActive: true,
@@ -4752,6 +4886,14 @@ export class WorkOrdersService {
             'Only the default administrator of this branch can end external verification for local doctors.',
           );
         }
+      } else if (
+        doctorRecord?.type === DoctorType.INTEGRATED &&
+        dto.outcome === 'SUCCESS' &&
+        !verificationProcess.externalCompletedAt
+      ) {
+        throw new BadRequestException(
+          'External verification must be completed by the assigned integrated doctor in the Clinic module before approval.',
+        );
       }
     }
 
@@ -4760,23 +4902,26 @@ export class WorkOrdersService {
     let repetitionResult: { cycleNumber: number; responsibleTechnicianId: string | null } | null = null;
 
     if (dto.outcome === 'SUCCESS') {
-      // Calculate accurate active & pause duration across pause/resume cycles
+      // Calculate accurate active & pause duration across pause/resume cycles.
+      // If externalCompletedAt is already set, preserve the duration recorded by the external doctor.
       let finalActiveDuration = verificationProcess.totalActiveDuration;
       let finalPauseDuration = verificationProcess.totalPauseDuration;
 
-      if (verificationProcess.status === ProcessStatus.IN_PROGRESS) {
-        const elapsedSeconds = await this.getCurrentSegmentElapsedSeconds(
-          processId,
-          verificationProcess.startedAt,
-          now,
-        );
-        finalActiveDuration += elapsedSeconds;
-      } else if (verificationProcess.status === ProcessStatus.PAUSED && verificationProcess.lastPausedAt) {
-        const extraPause = Math.max(
-          0,
-          Math.floor((now.getTime() - new Date(verificationProcess.lastPausedAt).getTime()) / 1000),
-        );
-        finalPauseDuration += extraPause;
+      if (!verificationProcess.externalCompletedAt) {
+        if (verificationProcess.status === ProcessStatus.IN_PROGRESS) {
+          const elapsedSeconds = await this.getCurrentSegmentElapsedSeconds(
+            processId,
+            verificationProcess.startedAt,
+            now,
+          );
+          finalActiveDuration += elapsedSeconds;
+        } else if (verificationProcess.status === ProcessStatus.PAUSED && verificationProcess.lastPausedAt) {
+          const extraPause = Math.max(
+            0,
+            Math.floor((now.getTime() - new Date(verificationProcess.lastPausedAt).getTime()) / 1000),
+          );
+          finalPauseDuration += extraPause;
+        }
       }
 
       await this.prisma.$transaction(async (tx) => {
@@ -4848,11 +4993,23 @@ export class WorkOrdersService {
         });
       });
 
-      // Notify next technician
+      // Notify next technician (or integrated doctor if next step is EXTERNAL_VERIFICATION)
       const nextProcess = sortedProcs.find(
         (p) => p.sequence > verificationProcess.sequence && p.status !== ProcessStatus.COMPLETED,
       );
-      if (nextProcess?.technicianId) {
+      if (nextProcess?.processType === ProcessType.EXTERNAL_VERIFICATION) {
+        const nextDocId = nextProcess.doctorId || workOrder.doctorId;
+        const nextDoc = nextDocId
+          ? await this.prisma.doctor.findFirst({ where: { id: nextDocId, tenantId } })
+          : null;
+        if (nextDoc?.type === DoctorType.INTEGRATED) {
+          await this.notifyIntegratedDoctorForExternalVerification(
+            workOrder,
+            nextProcess,
+            nextDoc,
+          );
+        }
+      } else if (nextProcess?.technicianId) {
         try {
           await this.notificationsService.create({
             tenantId,
@@ -4933,6 +5090,16 @@ export class WorkOrdersService {
         actorId: actor.id,
         actorName: actor.name,
       });
+      if (workOrder.sourceClinicTenantId && workOrder.sourceClinicTenantId !== tenantId) {
+        this.notificationsGateway.sendToTenant(workOrder.sourceClinicTenantId, 'work_order:updated', {
+          workOrderId,
+          folioNumber: workOrder.folioNumber,
+          status: updatedWo?.status || workOrder.status,
+          processId,
+          outcome: dto.outcome,
+          updatedAt: now.toISOString(),
+        });
+      }
     } catch (err) {
       this.logger.warn(`Failed to broadcast evaluateVerification updates: ${(err as any).message}`);
     }
@@ -5005,7 +5172,9 @@ export class WorkOrdersService {
           (p.isVerification ||
             p.processType === ProcessType.INTERNAL_VERIFICATION ||
             p.processType === ProcessType.EXTERNAL_VERIFICATION) &&
-          (p.status === ProcessStatus.IN_PROGRESS || p.status === ProcessStatus.NOT_STARTED),
+          (p.status === ProcessStatus.IN_PROGRESS ||
+            p.status === ProcessStatus.NOT_STARTED ||
+            p.status === ProcessStatus.FAILED),
       );
     }
 
@@ -5073,6 +5242,10 @@ export class WorkOrdersService {
             totalActiveDuration: 0,
             totalPauseDuration: 0,
             pauseCount: 0,
+            externalResult: null,
+            externalNotes: null,
+            externalCompletedAt: null,
+            externalCompletedById: null,
           },
         });
 
@@ -5126,6 +5299,10 @@ export class WorkOrdersService {
             totalActiveDuration: 0,
             totalPauseDuration: 0,
             pauseCount: 0,
+            externalResult: null,
+            externalNotes: null,
+            externalCompletedAt: null,
+            externalCompletedById: null,
           },
         });
 
@@ -5180,6 +5357,15 @@ export class WorkOrdersService {
         actorId: actor.id,
         actorName: actor.name,
       });
+      if (workOrder.sourceClinicTenantId && workOrder.sourceClinicTenantId !== tenantId) {
+        this.notificationsGateway.sendToTenant(workOrder.sourceClinicTenantId, 'work_order:updated', {
+          workOrderId,
+          folioNumber: workOrder.folioNumber,
+          status: WorkOrderStatus.IN_PROGRESS,
+          reworkProcessIds: dto.processIds,
+          updatedAt: now.toISOString(),
+        });
+      }
     } catch (err) {
       this.logger.warn(`Failed to broadcast initiateRework updates: ${(err as any).message}`);
     }
@@ -5877,6 +6063,133 @@ export class WorkOrdersService {
     }
 
     return unreadCounts;
+  }
+
+  /**
+   * Dispatch a cross-tenant Clinic notification to the assigned Integrated Doctor
+   * when a Work Order reaches External Verification.
+   */
+  private async notifyIntegratedDoctorForExternalVerification(
+    workOrder: {
+      id: string;
+      tenantId: string;
+      branchId: string;
+      folioNumber: string;
+      sourceClinicTenantId?: string | null;
+      doctorId?: string | null;
+    },
+    extProcess: {
+      id: string;
+      processName: string;
+      doctorId?: string | null;
+    },
+    doctorRecord?: {
+      id: string;
+      name: string;
+      email?: string | null;
+      type: DoctorType;
+      externalId?: string | null;
+      clinicId?: string | null;
+    } | null,
+  ): Promise<void> {
+    if (!doctorRecord || doctorRecord.type !== DoctorType.INTEGRATED) {
+      return;
+    }
+
+    try {
+      const clinicRecord = doctorRecord.clinicId
+        ? await this.prisma.labClinic.findUnique({
+            where: { id: doctorRecord.clinicId },
+            select: {
+              id: true,
+              name: true,
+              remoteTenantId: true,
+              remoteBranchId: true,
+            },
+          })
+        : null;
+
+      let clinicTenantId =
+        workOrder.sourceClinicTenantId || clinicRecord?.remoteTenantId || null;
+
+      let doctorUser = doctorRecord.externalId
+        ? await this.prisma.user.findFirst({
+            where: { id: doctorRecord.externalId, status: UserStatus.ACTIVE },
+            select: { id: true, name: true, email: true },
+          })
+        : null;
+
+      if (!doctorUser && doctorRecord.email) {
+        doctorUser = await this.prisma.user.findFirst({
+          where: {
+            email: { equals: doctorRecord.email.trim(), mode: 'insensitive' },
+            status: UserStatus.ACTIVE,
+          },
+          select: { id: true, name: true, email: true },
+        });
+      }
+
+      if (!doctorUser) {
+        this.logger.warn(
+          `Cannot notify Integrated Doctor "${doctorRecord.name}" (${doctorRecord.id}) for WO ${workOrder.folioNumber}: no active Clinic user match found.`,
+        );
+        return;
+      }
+
+      if (!clinicTenantId) {
+        const clinicMembership = await this.prisma.tenantMembership.findFirst({
+          where: {
+            userId: doctorUser.id,
+            status: UserStatus.ACTIVE,
+            tenant: {
+              modules: { some: { moduleKey: 'CLINIC', isEnabled: true } },
+            },
+          },
+          select: { tenantId: true },
+        });
+        clinicTenantId = clinicMembership?.tenantId || null;
+      }
+
+      const targetTenantId = clinicTenantId || workOrder.tenantId;
+
+      await this.notificationsService.create({
+        tenantId: targetTenantId,
+        userId: doctorUser.id,
+        moduleKey: 'CLINIC',
+        type: 'WORK_ORDER',
+        title: 'External Verification Ready',
+        body: `Work Order "${workOrder.folioNumber}" is ready for your External Verification (${extProcess.processName}).`,
+        data: {
+          templateKey: 'EXTERNAL_VERIFICATION_DOCTOR_READY',
+          workOrderId: workOrder.id,
+          processId: extProcess.id,
+          folioNumber: workOrder.folioNumber,
+          processName: extProcess.processName,
+          doctorName: doctorRecord.name,
+          targetModule: 'CLINIC',
+        },
+      });
+
+      this.notificationsGateway.sendToUser(doctorUser.id, 'work_order:updated', {
+        workOrderId: workOrder.id,
+        folioNumber: workOrder.folioNumber,
+        processId: extProcess.id,
+        status: WorkOrderStatus.EXTERNAL_VERIFICATION,
+      });
+      this.notificationsGateway.sendToUser(doctorUser.id, 'notification:refresh', {});
+      if (targetTenantId !== workOrder.tenantId) {
+        this.notificationsGateway.sendToTenant(targetTenantId, 'work_order:updated', {
+          workOrderId: workOrder.id,
+          folioNumber: workOrder.folioNumber,
+          processId: extProcess.id,
+          status: WorkOrderStatus.EXTERNAL_VERIFICATION,
+        });
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Failed to notify Integrated Doctor "${doctorRecord.name}" for External Verification: ${(err as any)?.message || err}`,
+      );
+    }
   }
 }
 

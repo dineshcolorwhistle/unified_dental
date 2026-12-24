@@ -55,7 +55,9 @@ import {
   XCircle,
   Inbox,
   ListChecks,
+  FilePlus2,
 } from 'lucide-react';
+import { CreateClinicWorkOrderModal } from '../../components/clinic/CreateClinicWorkOrderModal';
 
 type StatusFilter = 'ALL' | PartnerConnectionStatus;
 type PageViewTab = 'directory' | 'incoming';
@@ -138,6 +140,7 @@ export const ClinicLabsPage: React.FC = () => {
   const [rejectingRequest, setRejectingRequest] = useState<IncomingConnectionRequest | null>(null);
   const [disconnectingLab, setDisconnectingLab] = useState<ClinicLabItem | null>(null);
   const [cancellingLab, setCancellingLab] = useState<ClinicLabItem | null>(null);
+  const [createWoLab, setCreateWoLab] = useState<ClinicLabItem | null>(null);
   const [processingConnectionId, setProcessingConnectionId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -226,7 +229,7 @@ export const ClinicLabsPage: React.FC = () => {
     }
   }, [activeViewTab, fetchIncomingRequests]);
 
-  // Real-time refresh when connection notification arrives
+  // Real-time refresh when connection notification or prosthesis update arrives
   useEffect(() => {
     if (!socket) return;
     const onNewNotification = (notification: any) => {
@@ -238,9 +241,14 @@ export const ClinicLabsPage: React.FC = () => {
         }
       }
     };
+    const onProsthesisUpdated = () => {
+      fetchLabs();
+    };
     socket.on('notification:new', onNewNotification);
+    socket.on('clinic_lab:prosthesis_updated', onProsthesisUpdated);
     return () => {
       socket.off('notification:new', onNewNotification);
+      socket.off('clinic_lab:prosthesis_updated', onProsthesisUpdated);
     };
   }, [socket, activeViewTab, fetchLabs, fetchIncomingRequests, fetchSameTenantInfo]);
 
@@ -505,14 +513,24 @@ export const ClinicLabsPage: React.FC = () => {
             </button>
           )}
           {isConnected && (
-            <button
-              type="button"
-              onClick={() => setDisconnectingLab(lab)}
-              className="flex-1 min-h-[42px] px-3 py-2 rounded-xl border border-stage-amber-border bg-stage-amber-bg text-stage-amber-text text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 hover:brightness-95 transition-all cursor-pointer"
-            >
-              <Unlink size={14} />
-              <span>{t('partnerConnections.actionDisconnect')}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setCreateWoLab(lab)}
+                className="flex-1 min-h-[42px] px-3 py-2 rounded-xl border border-stage-emerald-border bg-stage-emerald-bg text-stage-emerald-text text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 hover:brightness-95 transition-all cursor-pointer"
+              >
+                <FilePlus2 size={14} />
+                <span>{t('clinicLabs.createWoBtn')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDisconnectingLab(lab)}
+                className="flex-1 min-h-[42px] px-3 py-2 rounded-xl border border-stage-amber-border bg-stage-amber-bg text-stage-amber-text text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 hover:brightness-95 transition-all cursor-pointer"
+              >
+                <Unlink size={14} />
+                <span>{t('partnerConnections.actionDisconnect')}</span>
+              </button>
+            </>
           )}
 
           <ActionWellButton
@@ -584,14 +602,26 @@ export const ClinicLabsPage: React.FC = () => {
         )}
 
         {isConnected && (
-          <Tooltip content={t('partnerConnections.actionDisconnect')}>
-            <ActionWellButton
-              icon={<Unlink size={15} />}
-              label={t('partnerConnections.actionDisconnect')}
-              variant="amber"
-              onClick={() => setDisconnectingLab(lab)}
-            />
-          </Tooltip>
+          <>
+            <Tooltip content={t('clinicLabs.createWoTooltip')}>
+              <button
+                type="button"
+                onClick={() => setCreateWoLab(lab)}
+                className="min-h-[32px] px-2.5 py-1 rounded-lg border border-stage-emerald-border bg-stage-emerald-bg text-stage-emerald-text text-[12px] font-bold inline-flex items-center justify-center gap-1.5 hover:brightness-95 transition-all cursor-pointer whitespace-nowrap"
+              >
+                <FilePlus2 size={13} />
+                <span>{t('clinicLabs.createWoBtn')}</span>
+              </button>
+            </Tooltip>
+            <Tooltip content={t('partnerConnections.actionDisconnect')}>
+              <ActionWellButton
+                icon={<Unlink size={15} />}
+                label={t('partnerConnections.actionDisconnect')}
+                variant="amber"
+                onClick={() => setDisconnectingLab(lab)}
+              />
+            </Tooltip>
+          </>
         )}
 
         <Tooltip content={t('clinicLabs.viewDetails')}>
@@ -964,6 +994,13 @@ export const ClinicLabsPage: React.FC = () => {
         sameTenantInfo={sameTenantInfo}
         onVerifyTarget={(payload) => clinicLabService.verifyTarget(payload)}
         onSubmit={handleModalSubmit}
+      />
+
+      {/* ─── CREATE WORK ORDER MODAL ─────────────────────── */}
+      <CreateClinicWorkOrderModal
+        isOpen={Boolean(createWoLab)}
+        onClose={() => setCreateWoLab(null)}
+        lab={createWoLab}
       />
 
       {/* ─── VIEW LAB DETAILS MODAL ──────────────────────── */}

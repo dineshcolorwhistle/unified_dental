@@ -271,4 +271,44 @@ export const labClinicService = {
     const res = await api.delete(`/lab/clinics/${id}`);
     return res.data;
   },
+
+  getProsthesisSettings: async (
+    id: string,
+  ): Promise<LabClinicProsthesisSettingsResponse> => {
+    const res = await api.get(`/lab/clinics/${id}/prosthesis-settings`);
+    return res.data;
+  },
+
+  updateProsthesisSettings: async (
+    id: string,
+    assignments: UpdateLabClinicProsthesisAssignment[],
+  ): Promise<LabClinicProsthesisSettingsResponse> => {
+    const res = await api.put(`/lab/clinics/${id}/prosthesis-settings`, {
+      assignments,
+    });
+    return res.data;
+  },
 };
+
+export interface LabClinicProsthesisSettingItem {
+  prosthesisTypeId: string;
+  name: string;
+  description?: string | null;
+  defaultPrice: number;
+  assigned: boolean;
+  customPrice: number;
+}
+
+export interface LabClinicProsthesisSettingsResponse {
+  clinic: {
+    id: string;
+    name: string;
+    connectionStatus: PartnerConnectionStatus;
+  };
+  items: LabClinicProsthesisSettingItem[];
+}
+
+export interface UpdateLabClinicProsthesisAssignment {
+  prosthesisTypeId: string;
+  price: number;
+}

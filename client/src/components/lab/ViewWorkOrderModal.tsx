@@ -1429,12 +1429,34 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                                           </StageBadge>
                                         )}
                                       </div>
-                                      <div className="mt-1">
+                                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
                                         <VerificationBadge
                                           type={proc.processType}
                                           isVerification={proc.isVerification}
                                         />
+                                        {isExt && proc.externalCompletedAt && (
+                                          <StageBadge
+                                            variant={
+                                              proc.externalResult === 'FAILURE'
+                                                ? 'rose'
+                                                : 'emerald'
+                                            }
+                                            size="sm"
+                                          >
+                                            {proc.externalResult === 'FAILURE'
+                                              ? t('workOrders.form.externalDoctorResultFailure')
+                                              : t('workOrders.form.externalDoctorResultSuccess')}
+                                          </StageBadge>
+                                        )}
                                       </div>
+                                      {isExt && proc.externalNotes && (
+                                        <div className="mt-1 text-label-sm text-light-on-surface-variant">
+                                          <strong className="text-light-on-surface">
+                                            {t('workOrders.form.externalDoctorNotesLabel')}:
+                                          </strong>{' '}
+                                          {proc.externalNotes}
+                                        </div>
+                                      )}
                                     </td>
                                     <td className="px-3.5 py-3 font-medium">
                                       {assignee && assignee !== '—' ? (
@@ -1524,6 +1546,20 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
                                         type={proc.processType}
                                         isVerification={proc.isVerification}
                                       />
+                                      {isExt && proc.externalCompletedAt && (
+                                        <StageBadge
+                                          variant={
+                                            proc.externalResult === 'FAILURE'
+                                              ? 'rose'
+                                              : 'emerald'
+                                          }
+                                          size="sm"
+                                        >
+                                          {proc.externalResult === 'FAILURE'
+                                            ? t('workOrders.form.externalDoctorResultFailure')
+                                            : t('workOrders.form.externalDoctorResultSuccess')}
+                                        </StageBadge>
+                                      )}
                                       {proc.reworkActive && (
                                         <StageBadge variant="rose" size="sm">
                                           <span className="inline-flex items-center gap-1">

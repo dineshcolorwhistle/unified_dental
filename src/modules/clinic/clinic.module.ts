@@ -28,6 +28,9 @@ import { ClinicOdontogramController } from './odontogram/clinic-odontogram.contr
 import { ClinicOdontogramService } from './odontogram/clinic-odontogram.service';
 import { ClinicLabsController } from './labs/clinic-labs.controller';
 import { ClinicLabsService } from './labs/clinic-labs.service';
+import { ClinicWorkOrdersController } from './work-orders/clinic-work-orders.controller';
+import { ClinicWorkOrdersService } from './work-orders/clinic-work-orders.service';
+import { WorkOrdersModule } from '../lab/work-orders/work-orders.module';
 
 @Module({
   imports: [
@@ -44,6 +47,7 @@ import { ClinicLabsService } from './labs/clinic-labs.service';
     ClinicDashboardModule,
     MedicinesModule,
     PrescriptionsModule,
+    WorkOrdersModule,
   ],
   controllers: [
     ClinicAdminController,
@@ -55,6 +59,7 @@ import { ClinicLabsService } from './labs/clinic-labs.service';
     ClinicWhatsappTemplatesController,
     ClinicOdontogramController,
     ClinicLabsController,
+    ClinicWorkOrdersController,
   ],
   providers: [
     ClinicUsersService,
@@ -64,6 +69,7 @@ import { ClinicLabsService } from './labs/clinic-labs.service';
     ClinicWhatsappTemplatesService,
     ClinicOdontogramService,
     ClinicLabsService,
+    ClinicWorkOrdersService,
   ],
   exports: [
     ClinicUsersService,
@@ -73,6 +79,7 @@ import { ClinicLabsService } from './labs/clinic-labs.service';
     ClinicWhatsappTemplatesService,
     ClinicOdontogramService,
     ClinicLabsService,
+    ClinicWorkOrdersService,
     ClinicTypesModule,
     PatientsModule,
     AppointmentsModule,

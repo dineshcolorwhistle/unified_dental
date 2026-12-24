@@ -33,6 +33,9 @@ interface VerifyWorkOrderModalProps {
   processType: string;
   doctorName?: string | null;
   doctorType?: string | null;
+  externalResult?: 'SUCCESS' | 'FAILURE' | null;
+  externalNotes?: string | null;
+  externalCompletedAt?: string | null;
   onComplete: () => void;
 }
 
@@ -47,6 +50,9 @@ export const VerifyWorkOrderModal: React.FC<VerifyWorkOrderModalProps> = ({
   processType,
   doctorName,
   doctorType,
+  externalResult: propExternalResult,
+  externalNotes: propExternalNotes,
+  externalCompletedAt: propExternalCompletedAt,
   onComplete,
 }) => {
   const { t } = useTranslation();
@@ -122,6 +128,23 @@ export const VerifyWorkOrderModal: React.FC<VerifyWorkOrderModalProps> = ({
       cancelled = true;
     };
   }, [isOpen, workOrderId]);
+
+  const currentVerificationProcess = useMemo(
+    () => orderProcesses.find((p) => p.id === processId) || null,
+    [orderProcesses, processId],
+  );
+
+  const isIntegratedExternalVerification =
+    processType === 'EXTERNAL_VERIFICATION' && doctorType === 'INTEGRATED';
+
+  const effectiveExternalCompletedAt =
+    currentVerificationProcess?.externalCompletedAt ?? propExternalCompletedAt ?? null;
+  const effectiveExternalResult =
+    currentVerificationProcess?.externalResult ?? propExternalResult ?? null;
+  const effectiveExternalNotes =
+    currentVerificationProcess?.externalNotes ?? propExternalNotes ?? null;
+  const isAwaitingIntegratedDoctor =
+    isIntegratedExternalVerification && !effectiveExternalCompletedAt;
 
   const productionStepsUpToVerification = useMemo(() => {
     const currentProc = orderProcesses.find((p) => p.id === processId);
@@ -335,6 +358,61 @@ export const VerifyWorkOrderModal: React.FC<VerifyWorkOrderModalProps> = ({
             )}
           </div>
 
+          {isIntegratedExternalVerification && (
+            isAwaitingIntegratedDoctor ? (
+              <AlertBanner
+                variant="warning"
+                message={t('workOrders.form.externalDoctorAwaitingBanner')}
+              />
+            ) : (
+              <div
+                className={`rounded-xl border p-4 flex flex-col gap-2 ${
+                  effectiveExternalResult === 'FAILURE'
+                    ? 'border-stage-rose-border bg-stage-rose-bg/50'
+                    : 'border-stage-emerald-border bg-stage-emerald-bg/50'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[12px] font-bold uppercase tracking-wider text-light-on-surface-variant">
+                    {t('workOrders.form.externalDoctorOutcomeTitle')}
+                  </span>
+                  <StageBadge
+                    variant={effectiveExternalResult === 'FAILURE' ? 'rose' : 'emerald'}
+                    size="sm"
+                  >
+                    {effectiveExternalResult === 'FAILURE'
+                      ? t('workOrders.form.externalDoctorResultFailure')
+                      : t('workOrders.form.externalDoctorResultSuccess')}
+                  </StageBadge>
+                </div>
+
+                {(currentVerificationProcess?.externalCompletedBy?.name || doctorName) && (
+                  <div className="text-[12.5px] font-semibold text-light-on-surface">
+                    {t('workOrders.form.externalDoctorCompletedBy', {
+                      name:
+                        currentVerificationProcess?.externalCompletedBy?.name ||
+                        doctorName ||
+                        '',
+                    })}
+                  </div>
+                )}
+
+                {effectiveExternalNotes && (
+                  <div className="text-[12.5px] text-light-on-surface bg-light-surface/70 rounded-lg border border-hairline-border px-3 py-2">
+                    <span className="font-bold text-light-on-surface-variant">
+                      {t('workOrders.form.externalDoctorNotesLabel')}:{' '}
+                    </span>
+                    <span className="whitespace-pre-wrap">{effectiveExternalNotes}</span>
+                  </div>
+                )}
+
+                <p className="text-[12px] text-light-on-surface-variant m-0">
+                  {t('workOrders.form.externalDoctorCompletedBanner')}
+                </p>
+              </div>
+            )
+          )}
+
           {/* Optional Evaluation Notes */}
           <div className="flex flex-col gap-1.5">
             <label
@@ -367,8 +445,13 @@ export const VerifyWorkOrderModal: React.FC<VerifyWorkOrderModalProps> = ({
             <button
               type="button"
               onClick={handleApprove}
-              disabled={submitting}
-              className="w-full min-h-[46px] px-4 py-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/15 hover:border-emerald-500 text-emerald-700 dark:text-emerald-300 font-bold text-[13.5px] inline-flex items-center justify-center gap-2.5 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+              disabled={submitting || isAwaitingIntegratedDoctor}
+              title={
+                isAwaitingIntegratedDoctor
+                  ? t('workOrders.form.approveDisabledAwaitingDoctor')
+                  : undefined
+              }
+              className="w-full min-h-[46px] px-4 py-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/15 hover:border-emerald-500 text-emerald-700 dark:text-emerald-300 font-bold text-[13.5px] inline-flex items-center justify-center gap-2.5 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {submitting ? (
                 <Loader2 size={17} className="animate-spin" />

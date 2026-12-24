@@ -57,7 +57,7 @@ export const DEFAULT_CONFIGURABLE_CLINIC_MENUS: ConfigurableClinicMenu[] = [
   {
     key: 'clinic_labs',
     name: 'Labs',
-    description: 'Dental laboratory directory, connection requests, and connected lab partnerships',
+    description: 'Dental laboratory directory, connection requests, connected lab partnerships, and lab work orders / external verification',
   },
   {
     key: 'dental_configuration',

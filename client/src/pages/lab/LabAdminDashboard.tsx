@@ -60,6 +60,9 @@ export const LabAdminDashboard: React.FC = () => {
     processType: string;
     doctorName?: string | null;
     doctorType?: string | null;
+    externalResult?: 'SUCCESS' | 'FAILURE' | null;
+    externalNotes?: string | null;
+    externalCompletedAt?: string | null;
   } | null>(null);
 
   const [whatsappTarget, setWhatsappTarget] = useState<WhatsappTargetData | null>(null);
@@ -214,6 +217,9 @@ export const LabAdminDashboard: React.FC = () => {
       processType: item.processType,
       doctorName: item.doctorName || null,
       doctorType: item.doctorType || 'LOCAL',
+      externalResult: item.externalResult || null,
+      externalNotes: item.externalNotes || null,
+      externalCompletedAt: item.externalCompletedAt || null,
     });
   };
 
@@ -273,9 +279,17 @@ export const LabAdminDashboard: React.FC = () => {
 
   const renderStatusPill = (status: string) => {
     const variant: StageVariant =
-      status === 'IN_PROGRESS' ? 'blue' : status === 'PAUSED' ? 'amber' : 'slate';
+      status === 'FAILED'
+        ? 'rose'
+        : status === 'IN_PROGRESS'
+        ? 'blue'
+        : status === 'PAUSED'
+        ? 'amber'
+        : 'slate';
     const label =
-      status === 'IN_PROGRESS'
+      status === 'FAILED'
+        ? t('enums.processStatus.FAILED', 'Failed')
+        : status === 'IN_PROGRESS'
         ? t('dashboard.labAdmin.statusInProgress')
         : status === 'PAUSED'
         ? t('dashboard.labAdmin.statusPaused')
@@ -687,6 +701,14 @@ export const LabAdminDashboard: React.FC = () => {
                 const isExternal = alertItem.processType === 'EXTERNAL_VERIFICATION';
                 const isAutoStartedLocalExternal =
                   isExternal && alertItem.doctorType === 'LOCAL' && isDefaultAdmin;
+                const isIntegratedExternal =
+                  isExternal && alertItem.doctorType === 'INTEGRATED';
+                const isAwaitingExternalDoctor = Boolean(
+                  alertItem.awaitingExternalDoctor ??
+                    (isIntegratedExternal && !alertItem.externalCompletedAt),
+                );
+                const hasDoctorCompletedExternal =
+                  isIntegratedExternal && Boolean(alertItem.externalCompletedAt);
 
                 return (
                   <article
@@ -742,6 +764,36 @@ export const LabAdminDashboard: React.FC = () => {
                           {t('dashboard.labAdmin.autoStartedNotice')}
                         </div>
                       )}
+                      {isAwaitingExternalDoctor && (
+                        <div className="mt-1.5">
+                          <StageBadge variant="amber" size="sm">
+                            {t('labDashboard.awaitingExternalDoctor')}
+                          </StageBadge>
+                        </div>
+                      )}
+                      {hasDoctorCompletedExternal && (
+                        <div className="mt-1.5 flex flex-col gap-1">
+                          <div>
+                            <StageBadge
+                              variant={
+                                alertItem.externalResult === 'FAILURE'
+                                  ? 'rose'
+                                  : 'emerald'
+                              }
+                              size="sm"
+                            >
+                              {alertItem.externalResult === 'FAILURE'
+                                ? t('labDashboard.doctorVerifiedFailure')
+                                : t('labDashboard.doctorVerifiedSuccess')}
+                            </StageBadge>
+                          </div>
+                          {alertItem.externalNotes && (
+                            <p className="font-body text-label-sm text-light-on-surface-variant line-clamp-2 m-0">
+                              {alertItem.externalNotes}
+                            </p>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     <div className="mt-auto pt-1 flex items-center justify-between gap-2 flex-wrap">
@@ -778,69 +830,87 @@ export const LabAdminDashboard: React.FC = () => {
                       </div>
 
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        {alertItem.status === 'NOT_STARTED' && (
+                        {hasDoctorCompletedExternal ? (
                           <button
                             type="button"
                             disabled={isBusy}
-                            onClick={() =>
-                              handleStartVerification(alertItem.workOrderId, alertItem.processId)
-                            }
-                            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-md bg-light-secondary text-light-on-secondary font-label text-label-md font-semibold shadow-bento hover:opacity-95"
+                            onClick={() => handleOpenVerifyModal(alertItem)}
+                            className={`inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-md font-label text-label-md font-semibold shadow-bento hover:opacity-95 ${
+                              alertItem.externalResult === 'FAILURE'
+                                ? 'bg-stage-rose-text text-white'
+                                : 'bg-success text-white'
+                            }`}
                           >
-                            <AppIcon name="play_arrow" size="sm" />
-                            <span>{t('dashboard.labAdmin.startVerification')}</span>
+                            <AppIcon name="fact_check" size="sm" />
+                            <span>{t('labDashboard.reviewResultBtn')}</span>
                           </button>
-                        )}
-
-                        {alertItem.status === 'IN_PROGRESS' && (
+                        ) : isAwaitingExternalDoctor ? null : (
                           <>
-                            {!isAutoStartedLocalExternal && (
+                            {alertItem.status === 'NOT_STARTED' && (
                               <button
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() =>
-                                  handlePauseProcess(alertItem.workOrderId, alertItem.processId)
+                                  handleStartVerification(alertItem.workOrderId, alertItem.processId)
                                 }
-                                className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 rounded-md border border-stage-amber-border bg-stage-amber-bg text-stage-amber-text font-label text-label-md font-semibold hover:opacity-90"
+                                className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-md bg-light-secondary text-light-on-secondary font-label text-label-md font-semibold shadow-bento hover:opacity-95"
                               >
-                                <AppIcon name="pause" size="sm" />
-                                <span>{t('dashboard.labAdmin.pauseProcessBtn')}</span>
+                                <AppIcon name="play_arrow" size="sm" />
+                                <span>{t('dashboard.labAdmin.startVerification')}</span>
                               </button>
                             )}
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleOpenVerifyModal(alertItem)}
-                              className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-md bg-success text-white font-label text-label-md font-semibold shadow-bento hover:opacity-95"
-                            >
-                              <AppIcon name="check_circle" size="sm" />
-                              <span>{t('dashboard.labAdmin.endProcessBtn')}</span>
-                            </button>
-                          </>
-                        )}
 
-                        {alertItem.status === 'PAUSED' && (
-                          <>
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() =>
-                                handleResumeProcess(alertItem.workOrderId, alertItem.processId)
-                              }
-                              className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-md font-semibold shadow-bento hover:opacity-95"
-                            >
-                              <AppIcon name="play_arrow" size="sm" />
-                              <span>{t('dashboard.labAdmin.resumeProcessBtn')}</span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleOpenVerifyModal(alertItem)}
-                              className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-md bg-success text-white font-label text-label-md font-semibold shadow-bento hover:opacity-95"
-                            >
-                              <AppIcon name="check_circle" size="sm" />
-                              <span>{t('dashboard.labAdmin.endProcessBtn')}</span>
-                            </button>
+                            {alertItem.status === 'IN_PROGRESS' && (
+                              <>
+                                {!isAutoStartedLocalExternal && (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      handlePauseProcess(alertItem.workOrderId, alertItem.processId)
+                                    }
+                                    className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 rounded-md border border-stage-amber-border bg-stage-amber-bg text-stage-amber-text font-label text-label-md font-semibold hover:opacity-90"
+                                  >
+                                    <AppIcon name="pause" size="sm" />
+                                    <span>{t('dashboard.labAdmin.pauseProcessBtn')}</span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleOpenVerifyModal(alertItem)}
+                                  className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-md bg-success text-white font-label text-label-md font-semibold shadow-bento hover:opacity-95"
+                                >
+                                  <AppIcon name="check_circle" size="sm" />
+                                  <span>{t('dashboard.labAdmin.endProcessBtn')}</span>
+                                </button>
+                              </>
+                            )}
+
+                            {alertItem.status === 'PAUSED' && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    handleResumeProcess(alertItem.workOrderId, alertItem.processId)
+                                  }
+                                  className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-md font-semibold shadow-bento hover:opacity-95"
+                                >
+                                  <AppIcon name="play_arrow" size="sm" />
+                                  <span>{t('dashboard.labAdmin.resumeProcessBtn')}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleOpenVerifyModal(alertItem)}
+                                  className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-md bg-success text-white font-label text-label-md font-semibold shadow-bento hover:opacity-95"
+                                >
+                                  <AppIcon name="check_circle" size="sm" />
+                                  <span>{t('dashboard.labAdmin.endProcessBtn')}</span>
+                                </button>
+                              </>
+                            )}
                           </>
                         )}
                       </div>
@@ -1132,6 +1202,9 @@ export const LabAdminDashboard: React.FC = () => {
           processType={verifyModal.processType}
           doctorName={verifyModal.doctorName}
           doctorType={verifyModal.doctorType}
+          externalResult={verifyModal.externalResult}
+          externalNotes={verifyModal.externalNotes}
+          externalCompletedAt={verifyModal.externalCompletedAt}
           onComplete={() => {
             setVerifyModal(null);
             fetchDashboard(true);
