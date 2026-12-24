@@ -94,7 +94,8 @@ export const NotificationDropdown: React.FC = () => {
     const isClinicWorkOrderFlow = Boolean(
       isClinicDoctor ||
         targetMod === 'CLINIC' ||
-        templateKey === 'EXTERNAL_VERIFICATION_DOCTOR_READY',
+        templateKey === 'EXTERNAL_VERIFICATION_DOCTOR_READY' ||
+        templateKey === 'EXTERNAL_VERIFICATION_CLINIC_ADMIN_READY',
     );
 
     if (isClinicWorkOrderFlow) {
@@ -351,6 +352,19 @@ export const NotificationDropdown: React.FC = () => {
             displayBody: t('notifications.messages.extVerifDoctorReady', {
               folioNumber: n.data?.folioNumber || '',
               processName: n.data?.processName || '',
+              defaultValue: n.body,
+            }),
+          };
+        case 'EXTERNAL_VERIFICATION_CLINIC_ADMIN_READY':
+          return {
+            displayTitle: t(
+              'notifications.titles.extVerifClinicAdminReady',
+              'External Verification Started',
+            ),
+            displayBody: t('notifications.messages.extVerifClinicAdminReady', {
+              folioNumber: n.data?.folioNumber || '',
+              processName: n.data?.processName || '',
+              doctorName: n.data?.doctorName || 'Doctor',
               defaultValue: n.body,
             }),
           };

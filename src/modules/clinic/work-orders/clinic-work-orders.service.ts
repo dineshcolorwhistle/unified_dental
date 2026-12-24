@@ -272,6 +272,9 @@ export class ClinicWorkOrdersService {
     });
 
     const connIds = connections.map((c) => c.id);
+    const connectedLabTenantIds = Array.from(
+      new Set(connections.map((c) => c.labTenantId).filter(Boolean)),
+    );
     const labClinics = await this.prisma.labClinic.findMany({
       where: {
         moduleKey: 'LAB',
@@ -311,6 +314,9 @@ export class ClinicWorkOrdersService {
     ];
     if (labClinicIds.length > 0) {
       originScopes.push({ doctor: { clinicId: { in: labClinicIds } } });
+    }
+    if (connectedLabTenantIds.length > 0) {
+      originScopes.push({ tenantId: { in: connectedLabTenantIds } });
     }
     if (ctx.email) {
       originScopes.push({
@@ -1113,7 +1119,7 @@ export class ClinicWorkOrdersService {
     ]);
 
     return {
-      data: orders.map((wo) =>
+      items: orders.map((wo) =>
         this.formatWorkOrderForClinic(wo, {
           hidePayments,
           currentUserId: actor.id,

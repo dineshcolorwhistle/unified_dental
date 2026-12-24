@@ -6066,8 +6066,8 @@ export class WorkOrdersService {
   }
 
   /**
-   * Dispatch a cross-tenant Clinic notification to the assigned Integrated Doctor
-   * when a Work Order reaches External Verification.
+   * Dispatch cross-tenant Clinic notifications to the assigned Integrated Doctor
+   * AND active Clinic Admin(s) of the Clinic branch when a Work Order reaches External Verification.
    */
   private async notifyIntegratedDoctorForExternalVerification(
     workOrder: {
@@ -6076,6 +6076,8 @@ export class WorkOrdersService {
       branchId: string;
       folioNumber: string;
       sourceClinicTenantId?: string | null;
+      sourceClinicBranchId?: string | null;
+      sourceConnectionId?: string | null;
       doctorId?: string | null;
     },
     extProcess: {
@@ -6103,14 +6105,42 @@ export class WorkOrdersService {
             select: {
               id: true,
               name: true,
+              connectionId: true,
               remoteTenantId: true,
               remoteBranchId: true,
             },
           })
         : null;
 
+      const resolvedConnectionId =
+        workOrder.sourceConnectionId || clinicRecord?.connectionId || null;
+
+      const connectionRecord =
+        resolvedConnectionId &&
+        (!workOrder.sourceClinicTenantId ||
+          !workOrder.sourceClinicBranchId ||
+          !clinicRecord?.remoteTenantId ||
+          !clinicRecord?.remoteBranchId)
+          ? await this.prisma.labClinicConnection.findUnique({
+              where: { id: resolvedConnectionId },
+              select: {
+                clinicTenantId: true,
+                clinicBranchId: true,
+              },
+            })
+          : null;
+
       let clinicTenantId =
-        workOrder.sourceClinicTenantId || clinicRecord?.remoteTenantId || null;
+        workOrder.sourceClinicTenantId ||
+        clinicRecord?.remoteTenantId ||
+        connectionRecord?.clinicTenantId ||
+        null;
+
+      let clinicBranchId =
+        workOrder.sourceClinicBranchId ||
+        clinicRecord?.remoteBranchId ||
+        connectionRecord?.clinicBranchId ||
+        null;
 
       let doctorUser = doctorRecord.externalId
         ? await this.prisma.user.findFirst({
@@ -6129,14 +6159,7 @@ export class WorkOrdersService {
         });
       }
 
-      if (!doctorUser) {
-        this.logger.warn(
-          `Cannot notify Integrated Doctor "${doctorRecord.name}" (${doctorRecord.id}) for WO ${workOrder.folioNumber}: no active Clinic user match found.`,
-        );
-        return;
-      }
-
-      if (!clinicTenantId) {
+      if (!clinicTenantId && doctorUser) {
         const clinicMembership = await this.prisma.tenantMembership.findFirst({
           where: {
             userId: doctorUser.id,
@@ -6150,33 +6173,157 @@ export class WorkOrdersService {
         clinicTenantId = clinicMembership?.tenantId || null;
       }
 
+      if (clinicTenantId && !clinicBranchId && doctorUser) {
+        const doctorBranchRole = await this.prisma.userRole.findFirst({
+          where: {
+            userId: doctorUser.id,
+            tenantId: clinicTenantId,
+            branch: { tenantId: clinicTenantId, moduleKey: 'CLINIC', status: 'ACTIVE' },
+          },
+          select: { branchId: true },
+        });
+        clinicBranchId = doctorBranchRole?.branchId || null;
+
+        if (!clinicBranchId) {
+          const doctorBranch = await this.prisma.userBranch.findFirst({
+            where: {
+              userId: doctorUser.id,
+              branch: { tenantId: clinicTenantId, moduleKey: 'CLINIC', status: 'ACTIVE' },
+            },
+            orderBy: [{ isDefault: 'desc' }, { id: 'asc' }],
+            select: { branchId: true },
+          });
+          clinicBranchId = doctorBranch?.branchId || null;
+        }
+      }
+
       const targetTenantId = clinicTenantId || workOrder.tenantId;
 
-      await this.notificationsService.create({
-        tenantId: targetTenantId,
-        userId: doctorUser.id,
-        moduleKey: 'CLINIC',
-        type: 'WORK_ORDER',
-        title: 'External Verification Ready',
-        body: `Work Order "${workOrder.folioNumber}" is ready for your External Verification (${extProcess.processName}).`,
-        data: {
-          templateKey: 'EXTERNAL_VERIFICATION_DOCTOR_READY',
-          workOrderId: workOrder.id,
-          processId: extProcess.id,
-          folioNumber: workOrder.folioNumber,
-          processName: extProcess.processName,
-          doctorName: doctorRecord.name,
-          targetModule: 'CLINIC',
-        },
-      });
+      // 1. Notify the assigned Integrated Clinic Doctor (responsible for Start & End actions)
+      if (doctorUser) {
+        await this.notificationsService.create({
+          tenantId: targetTenantId,
+          userId: doctorUser.id,
+          moduleKey: 'CLINIC',
+          type: 'WORK_ORDER',
+          title: 'External Verification Ready',
+          body: `Work Order "${workOrder.folioNumber}" is ready for your External Verification (${extProcess.processName}).`,
+          data: {
+            templateKey: 'EXTERNAL_VERIFICATION_DOCTOR_READY',
+            workOrderId: workOrder.id,
+            processId: extProcess.id,
+            folioNumber: workOrder.folioNumber,
+            processName: extProcess.processName,
+            doctorName: doctorRecord.name,
+            targetModule: 'CLINIC',
+          },
+        });
 
-      this.notificationsGateway.sendToUser(doctorUser.id, 'work_order:updated', {
-        workOrderId: workOrder.id,
-        folioNumber: workOrder.folioNumber,
-        processId: extProcess.id,
-        status: WorkOrderStatus.EXTERNAL_VERIFICATION,
-      });
-      this.notificationsGateway.sendToUser(doctorUser.id, 'notification:refresh', {});
+        this.notificationsGateway.sendToUser(doctorUser.id, 'work_order:updated', {
+          workOrderId: workOrder.id,
+          folioNumber: workOrder.folioNumber,
+          processId: extProcess.id,
+          status: WorkOrderStatus.EXTERNAL_VERIFICATION,
+        });
+        this.notificationsGateway.sendToUser(doctorUser.id, 'notification:refresh', {});
+      } else {
+        this.logger.warn(
+          `Cannot notify Integrated Doctor "${doctorRecord.name}" (${doctorRecord.id}) for WO ${workOrder.folioNumber}: no active Clinic user match found.`,
+        );
+      }
+
+      // 2. Notify active Clinic Admin(s) of the Clinic branch so they can view the WO
+      if (clinicTenantId) {
+        const clinicAdminRoleSlugs = ['clinic-admin', 'clinic_admin'];
+        const clinicAdminRoleFilter = {
+          OR: [
+            { slug: { in: clinicAdminRoleSlugs } },
+            { name: { contains: 'clinic admin', mode: 'insensitive' as const } },
+          ],
+        };
+        const roleHolders = await this.prisma.userRole.findMany({
+          where: {
+            tenantId: clinicTenantId,
+            role: clinicAdminRoleFilter,
+            user: {
+              status: UserStatus.ACTIVE,
+              memberships: { some: { tenantId: clinicTenantId, status: UserStatus.ACTIVE } },
+            },
+            ...(clinicBranchId
+              ? {
+                  OR: [
+                    { branchId: clinicBranchId },
+                    {
+                      branchId: null,
+                      user: { userBranches: { some: { branchId: clinicBranchId } } },
+                    },
+                  ],
+                }
+              : {}),
+          },
+          select: { userId: true },
+        });
+
+        const clinicAdminIds = new Set<string>(roleHolders.map((r) => r.userId));
+
+        if (clinicAdminIds.size === 0 && clinicBranchId) {
+          const branchAdmins = await this.prisma.userBranch.findMany({
+            where: {
+              branchId: clinicBranchId,
+              user: {
+                status: UserStatus.ACTIVE,
+                memberships: { some: { tenantId: clinicTenantId, status: UserStatus.ACTIVE } },
+                userRoles: {
+                  some: {
+                    tenantId: clinicTenantId,
+                    role: clinicAdminRoleFilter,
+                  },
+                },
+              },
+            },
+            select: { userId: true },
+          });
+          for (const ba of branchAdmins) {
+            clinicAdminIds.add(ba.userId);
+          }
+        }
+
+        for (const adminId of clinicAdminIds) {
+          if (doctorUser && adminId === doctorUser.id) continue;
+          try {
+            await this.notificationsService.create({
+              tenantId: clinicTenantId,
+              userId: adminId,
+              moduleKey: 'CLINIC',
+              type: 'WORK_ORDER',
+              title: 'External Verification Started',
+              body: `Work Order "${workOrder.folioNumber}" has entered External Verification (${extProcess.processName}) for Dr. "${doctorRecord.name}".`,
+              data: {
+                templateKey: 'EXTERNAL_VERIFICATION_CLINIC_ADMIN_READY',
+                workOrderId: workOrder.id,
+                processId: extProcess.id,
+                folioNumber: workOrder.folioNumber,
+                processName: extProcess.processName,
+                doctorName: doctorRecord.name,
+                targetModule: 'CLINIC',
+              },
+            });
+
+            this.notificationsGateway.sendToUser(adminId, 'work_order:updated', {
+              workOrderId: workOrder.id,
+              folioNumber: workOrder.folioNumber,
+              processId: extProcess.id,
+              status: WorkOrderStatus.EXTERNAL_VERIFICATION,
+            });
+            this.notificationsGateway.sendToUser(adminId, 'notification:refresh', {});
+          } catch (adminNotifErr) {
+            this.logger.warn(
+              `Failed to notify Clinic Admin ${adminId} for External Verification: ${(adminNotifErr as any)?.message || adminNotifErr}`,
+            );
+          }
+        }
+      }
+
       if (targetTenantId !== workOrder.tenantId) {
         this.notificationsGateway.sendToTenant(targetTenantId, 'work_order:updated', {
           workOrderId: workOrder.id,
@@ -6187,7 +6334,7 @@ export class WorkOrdersService {
       }
     } catch (err) {
       this.logger.warn(
-        `Failed to notify Integrated Doctor "${doctorRecord.name}" for External Verification: ${(err as any)?.message || err}`,
+        `Failed to notify Integrated Doctor / Clinic Admin for External Verification: ${(err as any)?.message || err}`,
       );
     }
   }

@@ -101,7 +101,7 @@ export const ClinicLabWorkOrdersPage: React.FC = () => {
         limit,
       });
 
-      setOrders(res.data || []);
+      setOrders(res.items || []);
       setTotalItems(res.meta?.total || 0);
       setTotalPages(res.meta?.totalPages || 1);
       if (res.stats) setStats(res.stats);

@@ -148,7 +148,7 @@ export interface ClinicWorkOrderItem {
 }
 
 export interface ClinicWorkOrdersListResponse {
-  data: ClinicWorkOrderItem[];
+  items: ClinicWorkOrderItem[];
   meta: {
     total: number;
     page: number;
@@ -188,7 +188,43 @@ export const clinicWorkOrderService = {
     limit?: number;
   }): Promise<ClinicWorkOrdersListResponse> => {
     const res = await api.get('/clinic/work-orders', { params });
-    return res.data;
+    const raw = res.data as any;
+    if (Array.isArray(raw)) {
+      const limit = params?.limit || 10;
+      const meta = (res as any).meta || {
+        total: raw.length,
+        page: params?.page || 1,
+        limit,
+        totalPages: Math.max(1, Math.ceil(raw.length / limit)),
+      };
+      return {
+        items: raw,
+        meta,
+        stats: {
+          total: meta.total ?? raw.length,
+          pendingExternalVerification: 0,
+          inProgress: 0,
+          completed: 0,
+        },
+      };
+    }
+    const items: ClinicWorkOrderItem[] = raw?.items || raw?.data || [];
+    return {
+      items,
+      meta: raw?.meta ||
+        (res as any).meta || {
+          total: items.length,
+          page: params?.page || 1,
+          limit: params?.limit || 10,
+          totalPages: 1,
+        },
+      stats: raw?.stats || {
+        total: items.length,
+        pendingExternalVerification: 0,
+        inProgress: 0,
+        completed: 0,
+      },
+    };
   },
 
   findOne: async (id: string): Promise<ClinicWorkOrderItem> => {
