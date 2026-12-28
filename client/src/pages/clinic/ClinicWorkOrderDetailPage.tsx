@@ -13,7 +13,6 @@ import {
   UserRound,
   FileText,
   Lock,
-  Building2,
   Calendar,
   StickyNote,
 } from 'lucide-react';
@@ -40,6 +39,7 @@ import {
   ModalShell,
   type StageVariant,
 } from '../../components/ui';
+import { ClinicWoTypeBadge } from '../../components/clinic/ClinicWoTypeBadge';
 
 const WO_STATUS_VARIANT: Record<string, StageVariant> = {
   CREATED: 'slate',
@@ -272,23 +272,6 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
     return t('enums.processType.PRODUCTION', 'Production');
   };
 
-  const isCreatedFromClinic = workOrder.woSource
-    ? workOrder.woSource === 'CREATED_FROM_CLINIC'
-    : Boolean(workOrder.sourceClinicTenantId || workOrder.sourceConnectionId);
-
-  const renderSourceBadge = () => (
-    <StageBadge variant={isCreatedFromClinic ? 'blue' : 'violet'} size="sm">
-      <span className="inline-flex items-center gap-1">
-        {isCreatedFromClinic ? <Building2 size={11} /> : <FlaskConical size={11} />}
-        <span>
-          {isCreatedFromClinic
-            ? t('clinicWorkOrders.source.createdFromClinic')
-            : t('clinicWorkOrders.source.assignedFromLab')}
-        </span>
-      </span>
-    </StageBadge>
-  );
-
   return (
     <div className="flex flex-col gap-5">
       {/* Header */}
@@ -484,7 +467,7 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
             <StageBadge variant="slate" size="sm" mono>
               {workOrder.folioNumber}
             </StageBadge>
-            {renderSourceBadge()}
+            <ClinicWoTypeBadge workOrder={workOrder} />
           </div>
         </div>
 
@@ -582,9 +565,11 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
 
               <div className="py-3 flex flex-wrap items-center justify-between gap-2">
                 <dt className="text-[11.5px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
-                  {t('clinicWorkOrders.columns.woSource')}
+                  {t('clinicWorkOrders.columns.woType')}
                 </dt>
-                <dd className="m-0">{renderSourceBadge()}</dd>
+                <dd className="m-0">
+                  <ClinicWoTypeBadge workOrder={workOrder} />
+                </dd>
               </div>
 
               <div className="py-3 flex flex-wrap items-center justify-between gap-2">

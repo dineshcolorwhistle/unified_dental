@@ -21,6 +21,15 @@ import { ModuleGuard } from '../../../core/modules/guards/module.guard';
 export class ClinicWorkOrdersController {
   constructor(private readonly clinicWorkOrdersService: ClinicWorkOrdersService) {}
 
+  @Get('create-init')
+  @ApiOperation({
+    summary:
+      'Get connected dental labs, clinic patients, and clinic doctors to initialize the Create Work Order popup (Clinic Admin only)',
+  })
+  getCreateInit(@CurrentUser() user: AuthenticatedUser) {
+    return this.clinicWorkOrdersService.getCreateInit(user.activeTenantId, user);
+  }
+
   @Get('labs/:clinicLabId/context')
   @ApiOperation({
     summary:

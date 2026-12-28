@@ -13,12 +13,20 @@ export class QueryClinicWorkOrdersDto {
   status?: string;
 
   @ApiPropertyOptional({
-    enum: ['ALL', 'CREATED_FROM_CLINIC', 'ASSIGNED_FROM_LAB'],
-    description: 'Filter by WO origin (Created from Clinic vs Assigned from Lab)',
+    enum: ['ALL', 'LOCAL', 'INTEGRATED', 'CREATED_FROM_CLINIC', 'ASSIGNED_FROM_LAB'],
+    description: 'Filter by WO type/origin (Local vs Integrated)',
   })
   @IsString()
   @IsOptional()
   source?: string;
+
+  @ApiPropertyOptional({
+    enum: ['ALL', 'LOCAL', 'INTEGRATED'],
+    description: 'Filter by Clinic WO type (Local vs Integrated)',
+  })
+  @IsString()
+  @IsOptional()
+  woType?: string;
 
   @ApiPropertyOptional()
   @IsOptional()

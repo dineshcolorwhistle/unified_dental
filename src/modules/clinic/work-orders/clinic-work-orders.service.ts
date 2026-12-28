@@ -384,6 +384,8 @@ export class ClinicWorkOrdersService {
       wo.sourceClinicTenantId || wo.sourceConnectionId
         ? 'CREATED_FROM_CLINIC'
         : 'ASSIGNED_FROM_LAB';
+    const woType: 'LOCAL' | 'INTEGRATED' =
+      woSource === 'CREATED_FROM_CLINIC' ? 'LOCAL' : 'INTEGRATED';
 
     const base: any = {
       id: wo.id,
@@ -407,6 +409,7 @@ export class ClinicWorkOrdersService {
       sourceClinicTenantId: wo.sourceClinicTenantId || null,
       sourceClinicBranchId: wo.sourceClinicBranchId || null,
       woSource,
+      woType,
       createdAt: wo.createdAt,
       updatedAt: wo.updatedAt,
       lab: {
@@ -507,6 +510,170 @@ export class ClinicWorkOrdersService {
   }
 
   /**
+   * Fetch active patients and active clinic doctors for a Clinic branch.
+   */
+  private async fetchClinicPatientsAndDoctors(
+    tenantId: string,
+    clinicBranchId: string,
+  ) {
+    const [patients, doctorUsers, clinicDoctorRecords] = await Promise.all([
+      this.prisma.patient.findMany({
+        where: {
+          tenantId,
+          branchId: clinicBranchId,
+          status: PatientStatus.ACTIVE,
+        },
+        orderBy: [{ firstName: 'asc' }, { fatherLastName: 'asc' }],
+        select: {
+          id: true,
+          recordNumber: true,
+          firstName: true,
+          fatherLastName: true,
+          motherLastName: true,
+          phoneCountryCode: true,
+          phoneNumber: true,
+        },
+      }),
+      this.prisma.user.findMany({
+        where: {
+          status: UserStatus.ACTIVE,
+          memberships: {
+            some: { tenantId, status: UserStatus.ACTIVE },
+          },
+          moduleAccess: {
+            some: { tenantId, moduleKey: 'CLINIC', isActive: true },
+          },
+          userRoles: {
+            some: {
+              tenantId,
+              role: { slug: { in: ['clinic-doctor', 'clinic_doctor', 'doctor'] } },
+              OR: [
+                { branchId: clinicBranchId },
+                {
+                  branchId: null,
+                  user: { userBranches: { some: { branchId: clinicBranchId } } },
+                },
+              ],
+            },
+          },
+        },
+        orderBy: { name: 'asc' },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          phone: true,
+        },
+      }),
+      this.prisma.doctor.findMany({
+        where: {
+          tenantId,
+          branchId: clinicBranchId,
+          moduleKey: 'CLINIC',
+          isActive: true,
+        },
+        select: {
+          email: true,
+          specialization: true,
+        },
+      }),
+    ]);
+
+    const specByEmail = new Map<string, string | null>();
+    for (const d of clinicDoctorRecords) {
+      if (d.email) {
+        specByEmail.set(d.email.trim().toLowerCase(), d.specialization || null);
+      }
+    }
+
+    return {
+      patients: patients.map((p) => ({
+        id: p.id,
+        recordNumber: p.recordNumber,
+        fullName: this.formatPatientFullName(p),
+        phone: p.phoneNumber
+          ? `${p.phoneCountryCode || '+52'} ${p.phoneNumber}`
+          : null,
+      })),
+      doctors: doctorUsers.map((u) => ({
+        id: u.id,
+        name: u.name,
+        email: u.email,
+        phone: u.phone || null,
+        specialization: u.email
+          ? specByEmail.get(u.email.trim().toLowerCase()) || null
+          : null,
+      })),
+    };
+  }
+
+  /**
+   * Initialize Create Work Order popup options (connected dental labs + clinic patients & doctors).
+   */
+  async getCreateInit(tenantId: string, actor: AuthenticatedUser) {
+    const clinicBranchId = await this.connectionsService.assertStrictBranchAdmin(
+      actor,
+      tenantId,
+      ConnectionSide.CLINIC,
+    );
+
+    const [rawLabs, activeConnections, clinicOptions] = await Promise.all([
+      this.prisma.clinicLab.findMany({
+        where: {
+          tenantId,
+          branchId: clinicBranchId,
+          moduleKey: 'CLINIC',
+          connectionStatus: LabClinicConnectionStatus.CONNECTED,
+          isActive: true,
+        },
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.labClinicConnection.findMany({
+        where: {
+          clinicTenantId: tenantId,
+          clinicBranchId,
+          status: LabClinicConnectionStatus.CONNECTED,
+        },
+        include: {
+          labTenant: { select: { name: true } },
+          labBranch: { select: { name: true, code: true } },
+        },
+      }),
+      this.fetchClinicPatientsAndDoctors(tenantId, clinicBranchId),
+    ]);
+
+    const connById = new Map(activeConnections.map((c) => [c.id, c]));
+    const connByLabBranchId = new Map(
+      activeConnections.map((c) => [c.labBranchId, c]),
+    );
+
+    const labs = rawLabs
+      .map((lab) => {
+        const conn =
+          (lab.connectionId ? connById.get(lab.connectionId) : undefined) ||
+          (lab.remoteBranchId ? connByLabBranchId.get(lab.remoteBranchId) : undefined);
+        if (!conn) return null;
+
+        return {
+          id: lab.id,
+          name: lab.name,
+          partnerCode: lab.partnerCode || null,
+          isSameTenant: Boolean(lab.isSameTenant),
+          labTenantName: conn.labTenant?.name || null,
+          labBranchName: conn.labBranch?.name || null,
+          labBranchCode: conn.labBranch?.code || null,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => Boolean(item));
+
+    return {
+      labs,
+      patients: clinicOptions.patients,
+      doctors: clinicOptions.doctors,
+    };
+  }
+
+  /**
    * Preload data for the Clinic -> Connected Lab Create WO popup (Clinic Admin only).
    */
   async getCreateContext(
@@ -526,95 +693,28 @@ export class ClinicWorkOrdersService {
       clinicBranchId,
     );
 
-    const [folioNumber, assignedProstheses, patients, doctorUsers, clinicDoctorRecords] =
-      await Promise.all([
-        generateFolioNumber(this.prisma, connection.labTenantId, connection.labBranchId),
-        this.prisma.labClinicProsthesis.findMany({
-          where: {
-            labClinicId: labClinic.id,
-            isActive: true,
-          },
-          include: {
-            prosthesisType: {
-              select: {
-                id: true,
-                name: true,
-                description: true,
-              },
+    const [folioNumber, assignedProstheses, clinicOptions] = await Promise.all([
+      generateFolioNumber(this.prisma, connection.labTenantId, connection.labBranchId),
+      this.prisma.labClinicProsthesis.findMany({
+        where: {
+          labClinicId: labClinic.id,
+          isActive: true,
+        },
+        include: {
+          prosthesisType: {
+            select: {
+              id: true,
+              name: true,
+              description: true,
             },
           },
-          orderBy: {
-            prosthesisType: { name: 'asc' },
-          },
-        }),
-        this.prisma.patient.findMany({
-          where: {
-            tenantId,
-            branchId: clinicBranchId,
-            status: PatientStatus.ACTIVE,
-          },
-          orderBy: [{ firstName: 'asc' }, { fatherLastName: 'asc' }],
-          select: {
-            id: true,
-            recordNumber: true,
-            firstName: true,
-            fatherLastName: true,
-            motherLastName: true,
-            phoneCountryCode: true,
-            phoneNumber: true,
-          },
-        }),
-        this.prisma.user.findMany({
-          where: {
-            status: UserStatus.ACTIVE,
-            memberships: {
-              some: { tenantId, status: UserStatus.ACTIVE },
-            },
-            moduleAccess: {
-              some: { tenantId, moduleKey: 'CLINIC', isActive: true },
-            },
-            userRoles: {
-              some: {
-                tenantId,
-                role: { slug: { in: ['clinic-doctor', 'clinic_doctor', 'doctor'] } },
-                OR: [
-                  { branchId: clinicBranchId },
-                  {
-                    branchId: null,
-                    user: { userBranches: { some: { branchId: clinicBranchId } } },
-                  },
-                ],
-              },
-            },
-          },
-          orderBy: { name: 'asc' },
-          select: {
-            id: true,
-            name: true,
-            email: true,
-            phone: true,
-          },
-        }),
-        this.prisma.doctor.findMany({
-          where: {
-            tenantId,
-            branchId: clinicBranchId,
-            moduleKey: 'CLINIC',
-            isActive: true,
-          },
-          select: {
-            email: true,
-            specialization: true,
-          },
-        }),
-      ]);
-
-    const specByEmail = new Map<string, string | null>();
-    for (const d of clinicDoctorRecords) {
-      if (d.email) {
-        specByEmail.set(d.email.trim().toLowerCase(), d.specialization || null);
-      }
-    }
+        },
+        orderBy: {
+          prosthesisType: { name: 'asc' },
+        },
+      }),
+      this.fetchClinicPatientsAndDoctors(tenantId, clinicBranchId),
+    ]);
 
     const labSettings =
       (connection.labTenant?.settings as Record<string, any> | null) || {};
@@ -636,23 +736,8 @@ export class ClinicWorkOrdersService {
         description: a.prosthesisType.description || null,
         price: Number(a.price || 0),
       })),
-      patients: patients.map((p) => ({
-        id: p.id,
-        recordNumber: p.recordNumber,
-        fullName: this.formatPatientFullName(p),
-        phone: p.phoneNumber
-          ? `${p.phoneCountryCode || '+52'} ${p.phoneNumber}`
-          : null,
-      })),
-      doctors: doctorUsers.map((u) => ({
-        id: u.id,
-        name: u.name,
-        email: u.email,
-        phone: u.phone || null,
-        specialization: u.email
-          ? specByEmail.get(u.email.trim().toLowerCase()) || null
-          : null,
-      })),
+      patients: clinicOptions.patients,
+      doctors: clinicOptions.doctors,
     };
   }
 
@@ -1043,14 +1128,17 @@ export class ClinicWorkOrdersService {
     const baseWhere = await this.buildClinicWorkOrderWhere(ctx, actor, tenantId);
 
     const statsConditions: Prisma.WorkOrderWhereInput[] = [baseWhere];
-    if (query.source === 'CREATED_FROM_CLINIC') {
+    const typeFilter =
+      query.woType && query.woType !== 'ALL' ? query.woType : query.source;
+
+    if (typeFilter === 'CREATED_FROM_CLINIC' || typeFilter === 'LOCAL') {
       statsConditions.push({
         OR: [
           { sourceClinicTenantId: { not: null } },
           { sourceConnectionId: { not: null } },
         ],
       });
-    } else if (query.source === 'ASSIGNED_FROM_LAB') {
+    } else if (typeFilter === 'ASSIGNED_FROM_LAB' || typeFilter === 'INTEGRATED') {
       statsConditions.push({
         sourceClinicTenantId: null,
         sourceConnectionId: null,

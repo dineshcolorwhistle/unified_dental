@@ -32,6 +32,22 @@ export interface ClinicWorkOrderDoctorOption {
   specialization?: string | null;
 }
 
+export interface ClinicWorkOrderConnectedLabOption {
+  id: string;
+  name: string;
+  partnerCode?: string | null;
+  isSameTenant?: boolean;
+  labTenantName?: string | null;
+  labBranchName?: string | null;
+  labBranchCode?: string | null;
+}
+
+export interface ClinicWorkOrderCreateInitResponse {
+  labs: ClinicWorkOrderConnectedLabOption[];
+  patients: ClinicWorkOrderPatientOption[];
+  doctors: ClinicWorkOrderDoctorOption[];
+}
+
 export interface ClinicWorkOrderCreateContext {
   lab: ClinicWorkOrderCreateContextLab;
   folioNumber: string;
@@ -124,6 +140,7 @@ export interface ClinicWorkOrderItem {
   sourceClinicTenantId?: string | null;
   sourceClinicBranchId?: string | null;
   woSource?: 'CREATED_FROM_CLINIC' | 'ASSIGNED_FROM_LAB';
+  woType?: 'LOCAL' | 'INTEGRATED';
   createdAt: string;
   updatedAt: string;
   lab: {
@@ -174,6 +191,11 @@ export interface ClinicWorkOrdersListResponse {
 }
 
 export const clinicWorkOrderService = {
+  getCreateInit: async (): Promise<ClinicWorkOrderCreateInitResponse> => {
+    const res = await api.get('/clinic/work-orders/create-init');
+    return res.data;
+  },
+
   getCreateContext: async (
     clinicLabId: string,
   ): Promise<ClinicWorkOrderCreateContext> => {
@@ -193,7 +215,8 @@ export const clinicWorkOrderService = {
   findAll: async (params?: {
     search?: string;
     status?: string;
-    source?: 'ALL' | 'CREATED_FROM_CLINIC' | 'ASSIGNED_FROM_LAB' | string;
+    source?: 'ALL' | 'LOCAL' | 'INTEGRATED' | 'CREATED_FROM_CLINIC' | 'ASSIGNED_FROM_LAB' | string;
+    woType?: 'ALL' | 'LOCAL' | 'INTEGRATED' | string;
     pendingVerificationOnly?: boolean;
     page?: number;
     limit?: number;

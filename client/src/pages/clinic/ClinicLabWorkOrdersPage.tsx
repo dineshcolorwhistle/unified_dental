@@ -6,8 +6,8 @@ import {
   ShieldAlert,
   FlaskConical,
   Stethoscope,
-  Building2,
   Filter,
+  FilePlus2,
 } from 'lucide-react';
 import { useAuth } from '../../core/context/AuthContext';
 import { useNotifications } from '../../core/context/NotificationContext';
@@ -18,6 +18,8 @@ import {
   type ClinicWorkOrderItem,
 } from '../../services/clinicWorkOrderService';
 import { SearchableSelect } from '../../components/common/SearchableSelect';
+import { CreateClinicWorkOrderModal } from '../../components/clinic/CreateClinicWorkOrderModal';
+import { ClinicWoTypeBadge } from '../../components/clinic/ClinicWoTypeBadge';
 import {
   PageHeader,
   KpiStatCard,
@@ -37,7 +39,7 @@ type FilterTab =
   | 'EXTERNAL_VERIFICATION'
   | 'COMPLETED';
 
-type SourceFilter = 'ALL' | 'CREATED_FROM_CLINIC' | 'ASSIGNED_FROM_LAB';
+type WoTypeFilter = 'ALL' | 'LOCAL' | 'INTEGRATED';
 
 const STATUS_BADGE_MAP: Record<string, StageVariant> = {
   CREATED: 'slate',
@@ -53,18 +55,21 @@ const STATUS_BADGE_MAP: Record<string, StageVariant> = {
 export const ClinicLabWorkOrdersPage: React.FC = () => {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { isClinicDoctor } = useAuth();
+  const { isClinicAdmin, isTenantAdmin, isClinicDoctor } = useAuth();
   const { socket } = useNotifications();
   const { toast } = useToast();
   const toastRef = React.useRef(toast);
   toastRef.current = toast;
 
+  const canCreateWo = isClinicAdmin && !isTenantAdmin && !isClinicDoctor;
+
   const [orders, setOrders] = useState<ClinicWorkOrderItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [activeFilter, setActiveFilter] = useState<FilterTab>('ALL');
-  const [sourceFilter, setSourceFilter] = useState<SourceFilter>('ALL');
+  const [woTypeFilter, setWoTypeFilter] = useState<WoTypeFilter>('ALL');
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
   const [totalItems, setTotalItems] = useState(0);
@@ -86,7 +91,7 @@ export const ClinicLabWorkOrdersPage: React.FC = () => {
 
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, activeFilter, sourceFilter]);
+  }, [debouncedSearch, activeFilter, woTypeFilter]);
 
   const fetchOrders = useCallback(async () => {
     setLoading(true);
@@ -97,7 +102,7 @@ export const ClinicLabWorkOrdersPage: React.FC = () => {
           activeFilter !== 'ALL' && activeFilter !== 'PENDING_VERIFICATION'
             ? activeFilter
             : undefined,
-        source: sourceFilter !== 'ALL' ? sourceFilter : undefined,
+        woType: woTypeFilter !== 'ALL' ? woTypeFilter : undefined,
         pendingVerificationOnly:
           activeFilter === 'PENDING_VERIFICATION' ? true : undefined,
         page,
@@ -115,7 +120,7 @@ export const ClinicLabWorkOrdersPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [debouncedSearch, activeFilter, sourceFilter, page, limit, t]);
+  }, [debouncedSearch, activeFilter, woTypeFilter, page, limit, t]);
 
   useEffect(() => {
     fetchOrders();
@@ -178,39 +183,14 @@ export const ClinicLabWorkOrdersPage: React.FC = () => {
     [stats, t],
   );
 
-  const sourceFilterOptions = useMemo(
+  const woTypeFilterOptions = useMemo(
     () => [
-      { value: 'ALL', label: t('clinicWorkOrders.sourceFilter.all') },
-      {
-        value: 'CREATED_FROM_CLINIC',
-        label: t('clinicWorkOrders.source.createdFromClinic'),
-      },
-      {
-        value: 'ASSIGNED_FROM_LAB',
-        label: t('clinicWorkOrders.source.assignedFromLab'),
-      },
+      { value: 'ALL', label: t('clinicWorkOrders.woTypeFilter.all') },
+      { value: 'LOCAL', label: t('clinicWorkOrders.woType.local') },
+      { value: 'INTEGRATED', label: t('clinicWorkOrders.woType.integrated') },
     ],
     [t],
   );
-
-  const renderSourceBadge = (wo: ClinicWorkOrderItem) => {
-    const isFromClinic = wo.woSource
-      ? wo.woSource === 'CREATED_FROM_CLINIC'
-      : Boolean(wo.sourceClinicTenantId || wo.sourceConnectionId);
-
-    return (
-      <StageBadge variant={isFromClinic ? 'blue' : 'violet'} size="sm">
-        <span className="inline-flex items-center gap-1">
-          {isFromClinic ? <Building2 size={11} /> : <FlaskConical size={11} />}
-          <span>
-            {isFromClinic
-              ? t('clinicWorkOrders.source.createdFromClinic')
-              : t('clinicWorkOrders.source.assignedFromLab')}
-          </span>
-        </span>
-      </StageBadge>
-    );
-  };
 
   const renderVerificationStateBadge = (wo: ClinicWorkOrderItem) => {
     const extProc = wo.processes?.find(
@@ -258,6 +238,18 @@ export const ClinicLabWorkOrdersPage: React.FC = () => {
         leadingIcon={<IconWell icon="science" variant="blue" size="lg" />}
         onRefresh={fetchOrders}
         refreshing={loading}
+        actions={
+          canCreateWo ? (
+            <button
+              type="button"
+              onClick={() => setIsCreateModalOpen(true)}
+              className="ui-btn-primary w-full sm:w-auto min-h-[42px]"
+            >
+              <FilePlus2 size={16} />
+              <span>{t('clinicWorkOrders.createWoBtn')}</span>
+            </button>
+          ) : undefined
+        }
       />
 
       {/* KPI Row */}
@@ -299,12 +291,12 @@ export const ClinicLabWorkOrdersPage: React.FC = () => {
         dropdownFilters={
           <div className="w-full sm:w-[225px]">
             <SearchableSelect
-              options={sourceFilterOptions}
-              value={sourceFilter}
+              options={woTypeFilterOptions}
+              value={woTypeFilter}
               onChange={(val) =>
-                setSourceFilter((val as SourceFilter) || 'ALL')
+                setWoTypeFilter((val as WoTypeFilter) || 'ALL')
               }
-              placeholder={t('clinicWorkOrders.sourceFilter.placeholder')}
+              placeholder={t('clinicWorkOrders.woTypeFilter.placeholder')}
               icon={<Filter size={14} />}
             />
           </div>
@@ -320,6 +312,20 @@ export const ClinicLabWorkOrdersPage: React.FC = () => {
           icon: 'assignment',
           title: t('clinicWorkOrders.emptyTitle'),
           description: t('clinicWorkOrders.emptyDesc'),
+          action:
+            canCreateWo &&
+            !debouncedSearch &&
+            activeFilter === 'ALL' &&
+            woTypeFilter === 'ALL' ? (
+              <button
+                type="button"
+                onClick={() => setIsCreateModalOpen(true)}
+                className="ui-btn-primary min-h-[42px]"
+              >
+                <FilePlus2 size={16} />
+                <span>{t('clinicWorkOrders.createWoBtn')}</span>
+              </button>
+            ) : undefined,
         }}
         pagination={
           totalItems > 0
@@ -352,7 +358,7 @@ export const ClinicLabWorkOrdersPage: React.FC = () => {
                 <StageBadge variant="blue" size="sm" mono>
                   {wo.folioNumber}
                 </StageBadge>
-                {renderSourceBadge(wo)}
+                <ClinicWoTypeBadge workOrder={wo} />
                 <StageBadge
                   variant={STATUS_BADGE_MAP[wo.status] || 'slate'}
                   size="sm"
@@ -405,9 +411,6 @@ export const ClinicLabWorkOrdersPage: React.FC = () => {
               <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
                 {t('clinicWorkOrders.columns.folio')}
               </th>
-              <th className="px-3 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant whitespace-nowrap">
-                {t('clinicWorkOrders.columns.woSource')}
-              </th>
               <th className="px-3 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
                 {t('clinicWorkOrders.columns.lab')}
               </th>
@@ -438,12 +441,12 @@ export const ClinicLabWorkOrdersPage: React.FC = () => {
                 }`}
               >
                 <td className="px-4 py-3.5 align-middle whitespace-nowrap">
-                  <StageBadge variant="blue" size="sm" mono>
-                    {wo.folioNumber}
-                  </StageBadge>
-                </td>
-                <td className="px-3 py-3.5 align-middle whitespace-nowrap">
-                  {renderSourceBadge(wo)}
+                  <div className="flex flex-col items-start gap-1.5">
+                    <StageBadge variant="blue" size="sm" mono>
+                      {wo.folioNumber}
+                    </StageBadge>
+                    <ClinicWoTypeBadge workOrder={wo} />
+                  </div>
                 </td>
                 <td className="px-3 py-3.5 align-middle">
                   <div className="font-semibold text-[13px] text-light-on-surface">
@@ -506,6 +509,14 @@ export const ClinicLabWorkOrdersPage: React.FC = () => {
           </tbody>
         </table>
       </DataTableShell>
+
+      {canCreateWo && (
+        <CreateClinicWorkOrderModal
+          isOpen={isCreateModalOpen}
+          onClose={() => setIsCreateModalOpen(false)}
+          onCreated={() => fetchOrders()}
+        />
+      )}
     </div>
   );
 };
