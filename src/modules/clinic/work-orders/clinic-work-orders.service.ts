@@ -338,6 +338,224 @@ export class ClinicWorkOrdersService {
   }
 
   /**
+   * Parse clinical notes written by completeExternalVerification from ProcessActivityLog.notes.
+   */
+  private parseExternalVerificationLogNotes(rawNotes?: string | null): string | null {
+    if (!rawNotes) return null;
+    const match = rawNotes.match(
+      /with result:\s*(?:SUCCESS|FAILURE)\.(?:\s*Notes:\s*([\s\S]*))?$/i,
+    );
+    if (match) {
+      const extracted = match[1]?.trim();
+      return extracted || null;
+    }
+    return rawNotes.trim() || null;
+  }
+
+  /**
+   * Reconstruct chronological attempt-by-attempt audit history for an External Verification
+   * process step from persistent ProcessActivityLog records (preserving all attempts across
+   * Rework and Repetition resets).
+   */
+  private buildExternalVerificationAuditHistory(proc: any) {
+    type AuditAttempt = {
+      attemptNumber: number;
+      status: 'IN_PROGRESS' | 'SUBMITTED' | 'FAILED' | 'COMPLETED';
+      startedAt: string | null;
+      endedAt: string | null;
+      outcome: 'SUCCESS' | 'FAILURE' | null;
+      notes: string | null;
+      completedByName: string | null;
+      resetType: 'REWORK' | 'REPETITION' | null;
+      resetAt: string | null;
+      resetByName: string | null;
+      resetNotes: string | null;
+      approvedAt: string | null;
+      approvedByName: string | null;
+      isLatest: boolean;
+    };
+
+    const logs = Array.isArray(proc.activityLogs)
+      ? [...proc.activityLogs].sort(
+          (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
+        )
+      : [];
+
+    const attempts: AuditAttempt[] = [];
+    let currentAttempt: AuditAttempt | null = null;
+
+    for (const log of logs) {
+      const ts = log.timestamp ? new Date(log.timestamp).toISOString() : null;
+      const actorName = log.user?.name || null;
+
+      if (log.action === 'START') {
+        if (currentAttempt && (currentAttempt.endedAt || currentAttempt.resetAt)) {
+          attempts.push(currentAttempt);
+          currentAttempt = null;
+        }
+        if (!currentAttempt) {
+          currentAttempt = {
+            attemptNumber: attempts.length + 1,
+            status: 'IN_PROGRESS',
+            startedAt: ts,
+            endedAt: null,
+            outcome: null,
+            notes: null,
+            completedByName: null,
+            resetType: null,
+            resetAt: null,
+            resetByName: null,
+            resetNotes: null,
+            approvedAt: null,
+            approvedByName: null,
+            isLatest: false,
+          };
+        } else if (!currentAttempt.startedAt) {
+          currentAttempt.startedAt = ts;
+        }
+      } else if (
+        log.action === 'EXTERNAL_VERIFICATION_SUCCESS' ||
+        log.action === 'EXTERNAL_VERIFICATION_FAILURE'
+      ) {
+        const outcome: 'SUCCESS' | 'FAILURE' =
+          log.action === 'EXTERNAL_VERIFICATION_FAILURE' ? 'FAILURE' : 'SUCCESS';
+        if (!currentAttempt) {
+          currentAttempt = {
+            attemptNumber: attempts.length + 1,
+            status: outcome === 'FAILURE' ? 'FAILED' : 'SUBMITTED',
+            startedAt: null,
+            endedAt: ts,
+            outcome,
+            notes: this.parseExternalVerificationLogNotes(log.notes),
+            completedByName: actorName,
+            resetType: null,
+            resetAt: null,
+            resetByName: null,
+            resetNotes: null,
+            approvedAt: null,
+            approvedByName: null,
+            isLatest: false,
+          };
+        } else {
+          currentAttempt.endedAt = ts;
+          currentAttempt.outcome = outcome;
+          currentAttempt.notes = this.parseExternalVerificationLogNotes(log.notes);
+          currentAttempt.completedByName =
+            actorName || currentAttempt.completedByName;
+          currentAttempt.status = outcome === 'FAILURE' ? 'FAILED' : 'SUBMITTED';
+        }
+      } else if (log.action === 'VERIFICATION_APPROVED') {
+        if (currentAttempt) {
+          currentAttempt.status = 'COMPLETED';
+          currentAttempt.approvedAt = ts;
+          currentAttempt.approvedByName = actorName;
+          if (!currentAttempt.outcome) {
+            currentAttempt.outcome = 'SUCCESS';
+          }
+          if (!currentAttempt.endedAt) {
+            currentAttempt.endedAt = ts;
+          }
+        }
+      } else if (
+        log.action === 'VERIFICATION_RESET' ||
+        log.action === 'REPETITION_RESET'
+      ) {
+        if (currentAttempt) {
+          currentAttempt.resetType =
+            log.action === 'REPETITION_RESET' ? 'REPETITION' : 'REWORK';
+          currentAttempt.resetAt = ts;
+          currentAttempt.resetByName = actorName;
+          currentAttempt.resetNotes = log.notes?.trim() || null;
+          attempts.push(currentAttempt);
+          currentAttempt = null;
+        }
+      }
+    }
+
+    if (currentAttempt) {
+      if (proc.status === ProcessStatus.COMPLETED) {
+        currentAttempt.status = 'COMPLETED';
+        if (!currentAttempt.endedAt && proc.endedAt) {
+          currentAttempt.endedAt = new Date(proc.endedAt).toISOString();
+        }
+      }
+      if (!currentAttempt.startedAt && proc.startedAt) {
+        currentAttempt.startedAt = new Date(proc.startedAt).toISOString();
+      }
+      if (!currentAttempt.endedAt && proc.externalCompletedAt) {
+        currentAttempt.endedAt = new Date(proc.externalCompletedAt).toISOString();
+      }
+      if (!currentAttempt.outcome && proc.externalResult) {
+        currentAttempt.outcome =
+          proc.externalResult === ExternalVerificationResult.FAILURE
+            ? 'FAILURE'
+            : 'SUCCESS';
+      }
+      if (!currentAttempt.notes && proc.externalNotes) {
+        currentAttempt.notes = proc.externalNotes;
+      }
+      if (!currentAttempt.completedByName && proc.externalCompletedBy?.name) {
+        currentAttempt.completedByName = proc.externalCompletedBy.name;
+      }
+      attempts.push(currentAttempt);
+    }
+
+    // Legacy fallback if no activityLogs exist yet on an active/completed step
+    if (
+      attempts.length === 0 &&
+      (proc.startedAt || proc.externalCompletedAt || proc.endedAt)
+    ) {
+      const fallbackOutcome: 'SUCCESS' | 'FAILURE' | null = proc.externalResult
+        ? proc.externalResult === ExternalVerificationResult.FAILURE
+          ? 'FAILURE'
+          : 'SUCCESS'
+        : proc.status === ProcessStatus.COMPLETED
+        ? 'SUCCESS'
+        : null;
+
+      attempts.push({
+        attemptNumber: 1,
+        status:
+          proc.status === ProcessStatus.COMPLETED
+            ? 'COMPLETED'
+            : fallbackOutcome === 'FAILURE' || proc.status === ProcessStatus.FAILED
+            ? 'FAILED'
+            : proc.externalCompletedAt
+            ? 'SUBMITTED'
+            : 'IN_PROGRESS',
+        startedAt: proc.startedAt ? new Date(proc.startedAt).toISOString() : null,
+        endedAt: proc.externalCompletedAt
+          ? new Date(proc.externalCompletedAt).toISOString()
+          : proc.endedAt
+          ? new Date(proc.endedAt).toISOString()
+          : null,
+        outcome: fallbackOutcome,
+        notes: proc.externalNotes || null,
+        completedByName: proc.externalCompletedBy?.name || null,
+        resetType: null,
+        resetAt: null,
+        resetByName: null,
+        resetNotes: null,
+        approvedAt:
+          proc.status === ProcessStatus.COMPLETED && proc.endedAt
+            ? new Date(proc.endedAt).toISOString()
+            : null,
+        approvedByName: null,
+        isLatest: true,
+      });
+    }
+
+    if (attempts.length > 0) {
+      attempts.forEach((att, index) => {
+        att.attemptNumber = index + 1;
+        att.isLatest = index === attempts.length - 1;
+      });
+    }
+
+    return attempts;
+  }
+
+  /**
    * Shape WorkOrder payload for Clinic consumers, redacting all payment details for Clinic Doctors.
    */
   private formatWorkOrderForClinic(
@@ -489,6 +707,12 @@ export class ClinicWorkOrdersService {
         const blockingProcessNames = priorIncompleteSteps.map(
           (prev: any) => prev.processName,
         );
+        const auditHistory =
+          options.hidePayments &&
+          isStepAssigned &&
+          p.processType === ProcessType.EXTERNAL_VERIFICATION
+            ? this.buildExternalVerificationAuditHistory(p)
+            : undefined;
 
         return {
           id: p.id,
@@ -515,6 +739,7 @@ export class ClinicWorkOrdersService {
           canDoctorEnd,
           awaitingPriorSteps,
           blockingProcessNames,
+          ...(auditHistory !== undefined ? { auditHistory } : {}),
         };
       }),
       canDoctorActOnExtVerif,
@@ -1350,6 +1575,18 @@ export class ClinicWorkOrdersService {
       },
       include: {
         ...this.clinicWorkOrderInclude,
+        processes: {
+          orderBy: { sequence: 'asc' as const },
+          include: {
+            ...this.clinicWorkOrderInclude.processes.include,
+            activityLogs: {
+              orderBy: { timestamp: 'asc' as const },
+              include: {
+                user: { select: { id: true, name: true } },
+              },
+            },
+          },
+        },
         notesHistory: {
           orderBy: { createdAt: 'desc' },
           include: {

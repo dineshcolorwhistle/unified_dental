@@ -40,6 +40,7 @@ import {
   type StageVariant,
 } from '../../components/ui';
 import { ClinicWoTypeBadge } from '../../components/clinic/ClinicWoTypeBadge';
+import { ProcessAuditAccordion } from '../../components/clinic/ProcessAuditAccordion';
 
 const WO_STATUS_VARIANT: Record<string, StageVariant> = {
   CREATED: 'slate',
@@ -146,18 +147,6 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
       ) || null
     );
   }, [workOrder, sortedProcesses]);
-
-  const latestSubmittedExtStep: ClinicWorkOrderProcessItem | null = useMemo(() => {
-    return (
-      [...sortedProcesses]
-        .reverse()
-        .find(
-          (p) =>
-            p.processType === 'EXTERNAL_VERIFICATION' &&
-            Boolean(p.externalCompletedAt),
-        ) || null
-    );
-  }, [sortedProcesses]);
 
   const handleStartVerification = async (overrideProcessId?: string) => {
     const processId = overrideProcessId || activeExtStep?.id;
@@ -399,125 +388,6 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
     (p) => p.status === 'COMPLETED',
   ).length;
 
-  const showDoctorExtCallout = Boolean(
-    isClinicDoctor &&
-      activeExtStep &&
-      (workOrder.canDoctorActOnExtVerif ||
-        (activeExtStep.isAssignedToCurrentDoctor &&
-          activeExtStep.awaitingPriorSteps)),
-  );
-
-  const renderVerificationCalloutContent = () => {
-    if (!showDoctorExtCallout || !activeExtStep) return null;
-    const isActionable = Boolean(workOrder.canDoctorActOnExtVerif);
-
-    return (
-      <div
-        className={`rounded-xl border p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-          isActionable
-            ? 'border-stage-amber-border bg-stage-amber-bg/20'
-            : 'border-hairline-border bg-light-surface-container-low/80'
-        }`}
-      >
-        <div className="flex items-start gap-3 min-w-0">
-          <div
-            className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
-              isActionable
-                ? 'bg-stage-amber-bg border-stage-amber-border text-stage-amber-text'
-                : 'bg-slate-well border-hairline-border text-light-on-surface-variant'
-            }`}
-          >
-            {isActionable ? <ShieldCheck size={20} /> : <Lock size={18} />}
-          </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-headline text-[14px] font-bold text-light-on-surface">
-                {t('clinicWorkOrders.externalVerificationPanelTitle')}
-              </span>
-              <StageBadge
-                variant={isActionable ? 'amber' : 'slate'}
-                size="sm"
-              >
-                {activeExtStep.processName}
-              </StageBadge>
-              <StageBadge
-                variant={
-                  isActionable
-                    ? PROC_STATUS_VARIANT[activeExtStep.status] || 'slate'
-                    : 'slate'
-                }
-                size="sm"
-                showDot
-              >
-                {isActionable
-                  ? t(
-                      `enums.processStatus.${activeExtStep.status}`,
-                      activeExtStep.status,
-                    )
-                  : t('clinicWorkOrders.awaitingPriorSteps')}
-              </StageBadge>
-            </div>
-            <p className="text-[12.5px] text-light-on-surface-variant mt-1 mb-0 leading-relaxed">
-              {!isActionable
-                ? getBlockedReasonText(activeExtStep)
-                : activeExtStep.status === 'IN_PROGRESS'
-                ? t('clinicWorkOrders.externalVerificationInProgressDesc')
-                : t('clinicWorkOrders.externalVerificationReadyDesc')}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {!isActionable ? (
-            <button
-              type="button"
-              disabled
-              title={getBlockedReasonText(activeExtStep)}
-              className="ui-btn-secondary w-full sm:w-auto min-h-[42px] px-4 opacity-55 cursor-not-allowed"
-            >
-              <Lock size={14} />
-              <span>{t('clinicWorkOrders.startBtn')}</span>
-            </button>
-          ) : (
-            <>
-              {activeExtStep.status === 'NOT_STARTED' && (
-                <button
-                  type="button"
-                  onClick={() => handleStartVerification(activeExtStep.id)}
-                  disabled={actionBusy}
-                  className="ui-btn-primary w-full sm:w-auto min-h-[42px] px-5"
-                >
-                  {actionBusy ? (
-                    <Loader2 size={15} className="animate-spin" />
-                  ) : (
-                    <Play size={15} />
-                  )}
-                  <span>
-                    {actionBusy
-                      ? t('clinicWorkOrders.startingBtn')
-                      : t('clinicWorkOrders.startBtn')}
-                  </span>
-                </button>
-              )}
-
-              {activeExtStep.status === 'IN_PROGRESS' && (
-                <button
-                  type="button"
-                  onClick={() => handleOpenCompleteModal(activeExtStep.id)}
-                  disabled={actionBusy}
-                  className="w-full sm:w-auto min-h-[42px] px-5 py-2 rounded-xl bg-success text-white font-bold text-[13.5px] inline-flex items-center justify-center gap-2 shadow-bento hover:opacity-95 transition-opacity cursor-pointer disabled:opacity-50"
-                >
-                  <CheckCircle2 size={16} />
-                  <span>{t('clinicWorkOrders.endBtn')}</span>
-                </button>
-              )}
-            </>
-          )}
-        </div>
-      </div>
-    );
-  };
-
   return (
     <div className="flex flex-col gap-5">
       {/* Header */}
@@ -545,11 +415,6 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
           </button>
         }
       />
-
-      {/* Mobile/Tablet Quick Action Banner (< lg) so doctors don't scroll past WO Details */}
-      {showDoctorExtCallout && (
-        <div className="lg:hidden">{renderVerificationCalloutContent()}</div>
-      )}
 
       {/* Parallel Split Layout: Work Order Details (Left) & Processes (Right) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -766,88 +631,6 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
             </div>
 
             <div className="p-4 sm:p-5 flex flex-col gap-4">
-              {/* Desktop Verification Action / Blocked Callout inside Processes Card */}
-              {showDoctorExtCallout && (
-                <div className="hidden lg:block">
-                  {renderVerificationCalloutContent()}
-                </div>
-              )}
-
-              {/* Completed External Verification Summary Banner */}
-              {latestSubmittedExtStep && (
-                <div
-                  className={`rounded-xl border p-3.5 flex flex-col gap-2 ${
-                    latestSubmittedExtStep.externalResult === 'FAILURE'
-                      ? 'border-stage-rose-border bg-stage-rose-bg/25'
-                      : 'border-stage-emerald-border bg-stage-emerald-bg/25'
-                  }`}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 font-bold text-[13.5px] text-light-on-surface">
-                      {latestSubmittedExtStep.externalResult === 'FAILURE' ? (
-                        <AlertTriangle
-                          size={17}
-                          className="text-stage-rose-text shrink-0"
-                        />
-                      ) : (
-                        <CheckCircle2
-                          size={17}
-                          className="text-stage-emerald-text shrink-0"
-                        />
-                      )}
-                      <span>
-                        {t('clinicWorkOrders.verificationCompletedBanner')}
-                      </span>
-                    </div>
-                    <StageBadge
-                      variant={
-                        latestSubmittedExtStep.externalResult === 'FAILURE'
-                          ? 'rose'
-                          : 'emerald'
-                      }
-                      size="sm"
-                    >
-                      {t('clinicWorkOrders.verificationResultValue', {
-                        result:
-                          latestSubmittedExtStep.externalResult === 'FAILURE'
-                            ? t('clinicWorkOrders.resultFailure')
-                            : t('clinicWorkOrders.resultSuccess'),
-                      })}
-                    </StageBadge>
-                  </div>
-
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-light-on-surface-variant">
-                    {latestSubmittedExtStep.externalCompletedAt && (
-                      <span>
-                        {t('clinicWorkOrders.completedAtLabel')}:{' '}
-                        <strong className="text-light-on-surface font-mono">
-                          {formatDateTime(
-                            latestSubmittedExtStep.externalCompletedAt,
-                          )}
-                        </strong>
-                      </span>
-                    )}
-                    {latestSubmittedExtStep.externalCompletedBy?.name && (
-                      <span>
-                        {t('clinicWorkOrders.completedByLabel')}:{' '}
-                        <strong className="text-light-on-surface">
-                          {latestSubmittedExtStep.externalCompletedBy.name}
-                        </strong>
-                      </span>
-                    )}
-                  </div>
-
-                  {latestSubmittedExtStep.externalNotes && (
-                    <div className="text-[12.5px] text-light-on-surface bg-light-surface/80 rounded-lg border border-hairline-border px-3 py-2 whitespace-pre-wrap">
-                      <strong className="text-light-on-surface-variant">
-                        {t('clinicWorkOrders.verificationNotesLabel')}:{' '}
-                      </strong>
-                      {latestSubmittedExtStep.externalNotes}
-                    </div>
-                  )}
-                </div>
-              )}
-
               {/* Vertical Process Stepper Sequence */}
               {sortedProcesses.length === 0 ? (
                 <div className="py-8 text-center text-[13.5px] text-light-on-surface-variant">
@@ -869,6 +652,12 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
                     const isCompleted = proc.status === 'COMPLETED';
                     const isBlocked = Boolean(proc.awaitingPriorSteps);
                     const isActiveStep = canStart || canEnd;
+                    const showAuditHistory = Boolean(
+                      isClinicDoctor &&
+                        isMine &&
+                        proc.auditHistory &&
+                        proc.auditHistory.length > 0,
+                    );
 
                     return (
                       <div
@@ -912,7 +701,7 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
 
                         {/* Step Card */}
                         <div
-                          className={`flex-1 min-w-0 rounded-xl border border-l-4 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
+                          className={`flex-1 min-w-0 rounded-xl border border-l-4 p-3.5 sm:p-4 flex flex-col gap-3 transition-colors ${
                             isActiveStep
                               ? 'border-stage-amber-border border-l-stage-amber-text bg-stage-amber-bg/15 shadow-bento'
                               : isExt
@@ -922,80 +711,86 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
                               : 'border-hairline-border border-l-stage-blue-border bg-light-surface-container-low/40'
                           }`}
                         >
-                          <div className="min-w-0 flex-1 space-y-1.5">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-bold text-[14px] text-light-on-surface break-words">
-                                {proc.processName}
-                              </span>
-                              <StageBadge
-                                variant={PROC_STATUS_VARIANT[proc.status] || 'slate'}
-                                size="sm"
-                                showDot
-                              >
-                                {t(`enums.processStatus.${proc.status}`, proc.status)}
-                              </StageBadge>
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <StageBadge
-                                variant={
-                                  isExt ? 'amber' : isInt ? 'violet' : 'blue'
-                                }
-                                size="sm"
-                              >
-                                {getProcessTypeLabel(proc)}
-                              </StageBadge>
-                              {isClinicDoctor && isMine && (
-                                <StageBadge variant="blue" size="sm">
-                                  {t('clinicWorkOrders.yourStepBadge')}
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="min-w-0 flex-1 space-y-1.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-bold text-[14px] text-light-on-surface break-words">
+                                  {proc.processName}
+                                </span>
+                                <StageBadge
+                                  variant={PROC_STATUS_VARIANT[proc.status] || 'slate'}
+                                  size="sm"
+                                  showDot
+                                >
+                                  {t(`enums.processStatus.${proc.status}`, proc.status)}
                                 </StageBadge>
-                              )}
-                              {isExt && proc.externalCompletedAt && (
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 <StageBadge
                                   variant={
-                                    proc.externalResult === 'FAILURE'
-                                      ? 'rose'
-                                      : 'emerald'
+                                    isExt ? 'amber' : isInt ? 'violet' : 'blue'
                                   }
                                   size="sm"
                                 >
-                                  {proc.externalResult === 'FAILURE'
-                                    ? t('clinicWorkOrders.badges.submittedFailure')
-                                    : t('clinicWorkOrders.badges.submittedSuccess')}
+                                  {getProcessTypeLabel(proc)}
                                 </StageBadge>
+                                {isClinicDoctor && isMine && (
+                                  <StageBadge variant="blue" size="sm">
+                                    {t('clinicWorkOrders.yourStepBadge')}
+                                  </StageBadge>
+                                )}
+                                {isExt && proc.externalCompletedAt && (
+                                  <StageBadge
+                                    variant={
+                                      proc.externalResult === 'FAILURE'
+                                        ? 'rose'
+                                        : 'emerald'
+                                    }
+                                    size="sm"
+                                  >
+                                    {proc.externalResult === 'FAILURE'
+                                      ? t('clinicWorkOrders.badges.submittedFailure')
+                                      : t('clinicWorkOrders.badges.submittedSuccess')}
+                                  </StageBadge>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-1.5 text-[12.5px] text-light-on-surface-variant">
+                                <span className="font-medium">
+                                  {t('clinicWorkOrders.assignedToLabel')}:
+                                </span>
+                                <span className="font-semibold text-light-on-surface inline-flex items-center gap-1">
+                                  {isExt ? (
+                                    <Stethoscope
+                                      size={12}
+                                      className="text-stage-amber-text shrink-0"
+                                    />
+                                  ) : (
+                                    <UserRound
+                                      size={12}
+                                      className="text-light-on-surface-variant shrink-0"
+                                    />
+                                  )}
+                                  <span className="truncate">{assignee}</span>
+                                </span>
+                              </div>
+
+                              {!showAuditHistory && proc.externalNotes && (
+                                <p className="text-[12px] text-light-on-surface-variant bg-light-surface/70 rounded-lg border border-hairline-border px-2.5 py-1.5 mt-1 mb-0 whitespace-pre-wrap">
+                                  {proc.externalNotes}
+                                </p>
                               )}
                             </div>
 
-                            <div className="flex items-center gap-1.5 text-[12.5px] text-light-on-surface-variant">
-                              <span className="font-medium">
-                                {t('clinicWorkOrders.assignedToLabel')}:
-                              </span>
-                              <span className="font-semibold text-light-on-surface inline-flex items-center gap-1">
-                                {isExt ? (
-                                  <Stethoscope
-                                    size={12}
-                                    className="text-stage-amber-text shrink-0"
-                                  />
-                                ) : (
-                                  <UserRound
-                                    size={12}
-                                    className="text-light-on-surface-variant shrink-0"
-                                  />
-                                )}
-                                <span className="truncate">{assignee}</span>
-                              </span>
+                            <div className="shrink-0 w-full sm:w-auto flex sm:justify-end">
+                              {renderDoctorProcessAction(proc)}
                             </div>
-
-                            {proc.externalNotes && (
-                              <p className="text-[12px] text-light-on-surface-variant bg-light-surface/70 rounded-lg border border-hairline-border px-2.5 py-1.5 mt-1 mb-0 whitespace-pre-wrap">
-                                {proc.externalNotes}
-                              </p>
-                            )}
                           </div>
 
-                          <div className="shrink-0 w-full sm:w-auto flex sm:justify-end">
-                            {renderDoctorProcessAction(proc)}
-                          </div>
+                          {showAuditHistory && proc.auditHistory && (
+                            <ProcessAuditAccordion attempts={proc.auditHistory} />
+                          )}
                         </div>
                       </div>
                     );

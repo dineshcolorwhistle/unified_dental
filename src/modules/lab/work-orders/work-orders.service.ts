@@ -5339,7 +5339,7 @@ export class WorkOrdersService {
             workOrderProcessId: vStep.id,
             userId: actor.id,
             action: 'VERIFICATION_RESET',
-            notes: `Verification step reset to Not Started due to rework in step(s): ${reworkedNames.join(', ')} (triggered from stage: ${verificationStageName}).`,
+            notes: `Verification step reset to Not Started due to rework in step(s): ${reworkedNames.join(', ')} (triggered from stage: ${verificationStageName}).${dto.notes ? ' Note: ' + dto.notes : ''}`,
             timestamp: now,
           },
         });

@@ -67,6 +67,23 @@ export interface CreateClinicWorkOrderPayload {
   deliveryDate?: string;
 }
 
+export interface ClinicWorkOrderProcessAuditAttempt {
+  attemptNumber: number;
+  status: 'IN_PROGRESS' | 'SUBMITTED' | 'FAILED' | 'COMPLETED';
+  startedAt?: string | null;
+  endedAt?: string | null;
+  outcome?: 'SUCCESS' | 'FAILURE' | null;
+  notes?: string | null;
+  completedByName?: string | null;
+  resetType?: 'REWORK' | 'REPETITION' | null;
+  resetAt?: string | null;
+  resetByName?: string | null;
+  resetNotes?: string | null;
+  approvedAt?: string | null;
+  approvedByName?: string | null;
+  isLatest: boolean;
+}
+
 export interface ClinicWorkOrderProcessItem {
   id: string;
   processName: string;
@@ -101,6 +118,7 @@ export interface ClinicWorkOrderProcessItem {
   canDoctorEnd?: boolean;
   awaitingPriorSteps?: boolean;
   blockingProcessNames?: string[];
+  auditHistory?: ClinicWorkOrderProcessAuditAttempt[];
 }
 
 export interface ClinicWorkOrderNoteItem {
