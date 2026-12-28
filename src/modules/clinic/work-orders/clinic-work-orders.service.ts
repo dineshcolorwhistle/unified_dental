@@ -362,6 +362,11 @@ export class ClinicWorkOrdersService {
           .every((p: any) => p.status === ProcessStatus.COMPLETED)
       : false;
 
+    const woReadyForExtVerif =
+      wo.status !== WorkOrderStatus.CREATED &&
+      wo.status !== WorkOrderStatus.CANCELLED &&
+      wo.status !== WorkOrderStatus.COMPLETED;
+
     const isActiveExtDoctorAssigned = activeExtVerif
       ? this.isActorAssignedDoctor(
           { id: options.currentUserId } as AuthenticatedUser,
@@ -375,6 +380,7 @@ export class ClinicWorkOrdersService {
         isActiveExtDoctorAssigned &&
         activeExtVerif &&
         priorStepsDone &&
+        woReadyForExtVerif &&
         !activeExtVerif.externalCompletedAt &&
         (activeExtVerif.status === ProcessStatus.NOT_STARTED ||
           activeExtVerif.status === ProcessStatus.IN_PROGRESS),
@@ -447,12 +453,19 @@ export class ClinicWorkOrdersService {
             options.currentUserEmail,
             p.doctor ? { doctor: p.doctor } : wo,
           );
+        const priorIncompleteSteps = sortedProcs.filter(
+          (prev: any) =>
+            prev.sequence < p.sequence && prev.status !== ProcessStatus.COMPLETED,
+        );
+        const isStepPriorDone = priorIncompleteSteps.length === 0;
+        const isReadyForDoctorAction = woReadyForExtVerif && isStepPriorDone;
+
         const canDoctorStart = Boolean(
           options.hidePayments &&
             isStepAssigned &&
             activeExtVerif &&
             p.id === activeExtVerif.id &&
-            priorStepsDone &&
+            isReadyForDoctorAction &&
             !p.externalCompletedAt &&
             p.status === ProcessStatus.NOT_STARTED,
         );
@@ -461,9 +474,20 @@ export class ClinicWorkOrdersService {
             isStepAssigned &&
             activeExtVerif &&
             p.id === activeExtVerif.id &&
-            priorStepsDone &&
+            isReadyForDoctorAction &&
             !p.externalCompletedAt &&
             p.status === ProcessStatus.IN_PROGRESS,
+        );
+        const awaitingPriorSteps = Boolean(
+          options.hidePayments &&
+            isStepAssigned &&
+            p.processType === ProcessType.EXTERNAL_VERIFICATION &&
+            !p.externalCompletedAt &&
+            p.status === ProcessStatus.NOT_STARTED &&
+            (!isStepPriorDone || wo.status === WorkOrderStatus.CREATED),
+        );
+        const blockingProcessNames = priorIncompleteSteps.map(
+          (prev: any) => prev.processName,
         );
 
         return {
@@ -489,6 +513,8 @@ export class ClinicWorkOrdersService {
           isAssignedToCurrentDoctor: isStepAssigned,
           canDoctorStart,
           canDoctorEnd,
+          awaitingPriorSteps,
+          blockingProcessNames,
         };
       }),
       canDoctorActOnExtVerif,
@@ -1116,6 +1142,43 @@ export class ClinicWorkOrdersService {
   }
 
   /**
+   * Shared Prisma include for Clinic Work Order list and detail queries so doctor matching
+   * fields (email, type, externalId) stay consistent across both endpoints.
+   */
+  private readonly clinicWorkOrderInclude = {
+    tenant: { select: { id: true, name: true, settings: true } },
+    branch: { select: { id: true, name: true, code: true } },
+    doctor: {
+      select: {
+        id: true,
+        name: true,
+        clinicName: true,
+        email: true,
+        phone: true,
+        type: true,
+        externalId: true,
+      },
+    },
+    prosthesisType: { select: { id: true, name: true, price: true } },
+    processes: {
+      orderBy: { sequence: 'asc' as const },
+      include: {
+        technician: { select: { id: true, name: true } },
+        doctor: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            type: true,
+            externalId: true,
+          },
+        },
+        externalCompletedBy: { select: { id: true, name: true } },
+      },
+    },
+  };
+
+  /**
    * List Lab Work Orders scoped to the Clinic Admin's branch or assigned Clinic Doctor.
    */
   async findAll(
@@ -1201,38 +1264,7 @@ export class ClinicWorkOrdersService {
       this.prisma.workOrder.count({ where }),
       this.prisma.workOrder.findMany({
         where,
-        include: {
-          tenant: { select: { id: true, name: true, settings: true } },
-          branch: { select: { id: true, name: true, code: true } },
-          doctor: {
-            select: {
-              id: true,
-              name: true,
-              clinicName: true,
-              email: true,
-              phone: true,
-              type: true,
-              externalId: true,
-            },
-          },
-          prosthesisType: { select: { id: true, name: true, price: true } },
-          processes: {
-            orderBy: { sequence: 'asc' },
-            include: {
-              technician: { select: { id: true, name: true } },
-              doctor: {
-                select: {
-                  id: true,
-                  name: true,
-                  email: true,
-                  type: true,
-                  externalId: true,
-                },
-              },
-              externalCompletedBy: { select: { id: true, name: true } },
-            },
-          },
-        },
+        include: this.clinicWorkOrderInclude,
         orderBy: { createdAt: 'desc' },
         skip,
         take: limit,
@@ -1317,28 +1349,7 @@ export class ClinicWorkOrdersService {
         AND: [{ id }, baseWhere],
       },
       include: {
-        tenant: { select: { id: true, name: true, settings: true } },
-        branch: { select: { id: true, name: true, code: true } },
-        doctor: {
-          select: {
-            id: true,
-            name: true,
-            clinicName: true,
-            email: true,
-            phone: true,
-            type: true,
-            externalId: true,
-          },
-        },
-        prosthesisType: { select: { id: true, name: true, price: true } },
-        processes: {
-          orderBy: { sequence: 'asc' },
-          include: {
-            technician: { select: { id: true, name: true } },
-            doctor: { select: { id: true, name: true } },
-            externalCompletedBy: { select: { id: true, name: true } },
-          },
-        },
+        ...this.clinicWorkOrderInclude,
         notesHistory: {
           orderBy: { createdAt: 'desc' },
           include: {
@@ -1415,6 +1426,21 @@ export class ClinicWorkOrdersService {
 
     if (currentProcess.externalCompletedAt) {
       throw new BadRequestException('External verification has already been submitted for this step.');
+    }
+
+    if (wo.status === WorkOrderStatus.CREATED) {
+      throw new BadRequestException(
+        'Cannot start External Verification while the Work Order is still in Created status.',
+      );
+    }
+
+    if (
+      wo.status === WorkOrderStatus.CANCELLED ||
+      wo.status === WorkOrderStatus.COMPLETED
+    ) {
+      throw new BadRequestException(
+        `Cannot start External Verification because the Work Order is ${wo.status.toLowerCase()}.`,
+      );
     }
 
     if (currentProcess.status === ProcessStatus.IN_PROGRESS) {

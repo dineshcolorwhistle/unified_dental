@@ -99,6 +99,8 @@ export interface ClinicWorkOrderProcessItem {
   isAssignedToCurrentDoctor?: boolean;
   canDoctorStart?: boolean;
   canDoctorEnd?: boolean;
+  awaitingPriorSteps?: boolean;
+  blockingProcessNames?: string[];
 }
 
 export interface ClinicWorkOrderNoteItem {

@@ -272,6 +272,252 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
     return t('enums.processType.PRODUCTION', 'Production');
   };
 
+  const getBlockedReasonText = (proc: ClinicWorkOrderProcessItem) => {
+    const blockingNames = proc.blockingProcessNames || [];
+    if (blockingNames.length > 0) {
+      return t('clinicWorkOrders.externalVerificationBlockedByPriorDesc', {
+        processes: blockingNames.join(', '),
+      });
+    }
+    if (workOrder.status === 'CREATED') {
+      return t('clinicWorkOrders.externalVerificationBlockedOrderCreatedDesc');
+    }
+    return t('clinicWorkOrders.awaitingPriorSteps');
+  };
+
+  const getBlockedShortHint = (proc: ClinicWorkOrderProcessItem) => {
+    const firstBlocking = proc.blockingProcessNames?.[0];
+    if (firstBlocking) {
+      return t('clinicWorkOrders.awaitingPriorProcessHint', {
+        process: firstBlocking,
+      });
+    }
+    if (workOrder.status === 'CREATED') {
+      return t('clinicWorkOrders.awaitingLabStartHint');
+    }
+    return t('clinicWorkOrders.awaitingPriorSteps');
+  };
+
+  const renderDoctorProcessAction = (proc: ClinicWorkOrderProcessItem) => {
+    const isExt = proc.processType === 'EXTERNAL_VERIFICATION';
+    const isMine = Boolean(proc.isAssignedToCurrentDoctor);
+    const canStart = Boolean(proc.canDoctorStart);
+    const canEnd = Boolean(proc.canDoctorEnd);
+
+    if (!isClinicDoctor) {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-well border border-hairline-border text-[11.5px] font-medium text-light-on-surface-variant">
+          <Lock size={12} />
+          <span>{t('clinicWorkOrders.viewOnlyBadge')}</span>
+        </span>
+      );
+    }
+
+    if (canStart) {
+      return (
+        <button
+          type="button"
+          onClick={() => handleStartVerification(proc.id)}
+          disabled={actionBusy}
+          className="ui-btn-primary w-full sm:w-auto min-h-[42px] sm:min-h-[38px] px-4 text-label-md inline-flex items-center justify-center gap-1.5"
+        >
+          {actionBusy ? (
+            <Loader2 size={14} className="animate-spin" />
+          ) : (
+            <Play size={14} />
+          )}
+          <span>
+            {actionBusy
+              ? t('clinicWorkOrders.startingBtn')
+              : t('clinicWorkOrders.startBtn')}
+          </span>
+        </button>
+      );
+    }
+
+    if (canEnd) {
+      return (
+        <button
+          type="button"
+          onClick={() => handleOpenCompleteModal(proc.id)}
+          disabled={actionBusy}
+          className="w-full sm:w-auto min-h-[42px] sm:min-h-[38px] px-4 py-1.5 rounded-lg bg-success text-white font-semibold text-label-md inline-flex items-center justify-center gap-1.5 hover:opacity-95 cursor-pointer disabled:opacity-50"
+        >
+          <CheckCircle2 size={14} />
+          <span>{t('clinicWorkOrders.endBtn')}</span>
+        </button>
+      );
+    }
+
+    if (isMine && isExt && proc.externalCompletedAt) {
+      return (
+        <StageBadge
+          variant={proc.externalResult === 'FAILURE' ? 'rose' : 'emerald'}
+          size="sm"
+        >
+          {proc.externalResult === 'FAILURE'
+            ? t('clinicWorkOrders.resultFailure')
+            : t('clinicWorkOrders.resultSuccess')}
+        </StageBadge>
+      );
+    }
+
+    if (
+      isMine &&
+      isExt &&
+      (proc.awaitingPriorSteps || proc.status === 'NOT_STARTED')
+    ) {
+      const tooltipMsg = getBlockedReasonText(proc);
+      return (
+        <div className="flex flex-col items-stretch sm:items-end gap-1 w-full sm:w-auto">
+          <button
+            type="button"
+            disabled
+            title={tooltipMsg}
+            aria-label={tooltipMsg}
+            className="ui-btn-secondary w-full sm:w-auto min-h-[42px] sm:min-h-[36px] px-3.5 opacity-55 cursor-not-allowed inline-flex items-center justify-center gap-1.5 text-label-md"
+          >
+            <Lock size={13} />
+            <span>{t('clinicWorkOrders.startBtn')}</span>
+          </button>
+          <span className="text-[11px] font-medium text-stage-amber-text text-left sm:text-right">
+            {getBlockedShortHint(proc)}
+          </span>
+        </div>
+      );
+    }
+
+    return (
+      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-well border border-hairline-border text-[11.5px] font-medium text-light-on-surface-variant">
+        <Lock size={12} />
+        <span>{t('clinicWorkOrders.processAssignedToOther')}</span>
+      </span>
+    );
+  };
+
+  const completedStepsCount = sortedProcesses.filter(
+    (p) => p.status === 'COMPLETED',
+  ).length;
+
+  const showDoctorExtCallout = Boolean(
+    isClinicDoctor &&
+      activeExtStep &&
+      (workOrder.canDoctorActOnExtVerif ||
+        (activeExtStep.isAssignedToCurrentDoctor &&
+          activeExtStep.awaitingPriorSteps)),
+  );
+
+  const renderVerificationCalloutContent = () => {
+    if (!showDoctorExtCallout || !activeExtStep) return null;
+    const isActionable = Boolean(workOrder.canDoctorActOnExtVerif);
+
+    return (
+      <div
+        className={`rounded-xl border p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+          isActionable
+            ? 'border-stage-amber-border bg-stage-amber-bg/20'
+            : 'border-hairline-border bg-light-surface-container-low/80'
+        }`}
+      >
+        <div className="flex items-start gap-3 min-w-0">
+          <div
+            className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+              isActionable
+                ? 'bg-stage-amber-bg border-stage-amber-border text-stage-amber-text'
+                : 'bg-slate-well border-hairline-border text-light-on-surface-variant'
+            }`}
+          >
+            {isActionable ? <ShieldCheck size={20} /> : <Lock size={18} />}
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-headline text-[14px] font-bold text-light-on-surface">
+                {t('clinicWorkOrders.externalVerificationPanelTitle')}
+              </span>
+              <StageBadge
+                variant={isActionable ? 'amber' : 'slate'}
+                size="sm"
+              >
+                {activeExtStep.processName}
+              </StageBadge>
+              <StageBadge
+                variant={
+                  isActionable
+                    ? PROC_STATUS_VARIANT[activeExtStep.status] || 'slate'
+                    : 'slate'
+                }
+                size="sm"
+                showDot
+              >
+                {isActionable
+                  ? t(
+                      `enums.processStatus.${activeExtStep.status}`,
+                      activeExtStep.status,
+                    )
+                  : t('clinicWorkOrders.awaitingPriorSteps')}
+              </StageBadge>
+            </div>
+            <p className="text-[12.5px] text-light-on-surface-variant mt-1 mb-0 leading-relaxed">
+              {!isActionable
+                ? getBlockedReasonText(activeExtStep)
+                : activeExtStep.status === 'IN_PROGRESS'
+                ? t('clinicWorkOrders.externalVerificationInProgressDesc')
+                : t('clinicWorkOrders.externalVerificationReadyDesc')}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {!isActionable ? (
+            <button
+              type="button"
+              disabled
+              title={getBlockedReasonText(activeExtStep)}
+              className="ui-btn-secondary w-full sm:w-auto min-h-[42px] px-4 opacity-55 cursor-not-allowed"
+            >
+              <Lock size={14} />
+              <span>{t('clinicWorkOrders.startBtn')}</span>
+            </button>
+          ) : (
+            <>
+              {activeExtStep.status === 'NOT_STARTED' && (
+                <button
+                  type="button"
+                  onClick={() => handleStartVerification(activeExtStep.id)}
+                  disabled={actionBusy}
+                  className="ui-btn-primary w-full sm:w-auto min-h-[42px] px-5"
+                >
+                  {actionBusy ? (
+                    <Loader2 size={15} className="animate-spin" />
+                  ) : (
+                    <Play size={15} />
+                  )}
+                  <span>
+                    {actionBusy
+                      ? t('clinicWorkOrders.startingBtn')
+                      : t('clinicWorkOrders.startBtn')}
+                  </span>
+                </button>
+              )}
+
+              {activeExtStep.status === 'IN_PROGRESS' && (
+                <button
+                  type="button"
+                  onClick={() => handleOpenCompleteModal(activeExtStep.id)}
+                  disabled={actionBusy}
+                  className="w-full sm:w-auto min-h-[42px] px-5 py-2 rounded-xl bg-success text-white font-bold text-[13.5px] inline-flex items-center justify-center gap-2 shadow-bento hover:opacity-95 transition-opacity cursor-pointer disabled:opacity-50"
+                >
+                  <CheckCircle2 size={16} />
+                  <span>{t('clinicWorkOrders.endBtn')}</span>
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="flex flex-col gap-5">
       {/* Header */}
@@ -292,7 +538,7 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
           <button
             type="button"
             onClick={() => navigate('/clinic/labs/work-orders')}
-            className="ui-btn-secondary min-h-[42px]"
+            className="ui-btn-secondary w-full sm:w-auto min-h-[42px]"
           >
             <ArrowLeft size={16} />
             <span>{t('clinicWorkOrders.backToList')}</span>
@@ -300,717 +546,495 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
         }
       />
 
-      {/* Payment Redaction Notice for Doctors */}
-      {isClinicDoctor && (
-        <div className="rounded-xl border border-hairline-border bg-light-surface-container-low px-4 py-2.5 flex items-center gap-2.5 text-[12.5px] text-light-on-surface-variant">
-          <Lock size={15} className="shrink-0 text-light-primary" />
-          <span>{t('clinicWorkOrders.paymentHiddenNotice')}</span>
-        </div>
+      {/* Mobile/Tablet Quick Action Banner (< lg) so doctors don't scroll past WO Details */}
+      {showDoctorExtCallout && (
+        <div className="lg:hidden">{renderVerificationCalloutContent()}</div>
       )}
 
-      {/* External Doctor Verification Action Panel (Only when doctor can act) */}
-      {isClinicDoctor && workOrder.canDoctorActOnExtVerif && activeExtStep && (
-        <BentoCard
-          padding="lg"
-          className="border-stage-amber-border bg-stage-amber-bg/20 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-        >
-          <div className="flex items-start gap-3 min-w-0">
-            <div className="w-11 h-11 rounded-xl bg-stage-amber-bg border border-stage-amber-border text-stage-amber-text flex items-center justify-center shrink-0">
-              <ShieldCheck size={22} />
-            </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-headline text-title-md font-bold text-light-on-surface m-0">
-                  {t('clinicWorkOrders.externalVerificationPanelTitle')}
-                </h2>
-                <StageBadge variant="amber" size="sm">
-                  {activeExtStep.processName}
-                </StageBadge>
-                <StageBadge
-                  variant={PROC_STATUS_VARIANT[activeExtStep.status] || 'slate'}
-                  size="sm"
-                  showDot
-                >
-                  {t(
-                    `enums.processStatus.${activeExtStep.status}`,
-                    activeExtStep.status,
-                  )}
-                </StageBadge>
-              </div>
-              <p className="text-[13px] text-light-on-surface-variant mt-1 mb-0">
-                {activeExtStep.status === 'IN_PROGRESS'
-                  ? t('clinicWorkOrders.externalVerificationInProgressDesc')
-                  : t('clinicWorkOrders.externalVerificationReadyDesc')}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            {activeExtStep.status === 'NOT_STARTED' && (
-              <button
-                type="button"
-                onClick={() => handleStartVerification(activeExtStep.id)}
-                disabled={actionBusy}
-                className="ui-btn-primary w-full sm:w-auto min-h-[44px] px-5"
-              >
-                {actionBusy ? (
-                  <Loader2 size={16} className="animate-spin" />
-                ) : (
-                  <Play size={16} />
-                )}
-                <span>
-                  {actionBusy
-                    ? t('clinicWorkOrders.startingBtn')
-                    : t('clinicWorkOrders.startBtn')}
-                </span>
-              </button>
-            )}
-
-            {activeExtStep.status === 'IN_PROGRESS' && (
-              <button
-                type="button"
-                onClick={() => handleOpenCompleteModal(activeExtStep.id)}
-                disabled={actionBusy}
-                className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl bg-success text-white font-bold text-[13.5px] inline-flex items-center justify-center gap-2 shadow-bento hover:opacity-95 transition-opacity cursor-pointer disabled:opacity-50"
-              >
-                <CheckCircle2 size={17} />
-                <span>{t('clinicWorkOrders.endBtn')}</span>
-              </button>
-            )}
-          </div>
-        </BentoCard>
-      )}
-
-      {/* Completed External Verification Summary Banner */}
-      {latestSubmittedExtStep && (
-        <BentoCard
-          padding="md"
-          className={`flex flex-col gap-2 ${
-            latestSubmittedExtStep.externalResult === 'FAILURE'
-              ? 'border-stage-rose-border bg-stage-rose-bg/25'
-              : 'border-stage-emerald-border bg-stage-emerald-bg/25'
-          }`}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 font-bold text-[14px] text-light-on-surface">
-              {latestSubmittedExtStep.externalResult === 'FAILURE' ? (
-                <AlertTriangle size={18} className="text-stage-rose-text" />
-              ) : (
-                <CheckCircle2 size={18} className="text-stage-emerald-text" />
-              )}
-              <span>{t('clinicWorkOrders.verificationCompletedBanner')}</span>
-            </div>
-            <StageBadge
-              variant={
-                latestSubmittedExtStep.externalResult === 'FAILURE'
-                  ? 'rose'
-                  : 'emerald'
-              }
-              size="sm"
-            >
-              {t('clinicWorkOrders.verificationResultValue', {
-                result:
-                  latestSubmittedExtStep.externalResult === 'FAILURE'
-                    ? t('clinicWorkOrders.resultFailure')
-                    : t('clinicWorkOrders.resultSuccess'),
-              })}
-            </StageBadge>
-          </div>
-
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12.5px] text-light-on-surface-variant">
-            {latestSubmittedExtStep.externalCompletedAt && (
-              <span>
-                {t('clinicWorkOrders.completedAtLabel')}:{' '}
-                <strong className="text-light-on-surface font-mono">
-                  {formatDateTime(latestSubmittedExtStep.externalCompletedAt)}
-                </strong>
-              </span>
-            )}
-            {latestSubmittedExtStep.externalCompletedBy?.name && (
-              <span>
-                {t('clinicWorkOrders.completedByLabel')}:{' '}
-                <strong className="text-light-on-surface">
-                  {latestSubmittedExtStep.externalCompletedBy.name}
-                </strong>
-              </span>
-            )}
-          </div>
-
-          {latestSubmittedExtStep.externalNotes && (
-            <div className="text-[13px] text-light-on-surface bg-light-surface/80 rounded-lg border border-hairline-border px-3 py-2 whitespace-pre-wrap">
-              <strong className="text-light-on-surface-variant">
-                {t('clinicWorkOrders.verificationNotesLabel')}:{' '}
-              </strong>
-              {latestSubmittedExtStep.externalNotes}
-            </div>
-          )}
-        </BentoCard>
-      )}
-
-      {/* Work Order Details (Redesigned) */}
-      <BentoCard padding="none" radius="xl" className="overflow-hidden">
-        {/* Card Header */}
-        <div className="px-5 sm:px-6 py-4 border-b border-hairline-border flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <IconWell icon="assignment" variant="blue" size="md" />
-            <div className="min-w-0">
-              <h2 className="font-headline text-title-md font-bold text-light-on-surface m-0">
-                {t('clinicWorkOrders.mandatoryDetailsTitle')}
-              </h2>
-              <p className="text-[12px] text-light-on-surface-variant mt-0.5 mb-0 truncate">
-                {t('clinicWorkOrders.caseSummarySubtitle')}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <StageBadge variant="slate" size="sm" mono>
-              {workOrder.folioNumber}
-            </StageBadge>
-            <ClinicWoTypeBadge workOrder={workOrder} />
-          </div>
-        </div>
-
-        {/* Hero Summary Strip */}
-        <div className="px-5 sm:px-6 py-4 sm:py-5 bg-light-surface-container-low/70 border-b border-hairline-border">
-          <div
-            className={`grid grid-cols-1 sm:grid-cols-2 ${
-              !isClinicDoctor && typeof workOrder.totalQuote === 'number'
-                ? 'lg:grid-cols-4'
-                : 'lg:grid-cols-3'
-            } gap-4 sm:gap-5`}
-          >
-            {/* Patient */}
-            <div className="min-w-0 flex flex-col gap-1">
-              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-light-on-surface-variant">
-                <UserRound size={13} className="text-light-primary shrink-0" />
-                <span>{t('clinicWorkOrders.patientLabel')}</span>
-              </div>
-              <div className="font-display text-[15px] font-bold text-light-on-surface truncate">
-                {workOrder.patient || '—'}
-              </div>
-              {workOrder.fileNumber && (
-                <div className="text-[11.5px] font-mono text-light-on-surface-variant">
-                  {t('clinicWorkOrders.fileNumberLabel')}:{' '}
-                  <span className="font-semibold text-light-on-surface">
-                    {workOrder.fileNumber}
-                  </span>
-                </div>
-              )}
-            </div>
-
-            {/* Doctor */}
-            <div className="min-w-0 flex flex-col gap-1 sm:border-l sm:border-hairline-border sm:pl-5">
-              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-light-on-surface-variant">
-                <Stethoscope size={13} className="text-light-primary shrink-0" />
-                <span>{t('clinicWorkOrders.doctorLabel')}</span>
-              </div>
-              <div className="font-display text-[15px] font-bold text-light-on-surface truncate">
-                {workOrder.doctor?.name || '—'}
-              </div>
-              {workOrder.doctor?.clinicName && (
-                <div className="text-[12px] text-light-on-surface-variant truncate">
-                  {workOrder.doctor.clinicName}
-                </div>
-              )}
-            </div>
-
-            {/* Dental Lab */}
-            <div className="min-w-0 flex flex-col gap-1 lg:border-l lg:border-hairline-border lg:pl-5">
-              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-light-on-surface-variant">
-                <FlaskConical size={13} className="text-sky-500 shrink-0" />
-                <span>{t('clinicWorkOrders.labLabel')}</span>
-              </div>
-              <div className="font-display text-[15px] font-bold text-light-on-surface truncate">
-                {workOrder.lab?.tenantName || '—'}
-              </div>
-              {workOrder.lab?.branchName && (
-                <div className="text-[12px] text-light-on-surface-variant truncate">
-                  {workOrder.lab.branchName}
-                </div>
-              )}
-            </div>
-
-            {/* Quoted Amount (Clinic Admin only) */}
-            {!isClinicDoctor && typeof workOrder.totalQuote === 'number' && (
-              <div className="min-w-0 flex flex-col gap-1 sm:border-l sm:border-hairline-border sm:pl-5">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-light-on-surface-variant">
-                  {t('clinicWorkOrders.quoteLabel')}
-                </div>
-                <div className="font-mono text-[20px] font-bold text-stage-emerald-text tabular-nums leading-tight">
-                  {formatCurrency(
-                    workOrder.totalQuote,
-                    workOrder.currency || 'MXN',
-                    currencyLocale,
-                  )}
+      {/* Parallel Split Layout: Work Order Details (Left) & Processes (Right) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* LEFT COLUMN (5/12): Compact Work Order Details */}
+        <div className="lg:col-span-5 flex flex-col gap-5 min-w-0">
+          <BentoCard padding="none" radius="xl" className="overflow-hidden">
+            {/* Card Header */}
+            <div className="px-4 sm:px-5 py-3.5 border-b border-hairline-border flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <IconWell icon="assignment" variant="blue" size="md" />
+                <div className="min-w-0">
+                  <h2 className="font-headline text-title-md font-bold text-light-on-surface m-0">
+                    {t('clinicWorkOrders.mandatoryDetailsTitle')}
+                  </h2>
+                  <p className="text-[11.5px] text-light-on-surface-variant mt-0.5 mb-0 truncate">
+                    {t('clinicWorkOrders.caseSummarySubtitle')}
+                  </p>
                 </div>
               </div>
-            )}
-          </div>
-        </div>
 
-        {/* Lower Split: Case Metadata & Clinical Specifications */}
-        <div className="p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* Left: Structured Order Metadata */}
-          <div className="lg:col-span-5">
-            <dl className="m-0 rounded-xl border border-hairline-border bg-light-surface divide-y divide-hairline-border px-4">
-              <div className="py-3 flex flex-wrap items-center justify-between gap-2">
-                <dt className="text-[11.5px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
-                  {t('clinicWorkOrders.folioLabel')}
-                </dt>
-                <dd className="m-0 font-mono font-bold text-[13.5px] text-stage-blue-text">
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                <StageBadge variant="slate" size="sm" mono>
                   {workOrder.folioNumber}
-                </dd>
-              </div>
-
-              <div className="py-3 flex flex-wrap items-center justify-between gap-2">
-                <dt className="text-[11.5px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
-                  {t('clinicWorkOrders.columns.woType')}
-                </dt>
-                <dd className="m-0">
-                  <ClinicWoTypeBadge workOrder={workOrder} />
-                </dd>
-              </div>
-
-              <div className="py-3 flex flex-wrap items-center justify-between gap-2">
-                <dt className="text-[11.5px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
-                  {t('clinicWorkOrders.prosthesisLabel')}
-                </dt>
-                <dd className="m-0 font-semibold text-[13.5px] text-light-on-surface text-right break-words">
-                  {workOrder.prosthesisType?.name || '—'}
-                </dd>
-              </div>
-
-              <div className="py-3 flex flex-wrap items-center justify-between gap-2">
-                <dt className="text-[11.5px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
-                  {t('clinicWorkOrders.colorLabel')}
-                </dt>
-                <dd className="m-0">
-                  <StageBadge variant="blue" size="sm" mono>
-                    {workOrder.color || '—'}
-                  </StageBadge>
-                </dd>
-              </div>
-
-              <div className="py-3 flex flex-wrap items-center justify-between gap-2">
-                <dt className="text-[11.5px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
-                  {t('clinicWorkOrders.deliveryDateLabel')}
-                </dt>
-                <dd className="m-0 font-mono font-semibold text-[13px] text-light-on-surface inline-flex items-center gap-1.5">
-                  <Calendar size={13} className="text-light-primary shrink-0" />
-                  <span>
-                    {workOrder.deliveryDate ? formatDate(workOrder.deliveryDate) : '—'}
-                  </span>
-                </dd>
-              </div>
-
-              <div className="py-3 flex flex-wrap items-center justify-between gap-2">
-                <dt className="text-[11.5px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
-                  {t('clinicWorkOrders.createdAtLabel')}
-                </dt>
-                <dd className="m-0 font-mono font-medium text-[12.5px] text-light-on-surface-variant tabular-nums">
-                  {formatDateTime(workOrder.createdAt)}
-                </dd>
-              </div>
-            </dl>
-          </div>
-
-          {/* Right: Clinical Specification & Notes */}
-          <div className="lg:col-span-7 flex flex-col gap-4">
-            <div className="flex-1 rounded-xl border border-hairline-border bg-light-surface-container-low/50 p-4 sm:p-5">
-              <div className="flex items-center gap-2 text-[11.5px] font-bold uppercase tracking-wider text-light-on-surface-variant pb-2.5 border-b border-hairline-border">
-                <FileText size={14} className="text-light-primary shrink-0" />
-                <span>{t('clinicWorkOrders.specificationLabel')}</span>
-              </div>
-              <div className="mt-3 text-[14px] leading-relaxed text-light-on-surface whitespace-pre-wrap break-words">
-                {workOrder.specification || '—'}
+                </StageBadge>
+                <ClinicWoTypeBadge workOrder={workOrder} />
               </div>
             </div>
 
-            {workOrder.notes && (
-              <div className="rounded-xl border border-hairline-border bg-light-surface-container-low/50 p-4 sm:p-5">
-                <div className="flex items-center gap-2 text-[11.5px] font-bold uppercase tracking-wider text-light-on-surface-variant pb-2.5 border-b border-hairline-border">
-                  <StickyNote size={14} className="text-stage-amber-text shrink-0" />
-                  <span>{t('clinicWorkOrders.notesLabel')}</span>
+            {/* Compact 2-Col Clinical Parties & Quote Strip */}
+            <div className="px-4 sm:px-5 py-4 bg-light-surface-container-low/70 border-b border-hairline-border grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {/* Patient */}
+              <div className="min-w-0 flex flex-col gap-0.5">
+                <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-light-on-surface-variant">
+                  <UserRound size={12} className="text-light-primary shrink-0" />
+                  <span>{t('clinicWorkOrders.patientLabel')}</span>
                 </div>
-                <div className="mt-3 text-[13.5px] leading-relaxed text-light-on-surface whitespace-pre-wrap break-words">
-                  {workOrder.notes}
+                <div className="font-display text-[14.5px] font-bold text-light-on-surface truncate">
+                  {workOrder.patient || '—'}
+                </div>
+                {workOrder.fileNumber && (
+                  <div className="text-[11px] font-mono text-light-on-surface-variant">
+                    {t('clinicWorkOrders.fileNumberLabel')}:{' '}
+                    <span className="font-semibold text-light-on-surface">
+                      {workOrder.fileNumber}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Doctor */}
+              <div className="min-w-0 flex flex-col gap-0.5 sm:border-l sm:border-hairline-border sm:pl-3.5">
+                <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-light-on-surface-variant">
+                  <Stethoscope size={12} className="text-light-primary shrink-0" />
+                  <span>{t('clinicWorkOrders.doctorLabel')}</span>
+                </div>
+                <div className="font-display text-[14.5px] font-bold text-light-on-surface truncate">
+                  {workOrder.doctor?.name || '—'}
+                </div>
+                {workOrder.doctor?.clinicName && (
+                  <div className="text-[11.5px] text-light-on-surface-variant truncate">
+                    {workOrder.doctor.clinicName}
+                  </div>
+                )}
+              </div>
+
+              {/* Dental Lab */}
+              <div
+                className={`min-w-0 flex flex-col gap-0.5 pt-2.5 border-t border-hairline-border ${
+                  isClinicDoctor || typeof workOrder.totalQuote !== 'number'
+                    ? 'sm:col-span-2'
+                    : ''
+                }`}
+              >
+                <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-light-on-surface-variant">
+                  <FlaskConical size={12} className="text-sky-500 shrink-0" />
+                  <span>{t('clinicWorkOrders.labLabel')}</span>
+                </div>
+                <div className="font-display text-[14px] font-bold text-light-on-surface truncate">
+                  {workOrder.lab?.tenantName || '—'}
+                </div>
+                {workOrder.lab?.branchName && (
+                  <div className="text-[11.5px] text-light-on-surface-variant truncate">
+                    {workOrder.lab.branchName}
+                  </div>
+                )}
+              </div>
+
+              {/* Quoted Amount (Clinic Admin only) */}
+              {!isClinicDoctor && typeof workOrder.totalQuote === 'number' && (
+                <div className="min-w-0 flex flex-col gap-0.5 pt-2.5 border-t border-hairline-border sm:border-l sm:pl-3.5">
+                  <div className="text-[10.5px] font-bold uppercase tracking-wider text-light-on-surface-variant">
+                    {t('clinicWorkOrders.quoteLabel')}
+                  </div>
+                  <div className="font-mono text-[18px] font-bold text-stage-emerald-text tabular-nums leading-tight">
+                    {formatCurrency(
+                      workOrder.totalQuote,
+                      workOrder.currency || 'MXN',
+                      currencyLocale,
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Metadata List & Clinical Specifications */}
+            <div className="p-4 sm:p-5 flex flex-col gap-4">
+              <dl className="m-0 rounded-xl border border-hairline-border bg-light-surface divide-y divide-hairline-border px-3.5">
+                <div className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <dt className="text-[11px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                    {t('clinicWorkOrders.prosthesisLabel')}
+                  </dt>
+                  <dd className="m-0 font-semibold text-[13px] text-light-on-surface text-right break-words">
+                    {workOrder.prosthesisType?.name || '—'}
+                  </dd>
+                </div>
+
+                <div className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <dt className="text-[11px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                    {t('clinicWorkOrders.colorLabel')}
+                  </dt>
+                  <dd className="m-0">
+                    <StageBadge variant="blue" size="sm" mono>
+                      {workOrder.color || '—'}
+                    </StageBadge>
+                  </dd>
+                </div>
+
+                <div className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <dt className="text-[11px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                    {t('clinicWorkOrders.deliveryDateLabel')}
+                  </dt>
+                  <dd className="m-0 font-mono font-semibold text-[12.5px] text-light-on-surface inline-flex items-center gap-1.5">
+                    <Calendar size={12} className="text-light-primary shrink-0" />
+                    <span>
+                      {workOrder.deliveryDate
+                        ? formatDate(workOrder.deliveryDate)
+                        : '—'}
+                    </span>
+                  </dd>
+                </div>
+
+                <div className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <dt className="text-[11px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                    {t('clinicWorkOrders.createdAtLabel')}
+                  </dt>
+                  <dd className="m-0 font-mono font-medium text-[12px] text-light-on-surface-variant tabular-nums">
+                    {formatDateTime(workOrder.createdAt)}
+                  </dd>
+                </div>
+              </dl>
+
+              <div className="rounded-xl border border-hairline-border bg-light-surface-container-low/50 p-3.5 sm:p-4">
+                <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-light-on-surface-variant pb-2 border-b border-hairline-border">
+                  <FileText size={13} className="text-light-primary shrink-0" />
+                  <span>{t('clinicWorkOrders.specificationLabel')}</span>
+                </div>
+                <div className="mt-2.5 text-[13.5px] leading-relaxed text-light-on-surface whitespace-pre-wrap break-words">
+                  {workOrder.specification || '—'}
                 </div>
               </div>
-            )}
-          </div>
-        </div>
-      </BentoCard>
 
-      {/* Production & Verification Processes (with per-step role action enforcement) */}
-      <BentoCard padding="none" className="overflow-hidden">
-        <div className="px-5 py-4 border-b border-hairline-border flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <IconWell icon="precision_manufacturing" variant="violet" size="sm" />
-            <h2 className="font-headline text-title-md font-bold text-light-on-surface m-0 truncate">
-              {t('clinicWorkOrders.processListTitle')}
-            </h2>
-          </div>
-          <StageBadge variant="blue" size="sm" mono>
-            {sortedProcesses.length}
-          </StageBadge>
+              {workOrder.notes && (
+                <div className="rounded-xl border border-hairline-border bg-light-surface-container-low/50 p-3.5 sm:p-4">
+                  <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-light-on-surface-variant pb-2 border-b border-hairline-border">
+                    <StickyNote size={13} className="text-stage-amber-text shrink-0" />
+                    <span>{t('clinicWorkOrders.notesLabel')}</span>
+                  </div>
+                  <div className="mt-2.5 text-[13px] leading-relaxed text-light-on-surface whitespace-pre-wrap break-words">
+                    {workOrder.notes}
+                  </div>
+                </div>
+              )}
+
+              {isClinicDoctor && (
+                <div className="rounded-lg border border-hairline-border bg-light-surface-container-low px-3 py-2 flex items-center gap-2 text-[11.5px] text-light-on-surface-variant">
+                  <Lock size={13} className="shrink-0 text-light-primary" />
+                  <span>{t('clinicWorkOrders.paymentHiddenNotice')}</span>
+                </div>
+              )}
+            </div>
+          </BentoCard>
         </div>
 
-        {sortedProcesses.length === 0 ? (
-          <div className="p-6 text-center text-[13.5px] text-light-on-surface-variant">
-            {t('clinicWorkOrders.noProcessesDesc')}
-          </div>
-        ) : (
-          <>
-            {/* Desktop Table (>= md) */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full border-collapse text-left">
-                <thead>
-                  <tr className="bg-slate-well border-b border-hairline-border">
-                    <th className="px-5 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
-                      {t('clinicWorkOrders.columns.processName')}
-                    </th>
-                    <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
-                      {t('clinicWorkOrders.assignedToLabel')}
-                    </th>
-                    <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant whitespace-nowrap">
-                      {t('clinicWorkOrders.columns.status')}
-                    </th>
-                    <th className="px-5 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right whitespace-nowrap">
-                      {t('clinicWorkOrders.columns.actions')}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-hairline-border">
+        {/* RIGHT COLUMN (7/12): Production & Verification Processes + Notes History */}
+        <div className="lg:col-span-7 flex flex-col gap-5 min-w-0 lg:sticky lg:top-5">
+          <BentoCard padding="none" radius="xl" className="overflow-hidden">
+            {/* Processes Header */}
+            <div className="px-4 sm:px-5 py-3.5 border-b border-hairline-border flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <IconWell
+                  icon="precision_manufacturing"
+                  variant="violet"
+                  size="md"
+                />
+                <h2 className="font-headline text-title-md font-bold text-light-on-surface m-0 truncate">
+                  {t('clinicWorkOrders.processListTitle')}
+                </h2>
+              </div>
+              <StageBadge
+                variant={
+                  sortedProcesses.length > 0 &&
+                  completedStepsCount === sortedProcesses.length
+                    ? 'emerald'
+                    : 'blue'
+                }
+                size="sm"
+                mono
+              >
+                {t('clinicWorkOrders.processProgress', {
+                  completed: completedStepsCount,
+                  total: sortedProcesses.length,
+                })}
+              </StageBadge>
+            </div>
+
+            <div className="p-4 sm:p-5 flex flex-col gap-4">
+              {/* Desktop Verification Action / Blocked Callout inside Processes Card */}
+              {showDoctorExtCallout && (
+                <div className="hidden lg:block">
+                  {renderVerificationCalloutContent()}
+                </div>
+              )}
+
+              {/* Completed External Verification Summary Banner */}
+              {latestSubmittedExtStep && (
+                <div
+                  className={`rounded-xl border p-3.5 flex flex-col gap-2 ${
+                    latestSubmittedExtStep.externalResult === 'FAILURE'
+                      ? 'border-stage-rose-border bg-stage-rose-bg/25'
+                      : 'border-stage-emerald-border bg-stage-emerald-bg/25'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 font-bold text-[13.5px] text-light-on-surface">
+                      {latestSubmittedExtStep.externalResult === 'FAILURE' ? (
+                        <AlertTriangle
+                          size={17}
+                          className="text-stage-rose-text shrink-0"
+                        />
+                      ) : (
+                        <CheckCircle2
+                          size={17}
+                          className="text-stage-emerald-text shrink-0"
+                        />
+                      )}
+                      <span>
+                        {t('clinicWorkOrders.verificationCompletedBanner')}
+                      </span>
+                    </div>
+                    <StageBadge
+                      variant={
+                        latestSubmittedExtStep.externalResult === 'FAILURE'
+                          ? 'rose'
+                          : 'emerald'
+                      }
+                      size="sm"
+                    >
+                      {t('clinicWorkOrders.verificationResultValue', {
+                        result:
+                          latestSubmittedExtStep.externalResult === 'FAILURE'
+                            ? t('clinicWorkOrders.resultFailure')
+                            : t('clinicWorkOrders.resultSuccess'),
+                      })}
+                    </StageBadge>
+                  </div>
+
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-light-on-surface-variant">
+                    {latestSubmittedExtStep.externalCompletedAt && (
+                      <span>
+                        {t('clinicWorkOrders.completedAtLabel')}:{' '}
+                        <strong className="text-light-on-surface font-mono">
+                          {formatDateTime(
+                            latestSubmittedExtStep.externalCompletedAt,
+                          )}
+                        </strong>
+                      </span>
+                    )}
+                    {latestSubmittedExtStep.externalCompletedBy?.name && (
+                      <span>
+                        {t('clinicWorkOrders.completedByLabel')}:{' '}
+                        <strong className="text-light-on-surface">
+                          {latestSubmittedExtStep.externalCompletedBy.name}
+                        </strong>
+                      </span>
+                    )}
+                  </div>
+
+                  {latestSubmittedExtStep.externalNotes && (
+                    <div className="text-[12.5px] text-light-on-surface bg-light-surface/80 rounded-lg border border-hairline-border px-3 py-2 whitespace-pre-wrap">
+                      <strong className="text-light-on-surface-variant">
+                        {t('clinicWorkOrders.verificationNotesLabel')}:{' '}
+                      </strong>
+                      {latestSubmittedExtStep.externalNotes}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Vertical Process Stepper Sequence */}
+              {sortedProcesses.length === 0 ? (
+                <div className="py-8 text-center text-[13.5px] text-light-on-surface-variant">
+                  {t('clinicWorkOrders.noProcessesDesc')}
+                </div>
+              ) : (
+                <div className="flex flex-col">
                   {sortedProcesses.map((proc, idx) => {
                     const isExt = proc.processType === 'EXTERNAL_VERIFICATION';
+                    const isInt =
+                      proc.processType === 'INTERNAL_VERIFICATION' ||
+                      proc.isVerification;
                     const assignee = isExt
                       ? proc.doctor?.name || workOrder.doctor?.name || '—'
                       : proc.technician?.name || '—';
                     const isMine = Boolean(proc.isAssignedToCurrentDoctor);
                     const canStart = Boolean(proc.canDoctorStart);
                     const canEnd = Boolean(proc.canDoctorEnd);
+                    const isCompleted = proc.status === 'COMPLETED';
+                    const isBlocked = Boolean(proc.awaitingPriorSteps);
+                    const isActiveStep = canStart || canEnd;
 
                     return (
-                      <tr
+                      <div
                         key={proc.id}
-                        className={
-                          (canStart || canEnd)
-                            ? 'bg-stage-amber-bg/20'
-                            : 'hover:bg-slate-well/40 transition-colors'
-                        }
+                        className={`flex items-stretch gap-3 relative ${
+                          idx < sortedProcesses.length - 1 ? 'pb-3.5' : ''
+                        }`}
                       >
-                        <td className="px-5 py-3.5 align-middle">
-                          <div className="flex items-start gap-2.5">
-                            <span className="w-6 h-6 mt-0.5 rounded-full bg-stage-blue-bg border border-stage-blue-border text-stage-blue-text font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
-                              {idx + 1}
-                            </span>
-                            <div className="min-w-0">
-                              <div className="font-bold text-[13.5px] text-light-on-surface">
+                        {/* Stepper Node Column */}
+                        <div className="flex flex-col items-center relative w-7 shrink-0 pt-3">
+                          <div
+                            className={`w-7 h-7 rounded-full flex items-center justify-center text-[12px] font-bold z-[2] border-2 ${
+                              isCompleted
+                                ? 'bg-success border-success text-white'
+                                : isActiveStep
+                                ? 'bg-stage-amber-bg border-stage-amber-border text-stage-amber-text ring-4 ring-stage-amber-border/25'
+                                : isBlocked
+                                ? 'bg-slate-well border-hairline-border text-light-on-surface-variant'
+                                : 'bg-light-surface border-stage-blue-border text-stage-blue-text'
+                            }`}
+                          >
+                            {isCompleted ? (
+                              <CheckCircle2 size={14} />
+                            ) : isBlocked ? (
+                              <Lock size={12} />
+                            ) : (
+                              idx + 1
+                            )}
+                          </div>
+
+                          {idx < sortedProcesses.length - 1 && (
+                            <div
+                              className={`absolute top-[40px] -bottom-3 left-1/2 -translate-x-1/2 w-[2px] z-[1] ${
+                                isCompleted
+                                  ? 'bg-success/60'
+                                  : 'bg-hairline-border'
+                              }`}
+                            />
+                          )}
+                        </div>
+
+                        {/* Step Card */}
+                        <div
+                          className={`flex-1 min-w-0 rounded-xl border border-l-4 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
+                            isActiveStep
+                              ? 'border-stage-amber-border border-l-stage-amber-text bg-stage-amber-bg/15 shadow-bento'
+                              : isExt
+                              ? 'border-hairline-border border-l-stage-amber-border bg-light-surface-container-low/50'
+                              : isInt
+                              ? 'border-hairline-border border-l-stage-violet-border bg-light-surface-container-low/50'
+                              : 'border-hairline-border border-l-stage-blue-border bg-light-surface-container-low/40'
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-bold text-[14px] text-light-on-surface break-words">
                                 {proc.processName}
-                              </div>
-                              <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                              </span>
+                              <StageBadge
+                                variant={PROC_STATUS_VARIANT[proc.status] || 'slate'}
+                                size="sm"
+                                showDot
+                              >
+                                {t(`enums.processStatus.${proc.status}`, proc.status)}
+                              </StageBadge>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <StageBadge
+                                variant={
+                                  isExt ? 'amber' : isInt ? 'violet' : 'blue'
+                                }
+                                size="sm"
+                              >
+                                {getProcessTypeLabel(proc)}
+                              </StageBadge>
+                              {isClinicDoctor && isMine && (
+                                <StageBadge variant="blue" size="sm">
+                                  {t('clinicWorkOrders.yourStepBadge')}
+                                </StageBadge>
+                              )}
+                              {isExt && proc.externalCompletedAt && (
                                 <StageBadge
                                   variant={
-                                    isExt
-                                      ? 'amber'
-                                      : proc.processType === 'INTERNAL_VERIFICATION' ||
-                                        proc.isVerification
-                                      ? 'violet'
-                                      : 'blue'
+                                    proc.externalResult === 'FAILURE'
+                                      ? 'rose'
+                                      : 'emerald'
                                   }
                                   size="sm"
                                 >
-                                  {getProcessTypeLabel(proc)}
+                                  {proc.externalResult === 'FAILURE'
+                                    ? t('clinicWorkOrders.badges.submittedFailure')
+                                    : t('clinicWorkOrders.badges.submittedSuccess')}
                                 </StageBadge>
-                                {isClinicDoctor && isMine && (
-                                  <StageBadge variant="blue" size="sm">
-                                    {t('clinicWorkOrders.yourStepBadge')}
-                                  </StageBadge>
-                                )}
-                                {isExt && proc.externalCompletedAt && (
-                                  <StageBadge
-                                    variant={
-                                      proc.externalResult === 'FAILURE'
-                                        ? 'rose'
-                                        : 'emerald'
-                                    }
-                                    size="sm"
-                                  >
-                                    {proc.externalResult === 'FAILURE'
-                                      ? t('clinicWorkOrders.badges.submittedFailure')
-                                      : t('clinicWorkOrders.badges.submittedSuccess')}
-                                  </StageBadge>
-                                )}
-                              </div>
-                              {proc.externalNotes && (
-                                <p className="text-[12px] text-light-on-surface-variant mt-1.5 mb-0">
-                                  {proc.externalNotes}
-                                </p>
                               )}
                             </div>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3.5 align-middle text-[13px] font-medium text-light-on-surface">
-                          <div className="inline-flex items-center gap-1.5">
-                            {isExt ? (
-                              <Stethoscope size={13} className="text-stage-amber-text shrink-0" />
-                            ) : (
-                              <UserRound size={13} className="text-light-on-surface-variant shrink-0" />
-                            )}
-                            <span>{assignee}</span>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3.5 align-middle whitespace-nowrap">
-                          <StageBadge
-                            variant={PROC_STATUS_VARIANT[proc.status] || 'slate'}
-                            size="sm"
-                            showDot
-                          >
-                            {t(`enums.processStatus.${proc.status}`, proc.status)}
-                          </StageBadge>
-                        </td>
-                        <td className="px-5 py-3.5 align-middle text-right whitespace-nowrap">
-                          {isClinicDoctor ? (
-                            canStart ? (
-                              <button
-                                type="button"
-                                onClick={() => handleStartVerification(proc.id)}
-                                disabled={actionBusy}
-                                className="ui-btn-primary !min-h-[36px] !px-3.5 text-label-md inline-flex items-center gap-1.5"
-                              >
-                                {actionBusy ? (
-                                  <Loader2 size={14} className="animate-spin" />
-                                ) : (
-                                  <Play size={14} />
-                                )}
-                                <span>
-                                  {actionBusy
-                                    ? t('clinicWorkOrders.startingBtn')
-                                    : t('clinicWorkOrders.startBtn')}
-                                </span>
-                              </button>
-                            ) : canEnd ? (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenCompleteModal(proc.id)}
-                                disabled={actionBusy}
-                                className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-success text-white font-semibold text-label-md inline-flex items-center gap-1.5 hover:opacity-95 cursor-pointer disabled:opacity-50"
-                              >
-                                <CheckCircle2 size={14} />
-                                <span>{t('clinicWorkOrders.endBtn')}</span>
-                              </button>
-                            ) : isMine && isExt && proc.externalCompletedAt ? (
-                              <StageBadge
-                                variant={proc.externalResult === 'FAILURE' ? 'rose' : 'emerald'}
-                                size="sm"
-                              >
-                                {proc.externalResult === 'FAILURE'
-                                  ? t('clinicWorkOrders.resultFailure')
-                                  : t('clinicWorkOrders.resultSuccess')}
-                              </StageBadge>
-                            ) : isMine && isExt && proc.status === 'NOT_STARTED' ? (
-                              <StageBadge variant="slate" size="sm">
-                                {t('clinicWorkOrders.awaitingPriorSteps')}
-                              </StageBadge>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-well border border-hairline-border text-[11.5px] font-medium text-light-on-surface-variant">
-                                <Lock size={12} />
-                                <span>{t('clinicWorkOrders.processAssignedToOther')}</span>
+
+                            <div className="flex items-center gap-1.5 text-[12.5px] text-light-on-surface-variant">
+                              <span className="font-medium">
+                                {t('clinicWorkOrders.assignedToLabel')}:
                               </span>
-                            )
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-well border border-hairline-border text-[11.5px] font-medium text-light-on-surface-variant">
-                              <Lock size={12} />
-                              <span>{t('clinicWorkOrders.viewOnlyBadge')}</span>
-                            </span>
-                          )}
-                        </td>
-                      </tr>
+                              <span className="font-semibold text-light-on-surface inline-flex items-center gap-1">
+                                {isExt ? (
+                                  <Stethoscope
+                                    size={12}
+                                    className="text-stage-amber-text shrink-0"
+                                  />
+                                ) : (
+                                  <UserRound
+                                    size={12}
+                                    className="text-light-on-surface-variant shrink-0"
+                                  />
+                                )}
+                                <span className="truncate">{assignee}</span>
+                              </span>
+                            </div>
+
+                            {proc.externalNotes && (
+                              <p className="text-[12px] text-light-on-surface-variant bg-light-surface/70 rounded-lg border border-hairline-border px-2.5 py-1.5 mt-1 mb-0 whitespace-pre-wrap">
+                                {proc.externalNotes}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="shrink-0 w-full sm:w-auto flex sm:justify-end">
+                            {renderDoctorProcessAction(proc)}
+                          </div>
+                        </div>
+                      </div>
                     );
                   })}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Mobile Stacked Process Cards (< md) */}
-            <div className="md:hidden p-3 space-y-2.5">
-              {sortedProcesses.map((proc, idx) => {
-                const isExt = proc.processType === 'EXTERNAL_VERIFICATION';
-                const assignee = isExt
-                  ? proc.doctor?.name || workOrder.doctor?.name || '—'
-                  : proc.technician?.name || '—';
-                const isMine = Boolean(proc.isAssignedToCurrentDoctor);
-                const canStart = Boolean(proc.canDoctorStart);
-                const canEnd = Boolean(proc.canDoctorEnd);
-
-                return (
-                  <div
-                    key={`mobile-proc-${proc.id}`}
-                    className={`p-3.5 rounded-xl border flex flex-col gap-2.5 ${
-                      (canStart || canEnd)
-                        ? 'border-stage-amber-border bg-stage-amber-bg/20'
-                        : 'border-hairline-border bg-light-surface-container-low'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="w-6 h-6 rounded-full bg-stage-blue-bg border border-stage-blue-border text-stage-blue-text font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
-                          {idx + 1}
-                        </span>
-                        <span className="font-bold text-[13.5px] text-light-on-surface truncate">
-                          {proc.processName}
-                        </span>
-                      </div>
-                      <StageBadge
-                        variant={PROC_STATUS_VARIANT[proc.status] || 'slate'}
-                        size="sm"
-                        showDot
-                      >
-                        {t(`enums.processStatus.${proc.status}`, proc.status)}
-                      </StageBadge>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <StageBadge
-                        variant={
-                          isExt
-                            ? 'amber'
-                            : proc.processType === 'INTERNAL_VERIFICATION' ||
-                              proc.isVerification
-                            ? 'violet'
-                            : 'blue'
-                        }
-                        size="sm"
-                      >
-                        {getProcessTypeLabel(proc)}
-                      </StageBadge>
-                      {isClinicDoctor && isMine && (
-                        <StageBadge variant="blue" size="sm">
-                          {t('clinicWorkOrders.yourStepBadge')}
-                        </StageBadge>
-                      )}
-                      {isExt && proc.externalCompletedAt && (
-                        <StageBadge
-                          variant={
-                            proc.externalResult === 'FAILURE' ? 'rose' : 'emerald'
-                          }
-                          size="sm"
-                        >
-                          {proc.externalResult === 'FAILURE'
-                            ? t('clinicWorkOrders.badges.submittedFailure')
-                            : t('clinicWorkOrders.badges.submittedSuccess')}
-                        </StageBadge>
-                      )}
-                    </div>
-
-                    {proc.externalNotes && (
-                      <p className="text-[12px] text-light-on-surface-variant m-0">
-                        {proc.externalNotes}
-                      </p>
-                    )}
-
-                    <div className="flex items-center justify-between gap-2 text-[12px] text-light-on-surface-variant pt-2 border-t border-hairline-border">
-                      <span className="font-medium">
-                        {t('clinicWorkOrders.assignedToLabel')}
-                      </span>
-                      <span className="font-semibold text-light-on-surface inline-flex items-center gap-1.5">
-                        {isExt ? (
-                          <Stethoscope size={12} className="text-stage-amber-text shrink-0" />
-                        ) : (
-                          <UserRound size={12} className="text-light-on-surface-variant shrink-0" />
-                        )}
-                        {assignee}
-                      </span>
-                    </div>
-
-                    {isClinicDoctor && (
-                      <div className="pt-2 border-t border-hairline-border">
-                        {canStart ? (
-                          <button
-                            type="button"
-                            onClick={() => handleStartVerification(proc.id)}
-                            disabled={actionBusy}
-                            className="ui-btn-primary w-full justify-center min-h-[42px]"
-                          >
-                            {actionBusy ? (
-                              <Loader2 size={15} className="animate-spin" />
-                            ) : (
-                              <Play size={15} />
-                            )}
-                            <span>
-                              {actionBusy
-                                ? t('clinicWorkOrders.startingBtn')
-                                : t('clinicWorkOrders.startBtn')}
-                            </span>
-                          </button>
-                        ) : canEnd ? (
-                          <button
-                            type="button"
-                            onClick={() => handleOpenCompleteModal(proc.id)}
-                            disabled={actionBusy}
-                            className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-success text-white font-bold text-[13.5px] inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-                          >
-                            <CheckCircle2 size={16} />
-                            <span>{t('clinicWorkOrders.endBtn')}</span>
-                          </button>
-                        ) : isMine && isExt && proc.externalCompletedAt ? (
-                          <StageBadge
-                            variant={proc.externalResult === 'FAILURE' ? 'rose' : 'emerald'}
-                            size="sm"
-                          >
-                            {proc.externalResult === 'FAILURE'
-                              ? t('clinicWorkOrders.resultFailure')
-                              : t('clinicWorkOrders.resultSuccess')}
-                          </StageBadge>
-                        ) : isMine && isExt && proc.status === 'NOT_STARTED' ? (
-                          <StageBadge variant="slate" size="sm">
-                            {t('clinicWorkOrders.awaitingPriorSteps')}
-                          </StageBadge>
-                        ) : (
-                          <div className="inline-flex items-center gap-1.5 text-[12px] text-light-on-surface-variant">
-                            <Lock size={13} />
-                            <span>{t('clinicWorkOrders.processAssignedToOther')}</span>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </>
-        )}
-      </BentoCard>
-
-      {/* Notes History */}
-      {workOrder.notesHistory && workOrder.notesHistory.length > 0 && (
-        <BentoCard padding="lg">
-          <h2 className="font-headline text-title-md font-bold text-light-on-surface mb-3 mt-0">
-            {t('clinicWorkOrders.notesHistoryTitle')}
-          </h2>
-          <div className="flex flex-col gap-2.5">
-            {workOrder.notesHistory.map((noteItem) => (
-              <div
-                key={noteItem.id}
-                className="p-3 rounded-xl bg-light-surface-container-low border border-hairline-border flex flex-col gap-1"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-light-on-surface-variant">
-                  <strong className="text-light-on-surface">
-                    {noteItem.user?.name || noteItem.doctor?.name || 'Staff'}
-                  </strong>
-                  <span className="font-mono">
-                    {formatDateTime(noteItem.createdAt)}
-                  </span>
                 </div>
-                <p className="text-[13px] text-light-on-surface m-0 whitespace-pre-wrap">
-                  {noteItem.note}
-                </p>
+              )}
+            </div>
+          </BentoCard>
+
+          {/* Notes History (in Right Column below Processes) */}
+          {workOrder.notesHistory && workOrder.notesHistory.length > 0 && (
+            <BentoCard padding="lg">
+              <h2 className="font-headline text-title-md font-bold text-light-on-surface mb-3 mt-0">
+                {t('clinicWorkOrders.notesHistoryTitle')}
+              </h2>
+              <div className="flex flex-col gap-2.5">
+                {workOrder.notesHistory.map((noteItem) => (
+                  <div
+                    key={noteItem.id}
+                    className="p-3 rounded-xl bg-light-surface-container-low border border-hairline-border flex flex-col gap-1"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-light-on-surface-variant">
+                      <strong className="text-light-on-surface">
+                        {noteItem.user?.name || noteItem.doctor?.name || 'Staff'}
+                      </strong>
+                      <span className="font-mono">
+                        {formatDateTime(noteItem.createdAt)}
+                      </span>
+                    </div>
+                    <p className="text-[13px] text-light-on-surface m-0 whitespace-pre-wrap">
+                      {noteItem.note}
+                    </p>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        </BentoCard>
-      )}
+            </BentoCard>
+          )}
+        </div>
+      </div>
 
       {/* External Verification End Modal (Success / Failure + Mandatory Notes on Failure) */}
       <ModalShell

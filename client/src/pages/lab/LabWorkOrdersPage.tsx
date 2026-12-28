@@ -1037,7 +1037,7 @@ export const LabWorkOrdersPage: React.FC = () => {
               );
             })}
           >
-            <table className="w-full min-w-[1060px] border-collapse">
+            <table className="w-full min-w-[980px] border-collapse">
               <thead>
                 <tr className="bg-slate-well border-b border-hairline-border text-left">
                   <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
@@ -1049,9 +1049,6 @@ export const LabWorkOrdersPage: React.FC = () => {
                       <span>{t('workOrders.table.folio', 'Folio')}</span>
                       {renderSortIcon('folioNumber')}
                     </button>
-                  </th>
-                  <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant whitespace-nowrap">
-                    {t('workOrders.table.woType', 'WO Type')}
                   </th>
                   <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
                     <button
@@ -1125,26 +1122,24 @@ export const LabWorkOrdersPage: React.FC = () => {
                       key={order.id}
                       className="hover:bg-slate-well/60 transition-colors duration-state-change"
                     >
-                      {/* 1. Folio */}
-                      <td className={cellPad}>
-                        <div className="flex flex-col items-start gap-1">
+                      {/* 1. Folio & WO Type */}
+                      <td className={`${cellPad} whitespace-nowrap`}>
+                        <div className="flex flex-col items-start gap-1.5">
                           <span className="font-mono text-body-md font-bold text-light-primary tabular-nums">
                             {order.folioNumber}
                           </span>
-                          {order.boxNumber && (
-                            <StageBadge variant="slate" size="sm" mono>
-                              {order.boxNumber}
-                            </StageBadge>
-                          )}
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {renderWoTypeBadge(order)}
+                            {order.boxNumber && (
+                              <StageBadge variant="slate" size="sm" mono>
+                                {order.boxNumber}
+                              </StageBadge>
+                            )}
+                          </div>
                         </div>
                       </td>
 
-                      {/* 2. WO Type (Local vs Integrated) */}
-                      <td className={`${cellPad} whitespace-nowrap`}>
-                        {renderWoTypeBadge(order)}
-                      </td>
-
-                      {/* 3. Patient */}
+                      {/* 2. Patient */}
                       <td className={cellPad}>
                         <div className="font-body text-body-md font-semibold text-light-on-surface">
                           {order.patient || '—'}
