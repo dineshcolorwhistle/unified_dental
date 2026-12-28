@@ -154,6 +154,30 @@ export class ClinicServicesService {
   async findByDoctor(tenantId: string, doctorId: string, actor: AuthenticatedUser) {
     if (!tenantId) throw new BadRequestException('Tenant ID is required');
 
+    const isTenantAdminUser = await this.isTenantAdmin(actor, tenantId);
+    const isClinicAdminUser = await this.isClinicAdmin(actor, tenantId);
+    if (!actor.isSuperAdmin && !isTenantAdminUser && !isClinicAdminUser) {
+      const isStaff = await resolveActorRoleMatch(
+        this.prisma,
+        actor,
+        tenantId,
+        ['clinic-staff', 'clinic_staff'],
+        ['clinic staff'],
+      );
+      if (!isStaff) {
+        const isDoctor = await resolveActorRoleMatch(
+          this.prisma,
+          actor,
+          tenantId,
+          ['clinic-doctor', 'clinic_doctor', 'doctor', 'dentist'],
+          ['clinic doctor', 'clinic-doctor', 'doctor'],
+        );
+        if (isDoctor && doctorId !== actor.id) {
+          throw new ForbiddenException('Clinic Doctors can only query their own assigned services.');
+        }
+      }
+    }
+
     // 1. Get doctor's assigned services with active service status
     const doctorServices = await this.prisma.doctorService.findMany({
       where: { tenantId, doctorId, service: { status: 'ACTIVE' } },

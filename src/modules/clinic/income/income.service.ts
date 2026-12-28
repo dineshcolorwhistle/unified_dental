@@ -34,17 +34,49 @@ export class IncomeService {
   ) {}
 
   /**
-   * Helper to ensure record is active/editable before mutating service/product lines.
-   * - For APPOINTMENT income:
-   *   - SCHEDULED: cannot manage services, products, or record payments.
-   *   - COMPLETED / CANCELLED: cannot manage services or products.
-   * - For INVENTORY income:
-   *   - Service lines are disallowed.
-   *   - CANCELLED / FINALIZED: cannot add, modify, or delete products.
+   * Verify branch + strict Clinic Doctor ownership before reading an IncomeRecord.
+   */
+  private async assertCanReadIncomeRecord(
+    record: {
+      id: string;
+      branchId?: string | null;
+      doctorId?: string | null;
+      incomeType?: string | null;
+    },
+    tenantId: string,
+    actor?: AuthenticatedUser,
+  ) {
+    if (!actor) return;
+
+    const isAdmin = await this.isTenantAdmin(actor, tenantId);
+    if (!isAdmin) {
+      const actorBranchId = await this.resolveClinicBranch(actor, tenantId);
+      if (!actorBranchId || (record.branchId && record.branchId !== actorBranchId)) {
+        throw new ForbiddenException('You do not have access to income records outside your branch.');
+      }
+
+      if (await this.isStrictClinicDoctor(actor, tenantId)) {
+        if ((record as any).incomeType !== 'APPOINTMENT' || record.doctorId !== actor.id) {
+          throw new ForbiddenException('Doctors can only view Appointment Income records assigned to them.');
+        }
+      }
+    }
+  }
+
+  /**
+   * Enforce Appointment Income vs Inventory Income role-based editing rules:
+   * - APPOINTMENT income:
+   *   - ONLY the assigned doctor (`clinic-doctor` with `record.doctorId === actor.id`) can manage services & inventory items.
+   *   - Clinic Admin, other doctors, and non-doctor staff are blocked (`403 Forbidden`).
+   *   - Appointment MUST be `IN_PROGRESS`.
+   * - INVENTORY income:
+   *   - Service lines are disallowed; doctors cannot manage direct inventory sales.
+   *   - Clinic Admin/operators can manage products prior to `FINALIZED` or `CANCELLED`.
    */
   private async assertAppointmentActive(
     incomeRecordId: string,
     tenantId: string,
+    actor: AuthenticatedUser,
     options?: { forServiceLine?: boolean },
   ) {
     const record = await this.prisma.incomeRecord.findFirst({
@@ -53,10 +85,25 @@ export class IncomeService {
     });
     if (!record) throw new NotFoundException('Income record not found');
 
+    const isAdmin = await this.isTenantAdmin(actor, tenantId);
+    if (!isAdmin) {
+      const actorBranchId = await this.resolveClinicBranch(actor, tenantId);
+      if (!actorBranchId || (record.branchId && record.branchId !== actorBranchId)) {
+        throw new ForbiddenException('You do not have access to income records outside your branch.');
+      }
+    }
+
+    const isDoctor = await this.isStrictClinicDoctor(actor, tenantId);
+
     if ((record as any).incomeType === 'INVENTORY' || !record.appointmentId) {
       if (options?.forServiceLine) {
         throw new BadRequestException(
           'Service lines cannot be added or modified on an Inventory Income record.',
+        );
+      }
+      if (isDoctor) {
+        throw new ForbiddenException(
+          'Clinic Doctors cannot manage direct Inventory Income records.',
         );
       }
       if (record.status === 'CANCELLED') {
@@ -68,6 +115,15 @@ export class IncomeService {
         );
       }
       return record;
+    }
+
+    // APPOINTMENT income: ONLY the assigned doctor may add/edit/remove/complete services or inventory items
+    if (!isDoctor || record.doctorId !== actor.id) {
+      throw new ForbiddenException(
+        options?.forServiceLine
+          ? 'Only the doctor assigned to this appointment can manage services.'
+          : 'Only the doctor assigned to this appointment can manage inventory items.',
+      );
     }
 
     const aptStatus = record.appointment?.status;
@@ -89,16 +145,33 @@ export class IncomeService {
   }
 
   /**
-   * Helper to ensure payments are permitted for this income record.
+   * Ensure payments are permitted for this income record and actor.
+   * - Doctors (`clinic-doctor`) CANNOT add or process payments.
    * - APPOINTMENT: allowed when appointment is IN_PROGRESS or COMPLETED (not SCHEDULED or CANCELLED).
    * - INVENTORY: allowed whenever record is not CANCELLED.
    */
-  private async assertPaymentAllowed(incomeRecordId: string, tenantId: string) {
+  private async assertPaymentAllowed(
+    incomeRecordId: string,
+    tenantId: string,
+    actor: AuthenticatedUser,
+  ) {
+    if (await this.isStrictClinicDoctor(actor, tenantId)) {
+      throw new ForbiddenException('Doctors do not have permission to add or process payments.');
+    }
+
     const record = await this.prisma.incomeRecord.findFirst({
       where: { id: incomeRecordId, tenantId },
       include: { appointment: { select: { status: true } } },
     });
     if (!record) throw new NotFoundException('Income record not found');
+
+    const isAdmin = await this.isTenantAdmin(actor, tenantId);
+    if (!isAdmin) {
+      const actorBranchId = await this.resolveClinicBranch(actor, tenantId);
+      if (!actorBranchId || (record.branchId && record.branchId !== actorBranchId)) {
+        throw new ForbiddenException('You do not have access to income records outside your branch.');
+      }
+    }
 
     if ((record as any).incomeType === 'INVENTORY' || !record.appointmentId) {
       if (record.status === 'CANCELLED') {
@@ -658,22 +731,45 @@ export class IncomeService {
     const andConditions: Prisma.IncomeRecordWhereInput[] = [];
 
     const isAdmin = await this.isTenantAdmin(actor, tenantId);
-    if (query.branchId && query.branchId !== 'all') {
-      where.branchId = query.branchId;
-    } else if (!isAdmin) {
+    const isDoctor = await this.isStrictClinicDoctor(actor, tenantId);
+
+    if (!isAdmin) {
       const actorBranchId = await this.resolveClinicBranch(actor, tenantId);
-      if (actorBranchId) {
-        where.branchId = actorBranchId;
+      if (!actorBranchId) {
+        return {
+          records: [],
+          total: 0,
+          page,
+          limit,
+          totalPages: 1,
+          summary: {
+            totalRecords: 0,
+            totalGrandTotal: 0,
+            totalCollected: 0,
+            totalPendingBalance: 0,
+            paidCount: 0,
+            partialCount: 0,
+            pendingCount: 0,
+          },
+        };
       }
+      where.branchId = actorBranchId;
+    } else if (query.branchId && query.branchId !== 'all') {
+      where.branchId = query.branchId;
     }
 
-    if (query.doctorId && query.doctorId !== 'ALL') {
-      where.doctorId = query.doctorId;
-    }
+    if (isDoctor) {
+      where.doctorId = actor.id;
+      (where as any).incomeType = 'APPOINTMENT';
+    } else {
+      if (query.doctorId && query.doctorId !== 'ALL') {
+        where.doctorId = query.doctorId;
+      }
 
-    if (query.incomeType && query.incomeType !== 'ALL') {
-      if (query.incomeType === 'APPOINTMENT' || query.incomeType === 'INVENTORY') {
-        (where as any).incomeType = query.incomeType;
+      if (query.incomeType && query.incomeType !== 'ALL') {
+        if (query.incomeType === 'APPOINTMENT' || query.incomeType === 'INVENTORY') {
+          (where as any).incomeType = query.incomeType;
+        }
       }
     }
 
@@ -765,7 +861,12 @@ export class IncomeService {
       where.AND = andConditions;
     }
 
-    const [total, records] = await Promise.all([
+    const appendWhereConditions = (...extras: Prisma.IncomeRecordWhereInput[]): Prisma.IncomeRecordWhereInput => ({
+      ...where,
+      AND: [...andConditions, ...extras],
+    });
+
+    const [total, records, aggTotals, paidCount, partialCount, pendingCount] = await Promise.all([
       this.prisma.incomeRecord.count({ where }),
       this.prisma.incomeRecord.findMany({
         where,
@@ -823,7 +924,55 @@ export class IncomeService {
           },
         },
       }),
+      this.prisma.incomeRecord.aggregate({
+        where,
+        _sum: {
+          grandTotal: true,
+          totalPaid: true,
+          balanceDue: true,
+        },
+      }),
+      this.prisma.incomeRecord.count({
+        where: appendWhereConditions({
+          OR: [
+            { incomeType: 'INVENTORY' as any },
+            { appointment: { status: { not: 'SCHEDULED' } } },
+          ],
+          totalPaid: { gt: 0 },
+          balanceDue: { lte: 0 },
+        }),
+      }),
+      this.prisma.incomeRecord.count({
+        where: appendWhereConditions({
+          OR: [
+            { incomeType: 'INVENTORY' as any },
+            { appointment: { status: { not: 'SCHEDULED' } } },
+          ],
+          totalPaid: { gt: 0 },
+          balanceDue: { gt: 0 },
+        }),
+      }),
+      this.prisma.incomeRecord.count({
+        where: appendWhereConditions(
+          {
+            OR: [
+              { incomeType: 'INVENTORY' as any },
+              { appointment: { status: { not: 'SCHEDULED' } } },
+            ],
+            totalPaid: { equals: 0 },
+          },
+          {
+            OR: [
+              { grandTotal: { gt: 0 } },
+              { serviceLines: { some: { isCompleted: true } } },
+              { productLines: { some: {} } },
+            ],
+          },
+        ),
+      }),
     ]);
+
+    const round2 = (v: number) => Math.round((Number(v) || 0) * 100) / 100;
 
     return {
       records,
@@ -831,6 +980,15 @@ export class IncomeService {
       page,
       limit,
       totalPages: Math.ceil(total / limit) || 1,
+      summary: {
+        totalRecords: total,
+        totalGrandTotal: round2(Number(aggTotals._sum.grandTotal || 0)),
+        totalCollected: round2(Number(aggTotals._sum.totalPaid || 0)),
+        totalPendingBalance: round2(Math.max(0, Number(aggTotals._sum.balanceDue || 0))),
+        paidCount,
+        partialCount,
+        pendingCount,
+      },
     };
   }
 
@@ -1224,7 +1382,11 @@ export class IncomeService {
         productLines: {
           orderBy: { createdAt: 'asc' },
           include: {
-            inventoryItem: true,
+            inventoryItem: {
+              include: {
+                category: { select: { id: true, name: true, productType: true } },
+              },
+            },
           },
         },
         payments: {
@@ -1247,6 +1409,8 @@ export class IncomeService {
     });
 
     if (record) {
+      await this.assertCanReadIncomeRecord(record, tenantId, actor);
+
       // Self-heal: If record is in DRAFT and has no service lines, but the appointment has appointmentServices, populate them now
       if (
         record.status === 'DRAFT' &&
@@ -1275,9 +1439,9 @@ export class IncomeService {
           });
         }
         await this.recalculateTotals(record.id);
-        return this.findOne(record.id, tenantId);
+        return this.findOne(record.id, tenantId, actor);
       }
-      return record;
+      return this.findOne(record.id, tenantId, actor);
     }
 
     // Appointment must exist
@@ -1290,6 +1454,24 @@ export class IncomeService {
 
     if (!appointment) {
       throw new NotFoundException(`Appointment with ID '${appointmentId}' not found`);
+    }
+
+    const isAdmin = await this.isTenantAdmin(actor, tenantId);
+    if (!isAdmin) {
+      const actorBranchId = await this.resolveClinicBranch(actor, tenantId);
+      if (!actorBranchId || (appointment.branchId && appointment.branchId !== actorBranchId)) {
+        throw new ForbiddenException('You do not have access to appointments outside your branch.');
+      }
+      if (await this.isStrictClinicDoctor(actor, tenantId)) {
+        if (appointment.doctorId !== actor.id) {
+          throw new ForbiddenException('You can only access Appointment Income records assigned to you.');
+        }
+        if (appointment.status !== 'IN_PROGRESS' && appointment.status !== 'COMPLETED') {
+          throw new ForbiddenException(
+            'Appointment income record cannot be initialized by a doctor until the appointment is In Progress.',
+          );
+        }
+      }
     }
 
     // Create DRAFT IncomeRecord
@@ -1322,7 +1504,11 @@ export class IncomeService {
         },
         productLines: {
           include: {
-            inventoryItem: true,
+            inventoryItem: {
+              include: {
+                category: { select: { id: true, name: true, productType: true } },
+              },
+            },
           },
         },
         payments: {
@@ -1380,13 +1566,13 @@ export class IncomeService {
       `Income record auto-generated for appointment ${appointment.appointmentNumber}`,
     );
 
-    return this.findOne(record.id, tenantId);
+    return this.findOne(record.id, tenantId, actor);
   }
 
   /**
    * Find single income record by ID with all relations
    */
-  async findOne(id: string, tenantId: string) {
+  async findOne(id: string, tenantId: string, actor?: AuthenticatedUser) {
     const record = await this.prisma.incomeRecord.findFirst({
       where: { id, tenantId },
       include: {
@@ -1440,7 +1626,24 @@ export class IncomeService {
         productLines: {
           orderBy: { createdAt: 'asc' },
           include: {
-            inventoryItem: { select: { id: true, name: true, sku: true, unitPrice: true, quantity: true } },
+            inventoryItem: {
+              select: {
+                id: true,
+                name: true,
+                sku: true,
+                unitPrice: true,
+                quantity: true,
+                minQuantity: true,
+                brand: true,
+                supplier: true,
+                status: true,
+                expiryDate: true,
+                description: true,
+                moduleKey: true,
+                branchId: true,
+                category: { select: { id: true, name: true, productType: true } },
+              },
+            },
           },
         },
         payments: {
@@ -1466,6 +1669,8 @@ export class IncomeService {
       throw new NotFoundException(`Income record with ID '${id}' not found`);
     }
 
+    await this.assertCanReadIncomeRecord(record, tenantId, actor);
+
     return record;
   }
 
@@ -1478,7 +1683,7 @@ export class IncomeService {
     tenantId: string,
     actor: AuthenticatedUser,
   ) {
-    await this.assertAppointmentActive(incomeRecordId, tenantId, { forServiceLine: true });
+    await this.assertAppointmentActive(incomeRecordId, tenantId, actor, { forServiceLine: true });
 
     const record = await this.prisma.incomeRecord.findFirst({
       where: { id: incomeRecordId, tenantId },
@@ -1563,7 +1768,7 @@ export class IncomeService {
     tenantId: string,
     actor: AuthenticatedUser,
   ) {
-    await this.assertAppointmentActive(incomeRecordId, tenantId, { forServiceLine: true });
+    await this.assertAppointmentActive(incomeRecordId, tenantId, actor, { forServiceLine: true });
 
     const line = await this.prisma.incomeServiceLine.findFirst({
       where: { id: lineId, incomeRecordId, tenantId },
@@ -1625,7 +1830,7 @@ export class IncomeService {
     tenantId: string,
     actor: AuthenticatedUser,
   ) {
-    await this.assertAppointmentActive(incomeRecordId, tenantId, { forServiceLine: true });
+    await this.assertAppointmentActive(incomeRecordId, tenantId, actor, { forServiceLine: true });
 
     const line = await this.prisma.incomeServiceLine.findFirst({
       where: { id: lineId, incomeRecordId, tenantId },
@@ -1677,7 +1882,7 @@ export class IncomeService {
     tenantId: string,
     actor: AuthenticatedUser,
   ) {
-    await this.assertAppointmentActive(incomeRecordId, tenantId, { forServiceLine: true });
+    await this.assertAppointmentActive(incomeRecordId, tenantId, actor, { forServiceLine: true });
 
     const line = await this.prisma.incomeServiceLine.findFirst({
       where: { id: lineId, incomeRecordId, tenantId },
@@ -1716,7 +1921,7 @@ export class IncomeService {
     tenantId: string,
     actor: AuthenticatedUser,
   ) {
-    await this.assertAppointmentActive(incomeRecordId, tenantId);
+    await this.assertAppointmentActive(incomeRecordId, tenantId, actor);
 
     const record = await this.prisma.incomeRecord.findFirst({
       where: { id: incomeRecordId, tenantId },
@@ -1813,7 +2018,7 @@ export class IncomeService {
     tenantId: string,
     actor: AuthenticatedUser,
   ) {
-    await this.assertAppointmentActive(incomeRecordId, tenantId);
+    await this.assertAppointmentActive(incomeRecordId, tenantId, actor);
 
     const line = await this.prisma.incomeProductLine.findFirst({
       where: { id: lineId, incomeRecordId, tenantId },
@@ -1921,7 +2126,7 @@ export class IncomeService {
     tenantId: string,
     actor: AuthenticatedUser,
   ) {
-    await this.assertAppointmentActive(incomeRecordId, tenantId);
+    await this.assertAppointmentActive(incomeRecordId, tenantId, actor);
 
     const line = await this.prisma.incomeProductLine.findFirst({
       where: { id: lineId, incomeRecordId, tenantId },
@@ -1997,7 +2202,7 @@ export class IncomeService {
     tenantId: string,
     actor: AuthenticatedUser,
   ) {
-    await this.assertPaymentAllowed(incomeRecordId, tenantId);
+    await this.assertPaymentAllowed(incomeRecordId, tenantId, actor);
 
     const payAmount = Math.round(Number(dto.amount || 0) * 100) / 100;
     const { allocations, totalAdvanceUsed } = this.normalizeAdvanceAllocations(dto);
@@ -2153,7 +2358,7 @@ export class IncomeService {
   /**
    * Get variance summary between expected and actual completed services
    */
-  async getVariance(incomeRecordId: string, tenantId: string) {
+  async getVariance(incomeRecordId: string, tenantId: string, actor?: AuthenticatedUser) {
     const record = await this.prisma.incomeRecord.findFirst({
       where: { id: incomeRecordId, tenantId },
       include: {
@@ -2164,6 +2369,8 @@ export class IncomeService {
       },
     });
     if (!record) throw new NotFoundException('Income record not found');
+
+    await this.assertCanReadIncomeRecord(record, tenantId, actor);
 
     const expectedAmount = Number(record.appointment?.expectedAmount || 0);
 
@@ -2217,7 +2424,16 @@ export class IncomeService {
     incomeRecordId: string,
     tenantId: string,
     query?: { page?: number; limit?: number },
+    actor?: AuthenticatedUser,
   ) {
+    const record = await this.prisma.incomeRecord.findFirst({
+      where: { id: incomeRecordId, tenantId },
+      select: { id: true, branchId: true, doctorId: true, incomeType: true },
+    });
+    if (!record) throw new NotFoundException('Income record not found');
+
+    await this.assertCanReadIncomeRecord(record, tenantId, actor);
+
     const page = Math.max(1, Number(query?.page) || 1);
     const limit = Math.max(1, Math.min(100, Number(query?.limit) || 10));
     const skip = (page - 1) * limit;
@@ -2250,10 +2466,22 @@ export class IncomeService {
    * Finalize income record
    */
   async finalize(incomeRecordId: string, tenantId: string, actor: AuthenticatedUser) {
+    if (await this.isStrictClinicDoctor(actor, tenantId)) {
+      throw new ForbiddenException('Doctors do not have permission to finalize income records.');
+    }
+
     const record = await this.prisma.incomeRecord.findFirst({
       where: { id: incomeRecordId, tenantId },
     });
     if (!record) throw new NotFoundException('Income record not found');
+
+    const isAdmin = await this.isTenantAdmin(actor, tenantId);
+    if (!isAdmin) {
+      const actorBranchId = await this.resolveClinicBranch(actor, tenantId);
+      if (!actorBranchId || (record.branchId && record.branchId !== actorBranchId)) {
+        throw new ForbiddenException('You do not have access to income records outside your branch.');
+      }
+    }
 
     const updated = await this.prisma.incomeRecord.update({
       where: { id: incomeRecordId },

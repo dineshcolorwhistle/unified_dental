@@ -89,14 +89,16 @@ const computeDailyHours = (
 
 export const ClinicWorkingHoursPage: React.FC = () => {
   const { t, i18n } = useTranslation();
-  const { isClinicAdmin, isTenantAdmin } = useAuth();
+  const { isClinicAdmin, isTenantAdmin, isClinicDoctor, user } = useAuth();
   const { success, error } = useToast();
 
   const isSpanish = i18n.language?.startsWith('es');
-  const canEdit = Boolean(isClinicAdmin);
+  const canEdit = Boolean(isClinicAdmin && !isClinicDoctor);
 
-  const [activeTab, setActiveTab] = useState<'clinic' | 'doctors'>('clinic');
-  const [loading, setLoading] = useState<boolean>(true);
+  const [activeTab, setActiveTab] = useState<'clinic' | 'doctors'>(
+    isClinicDoctor ? 'doctors' : 'clinic',
+  );
+  const [loading, setLoading] = useState<boolean>(!isClinicDoctor);
   const [saving, setSaving] = useState<boolean>(false);
   const [branches, setBranches] = useState<
     Array<{ id: string; name: string; code?: string | null; isDefault?: boolean }>
@@ -109,9 +111,20 @@ export const ClinicWorkingHoursPage: React.FC = () => {
 
   // Doctors & Doctor Schedule State
   const [doctors, setDoctors] = useState<DoctorSummary[]>([]);
-  const [selectedDoctorId, setSelectedDoctorId] = useState<string>('');
+  const [selectedDoctorId, setSelectedDoctorId] = useState<string>(
+    isClinicDoctor && user?.id ? user.id : '',
+  );
   const [doctorSchedule, setDoctorSchedule] = useState<DaySchedule[]>(DEFAULT_SCHEDULE);
   const [doctorLoading, setDoctorLoading] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (isClinicDoctor) {
+      setActiveTab('doctors');
+      if (user?.id) {
+        setSelectedDoctorId(user.id);
+      }
+    }
+  }, [isClinicDoctor, user?.id]);
 
   useEffect(() => {
     if (!isTenantAdmin) {
@@ -135,6 +148,10 @@ export const ClinicWorkingHoursPage: React.FC = () => {
 
   // Fetch Clinic Schedule
   const fetchClinicSchedule = useCallback(async () => {
+    if (isClinicDoctor) {
+      setLoading(false);
+      return;
+    }
     if (isTenantAdmin && !selectedBranchId) return;
     try {
       setLoading(true);
@@ -172,7 +189,7 @@ export const ClinicWorkingHoursPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [isTenantAdmin, selectedBranchId]);
+  }, [isClinicDoctor, isTenantAdmin, selectedBranchId]);
 
   // Fetch Doctors List
   const fetchDoctors = useCallback(async () => {
@@ -229,9 +246,11 @@ export const ClinicWorkingHoursPage: React.FC = () => {
   }, [isTenantAdmin, selectedBranchId]);
 
   useEffect(() => {
-    fetchClinicSchedule();
+    if (!isClinicDoctor) {
+      fetchClinicSchedule();
+    }
     fetchDoctors();
-  }, [fetchClinicSchedule, fetchDoctors]);
+  }, [isClinicDoctor, fetchClinicSchedule, fetchDoctors]);
 
   useEffect(() => {
     if (selectedDoctorId) {
@@ -389,15 +408,28 @@ export const ClinicWorkingHoursPage: React.FC = () => {
     <div className="flex flex-col gap-5 pb-6">
       {/* Page Header */}
       <PageHeader
-        title={isSpanish ? 'Horarios de Trabajo' : 'Working Hours'}
+        title={
+          isClinicDoctor
+            ? t('clinicWorkingHours.doctorTitle', 'My Working Hours')
+            : isSpanish
+              ? 'Horarios de Trabajo'
+              : 'Working Hours'
+        }
         subtitle={
-          isSpanish
-            ? 'Configura los horarios operativos de la clínica y las jornadas de los especialistas.'
-            : 'Configure clinic operating schedule, break periods, and individual specialist working hours.'
+          isClinicDoctor
+            ? t(
+                'clinicWorkingHours.doctorSubtitle',
+                'View your assigned weekly clinical schedule and break times (Read-Only)',
+              )
+            : isSpanish
+              ? 'Configura los horarios operativos de la clínica y las jornadas de los especialistas.'
+              : 'Configure clinic operating schedule, break periods, and individual specialist working hours.'
         }
         leadingIcon={<AppIcon name="schedule" size="lg" />}
         onRefresh={() => {
-          fetchClinicSchedule();
+          if (!isClinicDoctor) {
+            fetchClinicSchedule();
+          }
           if (selectedDoctorId) fetchDoctorSchedule(selectedDoctorId);
         }}
         refreshing={loading || doctorLoading}
@@ -446,54 +478,61 @@ export const ClinicWorkingHoursPage: React.FC = () => {
 
       {!canEdit && (
         <AlertBanner
-          variant="warning"
+          variant={isClinicDoctor ? 'info' : 'warning'}
           message={
-            isSpanish
-              ? 'Vista de solo lectura: Solo los Administradores de Clínica pueden modificar horarios'
-              : 'Read-only view: Only Clinic Administrators can configure working hours'
+            isClinicDoctor
+              ? t(
+                  'clinicWorkingHours.readOnlyNotice',
+                  'Your weekly working hours are managed by your Clinic Administrator. Contact an administrator if you need a schedule adjustment.',
+                )
+              : isSpanish
+                ? 'Vista de solo lectura: Solo los Administradores de Clínica pueden modificar horarios'
+                : 'Read-only view: Only Clinic Administrators can configure working hours'
           }
         />
       )}
 
-      {/* Navigation Tabs + Tenant Admin Branch Selector */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <SegmentedTabs<'clinic' | 'doctors'>
-          value={activeTab}
-          onChange={setActiveTab}
-          items={[
-            {
-              key: 'clinic',
-              label: isSpanish ? 'Horario de la Clínica' : 'Clinic Operating Hours',
-              icon: <AppIcon name="apartment" size="sm" />,
-            },
-            {
-              key: 'doctors',
-              label: isSpanish ? 'Horarios por Doctor' : 'Doctor Working Hours',
-              icon: <AppIcon name="person" size="sm" />,
-              count: doctors.length > 0 ? doctors.length : undefined,
-              countVariant: 'blue',
-            },
-          ]}
-        />
+      {/* Navigation Tabs + Tenant Admin Branch Selector (Hidden for Clinic Doctor) */}
+      {!isClinicDoctor && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <SegmentedTabs<'clinic' | 'doctors'>
+            value={activeTab}
+            onChange={setActiveTab}
+            items={[
+              {
+                key: 'clinic',
+                label: isSpanish ? 'Horario de la Clínica' : 'Clinic Operating Hours',
+                icon: <AppIcon name="apartment" size="sm" />,
+              },
+              {
+                key: 'doctors',
+                label: isSpanish ? 'Horarios por Doctor' : 'Doctor Working Hours',
+                icon: <AppIcon name="person" size="sm" />,
+                count: doctors.length > 0 ? doctors.length : undefined,
+                countVariant: 'blue',
+              },
+            ]}
+          />
 
-        {isTenantAdmin && branches.length > 0 && (
-          <div className="w-full sm:w-64">
-            <SearchableSelect
-              options={branchOptions}
-              value={selectedBranchId}
-              onChange={(val) => {
-                setSelectedBranchId(val);
-                setSelectedDoctorId('');
-              }}
-              placeholder={t('clinicAppointments.workingHoursSelectBranch')}
-              icon={<AppIcon name="apartment" size="xs" />}
-            />
-          </div>
-        )}
-      </div>
+          {isTenantAdmin && branches.length > 0 && (
+            <div className="w-full sm:w-64">
+              <SearchableSelect
+                options={branchOptions}
+                value={selectedBranchId}
+                onChange={(val) => {
+                  setSelectedBranchId(val);
+                  setSelectedDoctorId('');
+                }}
+                placeholder={t('clinicAppointments.workingHoursSelectBranch')}
+                icon={<AppIcon name="apartment" size="xs" />}
+              />
+            </div>
+          )}
+        </div>
+      )}
 
-      {/* TAB 1: CLINIC OPERATING HOURS */}
-      {activeTab === 'clinic' && (
+      {/* TAB 1: CLINIC OPERATING HOURS (Hidden for Clinic Doctor) */}
+      {!isClinicDoctor && activeTab === 'clinic' && (
         <div className="flex flex-col gap-5">
           {/* KPI Summary Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -727,47 +766,78 @@ export const ClinicWorkingHoursPage: React.FC = () => {
       )}
 
       {/* TAB 2: DOCTOR WORKING HOURS */}
-      {activeTab === 'doctors' && (
+      {(isClinicDoctor || activeTab === 'doctors') && (
         <div className="flex flex-col gap-5">
-          {/* Doctor Selector Bar */}
-          <BentoCard padding="md">
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <div className="flex flex-col gap-1.5 flex-1 min-w-[240px] max-w-[520px]">
-                <label className="text-label-sm font-bold text-light-on-surface-variant uppercase tracking-wider">
-                  {isSpanish ? 'Seleccionar Especialista / Doctor *' : 'Select Specialist / Doctor *'}
-                </label>
-                <SearchableSelect
-                  options={doctorOptions}
-                  value={selectedDoctorId}
-                  onChange={(val) => setSelectedDoctorId(val)}
-                  placeholder={isSpanish ? 'Seleccionar doctor...' : 'Select doctor...'}
-                  searchPlaceholder={
-                    isSpanish ? 'Buscar especialista por nombre...' : 'Search doctor by name...'
-                  }
-                  icon={<AppIcon name="person" size="xs" />}
-                />
-              </div>
-
-              {selectedDoctor && (
-                <div className="flex items-center gap-2 flex-wrap">
-                  <StageBadge variant="emerald" size="md">
-                    <AppIcon name="calendar_today" size="xs" />
-                    <span>
-                      {doctorWeeklyStats.activeDays}{' '}
-                      {isSpanish ? 'días laborables' : 'working days'}
-                    </span>
-                  </StageBadge>
-                  <StageBadge variant="blue" size="md">
-                    <AppIcon name="schedule" size="xs" />
-                    <span>
-                      {doctorWeeklyStats.totalHours}{' '}
-                      {isSpanish ? 'hrs semanales' : 'hrs / week'}
-                    </span>
-                  </StageBadge>
+          {/* Doctor Selector Bar (Hidden for Clinic Doctor) */}
+          {!isClinicDoctor ? (
+            <BentoCard padding="md">
+              <div className="flex flex-wrap items-end justify-between gap-4">
+                <div className="flex flex-col gap-1.5 flex-1 min-w-[240px] max-w-[520px]">
+                  <label className="text-label-sm font-bold text-light-on-surface-variant uppercase tracking-wider">
+                    {isSpanish ? 'Seleccionar Especialista / Doctor *' : 'Select Specialist / Doctor *'}
+                  </label>
+                  <SearchableSelect
+                    options={doctorOptions}
+                    value={selectedDoctorId}
+                    onChange={(val) => setSelectedDoctorId(val)}
+                    placeholder={isSpanish ? 'Seleccionar doctor...' : 'Select doctor...'}
+                    searchPlaceholder={
+                      isSpanish ? 'Buscar especialista por nombre...' : 'Search doctor by name...'
+                    }
+                    icon={<AppIcon name="person" size="xs" />}
+                  />
                 </div>
-              )}
+
+                {selectedDoctor && (
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <StageBadge variant="emerald" size="md">
+                      <AppIcon name="calendar_today" size="xs" />
+                      <span>
+                        {doctorWeeklyStats.activeDays}{' '}
+                        {isSpanish ? 'días laborables' : 'working days'}
+                      </span>
+                    </StageBadge>
+                    <StageBadge variant="blue" size="md">
+                      <AppIcon name="schedule" size="xs" />
+                      <span>
+                        {doctorWeeklyStats.totalHours}{' '}
+                        {isSpanish ? 'hrs semanales' : 'hrs / week'}
+                      </span>
+                    </StageBadge>
+                  </div>
+                )}
+              </div>
+            </BentoCard>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <KpiStatCard
+                label={t('clinicWorkingHours.workingDaysCount', 'Working Days')}
+                value={
+                  <>
+                    {doctorWeeklyStats.activeDays}{' '}
+                    <span className="text-body-sm font-medium text-light-on-surface-variant">
+                      / 7
+                    </span>
+                  </>
+                }
+                icon={<AppIcon name="calendar_today" size="md" />}
+                variant="emerald"
+              />
+              <KpiStatCard
+                label={t('clinicWorkingHours.weeklyHoursTotal', 'Weekly Clinical Hours')}
+                value={
+                  <>
+                    {doctorWeeklyStats.totalHours}{' '}
+                    <span className="text-body-sm font-medium text-light-on-surface-variant">
+                      hrs
+                    </span>
+                  </>
+                }
+                icon={<AppIcon name="schedule" size="md" />}
+                variant="blue"
+              />
             </div>
-          </BentoCard>
+          )}
 
           {/* Selected Doctor Summary Card */}
           {selectedDoctor && (

@@ -203,6 +203,8 @@ export class SidebarMetricsService {
             : ['lab-technician', 'lab_technician', 'technician']
           : isClinicAdmin
           ? ['clinic-admin', 'clinic_admin']
+          : isClinicDoctor
+          ? ['clinic-doctor', 'clinic_doctor', 'doctor', 'dentist']
           : ['clinic-staff', 'clinic_staff', 'clinic-doctor', 'clinic_doctor'];
 
       scopedBranchId = await this.resolveAssignedBranchForModule(
@@ -331,6 +333,7 @@ export class SidebarMetricsService {
             where: {
               tenantId,
               ...branchWhere,
+              ...(isClinicDoctor ? { doctorId: actor.id } : {}),
             },
           })
         : Promise.resolve(null),

@@ -124,12 +124,13 @@ const FeatureProtectedRoute: React.FC<{
   const { isClinicDoctor } = useAuth();
   const { activeModuleMode, hasClinicFeature } = useModule();
 
-  // Clinic Doctors retain access strictly to their Appointments, assigned Reminders, and Lab Work Orders (when enabled)
+  // Clinic Doctors retain access strictly to their Appointments, assigned Income, Reminders, and Lab Work Orders (when enabled)
   if (
     isClinicDoctor &&
     feature !== 'appointments' &&
     feature !== 'reminders' &&
-    feature !== 'clinic_labs'
+    feature !== 'clinic_labs' &&
+    feature !== 'income'
   ) {
     return <Navigate to="/clinic/appointments" replace />;
   }

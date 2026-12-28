@@ -11,6 +11,7 @@ import { NotificationsGateway } from '../../core/notifications/notifications.gat
 import { AuthenticatedUser } from '../../shared/common/decorators/current-user.decorator';
 import {
   resolveActorAssignedBranchId,
+  resolveActorRoleMatch,
   resolveActorTenantAdmin,
 } from '../../shared/common/utils/actor-scope.util';
 import {
@@ -38,6 +39,36 @@ export class InventoryService {
    */
   async isTenantAdmin(actor: AuthenticatedUser, tenantId: string): Promise<boolean> {
     return resolveActorTenantAdmin(this.prisma, actor, tenantId);
+  }
+
+  /**
+   * Block strict Clinic Doctors from mutating standalone warehouse inventory.
+   * Doctors inspect inventory details and add/remove stock only inside IN_PROGRESS appointments.
+   */
+  private async assertNotClinicDoctor(actor: AuthenticatedUser, tenantId: string) {
+    if (actor.isSuperAdmin || (await this.isTenantAdmin(actor, tenantId))) return;
+
+    const isOperationalAdminOrStaff = await resolveActorRoleMatch(
+      this.prisma,
+      actor,
+      tenantId,
+      ['clinic-admin', 'clinic_admin', 'clinic-staff', 'clinic_staff', 'lab-admin', 'lab_admin', 'lab-technician', 'lab_technician', 'technician'],
+      ['clinic admin', 'clinic staff', 'lab admin', 'technician'],
+    );
+    if (isOperationalAdminOrStaff) return;
+
+    const isDoctor = await resolveActorRoleMatch(
+      this.prisma,
+      actor,
+      tenantId,
+      ['clinic-doctor', 'clinic_doctor', 'doctor', 'dentist'],
+      ['clinic doctor', 'clinic-doctor', 'doctor'],
+    );
+    if (isDoctor) {
+      throw new ForbiddenException(
+        'Clinic Doctors can view inventory details and consume items inside active appointments, but cannot modify global warehouse inventory.',
+      );
+    }
   }
 
   /**
@@ -376,6 +407,7 @@ export class InventoryService {
     tenantId: string,
     actor: AuthenticatedUser,
   ) {
+    await this.assertNotClinicDoctor(actor, tenantId);
     const isTenantAdminUser = await this.isTenantAdmin(actor, tenantId);
     if (isTenantAdminUser && !actor.isSuperAdmin) {
       throw new ForbiddenException('Tenant Administrator can only view and delete inventory items.');
@@ -490,6 +522,7 @@ export class InventoryService {
     tenantId: string,
     actor: AuthenticatedUser,
   ) {
+    await this.assertNotClinicDoctor(actor, tenantId);
     const item = await (this.prisma as any).inventoryItem.findUnique({
       where: { id },
     });
@@ -667,6 +700,7 @@ export class InventoryService {
     tenantId: string,
     actor: AuthenticatedUser,
   ) {
+    await this.assertNotClinicDoctor(actor, tenantId);
     const item = await (this.prisma as any).inventoryItem.findUnique({
       where: { id },
       include: {
@@ -759,6 +793,7 @@ export class InventoryService {
     tenantId: string,
     actor: AuthenticatedUser,
   ) {
+    await this.assertNotClinicDoctor(actor, tenantId);
     const item = await (this.prisma as any).inventoryItem.findUnique({
       where: { id },
       include: {
@@ -959,6 +994,7 @@ export class InventoryService {
    * Delete Inventory Item (Tenant Admin ONLY)
    */
   async remove(id: string, tenantId: string, actor: AuthenticatedUser) {
+    await this.assertNotClinicDoctor(actor, tenantId);
     const isTenantAdminUser = await this.isTenantAdmin(actor, tenantId);
     if (!isTenantAdminUser) {
       throw new ForbiddenException('Only Tenant Administrators can delete inventory items.');

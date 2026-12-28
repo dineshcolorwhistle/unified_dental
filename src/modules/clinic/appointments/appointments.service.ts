@@ -225,16 +225,21 @@ export class AppointmentsService {
   }
 
   /**
-   * Returns the branch ID for clinic admin, null for tenant admin.
-   * Throws if neither.
+   * Returns the branch ID and role classification for the acting user.
+   * Strict clinic doctors are identified explicitly so all appointment & schedule reads lock to actor.id.
    */
   private async getActorBranchScope(
     actor: AuthenticatedUser,
     tenantId: string,
-  ): Promise<{ isAdmin: boolean; isClinicAdmin: boolean; branchId: string | null }> {
+  ): Promise<{
+    isAdmin: boolean;
+    isClinicAdmin: boolean;
+    isClinicDoctor: boolean;
+    branchId: string | null;
+  }> {
     const isAdmin = await this.isTenantAdmin(actor, tenantId);
     if (isAdmin) {
-      return { isAdmin: true, isClinicAdmin: false, branchId: null };
+      return { isAdmin: true, isClinicAdmin: false, isClinicDoctor: false, branchId: null };
     }
 
     const isClinicAdmin = await resolveActorRoleMatch(
@@ -253,18 +258,40 @@ export class AppointmentsService {
         ['clinic-admin'],
       );
       if (branchId) {
-        return { isAdmin: false, isClinicAdmin: true, branchId };
+        return { isAdmin: false, isClinicAdmin: true, isClinicDoctor: false, branchId };
       }
     }
 
-    const isStaffOrDoctor = await resolveActorRoleMatch(
-      this.prisma,
-      actor,
-      tenantId,
-      ['clinic-staff', 'clinic-doctor', 'doctor', 'staff'],
-      ['clinic staff', 'clinic doctor', 'doctor'],
-    );
-    if (isStaffOrDoctor) {
+    const [isClinicDoctor, isClinicStaff] = await Promise.all([
+      resolveActorRoleMatch(
+        this.prisma,
+        actor,
+        tenantId,
+        ['clinic-doctor', 'clinic_doctor', 'doctor', 'dentist'],
+        ['clinic doctor', 'clinic-doctor'],
+      ),
+      resolveActorRoleMatch(
+        this.prisma,
+        actor,
+        tenantId,
+        ['clinic-staff', 'clinic_staff'],
+        ['clinic staff'],
+      ),
+    ]);
+
+    if (isClinicDoctor && !isClinicStaff) {
+      const branchId = await resolveActorAssignedBranchId(
+        this.prisma,
+        actor,
+        tenantId,
+        'CLINIC',
+        ['clinic-doctor', 'clinic_doctor', 'doctor', 'dentist'],
+        true,
+      );
+      return { isAdmin: false, isClinicAdmin: false, isClinicDoctor: true, branchId };
+    }
+
+    if (isClinicStaff || isClinicDoctor) {
       const branchId = await resolveActorAssignedBranchId(
         this.prisma,
         actor,
@@ -272,7 +299,7 @@ export class AppointmentsService {
         'CLINIC',
         ['clinic-staff', 'clinic-doctor'],
       );
-      return { isAdmin: false, isClinicAdmin: false, branchId };
+      return { isAdmin: false, isClinicAdmin: false, isClinicDoctor: false, branchId };
     }
 
     const fallbackBranchId = await resolveActorAssignedBranchId(
@@ -282,7 +309,7 @@ export class AppointmentsService {
       'CLINIC',
     );
     if (fallbackBranchId) {
-      return { isAdmin: false, isClinicAdmin: false, branchId: fallbackBranchId };
+      return { isAdmin: false, isClinicAdmin: false, isClinicDoctor: false, branchId: fallbackBranchId };
     }
 
     throw new ForbiddenException('No permission to access appointment data.');
@@ -356,6 +383,7 @@ export class AppointmentsService {
 
     let effectiveBranchId =
       branchId && branchId !== 'all' && branchId !== 'ALL' ? branchId : undefined;
+    let effectiveDoctorId = doctorId;
     if (actor) {
       const scope = await this.getActorBranchScope(actor, tenantId);
       if (!scope.isAdmin) {
@@ -363,6 +391,9 @@ export class AppointmentsService {
         if (!effectiveBranchId) {
           return { total: 0, todayTotal: 0, scheduled: 0, inProgress: 0, completed: 0, cancelled: 0 };
         }
+      }
+      if (scope.isClinicDoctor) {
+        effectiveDoctorId = actor.id;
       }
     }
 
@@ -380,11 +411,11 @@ export class AppointmentsService {
       date: { gte: todayStart, lte: todayEnd },
     };
     if (effectiveBranchId) baseWhere.branchId = effectiveBranchId;
-    if (doctorId) baseWhere.doctorId = doctorId;
+    if (effectiveDoctorId) baseWhere.doctorId = effectiveDoctorId;
 
     const allWhere: Prisma.AppointmentWhereInput = { tenantId };
     if (effectiveBranchId) allWhere.branchId = effectiveBranchId;
-    if (doctorId) allWhere.doctorId = doctorId;
+    if (effectiveDoctorId) allWhere.doctorId = effectiveDoctorId;
 
     const [totalAppointments, todayTotal, scheduled, inProgress, completed, cancelled] =
       await Promise.all([
@@ -424,9 +455,9 @@ export class AppointmentsService {
       return { appointments: [], total: 0, page, limit, totalPages: 1 };
     }
 
-    // Doctor scoping for clinic-doctor role
-    if (!scope.isAdmin && !scope.isClinicAdmin && query.doctorId) {
-      where.doctorId = query.doctorId;
+    // Doctor scoping: strictly force doctorId = actor.id for clinic-doctor
+    if (scope.isClinicDoctor) {
+      where.doctorId = actor.id;
     } else if (query.doctorId) {
       where.doctorId = query.doctorId;
     }
@@ -455,15 +486,18 @@ export class AppointmentsService {
     // Search
     if (query.search?.trim()) {
       const q = query.search.trim();
-      where.OR = [
+      const searchOr: Prisma.AppointmentWhereInput[] = [
         { appointmentNumber: { contains: q, mode: 'insensitive' } },
         { reason: { contains: q, mode: 'insensitive' } },
         { notes: { contains: q, mode: 'insensitive' } },
         { patient: { firstName: { contains: q, mode: 'insensitive' } } },
         { patient: { fatherLastName: { contains: q, mode: 'insensitive' } } },
         { patient: { recordNumber: { contains: q, mode: 'insensitive' } } },
-        { doctor: { name: { contains: q, mode: 'insensitive' } } },
       ];
+      if (!scope.isClinicDoctor) {
+        searchOr.push({ doctor: { name: { contains: q, mode: 'insensitive' } } });
+      }
+      where.OR = searchOr;
     }
 
     // Recent appointments listed first by default (createdAt: 'desc')
@@ -575,8 +609,22 @@ export class AppointmentsService {
   /**
    * Get single appointment by ID.
    */
-  async findOne(id: string, tenantId: string) {
+  async findOne(id: string, tenantId: string, actor?: AuthenticatedUser) {
     if (!tenantId) throw new BadRequestException('Tenant ID is required');
+
+    let isClinicDoctor = false;
+    let scopedBranchId: string | null = null;
+    let isAdmin = false;
+
+    if (actor) {
+      const scope = await this.getActorBranchScope(actor, tenantId);
+      isAdmin = scope.isAdmin;
+      isClinicDoctor = scope.isClinicDoctor;
+      scopedBranchId = scope.branchId;
+      if (!isAdmin && !scopedBranchId) {
+        throw new ForbiddenException('You are not assigned to an active Clinic branch.');
+      }
+    }
 
     const appointment = await this.prisma.appointment.findFirst({
       where: { id, tenantId },
@@ -656,6 +704,15 @@ export class AppointmentsService {
       throw new NotFoundException(`Appointment with ID '${id}' not found`);
     }
 
+    if (actor && !isAdmin) {
+      if (scopedBranchId && appointment.branchId && appointment.branchId !== scopedBranchId) {
+        throw new ForbiddenException('You do not have access to appointments outside your branch.');
+      }
+      if (isClinicDoctor && appointment.doctorId !== actor.id) {
+        throw new ForbiddenException('You can only view appointments assigned to you.');
+      }
+    }
+
     let siblingPlanAppointments: any[] = [];
     if (appointment.treatmentPlanGroupId && appointment.patientOdontogramId) {
       siblingPlanAppointments = await this.prisma.appointment.findMany({
@@ -664,6 +721,7 @@ export class AppointmentsService {
           patientOdontogramId: appointment.patientOdontogramId,
           treatmentPlanGroupId: appointment.treatmentPlanGroupId,
           status: { not: 'CANCELLED' },
+          ...(isClinicDoctor && actor ? { doctorId: actor.id } : {}),
         },
         select: {
           id: true,
@@ -1680,11 +1738,26 @@ export class AppointmentsService {
   /**
    * Get clinic working hours for a branch. Returns defaults if not yet configured.
    */
-  async getClinicWorkingHours(tenantId: string, branchId?: string) {
+  async getClinicWorkingHours(
+    tenantId: string,
+    branchId?: string,
+    actor?: AuthenticatedUser,
+  ) {
     if (!tenantId) throw new BadRequestException('Tenant ID is required');
 
+    let effectiveBranchId = branchId || null;
+    if (actor) {
+      const scope = await this.getActorBranchScope(actor, tenantId);
+      if (scope.isClinicDoctor) {
+        throw new ForbiddenException('Clinic operating hours settings are restricted to administrators.');
+      }
+      if (!scope.isAdmin && scope.branchId) {
+        effectiveBranchId = scope.branchId;
+      }
+    }
+
     const existing = await this.prisma.clinicWorkingHour.findMany({
-      where: { tenantId, branchId: branchId || null },
+      where: { tenantId, branchId: effectiveBranchId },
       orderBy: { dayOfWeek: 'asc' },
     });
 
@@ -1698,7 +1771,7 @@ export class AppointmentsService {
       defaults.push({
         id: null,
         tenantId,
-        branchId: branchId || null,
+        branchId: effectiveBranchId,
         dayOfWeek: day,
         isOpen: day <= 5,
         startTime: '09:00',
@@ -1773,10 +1846,31 @@ export class AppointmentsService {
   /**
    * List clinic doctors with their schedule summary.
    */
-  async getDoctorsWithSchedule(tenantId: string, branchId?: string) {
+  async getDoctorsWithSchedule(
+    tenantId: string,
+    branchId?: string,
+    actor?: AuthenticatedUser,
+  ) {
     if (!tenantId) throw new BadRequestException('Tenant ID is required');
 
+    let effectiveBranchId = branchId;
+    let strictDoctorId: string | null = null;
+
+    if (actor) {
+      const scope = await this.getActorBranchScope(actor, tenantId);
+      if (!scope.isAdmin && !scope.branchId) {
+        return { doctors: [] };
+      }
+      if (!scope.isAdmin && scope.branchId) {
+        effectiveBranchId = scope.branchId;
+      }
+      if (scope.isClinicDoctor) {
+        strictDoctorId = actor.id;
+      }
+    }
+
     const whereClause: any = {
+      ...(strictDoctorId ? { id: strictDoctorId } : {}),
       memberships: {
         some: { tenantId },
       },
@@ -1788,10 +1882,10 @@ export class AppointmentsService {
       },
     };
 
-    if (branchId && branchId !== 'all') {
+    if (effectiveBranchId && effectiveBranchId !== 'all') {
       whereClause.OR = [
-        { userBranches: { some: { branchId } } },
-        { userRoles: { some: { tenantId, branchId } } },
+        { userBranches: { some: { branchId: effectiveBranchId } } },
+        { userRoles: { some: { tenantId, branchId: effectiveBranchId } } },
       ];
     }
 
@@ -1833,12 +1927,28 @@ export class AppointmentsService {
    * Get an individual doctor's 7-day schedule.
    * Falls back to clinic hours if not yet configured.
    */
-  async getDoctorWorkingHours(tenantId: string, doctorId: string, branchId?: string) {
+  async getDoctorWorkingHours(
+    tenantId: string,
+    doctorId: string,
+    branchId?: string,
+    actor?: AuthenticatedUser,
+  ) {
     if (!tenantId) throw new BadRequestException('Tenant ID is required');
     if (!doctorId) throw new BadRequestException('Doctor ID is required');
 
+    let effectiveBranchId = branchId;
+    if (actor) {
+      const scope = await this.getActorBranchScope(actor, tenantId);
+      if (scope.isClinicDoctor && doctorId !== actor.id) {
+        throw new ForbiddenException('You can only view your own working hours.');
+      }
+      if (!scope.isAdmin && scope.branchId) {
+        effectiveBranchId = scope.branchId;
+      }
+    }
+
     const existing = await this.prisma.doctorWorkingHour.findMany({
-      where: { tenantId, doctorId, branchId: branchId || undefined },
+      where: { tenantId, doctorId, branchId: effectiveBranchId || undefined },
       orderBy: { dayOfWeek: 'asc' },
     });
 
@@ -1846,12 +1956,12 @@ export class AppointmentsService {
       return existing;
     }
 
-    // Fallback: return clinic hours as default for this doctor
-    const clinicHours = await this.getClinicWorkingHours(tenantId, branchId);
+    // Fallback: return clinic hours as default for this doctor (internal lookup without doctor block)
+    const clinicHours = await this.getClinicWorkingHours(tenantId, effectiveBranchId);
     return clinicHours.map((ch) => ({
       id: null,
       tenantId,
-      branchId: branchId || null,
+      branchId: effectiveBranchId || null,
       doctorId,
       dayOfWeek: ch.dayOfWeek,
       isWorking: ch.isOpen,
@@ -1943,10 +2053,22 @@ export class AppointmentsService {
     durationMinutes: number = 30,
     branchId?: string,
     excludeAppointmentId?: string,
+    actor?: AuthenticatedUser,
   ) {
     if (!tenantId) throw new BadRequestException('Tenant ID is required');
     if (!doctorId) throw new BadRequestException('Doctor ID is required');
     if (!date) throw new BadRequestException('Date is required');
+
+    let effectiveBranchId = branchId;
+    if (actor) {
+      const scope = await this.getActorBranchScope(actor, tenantId);
+      if (scope.isClinicDoctor && doctorId !== actor.id) {
+        throw new ForbiddenException('You can only view availability for your own schedule.');
+      }
+      if (!scope.isAdmin && scope.branchId) {
+        effectiveBranchId = scope.branchId;
+      }
+    }
 
     // Get day of week (1=Monday ... 7=Sunday)
     const dateObj = new Date(date + 'T12:00:00Z');
@@ -1955,8 +2077,8 @@ export class AppointmentsService {
 
     // Get doctor's schedule for this day
     const doctorSchedule = await this.prisma.doctorWorkingHour.findFirst({
-      where: branchId
-        ? { tenantId, doctorId, dayOfWeek, branchId }
+      where: effectiveBranchId
+        ? { tenantId, doctorId, dayOfWeek, branchId: effectiveBranchId }
         : { tenantId, doctorId, dayOfWeek },
     });
 
@@ -1969,8 +2091,8 @@ export class AppointmentsService {
     } else {
       // Fallback to clinic hours
       const clinicSchedule = await this.prisma.clinicWorkingHour.findFirst({
-        where: branchId
-          ? { tenantId, branchId, dayOfWeek }
+        where: effectiveBranchId
+          ? { tenantId, branchId: effectiveBranchId, dayOfWeek }
           : { tenantId, dayOfWeek },
         orderBy: { updatedAt: 'desc' },
       });

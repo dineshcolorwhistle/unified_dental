@@ -362,15 +362,17 @@ export class ClinicWorkOrdersService {
           .every((p: any) => p.status === ProcessStatus.COMPLETED)
       : false;
 
-    const isAssignedDoctor = this.isActorAssignedDoctor(
-      { id: options.currentUserId } as AuthenticatedUser,
-      options.currentUserEmail,
-      wo,
-    );
+    const isActiveExtDoctorAssigned = activeExtVerif
+      ? this.isActorAssignedDoctor(
+          { id: options.currentUserId } as AuthenticatedUser,
+          options.currentUserEmail,
+          activeExtVerif.doctor ? { doctor: activeExtVerif.doctor } : wo,
+        )
+      : false;
 
     const canDoctorActOnExtVerif = Boolean(
       options.hidePayments &&
-        isAssignedDoctor &&
+        isActiveExtDoctorAssigned &&
         activeExtVerif &&
         priorStepsDone &&
         !activeExtVerif.externalCompletedAt &&
@@ -434,27 +436,58 @@ export class ClinicWorkOrdersService {
               : { price: Number(wo.prosthesisType.price || 0) }),
           }
         : null,
-      processes: sortedProcs.map((p: any) => ({
-        id: p.id,
-        processName: p.processName,
-        processType: p.processType,
-        sequence: p.sequence,
-        isVerification: Boolean(p.isVerification),
-        status: p.status,
-        startedAt: p.startedAt || null,
-        endedAt: p.endedAt || null,
-        totalActiveDuration: p.totalActiveDuration || 0,
-        reworkCount: p.reworkCount || 0,
-        reworkActive: Boolean(p.reworkActive),
-        repetitionCount: p.repetitionCount || 0,
-        repetitionActive: Boolean(p.repetitionActive),
-        externalResult: p.externalResult || null,
-        externalNotes: p.externalNotes || null,
-        externalCompletedAt: p.externalCompletedAt || null,
-        externalCompletedBy: p.externalCompletedBy || null,
-        technician: p.technician ? { id: p.technician.id, name: p.technician.name } : null,
-        doctor: p.doctor ? { id: p.doctor.id, name: p.doctor.name } : null,
-      })),
+      processes: sortedProcs.map((p: any) => {
+        const isStepAssigned =
+          p.processType === ProcessType.EXTERNAL_VERIFICATION &&
+          this.isActorAssignedDoctor(
+            { id: options.currentUserId } as AuthenticatedUser,
+            options.currentUserEmail,
+            p.doctor ? { doctor: p.doctor } : wo,
+          );
+        const canDoctorStart = Boolean(
+          options.hidePayments &&
+            isStepAssigned &&
+            activeExtVerif &&
+            p.id === activeExtVerif.id &&
+            priorStepsDone &&
+            !p.externalCompletedAt &&
+            p.status === ProcessStatus.NOT_STARTED,
+        );
+        const canDoctorEnd = Boolean(
+          options.hidePayments &&
+            isStepAssigned &&
+            activeExtVerif &&
+            p.id === activeExtVerif.id &&
+            priorStepsDone &&
+            !p.externalCompletedAt &&
+            p.status === ProcessStatus.IN_PROGRESS,
+        );
+
+        return {
+          id: p.id,
+          processName: p.processName,
+          processType: p.processType,
+          sequence: p.sequence,
+          isVerification: Boolean(p.isVerification),
+          status: p.status,
+          startedAt: p.startedAt || null,
+          endedAt: p.endedAt || null,
+          totalActiveDuration: p.totalActiveDuration || 0,
+          reworkCount: p.reworkCount || 0,
+          reworkActive: Boolean(p.reworkActive),
+          repetitionCount: p.repetitionCount || 0,
+          repetitionActive: Boolean(p.repetitionActive),
+          externalResult: p.externalResult || null,
+          externalNotes: p.externalNotes || null,
+          externalCompletedAt: p.externalCompletedAt || null,
+          externalCompletedBy: p.externalCompletedBy || null,
+          technician: p.technician ? { id: p.technician.id, name: p.technician.name } : null,
+          doctor: p.doctor ? { id: p.doctor.id, name: p.doctor.name } : null,
+          isAssignedToCurrentDoctor: isStepAssigned,
+          canDoctorStart,
+          canDoctorEnd,
+        };
+      }),
       canDoctorActOnExtVerif,
       activeExternalVerificationProcessId: activeExtVerif?.id || null,
     };
@@ -1099,7 +1132,15 @@ export class ClinicWorkOrdersService {
             orderBy: { sequence: 'asc' },
             include: {
               technician: { select: { id: true, name: true } },
-              doctor: { select: { id: true, name: true } },
+              doctor: {
+                select: {
+                  id: true,
+                  name: true,
+                  email: true,
+                  type: true,
+                  externalId: true,
+                },
+              },
               externalCompletedBy: { select: { id: true, name: true } },
             },
           },
@@ -1252,20 +1293,15 @@ export class ClinicWorkOrdersService {
       where: { AND: [{ id: workOrderId }, baseWhere] },
       include: {
         doctor: true,
-        processes: { orderBy: { sequence: 'asc' } },
+        processes: {
+          include: { doctor: true },
+          orderBy: { sequence: 'asc' },
+        },
       },
     });
 
     if (!wo) {
       throw new NotFoundException(`Work Order with ID "${workOrderId}" was not found.`);
-    }
-
-    if (!this.isActorAssignedDoctor(actor, ctx.email, wo)) {
-      throw new ForbiddenException('You are not the assigned external doctor for this Work Order.');
-    }
-
-    if (wo.doctor?.type !== DoctorType.INTEGRATED) {
-      throw new BadRequestException('External verification actions apply only to Integrated doctors.');
     }
 
     const currentProcess = wo.processes.find((p) => p.id === processId);
@@ -1275,6 +1311,18 @@ export class ClinicWorkOrdersService {
 
     if (currentProcess.processType !== ProcessType.EXTERNAL_VERIFICATION) {
       throw new BadRequestException('Selected process step is not an External Verification step.');
+    }
+
+    const stepDoctorCandidate = currentProcess.doctor
+      ? { doctor: currentProcess.doctor }
+      : wo;
+    if (!this.isActorAssignedDoctor(actor, ctx.email, stepDoctorCandidate)) {
+      throw new ForbiddenException('You are not the assigned external doctor for this process step.');
+    }
+
+    const assignedDoctorRecord = currentProcess.doctor || wo.doctor;
+    if (assignedDoctorRecord?.type !== DoctorType.INTEGRATED) {
+      throw new BadRequestException('External verification actions apply only to Integrated doctors.');
     }
 
     if (currentProcess.externalCompletedAt) {
@@ -1417,20 +1465,15 @@ export class ClinicWorkOrdersService {
       where: { AND: [{ id: workOrderId }, baseWhere] },
       include: {
         doctor: true,
-        processes: { orderBy: { sequence: 'asc' } },
+        processes: {
+          include: { doctor: true },
+          orderBy: { sequence: 'asc' },
+        },
       },
     });
 
     if (!wo) {
       throw new NotFoundException(`Work Order with ID "${workOrderId}" was not found.`);
-    }
-
-    if (!this.isActorAssignedDoctor(actor, ctx.email, wo)) {
-      throw new ForbiddenException('You are not the assigned external doctor for this Work Order.');
-    }
-
-    if (wo.doctor?.type !== DoctorType.INTEGRATED) {
-      throw new BadRequestException('External verification actions apply only to Integrated doctors.');
     }
 
     const currentProcess = wo.processes.find((p) => p.id === processId);
@@ -1440,6 +1483,18 @@ export class ClinicWorkOrdersService {
 
     if (currentProcess.processType !== ProcessType.EXTERNAL_VERIFICATION) {
       throw new BadRequestException('Selected process step is not an External Verification step.');
+    }
+
+    const stepDoctorCandidate = currentProcess.doctor
+      ? { doctor: currentProcess.doctor }
+      : wo;
+    if (!this.isActorAssignedDoctor(actor, ctx.email, stepDoctorCandidate)) {
+      throw new ForbiddenException('You are not the assigned external doctor for this process step.');
+    }
+
+    const assignedDoctorRecord = currentProcess.doctor || wo.doctor;
+    if (assignedDoctorRecord?.type !== DoctorType.INTEGRATED) {
+      throw new BadRequestException('External verification actions apply only to Integrated doctors.');
     }
 
     if (currentProcess.externalCompletedAt) {

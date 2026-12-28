@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import api from '../../services/api';
 import { useAuth } from '../../core/context/AuthContext';
+import { useModule } from '../../core/context/ModuleContext';
 import { useToast } from '../../core/context/ToastContext';
 import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
 import { SearchableSelect, SearchableSelectOption } from '../../components/common/SearchableSelect';
@@ -195,10 +196,12 @@ const COUNTRY_DIALING_CODES: SearchableSelectOption[] = [
 export const ClinicAppointmentsPage: React.FC = () => {
   const navigate = useNavigate();
   const { t, i18n } = useTranslation();
-  const { isClinicAdmin, isTenantAdmin, user } = useAuth();
+  const { isClinicAdmin, isTenantAdmin, isClinicDoctor, user } = useAuth();
+  const { hasClinicFeature } = useModule();
   const { success, error } = useToast();
 
   const isSpanish = i18n.language?.startsWith('es');
+  const canIncomeFeature = hasClinicFeature('income');
 
   // RBAC standard: Clinic Admin creates/updates, Tenant Admin deletes
   const canAddOrUpdate = Boolean(isClinicAdmin);
@@ -341,6 +344,10 @@ export const ClinicAppointmentsPage: React.FC = () => {
   }, [isTenantAdmin, branchFilter]);
 
   const fetchDoctors = useCallback(async () => {
+    if (isClinicDoctor) {
+      setDoctors([]);
+      return;
+    }
     try {
       const res = await api.get('/clinic/appointments/working-hours/doctors', {
         params: isTenantAdmin && branchFilter !== 'ALL' ? { branchId: branchFilter } : undefined,
@@ -350,7 +357,7 @@ export const ClinicAppointmentsPage: React.FC = () => {
     } catch (err) {
       console.error('Failed to load doctors:', err);
     }
-  }, [isTenantAdmin, branchFilter]);
+  }, [isClinicDoctor, isTenantAdmin, branchFilter]);
 
   useEffect(() => {
     if (!isTenantAdmin) {
@@ -1111,9 +1118,23 @@ export const ClinicAppointmentsPage: React.FC = () => {
       <PageHeader
         title={isSpanish ? 'Citas de Clínica' : 'Appointments'}
         subtitle={
-          isSpanish
-            ? 'Gestión de agenda médica, citas de pacientes y vistas interactivas de calendario.'
-            : 'Manage clinic schedule, patient appointments, and interactive calendar views.'
+          isClinicDoctor
+            ? t(
+                'clinicAppointments.doctorSubtitle',
+                'View your assigned patient appointments, statuses, and clinical execution progress',
+              )
+            : isSpanish
+              ? 'Gestión de agenda médica, citas de pacientes y vistas interactivas de calendario.'
+              : 'Manage clinic schedule, patient appointments, and interactive calendar views.'
+        }
+        badge={
+          isClinicDoctor
+            ? {
+                label: t('clinicAppointments.assignedScheduleBadge', 'My Assigned Schedule'),
+                variant: 'blue',
+                showDot: true,
+              }
+            : undefined
         }
         leadingIcon={<AppIcon name="event_available" size="lg" />}
         onRefresh={() => {
@@ -1252,19 +1273,21 @@ export const ClinicAppointmentsPage: React.FC = () => {
                 </div>
               )}
 
-              <div className="w-full sm:w-[210px]">
-                <SearchableSelect
-                  options={doctorFilterOptions}
-                  value={doctorFilter}
-                  onChange={(val) => {
-                    setDoctorFilter(val);
-                    setPage(1);
-                  }}
-                  placeholder={isSpanish ? 'Filtrar por doctor...' : 'Filter doctor...'}
-                  searchPlaceholder={isSpanish ? 'Buscar doctor...' : 'Search doctor...'}
-                  icon={<AppIcon name="person" size="xs" />}
-                />
-              </div>
+              {!isClinicDoctor && (
+                <div className="w-full sm:w-[210px]">
+                  <SearchableSelect
+                    options={doctorFilterOptions}
+                    value={doctorFilter}
+                    onChange={(val) => {
+                      setDoctorFilter(val);
+                      setPage(1);
+                    }}
+                    placeholder={isSpanish ? 'Filtrar por doctor...' : 'Filter doctor...'}
+                    searchPlaceholder={isSpanish ? 'Buscar doctor...' : 'Search doctor...'}
+                    icon={<AppIcon name="person" size="xs" />}
+                  />
+                </div>
+              )}
 
               <DateRangePicker
                 value={dateRange}
@@ -1306,19 +1329,21 @@ export const ClinicAppointmentsPage: React.FC = () => {
                 </div>
               )}
 
-              <div className="w-full sm:w-[230px]">
-                <SearchableSelect
-                  options={doctorFilterOptions}
-                  value={doctorFilter}
-                  onChange={(val) => {
-                    setDoctorFilter(val);
-                    setPage(1);
-                  }}
-                  placeholder={isSpanish ? 'Filtrar por doctor...' : 'Filter doctor...'}
-                  searchPlaceholder={isSpanish ? 'Buscar doctor...' : 'Search doctor...'}
-                  icon={<AppIcon name="person" size="xs" />}
-                />
-              </div>
+              {!isClinicDoctor && (
+                <div className="w-full sm:w-[230px]">
+                  <SearchableSelect
+                    options={doctorFilterOptions}
+                    value={doctorFilter}
+                    onChange={(val) => {
+                      setDoctorFilter(val);
+                      setPage(1);
+                    }}
+                    placeholder={isSpanish ? 'Filtrar por doctor...' : 'Filter doctor...'}
+                    searchPlaceholder={isSpanish ? 'Buscar doctor...' : 'Search doctor...'}
+                    icon={<AppIcon name="person" size="xs" />}
+                  />
+                </div>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
@@ -1526,6 +1551,30 @@ export const ClinicAppointmentsPage: React.FC = () => {
                         <AppIcon name="attach_money" size="sm" />
                       </button>
                     )}
+                    {isClinicDoctor &&
+                      (apt.status === 'IN_PROGRESS' ||
+                        (apt.status === 'COMPLETED' && canIncomeFeature)) && (
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/clinic/appointments/${apt.id}/income`)}
+                          className="min-h-[40px] px-3 rounded-lg inline-flex items-center gap-1.5 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 text-label-md font-semibold cursor-pointer"
+                          aria-label={
+                            apt.status === 'IN_PROGRESS'
+                              ? t('clinicAppointments.manageServicesInventoryTooltip')
+                              : t('clinicAppointments.viewIncomeTooltip')
+                          }
+                        >
+                          <AppIcon
+                            name={apt.status === 'IN_PROGRESS' ? 'medical_services' : 'receipt_long'}
+                            size="sm"
+                          />
+                          <span>
+                            {apt.status === 'IN_PROGRESS'
+                              ? t('clinicAppointments.clinicalExecutionBtn')
+                              : t('income.viewIncomeDetails')}
+                          </span>
+                        </button>
+                      )}
                     <ActionWellButton
                       variant="blue"
                       icon={<AppIcon name="visibility" size="sm" />}
@@ -1857,24 +1906,47 @@ export const ClinicAppointmentsPage: React.FC = () => {
                           })()}
 
                           {/* Income Page Action */}
-                          {canAddOrUpdate &&
+                          {(canAddOrUpdate || isClinicDoctor) &&
                             (() => {
-                              const isIncomeAvailable =
-                                apt.status === 'IN_PROGRESS' || apt.status === 'COMPLETED';
+                              const isInProgress = apt.status === 'IN_PROGRESS';
+                              const isCompleted = apt.status === 'COMPLETED';
+                              const isIncomeAvailable = isClinicDoctor
+                                ? isInProgress || (isCompleted && canIncomeFeature)
+                                : isInProgress || isCompleted;
+
                               if (isIncomeAvailable) {
+                                const actionTitle = isClinicDoctor
+                                  ? isInProgress
+                                    ? t(
+                                        'clinicAppointments.manageServicesInventoryTooltip',
+                                        'Manage Services & Inventory',
+                                      )
+                                    : t(
+                                        'clinicAppointments.viewIncomeTooltip',
+                                        'View Appointment Income',
+                                      )
+                                  : isSpanish
+                                    ? 'Ingresos y Facturación'
+                                    : 'Income & Billing';
+
                                 return (
-                                  <Tooltip
-                                    content={isSpanish ? 'Ingresos y Facturación' : 'Income & Billing'}
-                                  >
+                                  <Tooltip content={actionTitle}>
                                     <button
                                       type="button"
                                       onClick={() => navigate(`/clinic/appointments/${apt.id}/income`)}
                                       className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 hover:bg-emerald-500/20 cursor-pointer transition-colors"
-                                      aria-label={
-                                        isSpanish ? 'Ingresos y Facturación' : 'Income & Billing'
-                                      }
+                                      aria-label={actionTitle}
                                     >
-                                      <AppIcon name="attach_money" size="xs" />
+                                      <AppIcon
+                                        name={
+                                          isClinicDoctor && isInProgress
+                                            ? 'medical_services'
+                                            : isClinicDoctor
+                                              ? 'receipt_long'
+                                              : 'attach_money'
+                                        }
+                                        size="xs"
+                                      />
                                     </button>
                                   </Tooltip>
                                 );
@@ -1900,7 +1972,10 @@ export const ClinicAppointmentsPage: React.FC = () => {
                                       className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-light-on-surface-variant bg-light-surface-container-low border border-hairline-border opacity-40 pointer-events-none"
                                       aria-label={incomeUnavailableTooltip}
                                     >
-                                      <AppIcon name="attach_money" size="xs" />
+                                      <AppIcon
+                                        name={isClinicDoctor ? 'medical_services' : 'attach_money'}
+                                        size="xs"
+                                      />
                                     </button>
                                   </span>
                                 </Tooltip>
@@ -1975,8 +2050,8 @@ export const ClinicAppointmentsPage: React.FC = () => {
       {/* VIEW MODE 2: INTERACTIVE CALENDAR */}
       {viewMode === 'calendar' && (
         <BentoCard padding="md" className="overflow-x-auto bento-thin-scroll">
-          {/* Doctor Color Legend */}
-          {doctors.length > 0 && (
+          {/* Doctor Color Legend (Hidden for single-doctor view) */}
+          {!isClinicDoctor && doctors.length > 0 && (
             <div className="flex items-center gap-2 flex-wrap px-3.5 py-2.5 bg-light-surface-container-low rounded-xl border border-hairline-border mb-4">
               <span className="text-label-sm font-semibold text-light-on-surface-variant">
                 {isSpanish ? 'Doctores de Clínica:' : 'Attending Doctors:'}
@@ -2943,6 +3018,36 @@ export const ClinicAppointmentsPage: React.FC = () => {
               )}
 
               <div className="flex items-center gap-2">
+                {isClinicDoctor &&
+                  (viewingAppointment.status === 'IN_PROGRESS' ||
+                    (viewingAppointment.status === 'COMPLETED' && canIncomeFeature)) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const targetId = viewingAppointment.id;
+                        setViewingAppointment(null);
+                        navigate(`/clinic/appointments/${targetId}/income`);
+                      }}
+                      className="ui-btn-secondary !min-h-[40px]"
+                    >
+                      <AppIcon
+                        name={
+                          viewingAppointment.status === 'IN_PROGRESS'
+                            ? 'medical_services'
+                            : 'receipt_long'
+                        }
+                        size="sm"
+                      />
+                      <span>
+                        {viewingAppointment.status === 'IN_PROGRESS'
+                          ? t(
+                              'clinicAppointments.manageServicesInventoryTooltip',
+                              'Manage Services & Inventory',
+                            )
+                          : t('clinicAppointments.viewIncomeTooltip', 'View Appointment Income')}
+                      </span>
+                    </button>
+                  )}
                 {canAddOrUpdate && viewingAppointment.status !== 'COMPLETED' && (
                   <button
                     type="button"

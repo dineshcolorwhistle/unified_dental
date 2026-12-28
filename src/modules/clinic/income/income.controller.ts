@@ -60,7 +60,7 @@ export class IncomeController {
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.incomeService.findOne(id, user.activeTenantId);
+    return this.incomeService.findOne(id, user.activeTenantId, user);
   }
 
   @Post(':id/services')
@@ -151,7 +151,7 @@ export class IncomeController {
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.incomeService.getVariance(id, user.activeTenantId);
+    return this.incomeService.getVariance(id, user.activeTenantId, user);
   }
 
   @Get(':id/audit')
@@ -162,10 +162,15 @@ export class IncomeController {
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
-    return this.incomeService.getAudit(id, user.activeTenantId, {
-      page: page ? Number(page) : undefined,
-      limit: limit ? Number(limit) : undefined,
-    });
+    return this.incomeService.getAudit(
+      id,
+      user.activeTenantId,
+      {
+        page: page ? Number(page) : undefined,
+        limit: limit ? Number(limit) : undefined,
+      },
+      user,
+    );
   }
 
   @Patch(':id/finalize')

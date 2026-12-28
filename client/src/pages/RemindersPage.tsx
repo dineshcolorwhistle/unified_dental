@@ -44,7 +44,7 @@ export const RemindersPage: React.FC = () => {
   const { t, i18n } = useTranslation();
   const isSpanish = i18n.language?.toLowerCase().startsWith('es');
   const [searchParams, setSearchParams] = useSearchParams();
-  const { isTenantAdmin, isLabAdmin, isClinicAdmin, user } = useAuth();
+  const { isTenantAdmin, isLabAdmin, isClinicAdmin, isClinicDoctor, user } = useAuth();
   const { activeModuleMode, enabledModules } = useModule();
   const toast = useToast();
   const { reminderSyncTick, triggerReminderSync } = useNotifications();
@@ -249,6 +249,8 @@ export const RemindersPage: React.FC = () => {
             setViewMode('list');
             setPage(1);
           }
+          setFocusedOccurrenceKey(targetOccKey);
+          setReminderToView(rem);
           const next = new URLSearchParams(searchParams);
           next.delete('view');
           next.delete('occurrence');
@@ -279,6 +281,19 @@ export const RemindersPage: React.FC = () => {
         : item.activeOccurrenceKey || null,
     );
     setReminderToView(item);
+  };
+
+  const handleOpenOccurrenceView = async (occ: AssignedOccurrenceItem) => {
+    setQuickBusyId(occ.id);
+    try {
+      const rem = await reminderService.getById(occ.reminderId);
+      setFocusedOccurrenceKey(occ.occurrenceKey || rem.myActiveOccurrenceKey || rem.activeOccurrenceKey || null);
+      setReminderToView(rem);
+    } catch {
+      toast.error(t('reminders.notifications.loadFailed', 'Failed to load reminders.'));
+    } finally {
+      setQuickBusyId(null);
+    }
   };
 
   const handleResetFilters = () => {
@@ -528,44 +543,75 @@ export const RemindersPage: React.FC = () => {
 
   const renderOccurrenceAction = (occ: AssignedOccurrenceItem, fullWidth = false) => {
     const busy = quickBusyId === occ.id;
+    const viewDetailsControl = fullWidth ? (
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => handleOpenOccurrenceView(occ)}
+        className="ui-btn-secondary flex-1 justify-center min-h-[42px]"
+      >
+        <AppIcon name="visibility" size="sm" className="text-stage-blue-text" />
+        <span>{t('reminders.actions.view', 'View Details')}</span>
+      </button>
+    ) : (
+      <Tooltip content={t('reminders.actions.view', 'View Details')}>
+        <ActionWellButton
+          variant="blue"
+          disabled={busy}
+          icon={<AppIcon name="visibility" size="sm" />}
+          label={t('reminders.actions.view', 'View Details')}
+          onClick={() => handleOpenOccurrenceView(occ)}
+        />
+      </Tooltip>
+    );
+
     if (occ.canComplete) {
       return (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => handleQuickCompleteOccurrence(occ)}
-          className={`ui-btn-primary ${
-            fullWidth ? 'w-full justify-center min-h-[42px]' : '!min-h-[36px] !px-3 !py-1.5 text-label-md'
-          }`}
-        >
-          <AppIcon name="check_circle" size="sm" />
-          <span>
-            {busy
-              ? t('common.loading', 'Processing...')
-              : t('reminders.actions.markCompleted', 'Mark as Complete')}
-          </span>
-        </button>
+        <>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => handleQuickCompleteOccurrence(occ)}
+            className={`ui-btn-primary ${
+              fullWidth ? 'flex-1 justify-center min-h-[42px]' : '!min-h-[36px] !px-3 !py-1.5 text-label-md'
+            }`}
+          >
+            <AppIcon name="check_circle" size="sm" />
+            <span>
+              {busy
+                ? t('common.loading', 'Processing...')
+                : t('reminders.actions.markCompleted', 'Mark as Complete')}
+            </span>
+          </button>
+          {viewDetailsControl}
+        </>
       );
     }
 
     if (occ.myCompleted) {
       return (
-        <StageBadge variant="emerald" size="md">
-          <AppIcon name="check_circle" size="xs" />
-          <span>{t('reminders.status.completedBadge', 'Completed')}</span>
-        </StageBadge>
+        <>
+          <StageBadge variant="emerald" size="md">
+            <AppIcon name="check_circle" size="xs" />
+            <span>{t('reminders.status.completedBadge', 'Completed')}</span>
+          </StageBadge>
+          {viewDetailsControl}
+        </>
       );
     }
 
     if (occ.status === 'CANCELLED') {
-      return <span className="text-body-sm text-light-on-surface-variant">—</span>;
+      return viewDetailsControl;
     }
 
     return (
-      <span className="inline-flex items-center gap-1.5 font-label text-label-md font-medium text-light-on-surface-variant">
-        <AppIcon name="schedule" size="sm" />
-        <span>{t('reminders.status.scheduled', 'Scheduled')}</span>
-      </span>
+      <>
+        <span className="inline-flex items-center gap-1.5 font-label text-label-md font-medium text-light-on-surface-variant">
+          <AppIcon name="schedule" size="sm" />
+          <span>{t('reminders.status.scheduled', 'Scheduled')}</span>
+        </span>
+        {viewDetailsControl}
+      </>
     );
   };
 
@@ -582,10 +628,17 @@ export const RemindersPage: React.FC = () => {
     <div className="flex flex-col gap-5 pb-10">
       <PageHeader
         title={t('modulePage.remindersTitle', 'Reminder & Follow-ups')}
-        subtitle={t(
-          'modulePage.remindersDesc',
-          'Track and manage production reminders, doctor follow-ups, and calendar alerts.',
-        )}
+        subtitle={
+          !isManager && isClinicDoctor
+            ? t(
+                'reminders.doctorSubtitle',
+                'View reminders assigned to you, inspect full details, and mark tasks as completed.',
+              )
+            : t(
+                'modulePage.remindersDesc',
+                'Track and manage production reminders, doctor follow-ups, and calendar alerts.',
+              )
+        }
         leadingIcon={<AppIcon name="notifications" size="lg" />}
         onRefresh={() => {
           fetchReminders();
@@ -810,9 +863,13 @@ export const RemindersPage: React.FC = () => {
                         }`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="font-headline font-bold text-title-md text-light-on-surface">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenOccurrenceView(occ)}
+                            className="text-left font-headline font-bold text-title-md text-light-on-surface hover:text-light-primary transition-colors break-words"
+                          >
                             {occ.title}
-                          </div>
+                          </button>
                           {isTenantAdmin && occ.branch?.name && (
                             <StageBadge variant="slate" size="sm">
                               <AppIcon name="apartment" size="xs" />
@@ -1026,9 +1083,13 @@ export const RemindersPage: React.FC = () => {
                           }`}
                         >
                           <td className="px-4 py-3.5 align-middle">
-                            <div className="font-semibold text-body-md text-light-on-surface">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenOccurrenceView(occ)}
+                              className="text-left font-semibold text-body-md text-light-on-surface hover:text-light-primary transition-colors"
+                            >
                               {occ.title}
-                            </div>
+                            </button>
                             {isTenantAdmin && occ.branch?.name && (
                               <div className="mt-1">
                                 <StageBadge variant="slate" size="sm">
@@ -1362,8 +1423,8 @@ export const RemindersPage: React.FC = () => {
               const occ = assignedOccurrences.find((o) => o.id === ev.id);
               if (occ) {
                 setHighlightedOccurrenceId(occ.id);
+                handleOpenOccurrenceView(occ);
               }
-              setViewMode('list');
               return;
             }
             const reminder = reminders.find((r) => r.id === ev.id);
@@ -1428,15 +1489,15 @@ export const RemindersPage: React.FC = () => {
         moduleKey={currentModuleKey}
       />
 
-      {/* View & Completion Details Modal (Managers All Reminders View ONLY) */}
+      {/* View & Completion Details Modal */}
       <ViewReminderModal
-        isOpen={!isAssignedToMeView && Boolean(reminderToView)}
+        isOpen={Boolean(reminderToView)}
         onClose={handleCloseView}
         reminder={reminderToView}
         focusOccurrenceKey={focusedOccurrenceKey || reminderToView?.activeOccurrenceKey}
         onCancelReminder={(r) => setReminderToCancel(r)}
-        canCancel={canEdit}
-        canEdit={canEdit}
+        canCancel={!isAssignedToMeView && canEdit}
+        canEdit={!isAssignedToMeView && canEdit}
         onEditReminder={(r) => {
           handleCloseView();
           setReminderToEdit(r);

@@ -9,6 +9,7 @@ import { TechnicianDashboardPage } from './lab/TechnicianDashboardPage';
 import { LabAdminDashboard } from './lab/LabAdminDashboard';
 import { TenantAdminDashboard } from './tenant/TenantAdminDashboard';
 import { ClinicAdminDashboard } from './clinic/ClinicAdminDashboard';
+import { ClinicDoctorDashboard } from './clinic/ClinicDoctorDashboard';
 import { ClinicComingSoonView } from '../components/clinic/ClinicComingSoonView';
 import { Pagination } from '../components/common/Pagination';
 import {
@@ -520,7 +521,7 @@ const SuperAdminDashboardView: React.FC = () => {
 };
 
 export const DashboardPage: React.FC = () => {
-  const { user, isLabTechnician, isTenantAdmin, isClinicAdmin } = useAuth();
+  const { user, isLabTechnician, isTenantAdmin, isClinicAdmin, isClinicDoctor } = useAuth();
   const { activeModuleMode } = useModule();
 
   if (isLabTechnician) {
@@ -541,7 +542,9 @@ export const DashboardPage: React.FC = () => {
   }
 
   if (isTenantContext && isClinicMode) {
-    return isClinicAdmin ? <ClinicAdminDashboard /> : <ClinicComingSoonView />;
+    if (isClinicAdmin) return <ClinicAdminDashboard />;
+    if (isClinicDoctor) return <ClinicDoctorDashboard />;
+    return <ClinicComingSoonView />;
   }
 
   return <SuperAdminDashboardView />;

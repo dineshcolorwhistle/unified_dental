@@ -1345,7 +1345,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               <SidebarSubLink
                                 to="/clinic/appointments/working-hours"
                                 icon={<Clock size={15} strokeWidth={1.75} />}
-                                label={t('nav.workingHours', 'Working Hours')}
+                                label={
+                                  isClinicDoctor
+                                    ? t('nav.myWorkingHours', 'My Working Hours')
+                                    : t('nav.workingHours', 'Working Hours')
+                                }
                               />
                             </div>
                           )}
@@ -1364,13 +1368,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           <SidebarNavItem
                             to="/clinic/appointments/working-hours"
                             icon={<Clock {...iconProps} />}
-                            label={t('nav.workingHours', 'Working Hours')}
+                            label={
+                              isClinicDoctor
+                                ? t('nav.myWorkingHours', 'My Working Hours')
+                                : t('nav.workingHours', 'Working Hours')
+                            }
                             isCollapsed={isCollapsed}
                           />
                         </>
                       ))}
 
-                    {!isClinicDoctor && hasClinicFeature('income') && (
+                    {hasClinicFeature('income') && (
                       <SidebarNavItem
                         to="/clinic/income"
                         icon={<DollarSign {...iconProps} />}

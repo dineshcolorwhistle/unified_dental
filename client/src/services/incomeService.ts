@@ -48,12 +48,23 @@ export interface IncomeRecordSummary {
   };
 }
 
+export interface IncomeSummaryMetrics {
+  totalRecords: number;
+  totalGrandTotal: number;
+  totalCollected: number;
+  totalPendingBalance: number;
+  paidCount: number;
+  partialCount: number;
+  pendingCount: number;
+}
+
 export interface IncomeRecordListResponse {
   records: IncomeRecordSummary[];
   total: number;
   page: number;
   limit: number;
   totalPages: number;
+  summary?: IncomeSummaryMetrics;
 }
 
 export interface IncomeServiceLineItem {
@@ -97,6 +108,19 @@ export interface IncomeProductLineItem {
     sku: string;
     unitPrice: number | string;
     quantity: number;
+    minQuantity?: number;
+    brand?: string | null;
+    supplier?: string | null;
+    status?: string;
+    expiryDate?: string | null;
+    description?: string | null;
+    moduleKey?: string;
+    branchId?: string | null;
+    category?: {
+      id: string;
+      name: string;
+      productType?: string;
+    } | null;
   };
 }
 

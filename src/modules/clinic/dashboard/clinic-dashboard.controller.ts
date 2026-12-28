@@ -24,4 +24,16 @@ export class ClinicDashboardController {
   ) {
     return this.clinicDashboardService.getDashboard(user.activeTenantId, user, query);
   }
+
+  @Get('doctor')
+  @ApiOperation({
+    summary:
+      'Get Clinic Doctor dashboard metrics scoped strictly to the logged-in doctor: today appointments, upcoming appointments, and appointment-related income',
+  })
+  getDoctorDashboard(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: QueryClinicDashboardDto,
+  ) {
+    return this.clinicDashboardService.getDoctorDashboard(user.activeTenantId, user, query);
+  }
 }

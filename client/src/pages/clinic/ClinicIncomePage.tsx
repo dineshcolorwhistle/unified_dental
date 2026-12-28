@@ -5,7 +5,7 @@ import { useAuth } from '../../core/context/AuthContext';
 import { useToast } from '../../core/context/ToastContext';
 import {
   PageHeader,
-  BentoCard,
+  KpiStatCard,
   IconWell,
   StageBadge,
   ActionWellButton,
@@ -26,6 +26,7 @@ import {
 import {
   incomeService,
   IncomeRecordSummary,
+  IncomeSummaryMetrics,
   CreateInventoryIncomeResponse,
 } from '../../services/incomeService';
 import api from '../../services/api';
@@ -45,6 +46,7 @@ export const ClinicIncomePage: React.FC = () => {
 
   // List State
   const [records, setRecords] = useState<IncomeRecordSummary[]>([]);
+  const [summary, setSummary] = useState<IncomeSummaryMetrics | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [totalCount, setTotalCount] = useState<number>(0);
   const [totalPages, setTotalPages] = useState<number>(1);
@@ -88,6 +90,10 @@ export const ClinicIncomePage: React.FC = () => {
   }, [isTenantAdmin]);
 
   const fetchDoctors = useCallback(async () => {
+    if (isClinicDoctor) {
+      setDoctors([]);
+      return;
+    }
     try {
       const res = await api.get('/clinic/appointments/working-hours/doctors', {
         params: isTenantAdmin && branchFilter !== 'ALL' ? { branchId: branchFilter } : undefined,
@@ -97,7 +103,7 @@ export const ClinicIncomePage: React.FC = () => {
     } catch (err) {
       console.error('Failed to load clinic doctors', err);
     }
-  }, [isTenantAdmin, branchFilter]);
+  }, [isClinicDoctor, isTenantAdmin, branchFilter]);
 
   useEffect(() => {
     fetchDoctors();
@@ -111,25 +117,27 @@ export const ClinicIncomePage: React.FC = () => {
         page,
         limit,
         search: search.trim() || undefined,
-        incomeType: incomeTypeFilter !== 'ALL' ? incomeTypeFilter : undefined,
+        incomeType: !isClinicDoctor && incomeTypeFilter !== 'ALL' ? incomeTypeFilter : undefined,
         status: statusFilter !== 'ALL' ? statusFilter : undefined,
-        doctorId: doctorFilter !== 'ALL' ? doctorFilter : undefined,
+        doctorId: !isClinicDoctor && doctorFilter !== 'ALL' ? doctorFilter : undefined,
         branchId: isTenantAdmin && branchFilter !== 'ALL' ? branchFilter : undefined,
         startDate: dateRange.startDate || undefined,
         endDate: dateRange.endDate || undefined,
       });
 
       setRecords(res.records || []);
+      setSummary(res.summary || null);
       setTotalCount(res.total || 0);
       setTotalPages(res.totalPages || 1);
     } catch (err: any) {
       const msg = err.response?.data?.message || 'Failed to load income records';
       error(msg);
       setRecords([]);
+      setSummary(null);
     } finally {
       setLoading(false);
     }
-  }, [page, limit, search, incomeTypeFilter, statusFilter, doctorFilter, isTenantAdmin, branchFilter, dateRange, error]);
+  }, [isClinicDoctor, page, limit, search, incomeTypeFilter, statusFilter, doctorFilter, isTenantAdmin, branchFilter, dateRange, error]);
 
   useEffect(() => {
     fetchRecords();
@@ -258,12 +266,15 @@ export const ClinicIncomePage: React.FC = () => {
       ? 'blue'
       : 'amber';
 
+    const isInProgressAppointment = !isInventory && rec.appointment?.status === 'IN_PROGRESS';
+
     const detailUrl = isInventory
       ? `/clinic/income/${rec.id}`
       : `/clinic/appointments/${rec.appointmentId}/income`;
 
     return {
       isInventory,
+      isInProgressAppointment,
       patientFullName,
       refNumber,
       displayDate,
@@ -286,7 +297,14 @@ export const ClinicIncomePage: React.FC = () => {
       <PageHeader
         elevated
         title={t('income.listingTitle')}
-        subtitle={t('income.listingSubtitleUpdated')}
+        subtitle={
+          isClinicDoctor
+            ? t(
+                'income.doctorPageSubtitle',
+                'View appointment income and billing details assigned to you',
+              )
+            : t('income.listingSubtitleUpdated')
+        }
         badge={
           totalCount > 0
             ? {
@@ -312,6 +330,61 @@ export const ClinicIncomePage: React.FC = () => {
           ) : undefined
         }
       />
+
+      {/* KPI Summary Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+        <KpiStatCard
+          label={t('income.summary.totalBilled', 'Total Billed')}
+          value={fmtMoney(summary?.totalGrandTotal || 0)}
+          footerLeft={t('income.summary.totalRecords', 'Total Records')}
+          footerRight={summary?.totalRecords ?? totalCount}
+          icon={<AppIcon name="receipt_long" size="md" />}
+          variant="blue"
+        />
+        <KpiStatCard
+          label={t('income.summary.totalCollected', 'Total Collected')}
+          value={fmtMoney(summary?.totalCollected || 0)}
+          footerLeft={
+            summary ? t('income.summary.paidCount', { count: summary.paidCount }) : undefined
+          }
+          footerRight={
+            summary && summary.totalGrandTotal > 0
+              ? `${Math.min(100, Math.round((summary.totalCollected / summary.totalGrandTotal) * 100))}%`
+              : '0%'
+          }
+          icon={<AppIcon name="payments" size="md" />}
+          variant="emerald"
+        />
+        <KpiStatCard
+          label={t('income.summary.pendingBalance', 'Pending Balance')}
+          value={fmtMoney(summary?.totalPendingBalance || 0)}
+          footerLeft={
+            summary ? t('income.summary.pendingCount', { count: summary.pendingCount }) : undefined
+          }
+          footerRight={
+            summary ? t('income.summary.partialCount', { count: summary.partialCount }) : undefined
+          }
+          icon={<AppIcon name="pending_actions" size="md" />}
+          variant={(summary?.totalPendingBalance || 0) > 0 ? 'rose' : 'emerald'}
+        />
+        <KpiStatCard
+          label={t('income.summary.totalRecords', 'Total Records')}
+          value={summary?.totalRecords ?? totalCount}
+          footerLeft={
+            summary
+              ? `${t('income.summary.paidCount', { count: summary.paidCount })} • ${t(
+                  'income.summary.partialCount',
+                  { count: summary.partialCount },
+                )}`
+              : undefined
+          }
+          footerRight={
+            summary ? t('income.summary.pendingCount', { count: summary.pendingCount }) : undefined
+          }
+          icon={<AppIcon name="analytics" size="md" />}
+          variant="violet"
+        />
+      </div>
 
       {/* Filter Toolbar (Standardized Crisp Clinical TableFilterBar) */}
       <TableFilterBar<string>
@@ -341,11 +414,15 @@ export const ClinicIncomePage: React.FC = () => {
         }
         dropdownFilters={
           <div
-            className={`grid grid-cols-1 sm:grid-cols-2 ${
-              isTenantAdmin ? 'xl:grid-cols-4' : 'xl:grid-cols-3'
+            className={`grid grid-cols-1 ${
+              isClinicDoctor
+                ? 'sm:grid-cols-1 md:max-w-[320px]'
+                : isTenantAdmin
+                  ? 'sm:grid-cols-2 xl:grid-cols-4'
+                  : 'sm:grid-cols-2 xl:grid-cols-3'
             } gap-3 w-full items-center`}
           >
-            {isTenantAdmin && (
+            {isTenantAdmin && !isClinicDoctor && (
               <div>
                 <SearchableSelect
                   options={branchOptions}
@@ -361,31 +438,35 @@ export const ClinicIncomePage: React.FC = () => {
               </div>
             )}
 
-            <div>
-              <SearchableSelect
-                options={incomeTypeOptions}
-                value={incomeTypeFilter}
-                onChange={(val) => {
-                  setIncomeTypeFilter(val);
-                  setPage(1);
-                }}
-                placeholder={t('income.incomeTypeFilter')}
-                icon={<AppIcon name="category" size="xs" />}
-              />
-            </div>
+            {!isClinicDoctor && (
+              <div>
+                <SearchableSelect
+                  options={incomeTypeOptions}
+                  value={incomeTypeFilter}
+                  onChange={(val) => {
+                    setIncomeTypeFilter(val);
+                    setPage(1);
+                  }}
+                  placeholder={t('income.incomeTypeFilter')}
+                  icon={<AppIcon name="category" size="xs" />}
+                />
+              </div>
+            )}
 
-            <div>
-              <SearchableSelect
-                options={doctorOptions}
-                value={doctorFilter}
-                onChange={(val) => {
-                  setDoctorFilter(val);
-                  setPage(1);
-                }}
-                placeholder={t('income.doctorFilter')}
-                icon={<AppIcon name="person" size="xs" />}
-              />
-            </div>
+            {!isClinicDoctor && (
+              <div>
+                <SearchableSelect
+                  options={doctorOptions}
+                  value={doctorFilter}
+                  onChange={(val) => {
+                    setDoctorFilter(val);
+                    setPage(1);
+                  }}
+                  placeholder={t('income.doctorFilter')}
+                  icon={<AppIcon name="person" size="xs" />}
+                />
+              </div>
+            )}
 
             <div>
               <DateRangePicker
@@ -537,8 +618,23 @@ export const ClinicIncomePage: React.FC = () => {
                   onClick={() => navigate(meta.detailUrl)}
                   className="ui-btn-primary w-full !min-h-[42px]"
                 >
-                  <AppIcon name="attach_money" size="xs" />
-                  <span>{t('income.manageIncome', 'Manage')}</span>
+                  <AppIcon
+                    name={
+                      isClinicDoctor
+                        ? meta.isInProgressAppointment
+                          ? 'medical_services'
+                          : 'visibility'
+                        : 'attach_money'
+                    }
+                    size="xs"
+                  />
+                  <span>
+                    {isClinicDoctor
+                      ? meta.isInProgressAppointment
+                        ? t('income.manageServicesAndInventory', 'Services & Inventory')
+                        : t('income.viewIncomeDetails', 'View Details')
+                      : t('income.manageIncome', 'Manage')}
+                  </span>
                 </button>
               )}
             </div>
@@ -699,11 +795,31 @@ export const ClinicIncomePage: React.FC = () => {
                         </span>
                       </Tooltip>
                     ) : (
-                      <Tooltip content={t('income.manageIncomeTooltip', 'Manage Income')}>
+                      <Tooltip
+                        content={
+                          isClinicDoctor
+                            ? meta.isInProgressAppointment
+                              ? t('income.manageServicesAndInventory', 'Services & Inventory')
+                              : t('income.viewIncomeDetails', 'View Details')
+                            : t('income.manageIncomeTooltip', 'Manage Income')
+                        }
+                      >
                         <ActionWellButton
                           variant="blue"
-                          icon="attach_money"
-                          label={t('income.manageIncomeTooltip', 'Manage Income')}
+                          icon={
+                            isClinicDoctor
+                              ? meta.isInProgressAppointment
+                                ? 'medical_services'
+                                : 'visibility'
+                              : 'attach_money'
+                          }
+                          label={
+                            isClinicDoctor
+                              ? meta.isInProgressAppointment
+                                ? t('income.manageServicesAndInventory', 'Services & Inventory')
+                                : t('income.viewIncomeDetails', 'View Details')
+                              : t('income.manageIncomeTooltip', 'Manage Income')
+                          }
                           onClick={() => navigate(meta.detailUrl)}
                         />
                       </Tooltip>

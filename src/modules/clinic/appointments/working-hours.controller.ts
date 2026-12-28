@@ -28,7 +28,11 @@ export class WorkingHoursController {
     @CurrentUser() user: AuthenticatedUser,
     @Query('branchId') branchId?: string,
   ) {
-    const schedule = await this.appointmentsService.getClinicWorkingHours(user.activeTenantId, branchId);
+    const schedule = await this.appointmentsService.getClinicWorkingHours(
+      user.activeTenantId,
+      branchId,
+      user,
+    );
     return { schedule };
   }
 
@@ -49,7 +53,11 @@ export class WorkingHoursController {
     @CurrentUser() user: AuthenticatedUser,
     @Query('branchId') branchId?: string,
   ) {
-    return this.appointmentsService.getDoctorsWithSchedule(user.activeTenantId, branchId);
+    return this.appointmentsService.getDoctorsWithSchedule(
+      user.activeTenantId,
+      branchId,
+      user,
+    );
   }
 
   @Get('doctors/:doctorId')
@@ -59,7 +67,12 @@ export class WorkingHoursController {
     @CurrentUser() user: AuthenticatedUser,
     @Query('branchId') branchId?: string,
   ) {
-    const schedule = await this.appointmentsService.getDoctorWorkingHours(user.activeTenantId, doctorId, branchId);
+    const schedule = await this.appointmentsService.getDoctorWorkingHours(
+      user.activeTenantId,
+      doctorId,
+      branchId,
+      user,
+    );
     return { schedule };
   }
 
@@ -92,6 +105,7 @@ export class WorkingHoursController {
       durationMinutes ? parseInt(durationMinutes, 10) : 30,
       branchId,
       excludeAppointmentId,
+      user,
     );
   }
 }

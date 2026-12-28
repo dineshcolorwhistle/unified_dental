@@ -80,6 +80,7 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
   const [actionBusy, setActionBusy] = useState(false);
 
   // External Verification End / Complete modal state
+  const [targetCompleteProcessId, setTargetCompleteProcessId] = useState<string | null>(null);
   const [showCompleteModal, setShowCompleteModal] = useState(false);
   const [verificationResult, setVerificationResult] = useState<
     'SUCCESS' | 'FAILURE'
@@ -158,13 +159,14 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
     );
   }, [sortedProcesses]);
 
-  const handleStartVerification = async () => {
-    if (!workOrder?.id || !activeExtStep?.id) return;
+  const handleStartVerification = async (overrideProcessId?: string) => {
+    const processId = overrideProcessId || activeExtStep?.id;
+    if (!workOrder?.id || !processId) return;
     setActionBusy(true);
     try {
       const updated = await clinicWorkOrderService.startExternalVerification(
         workOrder.id,
-        activeExtStep.id,
+        processId,
       );
       setWorkOrder(updated);
       toastRef.current.success(t('clinicWorkOrders.alerts.startSuccess'));
@@ -177,7 +179,10 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
     }
   };
 
-  const handleOpenCompleteModal = () => {
+  const handleOpenCompleteModal = (overrideProcessId?: string) => {
+    const processId = overrideProcessId || activeExtStep?.id || null;
+    if (!processId) return;
+    setTargetCompleteProcessId(processId);
     setVerificationResult('SUCCESS');
     setVerificationNotes('');
     setModalError('');
@@ -186,7 +191,8 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
 
   const handleSubmitVerification = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!workOrder?.id || !activeExtStep?.id) return;
+    const processId = targetCompleteProcessId || activeExtStep?.id;
+    if (!workOrder?.id || !processId) return;
 
     const cleanNotes = verificationNotes.trim();
     if (verificationResult === 'FAILURE' && !cleanNotes) {
@@ -199,7 +205,7 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
     try {
       const updated = await clinicWorkOrderService.completeExternalVerification(
         workOrder.id,
-        activeExtStep.id,
+        processId,
         {
           result: verificationResult,
           notes: cleanNotes || undefined,
@@ -207,6 +213,7 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
       );
       setWorkOrder(updated);
       setShowCompleteModal(false);
+      setTargetCompleteProcessId(null);
       toastRef.current.success(t('clinicWorkOrders.alerts.completeSuccess'));
     } catch (err) {
       const msg = getApiErrorMessage(
@@ -359,7 +366,7 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
             {activeExtStep.status === 'NOT_STARTED' && (
               <button
                 type="button"
-                onClick={handleStartVerification}
+                onClick={() => handleStartVerification(activeExtStep.id)}
                 disabled={actionBusy}
                 className="ui-btn-primary w-full sm:w-auto min-h-[44px] px-5"
               >
@@ -379,7 +386,7 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
             {activeExtStep.status === 'IN_PROGRESS' && (
               <button
                 type="button"
-                onClick={handleOpenCompleteModal}
+                onClick={() => handleOpenCompleteModal(activeExtStep.id)}
                 disabled={actionBusy}
                 className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl bg-success text-white font-bold text-[13.5px] inline-flex items-center justify-center gap-2 shadow-bento hover:opacity-95 transition-opacity cursor-pointer disabled:opacity-50"
               >
@@ -650,7 +657,7 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
         </div>
       </BentoCard>
 
-      {/* Production & Verification Processes (Strictly 3 columns: Process Name, Assigned To, Status) */}
+      {/* Production & Verification Processes (with per-step role action enforcement) */}
       <BentoCard padding="none" className="overflow-hidden">
         <div className="px-5 py-4 border-b border-hairline-border flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -670,7 +677,7 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
           </div>
         ) : (
           <>
-            {/* Desktop Table (>= md) — Strictly 3 columns */}
+            {/* Desktop Table (>= md) */}
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full border-collapse text-left">
                 <thead>
@@ -681,8 +688,11 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
                     <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
                       {t('clinicWorkOrders.assignedToLabel')}
                     </th>
-                    <th className="px-5 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right whitespace-nowrap">
+                    <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant whitespace-nowrap">
                       {t('clinicWorkOrders.columns.status')}
+                    </th>
+                    <th className="px-5 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right whitespace-nowrap">
+                      {t('clinicWorkOrders.columns.actions')}
                     </th>
                   </tr>
                 </thead>
@@ -692,12 +702,15 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
                     const assignee = isExt
                       ? proc.doctor?.name || workOrder.doctor?.name || '—'
                       : proc.technician?.name || '—';
+                    const isMine = Boolean(proc.isAssignedToCurrentDoctor);
+                    const canStart = Boolean(proc.canDoctorStart);
+                    const canEnd = Boolean(proc.canDoctorEnd);
 
                     return (
                       <tr
                         key={proc.id}
                         className={
-                          proc.id === activeExtStep?.id && workOrder.canDoctorActOnExtVerif
+                          (canStart || canEnd)
                             ? 'bg-stage-amber-bg/20'
                             : 'hover:bg-slate-well/40 transition-colors'
                         }
@@ -725,6 +738,11 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
                                 >
                                   {getProcessTypeLabel(proc)}
                                 </StageBadge>
+                                {isClinicDoctor && isMine && (
+                                  <StageBadge variant="blue" size="sm">
+                                    {t('clinicWorkOrders.yourStepBadge')}
+                                  </StageBadge>
+                                )}
                                 {isExt && proc.externalCompletedAt && (
                                   <StageBadge
                                     variant={
@@ -758,7 +776,7 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
                             <span>{assignee}</span>
                           </div>
                         </td>
-                        <td className="px-5 py-3.5 align-middle text-right whitespace-nowrap">
+                        <td className="px-4 py-3.5 align-middle whitespace-nowrap">
                           <StageBadge
                             variant={PROC_STATUS_VARIANT[proc.status] || 'slate'}
                             size="sm"
@@ -766,6 +784,62 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
                           >
                             {t(`enums.processStatus.${proc.status}`, proc.status)}
                           </StageBadge>
+                        </td>
+                        <td className="px-5 py-3.5 align-middle text-right whitespace-nowrap">
+                          {isClinicDoctor ? (
+                            canStart ? (
+                              <button
+                                type="button"
+                                onClick={() => handleStartVerification(proc.id)}
+                                disabled={actionBusy}
+                                className="ui-btn-primary !min-h-[36px] !px-3.5 text-label-md inline-flex items-center gap-1.5"
+                              >
+                                {actionBusy ? (
+                                  <Loader2 size={14} className="animate-spin" />
+                                ) : (
+                                  <Play size={14} />
+                                )}
+                                <span>
+                                  {actionBusy
+                                    ? t('clinicWorkOrders.startingBtn')
+                                    : t('clinicWorkOrders.startBtn')}
+                                </span>
+                              </button>
+                            ) : canEnd ? (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenCompleteModal(proc.id)}
+                                disabled={actionBusy}
+                                className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-success text-white font-semibold text-label-md inline-flex items-center gap-1.5 hover:opacity-95 cursor-pointer disabled:opacity-50"
+                              >
+                                <CheckCircle2 size={14} />
+                                <span>{t('clinicWorkOrders.endBtn')}</span>
+                              </button>
+                            ) : isMine && isExt && proc.externalCompletedAt ? (
+                              <StageBadge
+                                variant={proc.externalResult === 'FAILURE' ? 'rose' : 'emerald'}
+                                size="sm"
+                              >
+                                {proc.externalResult === 'FAILURE'
+                                  ? t('clinicWorkOrders.resultFailure')
+                                  : t('clinicWorkOrders.resultSuccess')}
+                              </StageBadge>
+                            ) : isMine && isExt && proc.status === 'NOT_STARTED' ? (
+                              <StageBadge variant="slate" size="sm">
+                                {t('clinicWorkOrders.awaitingPriorSteps')}
+                              </StageBadge>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-well border border-hairline-border text-[11.5px] font-medium text-light-on-surface-variant">
+                                <Lock size={12} />
+                                <span>{t('clinicWorkOrders.processAssignedToOther')}</span>
+                              </span>
+                            )
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-well border border-hairline-border text-[11.5px] font-medium text-light-on-surface-variant">
+                              <Lock size={12} />
+                              <span>{t('clinicWorkOrders.viewOnlyBadge')}</span>
+                            </span>
+                          )}
                         </td>
                       </tr>
                     );
@@ -781,12 +855,15 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
                 const assignee = isExt
                   ? proc.doctor?.name || workOrder.doctor?.name || '—'
                   : proc.technician?.name || '—';
+                const isMine = Boolean(proc.isAssignedToCurrentDoctor);
+                const canStart = Boolean(proc.canDoctorStart);
+                const canEnd = Boolean(proc.canDoctorEnd);
 
                 return (
                   <div
                     key={`mobile-proc-${proc.id}`}
                     className={`p-3.5 rounded-xl border flex flex-col gap-2.5 ${
-                      proc.id === activeExtStep?.id && workOrder.canDoctorActOnExtVerif
+                      (canStart || canEnd)
                         ? 'border-stage-amber-border bg-stage-amber-bg/20'
                         : 'border-hairline-border bg-light-surface-container-low'
                     }`}
@@ -823,6 +900,11 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
                       >
                         {getProcessTypeLabel(proc)}
                       </StageBadge>
+                      {isClinicDoctor && isMine && (
+                        <StageBadge variant="blue" size="sm">
+                          {t('clinicWorkOrders.yourStepBadge')}
+                        </StageBadge>
+                      )}
                       {isExt && proc.externalCompletedAt && (
                         <StageBadge
                           variant={
@@ -856,6 +938,58 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
                         {assignee}
                       </span>
                     </div>
+
+                    {isClinicDoctor && (
+                      <div className="pt-2 border-t border-hairline-border">
+                        {canStart ? (
+                          <button
+                            type="button"
+                            onClick={() => handleStartVerification(proc.id)}
+                            disabled={actionBusy}
+                            className="ui-btn-primary w-full justify-center min-h-[42px]"
+                          >
+                            {actionBusy ? (
+                              <Loader2 size={15} className="animate-spin" />
+                            ) : (
+                              <Play size={15} />
+                            )}
+                            <span>
+                              {actionBusy
+                                ? t('clinicWorkOrders.startingBtn')
+                                : t('clinicWorkOrders.startBtn')}
+                            </span>
+                          </button>
+                        ) : canEnd ? (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenCompleteModal(proc.id)}
+                            disabled={actionBusy}
+                            className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-success text-white font-bold text-[13.5px] inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                          >
+                            <CheckCircle2 size={16} />
+                            <span>{t('clinicWorkOrders.endBtn')}</span>
+                          </button>
+                        ) : isMine && isExt && proc.externalCompletedAt ? (
+                          <StageBadge
+                            variant={proc.externalResult === 'FAILURE' ? 'rose' : 'emerald'}
+                            size="sm"
+                          >
+                            {proc.externalResult === 'FAILURE'
+                              ? t('clinicWorkOrders.resultFailure')
+                              : t('clinicWorkOrders.resultSuccess')}
+                          </StageBadge>
+                        ) : isMine && isExt && proc.status === 'NOT_STARTED' ? (
+                          <StageBadge variant="slate" size="sm">
+                            {t('clinicWorkOrders.awaitingPriorSteps')}
+                          </StageBadge>
+                        ) : (
+                          <div className="inline-flex items-center gap-1.5 text-[12px] text-light-on-surface-variant">
+                            <Lock size={13} />
+                            <span>{t('clinicWorkOrders.processAssignedToOther')}</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}

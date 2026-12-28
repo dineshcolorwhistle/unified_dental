@@ -46,7 +46,7 @@ export class AppointmentsController {
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.appointmentsService.findOne(id, user.activeTenantId);
+    return this.appointmentsService.findOne(id, user.activeTenantId, user);
   }
 
   @Post()

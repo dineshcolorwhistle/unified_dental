@@ -80,6 +80,9 @@ export interface ClinicWorkOrderProcessItem {
     id: string;
     name: string;
   } | null;
+  isAssignedToCurrentDoctor?: boolean;
+  canDoctorStart?: boolean;
+  canDoctorEnd?: boolean;
 }
 
 export interface ClinicWorkOrderNoteItem {
@@ -94,6 +97,9 @@ export interface ClinicWorkOrderNoteItem {
     id: string;
     name: string;
   } | null;
+  isAssignedToCurrentDoctor?: boolean;
+  canDoctorStart?: boolean;
+  canDoctorEnd?: boolean;
 }
 
 export interface ClinicWorkOrderItem {

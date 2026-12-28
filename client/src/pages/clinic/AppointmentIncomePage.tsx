@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../core/context/AuthContext';
+import { useModule } from '../../core/context/ModuleContext';
 import { useToast } from '../../core/context/ToastContext';
 import { formatCurrency } from '../../core/utils/dateUtils';
 import api from '../../services/api';
@@ -26,6 +27,10 @@ import { Pagination } from '../../components/common/Pagination';
 import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
 import { Tooltip } from '../../components/common/Tooltip';
 import {
+  ViewInventoryItemModal,
+  type InventoryItem,
+} from '../../components/inventory/ViewInventoryItemModal';
+import {
   PageHeader,
   BentoCard,
   CountSummaryPill,
@@ -45,7 +50,8 @@ export const AppointmentIncomePage: React.FC = () => {
   const navigate = useNavigate();
   const { t, i18n } = useTranslation();
   const isSpanish = i18n.language?.startsWith('es');
-  const { user } = useAuth();
+  const { user, isClinicDoctor, isClinicAdmin } = useAuth();
+  const { hasClinicFeature } = useModule();
   const { success, error: toastError } = useToast();
 
   const currency = user?.activeTenant?.settings?.currency || 'MXN';
@@ -116,6 +122,10 @@ export const AppointmentIncomePage: React.FC = () => {
   // Deleting Lines (Validation)
   const [deletingServiceLine, setDeletingServiceLine] = useState<IncomeServiceLineItem | null>(null);
   const [deletingProductLine, setDeletingProductLine] = useState<IncomeProductLineItem | null>(null);
+
+  // Inventory Item Details Modal (Read-Only)
+  const [viewingInventoryItem, setViewingInventoryItem] = useState<InventoryItem | null>(null);
+  const [loadingInventoryItemId, setLoadingInventoryItemId] = useState<string | null>(null);
 
   // Submitting States
   const [submittingService, setSubmittingService] = useState(false);
@@ -254,7 +264,7 @@ export const AppointmentIncomePage: React.FC = () => {
 
   // Load Doctor Services when Service Modal opens
   const handleOpenAddService = async () => {
-    if (!record || !canManageServicesAndProducts) return;
+    if (!record || !canManageServices) return;
     try {
       const docId = record.doctor.id;
       const res = await clinicServiceService.getByDoctor(docId);
@@ -278,7 +288,7 @@ export const AppointmentIncomePage: React.FC = () => {
 
   // Load Inventory Products when Product Modal opens
   const handleOpenAddProduct = async () => {
-    if (!record || !canManageServicesAndProducts) return;
+    if (!record || !canManageProducts) return;
     try {
       const res = await api.get('/inventory/items', { params: { moduleKey: 'CLINIC', limit: 500 } });
       const items = res.data?.items || [];
@@ -364,7 +374,7 @@ export const AppointmentIncomePage: React.FC = () => {
   // Add Service Line Submit
   const handleAddServiceSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!record || !serviceForm.serviceId) return;
+    if (!record || !serviceForm.serviceId || !canManageServices) return;
     try {
       setSubmittingService(true);
       await incomeService.addServiceLine(record.id, {
@@ -388,7 +398,7 @@ export const AppointmentIncomePage: React.FC = () => {
 
   // Open Edit Service Modal
   const handleOpenEditService = (line: IncomeServiceLineItem) => {
-    if (!canManageServicesAndProducts) return;
+    if (!canManageServices) return;
     setEditingServiceLine(line);
     setEditServiceForm({
       quantity: Number(line.quantity || 1),
@@ -401,7 +411,7 @@ export const AppointmentIncomePage: React.FC = () => {
   // Submit Edit Service Line
   const handleEditServiceSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!record || !editingServiceLine || !canManageServicesAndProducts) return;
+    if (!record || !editingServiceLine || !canManageServices) return;
     try {
       setSubmittingService(true);
       await incomeService.updateServiceLine(record.id, editingServiceLine.id, {
@@ -423,7 +433,7 @@ export const AppointmentIncomePage: React.FC = () => {
 
   // Open Edit Product Modal
   const handleOpenEditProduct = (prod: IncomeProductLineItem) => {
-    if (!canManageServicesAndProducts) return;
+    if (!canManageProducts) return;
     setEditingProductLine(prod);
     setEditProductForm({
       quantity: Number(prod.quantity || 1),
@@ -433,7 +443,7 @@ export const AppointmentIncomePage: React.FC = () => {
   // Submit Edit Product Line
   const handleEditProductSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!record || !editingProductLine || !canManageServicesAndProducts) return;
+    if (!record || !editingProductLine || !canManageProducts) return;
     try {
       setSubmittingProduct(true);
       await incomeService.updateProductLine(record.id, editingProductLine.id, {
@@ -466,7 +476,7 @@ export const AppointmentIncomePage: React.FC = () => {
   // Add Product Line Submit
   const handleAddProductSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!record || !productForm.inventoryItemId) return;
+    if (!record || !productForm.inventoryItemId || !canManageProducts) return;
 
     const prod = selectedProduct;
     const requestedQty = Number(productForm.quantity);
@@ -539,9 +549,47 @@ export const AppointmentIncomePage: React.FC = () => {
     }
   };
 
+  // View Read-Only Inventory Details Modal
+  const handleViewInventoryDetails = async (prod: IncomeProductLineItem) => {
+    const itemId = prod.inventoryItemId || prod.inventoryItem?.id;
+    if (!itemId) return;
+    try {
+      setLoadingInventoryItemId(prod.id);
+      const res = await api.get(`/inventory/items/${itemId}`);
+      if (res.data) {
+        setViewingInventoryItem(res.data as InventoryItem);
+        return;
+      }
+    } catch {
+      // Fallback to populated productLine.inventoryItem metadata
+    } finally {
+      setLoadingInventoryItemId(null);
+    }
+
+    if (prod.inventoryItem) {
+      setViewingInventoryItem({
+        id: prod.inventoryItem.id,
+        name: prod.inventoryItem.name || prod.productName,
+        sku: prod.inventoryItem.sku || 'N/A',
+        status: prod.inventoryItem.status || 'IN_STOCK',
+        quantity: Number(prod.inventoryItem.quantity || 0),
+        minQuantity: Number(prod.inventoryItem.minQuantity ?? 5),
+        unitPrice: prod.inventoryItem.unitPrice ?? prod.unitPrice,
+        brand: prod.inventoryItem.brand || undefined,
+        supplier: prod.inventoryItem.supplier || undefined,
+        expiryDate: prod.inventoryItem.expiryDate || undefined,
+        description: prod.inventoryItem.description || undefined,
+        branchId: prod.inventoryItem.branchId || '',
+        categoryId: prod.inventoryItem.category?.id || '',
+        moduleKey: prod.inventoryItem.moduleKey || 'CLINIC',
+        category: prod.inventoryItem.category || undefined,
+      });
+    }
+  };
+
   // Confirm and Mark Service as Completed (Irreversible)
   const handleConfirmCompleteService = async () => {
-    if (!record || !confirmCompleteServiceLine || !canManageServicesAndProducts) return;
+    if (!record || !confirmCompleteServiceLine || !canManageServices) return;
     try {
       setTogglingLineId(confirmCompleteServiceLine.id);
       await incomeService.toggleServiceComplete(record.id, confirmCompleteServiceLine.id);
@@ -561,7 +609,7 @@ export const AppointmentIncomePage: React.FC = () => {
 
   // Delete Service Line
   const handleDeleteServiceConfirm = async () => {
-    if (!record || !deletingServiceLine || !canManageServicesAndProducts) return;
+    if (!record || !deletingServiceLine || !canManageServices) return;
     await incomeService.removeServiceLine(record.id, deletingServiceLine.id);
     success(isSpanish ? 'Servicio eliminado exitosamente' : 'Service deleted successfully');
     setDeletingServiceLine(null);
@@ -570,7 +618,7 @@ export const AppointmentIncomePage: React.FC = () => {
 
   // Delete Product Line
   const handleDeleteProductConfirm = async () => {
-    if (!record || !deletingProductLine || !canManageServicesAndProducts) return;
+    if (!record || !deletingProductLine || !canManageProducts) return;
     await incomeService.removeProductLine(record.id, deletingProductLine.id);
     success(
       isSpanish
@@ -661,7 +709,7 @@ export const AppointmentIncomePage: React.FC = () => {
 
   // End Appointment
   const handleEndAppointment = async () => {
-    if (!appointmentId) return;
+    if (!appointmentId || !canEndAppointment) return;
     try {
       setEndingAppointment(true);
       await api.patch(`/clinic/appointments/${appointmentId}/status`, { status: 'COMPLETED' });
@@ -830,19 +878,46 @@ export const AppointmentIncomePage: React.FC = () => {
   const isAppointmentEnded = !isInventoryIncome && record.appointment?.status === 'COMPLETED';
   const isAppointmentCancelled = !isInventoryIncome && record.appointment?.status === 'CANCELLED';
 
-  // Can manage services/products:
-  // - Appointment income: ONLY when appointment is IN_PROGRESS
-  // - Inventory income: products can be managed unless FINALIZED or CANCELLED
-  const canManageServicesAndProducts = isInventoryIncome
-    ? record.status !== 'FINALIZED' && record.status !== 'CANCELLED'
-    : isAppointmentInProgress && !isAppointmentEnded && !isAppointmentCancelled;
+  const canViewBillingAmounts = !isClinicDoctor || hasClinicFeature('income');
+  const isAssignedDoctorForRecord = Boolean(
+    isClinicDoctor && user?.id && record.doctor?.id === user.id,
+  );
 
-  // Can record payments:
-  // - Appointment income: IN_PROGRESS or COMPLETED (not SCHEDULED or CANCELLED)
-  // - Inventory income: whenever not CANCELLED
-  const canRecordPayments = isInventoryIncome
-    ? record.status !== 'CANCELLED'
-    : (isAppointmentInProgress || isAppointmentEnded) && !isAppointmentCancelled;
+  // Appointment Income Permissions:
+  // - Services: ONLY assigned Doctor when appointment is IN_PROGRESS (Clinic Admin cannot manage services)
+  // - Inventory:
+  //   - Appointment Income: ONLY assigned Doctor when appointment is IN_PROGRESS (Clinic Admin cannot add/remove inventory items)
+  //   - Direct Inventory Income: Clinic Admin prior to FINALIZED / CANCELLED
+  // - End Appointment & Payments: ONLY Clinic Admin (Doctors cannot end appointment or process payments)
+  const canManageServices =
+    !isInventoryIncome &&
+    isAssignedDoctorForRecord &&
+    isAppointmentInProgress &&
+    !isAppointmentEnded &&
+    !isAppointmentCancelled;
+
+  const canManageProducts = isInventoryIncome
+    ? Boolean(isClinicAdmin && record.status !== 'FINALIZED' && record.status !== 'CANCELLED')
+    : isAssignedDoctorForRecord &&
+      isAppointmentInProgress &&
+      !isAppointmentEnded &&
+      !isAppointmentCancelled;
+
+  const canEndAppointment = Boolean(
+    isClinicAdmin &&
+      !isInventoryIncome &&
+      isAppointmentInProgress &&
+      !isAppointmentEnded &&
+      !isAppointmentCancelled,
+  );
+
+  const canRecordPayments = Boolean(
+    !isClinicDoctor &&
+      isClinicAdmin &&
+      (isInventoryIncome
+        ? record.status !== 'CANCELLED'
+        : (isAppointmentInProgress || isAppointmentEnded) && !isAppointmentCancelled),
+  );
 
   // Compute Income Financial Status
   const hasCompletedService = Boolean(
@@ -920,7 +995,7 @@ export const AppointmentIncomePage: React.FC = () => {
         onRefresh={() => loadIncomeDetails(true)}
         refreshing={loading || refreshing}
         actions={
-          !isInventoryIncome && isAppointmentInProgress ? (
+          canEndAppointment ? (
             <button
               type="button"
               onClick={() => setShowEndModal(true)}
@@ -1004,7 +1079,7 @@ export const AppointmentIncomePage: React.FC = () => {
       )}
 
       {/* Appointment Ended Lock Notice */}
-      {!isInventoryIncome && isAppointmentEnded && (
+      {!isInventoryIncome && isAppointmentEnded && !isClinicDoctor && (
         <AlertBanner
           variant="info"
           title={t('income.appointmentCompletedTitle', 'Appointment Completed')}
@@ -1012,6 +1087,31 @@ export const AppointmentIncomePage: React.FC = () => {
             'income.appointmentEndedLocked',
             'Appointment ended. Services and products cannot be added, edited, or deleted. Only pending balance settlement is permitted.',
           )}
+        />
+      )}
+
+      {/* Role Permission Banners for Appointment Income */}
+      {!isInventoryIncome && isClinicDoctor && isAppointmentInProgress && isAssignedDoctorForRecord && (
+        <AlertBanner
+          variant="info"
+          title={t('income.doctorClinicalPermissionNoticeTitle')}
+          message={t('income.doctorClinicalPermissionNoticeDesc')}
+        />
+      )}
+
+      {!isInventoryIncome && isClinicDoctor && isAppointmentEnded && (
+        <AlertBanner
+          variant="info"
+          title={t('income.doctorReadOnlyCompletedTitle')}
+          message={t('income.doctorReadOnlyCompletedDesc')}
+        />
+      )}
+
+      {!isInventoryIncome && isClinicAdmin && isAppointmentInProgress && (
+        <AlertBanner
+          variant="info"
+          title={t('income.adminBillingPermissionNoticeTitle')}
+          message={t('income.adminBillingPermissionNoticeDesc')}
         />
       )}
 
@@ -1090,68 +1190,72 @@ export const AppointmentIncomePage: React.FC = () => {
           </div>
 
           {/* Expected Amount (Appointment) or Inventory Total */}
-          <div className="flex items-start gap-3">
-            <IconWell icon={<AppIcon name="attach_money" size="md" />} variant="emerald" size="md" />
-            <div className="min-w-0">
-              <span className="font-label text-[11px] text-light-on-surface-variant uppercase font-semibold tracking-wider block">
-                {isInventoryIncome
-                  ? t('income.inventoryGrandTotal', 'Inventory Total')
-                  : t('income.expectedAmount', 'Expected Amount')}
-              </span>
-              <div className="font-mono text-title-md font-bold text-light-on-surface mt-0.5">
-                {fmtMoney(
-                  isInventoryIncome
-                    ? record.totalProducts || 0
-                    : record.appointment?.expectedAmount || 0,
-                )}
-              </div>
-              <div className="text-[12px] text-light-on-surface-variant mt-0.5">
-                {isInventoryIncome ? (
-                  <>
-                    {record.productLines.length}{' '}
-                    {record.productLines.length === 1
-                      ? t('income.productItemSingular', 'item')
-                      : t('income.productItemPlural', 'items')}
-                  </>
-                ) : (
-                  t('income.servicesCompletedCount', '{{done}} / {{total}} services completed', {
-                    done: record.serviceLines.filter((l) => l.isCompleted).length,
-                    total: record.serviceLines.length,
-                  })
-                )}
+          {canViewBillingAmounts && (
+            <div className="flex items-start gap-3">
+              <IconWell icon={<AppIcon name="attach_money" size="md" />} variant="emerald" size="md" />
+              <div className="min-w-0">
+                <span className="font-label text-[11px] text-light-on-surface-variant uppercase font-semibold tracking-wider block">
+                  {isInventoryIncome
+                    ? t('income.inventoryGrandTotal', 'Inventory Total')
+                    : t('income.expectedAmount', 'Expected Amount')}
+                </span>
+                <div className="font-mono text-title-md font-bold text-light-on-surface mt-0.5">
+                  {fmtMoney(
+                    isInventoryIncome
+                      ? record.totalProducts || 0
+                      : record.appointment?.expectedAmount || 0,
+                  )}
+                </div>
+                <div className="text-[12px] text-light-on-surface-variant mt-0.5">
+                  {isInventoryIncome ? (
+                    <>
+                      {record.productLines.length}{' '}
+                      {record.productLines.length === 1
+                        ? t('income.productItemSingular', 'item')
+                        : t('income.productItemPlural', 'items')}
+                    </>
+                  ) : (
+                    t('income.servicesCompletedCount', '{{done}} / {{total}} services completed', {
+                      done: record.serviceLines.filter((l) => l.isCompleted).length,
+                      total: record.serviceLines.length,
+                    })
+                  )}
+                </div>
               </div>
             </div>
-          </div>
+          )}
 
           {/* Patient Available Advance Balance */}
-          <div className="flex items-start gap-3">
-            <IconWell
-              icon={<AppIcon name="account_balance_wallet" size="md" />}
-              variant={patientAdvanceBalance > 0 ? 'emerald' : 'slate'}
-              size="md"
-            />
-            <div className="min-w-0">
-              <span className="font-label text-[11px] text-light-on-surface-variant uppercase font-semibold tracking-wider block">
-                {isInventoryIncome
-                  ? t('income.generalAdvanceBalanceLabel')
-                  : t('income.doctorAdvanceBalanceLabel')}
-              </span>
-              <div
-                className={`font-mono text-title-md font-bold mt-0.5 ${
-                  patientAdvanceBalance > 0 ? 'text-stage-emerald-text' : 'text-light-on-surface'
-                }`}
-              >
-                {fmtMoney(patientAdvanceBalance)}
-              </div>
-              <div className="text-[12px] text-light-on-surface-variant mt-0.5">
-                {patientAdvanceBalance > 0
-                  ? isInventoryIncome
-                    ? t('income.generalAdvanceEligibleHint')
-                    : t('income.doctorAdvanceEligibleHint', { doctor: record.doctor?.name || '' })
-                  : t('income.noAdvanceCredit', 'No advance credit')}
+          {canViewBillingAmounts && (
+            <div className="flex items-start gap-3">
+              <IconWell
+                icon={<AppIcon name="account_balance_wallet" size="md" />}
+                variant={patientAdvanceBalance > 0 ? 'emerald' : 'slate'}
+                size="md"
+              />
+              <div className="min-w-0">
+                <span className="font-label text-[11px] text-light-on-surface-variant uppercase font-semibold tracking-wider block">
+                  {isInventoryIncome
+                    ? t('income.generalAdvanceBalanceLabel')
+                    : t('income.doctorAdvanceBalanceLabel')}
+                </span>
+                <div
+                  className={`font-mono text-title-md font-bold mt-0.5 ${
+                    patientAdvanceBalance > 0 ? 'text-stage-emerald-text' : 'text-light-on-surface'
+                  }`}
+                >
+                  {fmtMoney(patientAdvanceBalance)}
+                </div>
+                <div className="text-[12px] text-light-on-surface-variant mt-0.5">
+                  {patientAdvanceBalance > 0
+                    ? isInventoryIncome
+                      ? t('income.generalAdvanceEligibleHint')
+                      : t('income.doctorAdvanceEligibleHint', { doctor: record.doctor?.name || '' })
+                    : t('income.noAdvanceCredit', 'No advance credit')}
+                </div>
               </div>
             </div>
-          </div>
+          )}
         </div>
       </BentoCard>
 
@@ -1373,7 +1477,7 @@ export const AppointmentIncomePage: React.FC = () => {
                   </div>
                 </div>
 
-                {canManageServicesAndProducts && (
+                {canManageServices && (
                   <button
                     type="button"
                     onClick={handleOpenAddService}
@@ -1397,8 +1501,8 @@ export const AppointmentIncomePage: React.FC = () => {
                   {/* Mobile & Tablet Service Cards (< lg) */}
                   <div className="lg:hidden grid grid-cols-1 md:grid-cols-2 gap-3 p-3.5 bg-light-surface-container-low/40">
                     {paginatedServices.map((line) => {
-                      const canDelete = !line.isCompleted && line.paymentStatus !== 'PAID' && canManageServicesAndProducts;
-                      const canEdit = !line.isCompleted && line.paymentStatus !== 'PAID' && canManageServicesAndProducts;
+                      const canDelete = !line.isCompleted && line.paymentStatus !== 'PAID' && canManageServices;
+                      const canEdit = !line.isCompleted && line.paymentStatus !== 'PAID' && canManageServices;
                       return (
                         <div
                           key={line.id}
@@ -1412,7 +1516,7 @@ export const AppointmentIncomePage: React.FC = () => {
                                 <span className="w-7 h-7 rounded-full bg-success text-white inline-flex items-center justify-center shrink-0">
                                   <AppIcon name="check" size="xs" />
                                 </span>
-                              ) : canManageServicesAndProducts ? (
+                              ) : canManageServices ? (
                                 <button
                                   type="button"
                                   onClick={() => setConfirmCompleteServiceLine(line)}
@@ -1517,8 +1621,8 @@ export const AppointmentIncomePage: React.FC = () => {
                       </thead>
                       <tbody className="divide-y divide-hairline-border">
                         {paginatedServices.map((line) => {
-                          const canDelete = !line.isCompleted && line.paymentStatus !== 'PAID' && canManageServicesAndProducts;
-                          const canEdit = !line.isCompleted && line.paymentStatus !== 'PAID' && canManageServicesAndProducts;
+                          const canDelete = !line.isCompleted && line.paymentStatus !== 'PAID' && canManageServices;
+                          const canEdit = !line.isCompleted && line.paymentStatus !== 'PAID' && canManageServices;
 
                           return (
                             <tr
@@ -1534,12 +1638,14 @@ export const AppointmentIncomePage: React.FC = () => {
                                       <AppIcon name="check" size="xs" />
                                     </div>
                                   </Tooltip>
-                                ) : !canManageServicesAndProducts ? (
+                                ) : !canManageServices ? (
                                   <Tooltip
                                     content={
                                       isAppointmentScheduled
                                         ? t('income.statusNotStarted', 'Not Started')
-                                        : t('income.appointmentEndedBadge', 'Appointment Ended')
+                                        : isClinicAdmin
+                                          ? t('income.adminCannotManageServicesOrInventoryNotice', 'Only the assigned doctor can mark services as completed.')
+                                          : t('income.appointmentEndedBadge', 'Appointment Ended')
                                     }
                                   >
                                     <div className="inline-flex w-6 h-6 rounded-full border-2 border-hairline-border mx-auto opacity-40 cursor-not-allowed" />
@@ -1625,21 +1731,19 @@ export const AppointmentIncomePage: React.FC = () => {
                                         label={t('income.deleteServiceLabel', 'Delete service')}
                                       />
                                     </Tooltip>
-                                  ) : (
+                                  ) : canManageServices ? (
                                     <Tooltip
-                                      content={
-                                        isAppointmentEnded
-                                          ? t(
-                                              'income.appointmentEndedActionDisabled',
-                                              'Appointment ended. Items cannot be modified or deleted.',
-                                            )
-                                          : t('income.cannotDeleteCompletedOrPaid', 'Completed or paid items cannot be deleted')
-                                      }
+                                      content={t(
+                                        'income.cannotDeleteCompletedOrPaid',
+                                        'Completed or paid items cannot be deleted',
+                                      )}
                                     >
                                       <span className="inline-flex items-center justify-center w-8 h-8 rounded-md bg-slate-well text-light-on-surface-variant opacity-40 cursor-not-allowed">
                                         <AppIcon name="delete" size="xs" />
                                       </span>
                                     </Tooltip>
+                                  ) : (
+                                    <span className="text-light-on-surface-variant/50 text-label-sm">—</span>
                                   )}
                                 </div>
                               </td>
@@ -1721,7 +1825,7 @@ export const AppointmentIncomePage: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-2.5 flex-wrap w-full sm:w-auto justify-end">
-                {canManageServicesAndProducts && (
+                {canManageProducts && (
                   <button
                     type="button"
                     onClick={(e) => {
@@ -1775,8 +1879,8 @@ export const AppointmentIncomePage: React.FC = () => {
                   {/* Mobile & Tablet Product Cards (< lg) */}
                   <div className="lg:hidden grid grid-cols-1 md:grid-cols-2 gap-3 p-3.5 bg-light-surface-container-low/40">
                     {paginatedProducts.map((prod) => {
-                      const canDelete = prod.paymentStatus !== 'PAID' && canManageServicesAndProducts;
-                      const canEdit = prod.paymentStatus !== 'PAID' && canManageServicesAndProducts;
+                      const canDelete = prod.paymentStatus !== 'PAID' && canManageProducts;
+                      const canEdit = prod.paymentStatus !== 'PAID' && canManageProducts;
                       return (
                         <div key={prod.id} className="rounded-lg border border-hairline-border p-3.5 flex flex-col gap-2 bg-light-surface">
                           <div className="flex items-start justify-between gap-2">
@@ -1791,6 +1895,16 @@ export const AppointmentIncomePage: React.FC = () => {
                               )}
                             </div>
                             <div className="flex items-center gap-1.5 shrink-0">
+                              {(prod.inventoryItemId || prod.inventoryItem?.id) && (
+                                <ActionWellButton
+                                  variant="blue"
+                                  disabled={loadingInventoryItemId === prod.id}
+                                  onClick={() => handleViewInventoryDetails(prod)}
+                                  icon={<AppIcon name="visibility" size="xs" />}
+                                  label={t('income.viewInventoryDetails', 'View Inventory Details')}
+                                  className="!w-10 !h-10"
+                                />
+                              )}
                               {canEdit && (
                                 <ActionWellButton
                                   variant="amber"
@@ -1855,15 +1969,15 @@ export const AppointmentIncomePage: React.FC = () => {
                           <th className="px-3 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-center w-[112px]">
                             {t('income.colPaymentStatus', 'Payment')}
                           </th>
-                          <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right w-[88px]">
+                          <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right w-[118px]">
                             {t('income.colActions', 'Actions')}
                           </th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-hairline-border">
                         {paginatedProducts.map((prod) => {
-                          const canDelete = prod.paymentStatus !== 'PAID' && canManageServicesAndProducts;
-                          const canEdit = prod.paymentStatus !== 'PAID' && canManageServicesAndProducts;
+                          const canDelete = prod.paymentStatus !== 'PAID' && canManageProducts;
+                          const canEdit = prod.paymentStatus !== 'PAID' && canManageProducts;
 
                           return (
                             <tr
@@ -1903,6 +2017,17 @@ export const AppointmentIncomePage: React.FC = () => {
 
                               <td className="px-4 py-3 text-right align-middle">
                                 <div className="inline-flex items-center justify-end gap-1.5">
+                                  {(prod.inventoryItemId || prod.inventoryItem?.id) && (
+                                    <Tooltip content={t('income.viewInventoryDetails', 'View Inventory Details')}>
+                                      <ActionWellButton
+                                        variant="blue"
+                                        disabled={loadingInventoryItemId === prod.id}
+                                        onClick={() => handleViewInventoryDetails(prod)}
+                                        icon={<AppIcon name="visibility" size="xs" />}
+                                        label={t('income.viewInventoryDetails', 'View Inventory Details')}
+                                      />
+                                    </Tooltip>
+                                  )}
                                   {canEdit && (
                                     <Tooltip content={t('income.editProduct', 'Edit Product Quantity')}>
                                       <ActionWellButton
@@ -1922,25 +2047,18 @@ export const AppointmentIncomePage: React.FC = () => {
                                         label={t('income.removeProductRestoreStock', 'Remove product & restore stock')}
                                       />
                                     </Tooltip>
-                                  ) : (
+                                  ) : canManageProducts ? (
                                     <Tooltip
-                                      content={
-                                        isAppointmentEnded
-                                          ? t(
-                                              'income.appointmentEndedActionDisabled',
-                                              'Appointment ended. Items cannot be modified or deleted.',
-                                            )
-                                          : t(
-                                              'income.cannotDeleteCompletedOrPaid',
-                                              'Completed or paid items cannot be deleted',
-                                            )
-                                      }
+                                      content={t(
+                                        'income.cannotDeleteCompletedOrPaid',
+                                        'Completed or paid items cannot be deleted',
+                                      )}
                                     >
                                       <span className="inline-flex items-center justify-center w-8 h-8 rounded-md bg-slate-well text-light-on-surface-variant opacity-40 cursor-not-allowed">
                                         <AppIcon name="delete" size="xs" />
                                       </span>
                                     </Tooltip>
-                                  )}
+                                  ) : null}
                                 </div>
                               </td>
                             </tr>
@@ -1971,89 +2089,92 @@ export const AppointmentIncomePage: React.FC = () => {
           </BentoCard>
 
           {/* Section 3: Financial Summary (4 cols) & Payment History (8 cols on xl) */}
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
-            {/* Financial Ledger Card */}
-            <BentoCard padding="md" radius="xl" className="xl:col-span-4 flex flex-col gap-4 justify-between">
-              <div className="flex flex-col gap-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <IconWell icon={<AppIcon name="payments" size="md" />} variant="blue" size="sm" />
-                    <h3 className="font-headline text-title-md font-bold text-light-on-surface m-0">
-                      {t('income.financialSummary', 'Financial Summary')}
-                    </h3>
+          {canViewBillingAmounts && (
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+              {/* Financial Ledger Card */}
+              <BentoCard padding="md" radius="xl" className="xl:col-span-4 flex flex-col gap-4 justify-between">
+                <div className="flex flex-col gap-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <IconWell icon={<AppIcon name="payments" size="md" />} variant="blue" size="sm" />
+                      <h3 className="font-headline text-title-md font-bold text-light-on-surface m-0">
+                        {t('income.financialSummary', 'Financial Summary')}
+                      </h3>
+                    </div>
+                    <StageBadge variant={incomeStatusVariant} size="sm">
+                      {incomeStatusLabel}
+                    </StageBadge>
                   </div>
-                  <StageBadge variant={incomeStatusVariant} size="sm">
-                    {incomeStatusLabel}
-                  </StageBadge>
-                </div>
 
-                <div className="rounded-lg border border-hairline-border bg-light-surface-container-low/60 p-3.5 flex flex-col gap-2.5 text-body-sm">
-                  {!isInventoryIncome && (
+                  <div className="rounded-lg border border-hairline-border bg-light-surface-container-low/60 p-3.5 flex flex-col gap-2.5 text-body-sm">
+                    {!isInventoryIncome && (
+                      <div className="flex justify-between text-light-on-surface-variant">
+                        <span>{t('income.pendingServicesTotal', 'Pending Services')}</span>
+                        <span className="font-mono font-semibold text-light-on-surface">
+                          {fmtMoney(pendingServicesAmount)}
+                        </span>
+                      </div>
+                    )}
+
                     <div className="flex justify-between text-light-on-surface-variant">
-                      <span>{t('income.pendingServicesTotal', 'Pending Services')}</span>
+                      <span>{t('income.pendingProductsTotal', 'Pending Products')}</span>
                       <span className="font-mono font-semibold text-light-on-surface">
-                        {fmtMoney(pendingServicesAmount)}
+                        {fmtMoney(pendingProductsAmount)}
                       </span>
                     </div>
-                  )}
 
-                  <div className="flex justify-between text-light-on-surface-variant">
-                    <span>{t('income.pendingProductsTotal', 'Pending Products')}</span>
-                    <span className="font-mono font-semibold text-light-on-surface">
-                      {fmtMoney(pendingProductsAmount)}
-                    </span>
-                  </div>
+                    <div className="border-t border-hairline-border my-0.5" />
 
-                  <div className="border-t border-hairline-border my-0.5" />
-
-                  <div className="flex justify-between font-bold text-title-md text-light-on-surface">
-                    <span>{t('income.totalPendingCombined', 'Total')}</span>
-                    <span className="font-mono">{fmtMoney(totalPendingAmount)}</span>
-                  </div>
-
-                  <div className="border-t border-hairline-border my-0.5" />
-
-                  {!isInventoryIncome && (
-                    <div className="text-[11px] text-light-on-surface-variant flex justify-between">
-                      <span>{t('income.completedServiceAmount', 'Completed Service Amount')}</span>
-                      <span className="font-mono">{fmtMoney(settledServicesAmount)}</span>
+                    <div className="flex justify-between font-bold text-title-md text-light-on-surface">
+                      <span>{t('income.totalPendingCombined', 'Total')}</span>
+                      <span className="font-mono">{fmtMoney(totalPendingAmount)}</span>
                     </div>
-                  )}
 
-                  <div className="text-[11px] text-light-on-surface-variant flex justify-between">
-                    <span>{t('income.completedProductAmount', 'Completed Product Amount')}</span>
-                    <span className="font-mono">{fmtMoney(completedProductsAmount)}</span>
+                    <div className="border-t border-hairline-border my-0.5" />
+
+                    {!isInventoryIncome && (
+                      <div className="text-[11px] text-light-on-surface-variant flex justify-between">
+                        <span>{t('income.completedServiceAmount', 'Completed Service Amount')}</span>
+                        <span className="font-mono">{fmtMoney(settledServicesAmount)}</span>
+                      </div>
+                    )}
+
+                    <div className="text-[11px] text-light-on-surface-variant flex justify-between">
+                      <span>{t('income.completedProductAmount', 'Completed Product Amount')}</span>
+                      <span className="font-mono">{fmtMoney(completedProductsAmount)}</span>
+                    </div>
+
+                    {paid > 0 && balDue > 0 && (
+                      <>
+                        <div className="border-t border-hairline-border my-0.5" />
+                        <div className="text-[12px] text-stage-emerald-text flex justify-between font-semibold">
+                          <span>{t('income.alreadyPaidAmount', 'Total Paid')}</span>
+                          <span className="font-mono">-{fmtMoney(paid)}</span>
+                        </div>
+                        <div className="text-body-sm text-stage-amber-text flex justify-between font-bold">
+                          <span>{t('income.remainingBalanceDue', 'Remaining Balance Due')}</span>
+                          <span className="font-mono">{fmtMoney(balDue)}</span>
+                        </div>
+                      </>
+                    )}
                   </div>
-
-                  {paid > 0 && balDue > 0 && (
-                    <>
-                      <div className="border-t border-hairline-border my-0.5" />
-                      <div className="text-[12px] text-stage-emerald-text flex justify-between font-semibold">
-                        <span>{t('income.alreadyPaidAmount', 'Total Paid')}</span>
-                        <span className="font-mono">-{fmtMoney(paid)}</span>
-                      </div>
-                      <div className="text-body-sm text-stage-amber-text flex justify-between font-bold">
-                        <span>{t('income.remainingBalanceDue', 'Remaining Balance Due')}</span>
-                        <span className="font-mono">{fmtMoney(balDue)}</span>
-                      </div>
-                    </>
-                  )}
                 </div>
-              </div>
 
-              <button
-                type="button"
-                onClick={handleOpenPayment}
-                disabled={
-                  !canRecordPayments ||
-                  (totalPendingAmount <= 0 && Number(record.balanceDue) <= 0)
-                }
-                className="ui-btn-primary w-full"
-              >
-                <AppIcon name="credit_card" size="sm" />
-                <span>{t('income.recordPayment', 'Record Payment')}</span>
-              </button>
-            </BentoCard>
+                {!isClinicDoctor && (
+                  <button
+                    type="button"
+                    onClick={handleOpenPayment}
+                    disabled={
+                      !canRecordPayments ||
+                      (totalPendingAmount <= 0 && Number(record.balanceDue) <= 0)
+                    }
+                    className="ui-btn-primary w-full"
+                  >
+                    <AppIcon name="credit_card" size="sm" />
+                    <span>{t('income.recordPayment', 'Record Payment')}</span>
+                  </button>
+                )}
+              </BentoCard>
 
             {/* Payment History Card */}
             <BentoCard padding="none" radius="xl" className="xl:col-span-8 overflow-hidden flex flex-col justify-between">
@@ -2250,12 +2371,13 @@ export const AppointmentIncomePage: React.FC = () => {
               )}
             </BentoCard>
           </div>
+          )}
         </>
       )}
 
       {/* MODAL: ADD SERVICE (With SearchableSelect) */}
       <ModalShell
-        isOpen={showAddServiceModal}
+        isOpen={canManageServices && showAddServiceModal}
         onClose={() => setShowAddServiceModal(false)}
         title={t('income.addService', 'Add Service')}
         icon={<AppIcon name="medical_services" size="md" />}
@@ -2374,7 +2496,7 @@ export const AppointmentIncomePage: React.FC = () => {
 
       {/* MODAL: EDIT SERVICE */}
       <ModalShell
-        isOpen={Boolean(editingServiceLine)}
+        isOpen={canManageServices && Boolean(editingServiceLine)}
         onClose={() => setEditingServiceLine(null)}
         title={
           editingServiceLine
@@ -2480,7 +2602,7 @@ export const AppointmentIncomePage: React.FC = () => {
 
       {/* MODAL: ADD PRODUCT (With SearchableSelect) */}
       <ModalShell
-        isOpen={showAddProductModal}
+        isOpen={canManageProducts && showAddProductModal}
         onClose={() => setShowAddProductModal(false)}
         title={t('income.addProduct', 'Add Product')}
         icon={<AppIcon name="inventory_2" size="md" />}
@@ -2653,7 +2775,7 @@ export const AppointmentIncomePage: React.FC = () => {
 
       {/* MODAL: EDIT PRODUCT QUANTITY */}
       <ModalShell
-        isOpen={Boolean(editingProductLine)}
+        isOpen={canManageProducts && Boolean(editingProductLine)}
         onClose={() => setEditingProductLine(null)}
         title={t('income.editProduct', 'Edit Product Quantity')}
         icon={<AppIcon name="edit" size="md" />}
@@ -2724,7 +2846,7 @@ export const AppointmentIncomePage: React.FC = () => {
 
       {/* MODAL: CONFIRM SERVICE COMPLETION (Irreversible Alert) */}
       <ModalShell
-        isOpen={Boolean(confirmCompleteServiceLine)}
+        isOpen={canManageServices && Boolean(confirmCompleteServiceLine)}
         onClose={() => setConfirmCompleteServiceLine(null)}
         title={t('income.confirmCompleteTitle', 'Complete Service')}
         icon={<AppIcon name="check_circle" size="md" />}
@@ -2785,7 +2907,7 @@ export const AppointmentIncomePage: React.FC = () => {
 
       {/* MODAL: RECORD PAYMENT (With Multi-Advance Selector & SearchableSelect) */}
       <ModalShell
-        isOpen={showPaymentModal}
+        isOpen={canRecordPayments && showPaymentModal}
         onClose={() => setShowPaymentModal(false)}
         title={t('income.recordPayment', 'Record Payment')}
         icon={<AppIcon name="credit_card" size="md" />}
@@ -2943,7 +3065,7 @@ export const AppointmentIncomePage: React.FC = () => {
 
       {/* CONFIRM MODAL: DELETE SERVICE */}
       <DeleteConfirmationModal
-        isOpen={Boolean(deletingServiceLine)}
+        isOpen={canManageServices && Boolean(deletingServiceLine)}
         onClose={() => setDeletingServiceLine(null)}
         onConfirm={handleDeleteServiceConfirm}
         title={isSpanish ? 'Eliminar Servicio' : 'Delete Service'}
@@ -2961,7 +3083,7 @@ export const AppointmentIncomePage: React.FC = () => {
 
       {/* CONFIRM MODAL: DELETE PRODUCT */}
       <DeleteConfirmationModal
-        isOpen={Boolean(deletingProductLine)}
+        isOpen={canManageProducts && Boolean(deletingProductLine)}
         onClose={() => setDeletingProductLine(null)}
         onConfirm={handleDeleteProductConfirm}
         title={isSpanish ? 'Eliminar Producto' : 'Remove Product'}
@@ -2979,7 +3101,7 @@ export const AppointmentIncomePage: React.FC = () => {
 
       {/* CONFIRM MODAL: END APPOINTMENT */}
       <ModalShell
-        isOpen={showEndModal}
+        isOpen={canEndAppointment && showEndModal}
         onClose={() => !endingAppointment && setShowEndModal(false)}
         title={t('income.endAppointment', 'End Appointment')}
         icon={<AppIcon name="check_circle" size="md" />}
@@ -3183,6 +3305,14 @@ export const AppointmentIncomePage: React.FC = () => {
           </div>
         )}
       </ModalShell>
+
+      {/* READ-ONLY INVENTORY ITEM DETAILS MODAL */}
+      <ViewInventoryItemModal
+        isOpen={Boolean(viewingInventoryItem)}
+        onClose={() => setViewingInventoryItem(null)}
+        item={viewingInventoryItem}
+        isTenantAdmin={false}
+      />
     </div>
   );
 };
