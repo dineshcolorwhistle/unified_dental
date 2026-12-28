@@ -21,6 +21,7 @@ import {
   UpdateDoctorWorkingHoursDto,
 } from './dto/working-hours.dto';
 import { Prisma } from '@prisma/client';
+import { v4 as uuidv4 } from 'uuid';
 import { IncomeService } from '../income/income.service';
 import { NotificationsGateway } from '../../../core/notifications/notifications.gateway';
 import { DEFAULT_TIMEZONE, getDateKeyInTz } from '../../../shared/common/utils/timezone.util';
@@ -50,6 +51,95 @@ export class AppointmentsService {
     private readonly incomeService: IncomeService,
     private readonly notificationsGateway: NotificationsGateway,
   ) {}
+
+  private emitAppointmentRealtimeUpdate(params: {
+    tenantId: string;
+    type:
+      | 'appointment_created'
+      | 'appointment_updated'
+      | 'appointment_status_changed'
+      | 'appointment_deleted';
+    actorId: string;
+    appointmentId: string;
+    appointmentNumber?: string | null;
+    branchId?: string | null;
+    doctorId?: string | null;
+    previousDoctorId?: string | null;
+    patientId?: string | null;
+    patientName?: string | null;
+    date?: string | Date | null;
+    startTime?: string | null;
+    endTime?: string | null;
+    status?: string | null;
+    incomeRecordId?: string | null;
+    notifyAssignedDoctor?: boolean;
+    notifyIncome?: boolean;
+  }) {
+    try {
+      const eventId = uuidv4();
+      const emittedAt = new Date().toISOString();
+      const dateStr =
+        params.date instanceof Date
+          ? params.date.toISOString().substring(0, 10)
+          : params.date
+            ? String(params.date).substring(0, 10)
+            : null;
+
+      const payload = {
+        eventId,
+        emittedAt,
+        type: params.type,
+        appointmentId: params.appointmentId,
+        appointmentNumber: params.appointmentNumber || null,
+        branchId: params.branchId || null,
+        doctorId: params.doctorId || null,
+        previousDoctorId: params.previousDoctorId || null,
+        patientId: params.patientId || null,
+        patientName: params.patientName || null,
+        date: dateStr,
+        startTime: params.startTime || null,
+        endTime: params.endTime || null,
+        status: params.status || null,
+        incomeRecordId: params.incomeRecordId || null,
+        actorId: params.actorId,
+      };
+
+      const targetUsers = [params.doctorId, params.previousDoctorId].filter(
+        (id): id is string => Boolean(id),
+      );
+
+      this.notificationsGateway.emitClinicSync({
+        tenantId: params.tenantId,
+        event: 'clinic:dashboard_updated',
+        payload,
+        userIds: targetUsers,
+      });
+      this.notificationsGateway.emitClinicSync({
+        tenantId: params.tenantId,
+        event: 'clinic:appointment_updated',
+        payload,
+        userIds: targetUsers,
+      });
+
+      if (params.notifyIncome) {
+        this.notificationsGateway.emitClinicSync({
+          tenantId: params.tenantId,
+          event: 'clinic:income_updated',
+          payload,
+          userIds: targetUsers,
+        });
+      }
+
+      if (params.notifyAssignedDoctor && params.doctorId) {
+        this.notificationsGateway.sendToUser(params.doctorId, 'clinic:appointment_assigned', {
+          ...payload,
+          assignedEventId: uuidv4(),
+        });
+      }
+    } catch (err: any) {
+      this.logger.warn(`Failed to broadcast appointment real-time update: ${err.message}`);
+    }
+  }
 
   private async logTreatmentPlanAudit(params: {
     tenantId: string;
@@ -1063,9 +1153,25 @@ export class AppointmentsService {
       });
     }
 
-    this.notificationsGateway.sendToTenant(tenantId, 'clinic:dashboard_updated', {
+    const patientDisplayName = appointment.patient
+      ? `${appointment.patient.firstName} ${appointment.patient.fatherLastName || ''}`.trim()
+      : null;
+
+    this.emitAppointmentRealtimeUpdate({
+      tenantId,
       type: 'appointment_created',
+      actorId: actor.id,
       appointmentId: appointment.id,
+      appointmentNumber: appointment.appointmentNumber,
+      branchId: appointment.branchId,
+      doctorId: appointment.doctorId,
+      patientId: appointment.patientId,
+      patientName: patientDisplayName,
+      date: dto.date,
+      startTime: appointment.startTime,
+      endTime: appointment.endTime,
+      status: appointment.status,
+      notifyAssignedDoctor: true,
     });
 
     this.logger.log(
@@ -1503,9 +1609,33 @@ export class AppointmentsService {
       });
     }
 
-    this.notificationsGateway.sendToTenant(tenantId, 'clinic:dashboard_updated', {
+    const updatedPatientName = updated.patient
+      ? `${updated.patient.firstName} ${updated.patient.fatherLastName || ''}`.trim()
+      : null;
+    const doctorReassigned = Boolean(dto.doctorId && dto.doctorId !== existing.doctorId);
+
+    this.emitAppointmentRealtimeUpdate({
+      tenantId,
       type: 'appointment_updated',
+      actorId: actor.id,
       appointmentId: existing.id,
+      appointmentNumber: updated.appointmentNumber,
+      branchId: updated.branchId,
+      doctorId: updated.doctorId,
+      previousDoctorId: doctorReassigned ? existing.doctorId : null,
+      patientId: updated.patientId,
+      patientName: updatedPatientName,
+      date: updated.date,
+      startTime: updated.startTime,
+      endTime: updated.endTime,
+      status: updated.status,
+      notifyAssignedDoctor: doctorReassigned,
+      notifyIncome: Boolean(
+        dto.serviceIds !== undefined ||
+          dto.expectedAmount !== undefined ||
+          (dto.status && dto.status !== existing.status) ||
+          doctorReassigned,
+      ),
     });
 
     this.logger.log(`📝 Appointment ${existing.appointmentNumber} updated by ${actor.id}`);
@@ -1655,10 +1785,26 @@ export class AppointmentsService {
       });
     }
 
-    this.notificationsGateway.sendToTenant(tenantId, 'clinic:dashboard_updated', {
+    const statusPatientName = updated.patient
+      ? `${updated.patient.firstName} ${updated.patient.fatherLastName || ''}`.trim()
+      : null;
+
+    this.emitAppointmentRealtimeUpdate({
+      tenantId,
       type: 'appointment_status_changed',
+      actorId: actor.id,
       appointmentId: existing.id,
+      appointmentNumber: existing.appointmentNumber,
+      branchId: existing.branchId,
+      doctorId: existing.doctorId,
+      patientId: existing.patientId,
+      patientName: statusPatientName,
+      date: updated.date,
+      startTime: updated.startTime,
+      endTime: updated.endTime,
       status,
+      incomeRecordId,
+      notifyIncome: true,
     });
 
     this.logger.log(`🔄 Appointment ${existing.appointmentNumber} status → ${status} by ${actor.id}`);
@@ -1721,9 +1867,20 @@ export class AppointmentsService {
       });
     }
 
-    this.notificationsGateway.sendToTenant(tenantId, 'clinic:dashboard_updated', {
+    this.emitAppointmentRealtimeUpdate({
+      tenantId,
       type: 'appointment_deleted',
+      actorId: actor.id,
       appointmentId: existing.id,
+      appointmentNumber: existing.appointmentNumber,
+      branchId: existing.branchId,
+      doctorId: existing.doctorId,
+      patientId: existing.patientId,
+      date: existing.date,
+      startTime: existing.startTime,
+      endTime: existing.endTime,
+      status: 'DELETED',
+      notifyIncome: true,
     });
 
     this.logger.log(`🗑️ Appointment ${existing.appointmentNumber} deleted by Tenant Admin ${actor.id}`);

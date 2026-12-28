@@ -22,6 +22,7 @@ import {
   CreateInventoryIncomeDto,
 } from './dto';
 import { Prisma } from '@prisma/client';
+import { v4 as uuidv4 } from 'uuid';
 import { NotificationsGateway } from '../../../core/notifications/notifications.gateway';
 
 @Injectable()
@@ -32,6 +33,143 @@ export class IncomeService {
     private readonly prisma: PrismaService,
     private readonly notificationsGateway: NotificationsGateway,
   ) {}
+
+  /**
+   * Acquires an exclusive row-level lock on the target IncomeRecord inside an active
+   * transaction so concurrent service/product/payment updates serialize deterministically.
+   */
+  private async lockIncomeRecordInTx(
+    tx: Prisma.TransactionClient,
+    incomeRecordId: string,
+    tenantId: string,
+  ): Promise<void> {
+    await tx.$queryRaw`SELECT id FROM income_records WHERE id = ${incomeRecordId} AND tenant_id = ${tenantId} FOR UPDATE`;
+  }
+
+  /**
+   * Re-checks mutable status after acquiring the IncomeRecord lock inside a transaction
+   * to prevent race conditions against concurrent End Appointment or Finalize actions.
+   */
+  private async assertMutableRecordInTx(
+    tx: Prisma.TransactionClient,
+    incomeRecordId: string,
+    tenantId: string,
+    options?: { forServiceLine?: boolean },
+  ) {
+    await this.lockIncomeRecordInTx(tx, incomeRecordId, tenantId);
+    const locked = await tx.incomeRecord.findFirst({
+      where: { id: incomeRecordId, tenantId },
+      include: { appointment: { select: { status: true } } },
+    });
+    if (!locked) throw new NotFoundException('Income record not found');
+
+    if ((locked as any).incomeType === 'INVENTORY' || !locked.appointmentId) {
+      if (options?.forServiceLine) {
+        throw new BadRequestException(
+          'Service lines cannot be added or modified on an Inventory Income record.',
+        );
+      }
+      if (locked.status === 'CANCELLED') {
+        throw new ForbiddenException('Cannot modify products for a cancelled income record.');
+      }
+      if (locked.status === 'FINALIZED') {
+        throw new ForbiddenException(
+          'Cannot add, modify, or delete products on a finalized income record. Only payment settlements are permitted.',
+        );
+      }
+      return locked;
+    }
+
+    const aptStatus = locked.appointment?.status;
+    if (aptStatus === 'SCHEDULED') {
+      throw new ForbiddenException(
+        'The appointment has not started yet. Services and products cannot be managed until the appointment is In Progress.',
+      );
+    }
+    if (aptStatus === 'CANCELLED') {
+      throw new ForbiddenException('Cannot modify services or products for a cancelled appointment.');
+    }
+    if (aptStatus === 'COMPLETED') {
+      throw new ForbiddenException(
+        'Cannot add, modify, or delete services or products after the appointment has ended. Only payment settlements are permitted.',
+      );
+    }
+    return locked;
+  }
+
+  /**
+   * Broadcasts synchronized real-time updates for both Appointment Income pages
+   * and clinic dashboards/listings whenever income lines, totals, or payments change.
+   */
+  private emitIncomeRealtimeUpdate(params: {
+    tenantId: string;
+    type:
+      | 'income_created'
+      | 'income_service_added'
+      | 'income_service_updated'
+      | 'income_service_completed'
+      | 'income_service_deleted'
+      | 'income_product_added'
+      | 'income_product_updated'
+      | 'income_product_deleted'
+      | 'income_payment_added'
+      | 'income_finalized'
+      | 'inventory_income_created';
+    actorId: string;
+    record: {
+      id: string;
+      appointmentId?: string | null;
+      incomeType?: string | null;
+      branchId?: string | null;
+      doctorId?: string | null;
+      totalServices?: any;
+      totalProducts?: any;
+      grandTotal?: any;
+      totalPaid?: any;
+      balanceDue?: any;
+    };
+    lineId?: string;
+  }) {
+    try {
+      const eventId = uuidv4();
+      const emittedAt = new Date().toISOString();
+      const payload = {
+        eventId,
+        emittedAt,
+        type: params.type,
+        incomeRecordId: params.record.id,
+        appointmentId: params.record.appointmentId || null,
+        incomeType: (params.record.incomeType || 'APPOINTMENT') as 'APPOINTMENT' | 'INVENTORY',
+        branchId: params.record.branchId || null,
+        doctorId: params.record.doctorId || null,
+        actorId: params.actorId,
+        lineId: params.lineId || null,
+        totals: {
+          totalServices: Number(params.record.totalServices || 0),
+          totalProducts: Number(params.record.totalProducts || 0),
+          grandTotal: Number(params.record.grandTotal || 0),
+          totalPaid: Number(params.record.totalPaid || 0),
+          balanceDue: Number(params.record.balanceDue || 0),
+        },
+      };
+
+      const targetUsers = params.record.doctorId ? [params.record.doctorId] : [];
+      this.notificationsGateway.emitClinicSync({
+        tenantId: params.tenantId,
+        event: 'clinic:income_updated',
+        payload,
+        userIds: targetUsers,
+      });
+      this.notificationsGateway.emitClinicSync({
+        tenantId: params.tenantId,
+        event: 'clinic:dashboard_updated',
+        payload,
+        userIds: targetUsers,
+      });
+    } catch (err: any) {
+      this.logger.warn(`Failed to broadcast income real-time update: ${err.message}`);
+    }
+  }
 
   /**
    * Verify branch + strict Clinic Doctor ownership before reading an IncomeRecord.
@@ -697,9 +835,10 @@ export class IncomeService {
     oldValues?: any,
     newValues?: any,
     description?: string,
+    client: Prisma.TransactionClient | PrismaService = this.prisma,
   ) {
     try {
-      await this.prisma.incomeAudit.create({
+      await client.incomeAudit.create({
         data: {
           tenantId,
           incomeRecordId,
@@ -1345,6 +1484,12 @@ export class IncomeService {
     });
 
     const fullRecord = await this.findOne(createdRecordId, tenantId);
+    this.emitIncomeRealtimeUpdate({
+      tenantId,
+      type: 'inventory_income_created',
+      actorId: actor.id,
+      record: fullRecord,
+    });
     return {
       record: fullRecord,
       lowStockAlerts,
@@ -1411,34 +1556,43 @@ export class IncomeService {
     if (record) {
       await this.assertCanReadIncomeRecord(record, tenantId, actor);
 
-      // Self-heal: If record is in DRAFT and has no service lines, but the appointment has appointmentServices, populate them now
+      // Self-heal: If record is in DRAFT and has no service lines, but the appointment has appointmentServices, populate them atomically
       if (
         record.status === 'DRAFT' &&
         (!record.serviceLines || record.serviceLines.length === 0) &&
         record.appointment?.appointmentServices &&
         record.appointment.appointmentServices.length > 0
       ) {
-        for (const aptSvc of record.appointment.appointmentServices) {
-          const lineTotal = Number(aptSvc.unitPrice) * (aptSvc.quantity || 1);
-          await this.prisma.incomeServiceLine.create({
-            data: {
-              tenantId,
-              incomeRecordId: record.id,
-              doctorId: record.doctorId,
-              serviceId: aptSvc.serviceId,
-              serviceName: aptSvc.serviceName,
-              quantity: aptSvc.quantity || 1,
-              unitPrice: aptSvc.unitPrice,
-              discountType: 'PERCENTAGE',
-              discountValue: 0,
-              discountAmount: 0,
-              lineTotal: new Prisma.Decimal(lineTotal.toFixed(2)),
-              isFromAppointment: true,
-              isCompleted: false,
-            },
+        const aptServices = record.appointment.appointmentServices;
+        await this.prisma.$transaction(async (tx) => {
+          await this.lockIncomeRecordInTx(tx, record!.id, tenantId);
+          const existingCount = await tx.incomeServiceLine.count({
+            where: { incomeRecordId: record!.id },
           });
-        }
-        await this.recalculateTotals(record.id);
+          if (existingCount > 0) return;
+
+          for (const aptSvc of aptServices) {
+            const lineTotal = Number(aptSvc.unitPrice) * (aptSvc.quantity || 1);
+            await tx.incomeServiceLine.create({
+              data: {
+                tenantId,
+                incomeRecordId: record!.id,
+                doctorId: record!.doctorId,
+                serviceId: aptSvc.serviceId,
+                serviceName: aptSvc.serviceName,
+                quantity: aptSvc.quantity || 1,
+                unitPrice: aptSvc.unitPrice,
+                discountType: 'PERCENTAGE',
+                discountValue: 0,
+                discountAmount: 0,
+                lineTotal: new Prisma.Decimal(lineTotal.toFixed(2)),
+                isFromAppointment: true,
+                isCompleted: false,
+              },
+            });
+          }
+          await this.recalculateTotals(record!.id, tx);
+        });
         return this.findOne(record.id, tenantId, actor);
       }
       return this.findOne(record.id, tenantId, actor);
@@ -1474,99 +1628,88 @@ export class IncomeService {
       }
     }
 
-    // Create DRAFT IncomeRecord
-    record = await (this.prisma as any).incomeRecord.create({
-      data: {
-        tenantId,
-        branchId: appointment.branchId,
-        incomeType: 'APPOINTMENT',
-        incomeDate: appointment.date,
-        appointmentId: appointment.id,
-        patientId: appointment.patientId,
-        doctorId: appointment.doctorId,
-        status: 'DRAFT',
-        createdById: actor.id,
-      },
-      include: {
-        appointment: {
-          include: {
-            appointmentServices: true,
-          },
-        },
-        patient: true,
-        doctor: true,
-        serviceLines: {
-          include: {
-            service: true,
-            doctor: { select: { id: true, name: true } },
-            completedBy: { select: { id: true, name: true } },
-          },
-        },
-        productLines: {
-          include: {
-            inventoryItem: {
-              include: {
-                category: { select: { id: true, name: true, productType: true } },
-              },
-            },
-          },
-        },
-        payments: {
-          include: {
-            paymentMethod: true,
-            advancePayment: { select: { id: true, receiptNumber: true, paymentDate: true, balanceRemaining: true, doctorId: true } },
-            advanceUsages: {
-              orderBy: { createdAt: 'asc' },
-              include: {
-                advancePayment: {
-                  select: { id: true, paymentDate: true, amount: true, balanceRemaining: true, doctorId: true },
-                },
-              },
-            },
-            createdBy: { select: { id: true, name: true } },
-          },
-        } as any,
-      },
-    });
-
-    // Pre-populate service lines from appointmentServices if any
-    if (appointment.appointmentServices && appointment.appointmentServices.length > 0) {
-      for (const aptSvc of appointment.appointmentServices) {
-        const lineTotal = Number(aptSvc.unitPrice) * (aptSvc.quantity || 1);
-        await this.prisma.incomeServiceLine.create({
+    // Create DRAFT IncomeRecord atomically, handling concurrent initialization gracefully
+    let createdRecordId: string;
+    let newlyCreated = false;
+    try {
+      createdRecordId = await this.prisma.$transaction(async (tx) => {
+        const created = await (tx as any).incomeRecord.create({
           data: {
             tenantId,
-            incomeRecordId: record.id,
+            branchId: appointment.branchId,
+            incomeType: 'APPOINTMENT',
+            incomeDate: appointment.date,
+            appointmentId: appointment.id,
+            patientId: appointment.patientId,
             doctorId: appointment.doctorId,
-            serviceId: aptSvc.serviceId,
-            serviceName: aptSvc.serviceName,
-            quantity: aptSvc.quantity || 1,
-            unitPrice: aptSvc.unitPrice,
-            discountType: 'PERCENTAGE',
-            discountValue: 0,
-            discountAmount: 0,
-            lineTotal: new Prisma.Decimal(lineTotal.toFixed(2)),
-            isFromAppointment: true,
-            isCompleted: false, // Default uncompleted
+            status: 'DRAFT',
+            createdById: actor.id,
           },
         });
+
+        if (appointment.appointmentServices && appointment.appointmentServices.length > 0) {
+          for (const aptSvc of appointment.appointmentServices) {
+            const lineTotal = Number(aptSvc.unitPrice) * (aptSvc.quantity || 1);
+            await tx.incomeServiceLine.create({
+              data: {
+                tenantId,
+                incomeRecordId: created.id,
+                doctorId: appointment.doctorId,
+                serviceId: aptSvc.serviceId,
+                serviceName: aptSvc.serviceName,
+                quantity: aptSvc.quantity || 1,
+                unitPrice: aptSvc.unitPrice,
+                discountType: 'PERCENTAGE',
+                discountValue: 0,
+                discountAmount: 0,
+                lineTotal: new Prisma.Decimal(lineTotal.toFixed(2)),
+                isFromAppointment: true,
+                isCompleted: false,
+              },
+            });
+          }
+          await this.recalculateTotals(created.id, tx);
+        }
+
+        await this.writeAudit(
+          tenantId,
+          created.id,
+          actor.id,
+          'INCOME_RECORD_CREATED',
+          'INCOME_RECORD',
+          created.id,
+          null,
+          { status: 'DRAFT' },
+          `Income record auto-generated for appointment ${appointment.appointmentNumber}`,
+          tx,
+        );
+
+        return created.id;
+      });
+      newlyCreated = true;
+    } catch (err: any) {
+      if (err?.code === 'P2002') {
+        const existing = await this.prisma.incomeRecord.findFirst({
+          where: { appointmentId, tenantId },
+          select: { id: true },
+        });
+        if (!existing) throw err;
+        createdRecordId = existing.id;
+      } else {
+        throw err;
       }
-      await this.recalculateTotals(record.id);
     }
 
-    await this.writeAudit(
-      tenantId,
-      record.id,
-      actor.id,
-      'INCOME_RECORD_CREATED',
-      'INCOME_RECORD',
-      record.id,
-      null,
-      { status: 'DRAFT' },
-      `Income record auto-generated for appointment ${appointment.appointmentNumber}`,
-    );
-
-    return this.findOne(record.id, tenantId, actor);
+    const fullRecord = await this.findOne(createdRecordId, tenantId, actor);
+    if (newlyCreated) {
+      this.emitIncomeRealtimeUpdate({
+        tenantId,
+        type: 'income_created',
+        actorId: actor.id,
+        record: fullRecord,
+      });
+    }
+    return fullRecord;
   }
 
   /**
@@ -1685,77 +1828,85 @@ export class IncomeService {
   ) {
     await this.assertAppointmentActive(incomeRecordId, tenantId, actor, { forServiceLine: true });
 
-    const record = await this.prisma.incomeRecord.findFirst({
-      where: { id: incomeRecordId, tenantId },
-    });
-    if (!record) throw new NotFoundException('Income record not found');
-
     const service = await this.prisma.service.findFirst({
       where: { id: dto.serviceId, tenantId },
     });
     if (!service) throw new NotFoundException('Service not found');
 
-    const doctorId = dto.doctorId || record.doctorId;
-
-    // Check doctor custom price if unitPrice not explicitly provided
-    let unitPrice = dto.unitPrice !== undefined ? Number(dto.unitPrice) : null;
-    if (unitPrice === null) {
-      const doctorSvc = await this.prisma.doctorService.findFirst({
-        where: { tenantId, doctorId, serviceId: dto.serviceId },
+    const lineId = await this.prisma.$transaction(async (tx) => {
+      const record = await this.assertMutableRecordInTx(tx, incomeRecordId, tenantId, {
+        forServiceLine: true,
       });
-      unitPrice = doctorSvc ? Number(doctorSvc.customPrice) : Number(service.price);
-    }
 
-    const qty = dto.quantity || 1;
-    const discountType = dto.discountType || 'PERCENTAGE';
-    const discountValue = Number(dto.discountValue || 0);
+      const doctorId = dto.doctorId || record.doctorId;
 
-    let discountAmount = 0;
-    if (discountType === 'PERCENTAGE') {
-      discountAmount = (unitPrice * qty * discountValue) / 100;
-    } else {
-      discountAmount = discountValue;
-    }
-    const lineTotal = Math.max(0, unitPrice * qty - discountAmount);
+      // Check doctor custom price if unitPrice not explicitly provided
+      let unitPrice = dto.unitPrice !== undefined ? Number(dto.unitPrice) : null;
+      if (unitPrice === null) {
+        const doctorSvc = await tx.doctorService.findFirst({
+          where: { tenantId, doctorId, serviceId: dto.serviceId },
+        });
+        unitPrice = doctorSvc ? Number(doctorSvc.customPrice) : Number(service.price);
+      }
 
-    const line = await this.prisma.incomeServiceLine.create({
-      data: {
+      const qty = dto.quantity || 1;
+      const discountType = dto.discountType || 'PERCENTAGE';
+      const discountValue = Number(dto.discountValue || 0);
+
+      let discountAmount = 0;
+      if (discountType === 'PERCENTAGE') {
+        discountAmount = (unitPrice * qty * discountValue) / 100;
+      } else {
+        discountAmount = discountValue;
+      }
+      const lineTotal = Math.max(0, unitPrice * qty - discountAmount);
+
+      const line = await tx.incomeServiceLine.create({
+        data: {
+          tenantId,
+          incomeRecordId,
+          doctorId,
+          serviceId: dto.serviceId,
+          serviceName: service.name,
+          quantity: qty,
+          unitPrice: new Prisma.Decimal(unitPrice.toFixed(2)),
+          discountType,
+          discountValue: new Prisma.Decimal(discountValue.toFixed(2)),
+          discountAmount: new Prisma.Decimal(discountAmount.toFixed(2)),
+          lineTotal: new Prisma.Decimal(lineTotal.toFixed(2)),
+          isFromAppointment: false,
+          isCompleted: false, // Starts as pending
+        },
+      });
+
+      await this.recalculateTotals(incomeRecordId, tx);
+
+      await this.writeAudit(
         tenantId,
         incomeRecordId,
-        doctorId,
-        serviceId: dto.serviceId,
-        serviceName: service.name,
-        quantity: qty,
-        unitPrice: new Prisma.Decimal(unitPrice.toFixed(2)),
-        discountType,
-        discountValue: new Prisma.Decimal(discountValue.toFixed(2)),
-        discountAmount: new Prisma.Decimal(discountAmount.toFixed(2)),
-        lineTotal: new Prisma.Decimal(lineTotal.toFixed(2)),
-        isFromAppointment: false,
-        isCompleted: false, // Starts as pending
-      },
+        actor.id,
+        'SERVICE_ADDED',
+        'SERVICE_LINE',
+        line.id,
+        null,
+        { serviceName: service.name, quantity: qty, unitPrice, lineTotal },
+        `Added service ${service.name} (Qty: ${qty})`,
+        tx,
+      );
+
+      return line.id;
     });
 
-    await this.recalculateTotals(incomeRecordId);
-
-    await this.writeAudit(
+    const fullRecord = await this.findOne(incomeRecordId, tenantId);
+    this.emitIncomeRealtimeUpdate({
       tenantId,
-      incomeRecordId,
-      actor.id,
-      'SERVICE_ADDED',
-      'SERVICE_LINE',
-      line.id,
-      null,
-      { serviceName: service.name, quantity: qty, unitPrice, lineTotal },
-      `Added service ${service.name} (Qty: ${qty})`,
-    );
-
-    this.notificationsGateway.sendToTenant(tenantId, 'clinic:dashboard_updated', {
       type: 'income_service_added',
-      incomeRecordId,
+      actorId: actor.id,
+      record: fullRecord,
+      lineId,
     });
 
-    return this.findOne(incomeRecordId, tenantId);
+    return fullRecord;
   }
 
   /**
@@ -1770,55 +1921,72 @@ export class IncomeService {
   ) {
     await this.assertAppointmentActive(incomeRecordId, tenantId, actor, { forServiceLine: true });
 
-    const line = await this.prisma.incomeServiceLine.findFirst({
-      where: { id: lineId, incomeRecordId, tenantId },
+    await this.prisma.$transaction(async (tx) => {
+      await this.assertMutableRecordInTx(tx, incomeRecordId, tenantId, {
+        forServiceLine: true,
+      });
+
+      const line = await tx.incomeServiceLine.findFirst({
+        where: { id: lineId, incomeRecordId, tenantId },
+      });
+      if (!line) throw new NotFoundException('Service line not found');
+
+      if (line.isCompleted || line.paymentStatus === 'PAID') {
+        throw new BadRequestException('Completed or paid service lines cannot be modified.');
+      }
+
+      const qty = dto.quantity !== undefined ? dto.quantity : line.quantity;
+      const unitPrice = dto.unitPrice !== undefined ? Number(dto.unitPrice) : Number(line.unitPrice);
+      const discountType = dto.discountType || line.discountType;
+      const discountValue =
+        dto.discountValue !== undefined ? Number(dto.discountValue) : Number(line.discountValue);
+
+      let discountAmount = 0;
+      if (discountType === 'PERCENTAGE') {
+        discountAmount = (unitPrice * qty * discountValue) / 100;
+      } else {
+        discountAmount = discountValue;
+      }
+      const lineTotal = Math.max(0, unitPrice * qty - discountAmount);
+
+      await tx.incomeServiceLine.update({
+        where: { id: lineId },
+        data: {
+          quantity: qty,
+          unitPrice: new Prisma.Decimal(unitPrice.toFixed(2)),
+          discountType,
+          discountValue: new Prisma.Decimal(discountValue.toFixed(2)),
+          discountAmount: new Prisma.Decimal(discountAmount.toFixed(2)),
+          lineTotal: new Prisma.Decimal(lineTotal.toFixed(2)),
+        },
+      });
+
+      await this.recalculateTotals(incomeRecordId, tx);
+
+      await this.writeAudit(
+        tenantId,
+        incomeRecordId,
+        actor.id,
+        'SERVICE_UPDATED',
+        'SERVICE_LINE',
+        line.id,
+        { quantity: line.quantity, discountValue: line.discountValue, lineTotal: line.lineTotal },
+        { quantity: qty, discountValue, lineTotal },
+        `Updated service ${line.serviceName}`,
+        tx,
+      );
     });
-    if (!line) throw new NotFoundException('Service line not found');
 
-    if (line.isCompleted || line.paymentStatus === 'PAID') {
-      throw new BadRequestException('Completed or paid service lines cannot be modified.');
-    }
-
-    const qty = dto.quantity !== undefined ? dto.quantity : line.quantity;
-    const unitPrice = dto.unitPrice !== undefined ? Number(dto.unitPrice) : Number(line.unitPrice);
-    const discountType = dto.discountType || line.discountType;
-    const discountValue = dto.discountValue !== undefined ? Number(dto.discountValue) : Number(line.discountValue);
-
-    let discountAmount = 0;
-    if (discountType === 'PERCENTAGE') {
-      discountAmount = (unitPrice * qty * discountValue) / 100;
-    } else {
-      discountAmount = discountValue;
-    }
-    const lineTotal = Math.max(0, unitPrice * qty - discountAmount);
-
-    const updated = await this.prisma.incomeServiceLine.update({
-      where: { id: lineId },
-      data: {
-        quantity: qty,
-        unitPrice: new Prisma.Decimal(unitPrice.toFixed(2)),
-        discountType,
-        discountValue: new Prisma.Decimal(discountValue.toFixed(2)),
-        discountAmount: new Prisma.Decimal(discountAmount.toFixed(2)),
-        lineTotal: new Prisma.Decimal(lineTotal.toFixed(2)),
-      },
-    });
-
-    await this.recalculateTotals(incomeRecordId);
-
-    await this.writeAudit(
+    const fullRecord = await this.findOne(incomeRecordId, tenantId);
+    this.emitIncomeRealtimeUpdate({
       tenantId,
-      incomeRecordId,
-      actor.id,
-      'SERVICE_UPDATED',
-      'SERVICE_LINE',
-      line.id,
-      { quantity: line.quantity, discountValue: line.discountValue, lineTotal: line.lineTotal },
-      { quantity: qty, discountValue, lineTotal },
-      `Updated service ${line.serviceName}`,
-    );
+      type: 'income_service_updated',
+      actorId: actor.id,
+      record: fullRecord,
+      lineId,
+    });
 
-    return this.findOne(incomeRecordId, tenantId);
+    return fullRecord;
   }
 
   /**
@@ -1832,45 +2000,60 @@ export class IncomeService {
   ) {
     await this.assertAppointmentActive(incomeRecordId, tenantId, actor, { forServiceLine: true });
 
-    const line = await this.prisma.incomeServiceLine.findFirst({
-      where: { id: lineId, incomeRecordId, tenantId },
+    await this.prisma.$transaction(async (tx) => {
+      await this.assertMutableRecordInTx(tx, incomeRecordId, tenantId, {
+        forServiceLine: true,
+      });
+
+      const line = await tx.incomeServiceLine.findFirst({
+        where: { id: lineId, incomeRecordId, tenantId },
+      });
+      if (!line) throw new NotFoundException('Service line not found');
+
+      if (line.isCompleted) {
+        throw new BadRequestException('Service is already completed and cannot be reverted.');
+      }
+
+      const completionRes = await tx.incomeServiceLine.updateMany({
+        where: { id: lineId, incomeRecordId, tenantId, isCompleted: false },
+        data: {
+          isCompleted: true,
+          completedAt: new Date(),
+          completedById: actor.id,
+        },
+      });
+
+      if (completionRes.count !== 1) {
+        throw new BadRequestException('Service is already completed and cannot be reverted.');
+      }
+
+      // Recalculate totals — completed services count into billable total
+      await this.recalculateTotals(incomeRecordId, tx);
+
+      await this.writeAudit(
+        tenantId,
+        incomeRecordId,
+        actor.id,
+        'SERVICE_COMPLETED',
+        'SERVICE_LINE',
+        line.id,
+        { isCompleted: false },
+        { isCompleted: true },
+        `Marked service '${line.serviceName}' as Completed`,
+        tx,
+      );
     });
-    if (!line) throw new NotFoundException('Service line not found');
 
-    if (line.isCompleted) {
-      throw new BadRequestException('Service is already completed and cannot be reverted.');
-    }
-
-    await this.prisma.incomeServiceLine.update({
-      where: { id: lineId },
-      data: {
-        isCompleted: true,
-        completedAt: new Date(),
-        completedById: actor.id,
-      },
-    });
-
-    // Recalculate totals — completed services count into billable total
-    await this.recalculateTotals(incomeRecordId);
-
-    await this.writeAudit(
+    const fullRecord = await this.findOne(incomeRecordId, tenantId);
+    this.emitIncomeRealtimeUpdate({
       tenantId,
-      incomeRecordId,
-      actor.id,
-      'SERVICE_COMPLETED',
-      'SERVICE_LINE',
-      line.id,
-      { isCompleted: false },
-      { isCompleted: true },
-      `Marked service '${line.serviceName}' as Completed`,
-    );
-
-    this.notificationsGateway.sendToTenant(tenantId, 'clinic:dashboard_updated', {
       type: 'income_service_completed',
-      incomeRecordId,
+      actorId: actor.id,
+      record: fullRecord,
+      lineId,
     });
 
-    return this.findOne(incomeRecordId, tenantId);
+    return fullRecord;
   }
 
   /**
@@ -1884,32 +2067,48 @@ export class IncomeService {
   ) {
     await this.assertAppointmentActive(incomeRecordId, tenantId, actor, { forServiceLine: true });
 
-    const line = await this.prisma.incomeServiceLine.findFirst({
-      where: { id: lineId, incomeRecordId, tenantId },
+    await this.prisma.$transaction(async (tx) => {
+      await this.assertMutableRecordInTx(tx, incomeRecordId, tenantId, {
+        forServiceLine: true,
+      });
+
+      const line = await tx.incomeServiceLine.findFirst({
+        where: { id: lineId, incomeRecordId, tenantId },
+      });
+      if (!line) throw new NotFoundException('Service line not found');
+
+      if (line.isCompleted || line.paymentStatus === 'PAID') {
+        throw new BadRequestException('Completed or paid service lines cannot be deleted.');
+      }
+
+      await tx.incomeServiceLine.delete({ where: { id: lineId } });
+
+      await this.recalculateTotals(incomeRecordId, tx);
+
+      await this.writeAudit(
+        tenantId,
+        incomeRecordId,
+        actor.id,
+        'SERVICE_DELETED',
+        'SERVICE_LINE',
+        line.id,
+        { serviceName: line.serviceName, lineTotal: line.lineTotal },
+        null,
+        `Deleted service line '${line.serviceName}'`,
+        tx,
+      );
     });
-    if (!line) throw new NotFoundException('Service line not found');
 
-    if (line.isCompleted || line.paymentStatus === 'PAID') {
-      throw new BadRequestException('Completed or paid service lines cannot be deleted.');
-    }
-
-    await this.prisma.incomeServiceLine.delete({ where: { id: lineId } });
-
-    await this.recalculateTotals(incomeRecordId);
-
-    await this.writeAudit(
+    const fullRecord = await this.findOne(incomeRecordId, tenantId);
+    this.emitIncomeRealtimeUpdate({
       tenantId,
-      incomeRecordId,
-      actor.id,
-      'SERVICE_DELETED',
-      'SERVICE_LINE',
-      line.id,
-      { serviceName: line.serviceName, lineTotal: line.lineTotal },
-      null,
-      `Deleted service line '${line.serviceName}'`,
-    );
+      type: 'income_service_deleted',
+      actorId: actor.id,
+      record: fullRecord,
+      lineId,
+    });
 
-    return this.findOne(incomeRecordId, tenantId);
+    return fullRecord;
   }
 
   /**
@@ -1923,39 +2122,54 @@ export class IncomeService {
   ) {
     await this.assertAppointmentActive(incomeRecordId, tenantId, actor);
 
-    const record = await this.prisma.incomeRecord.findFirst({
-      where: { id: incomeRecordId, tenantId },
-    });
-    if (!record) throw new NotFoundException('Income record not found');
-
-    const item = await this.prisma.inventoryItem.findFirst({
-      where: { id: dto.inventoryItemId, tenantId },
-    });
-    if (!item) throw new NotFoundException('Inventory item not found');
-    if (item.status === 'DISCONTINUED') {
-      throw new BadRequestException(`Inventory item '${item.name}' is discontinued.`);
-    }
-
     const qty = dto.quantity || 1;
-    if (item.quantity < qty) {
-      throw new BadRequestException(
-        `Insufficient inventory stock for '${item.name}'. Available: ${item.quantity}, Requested: ${qty}`,
-      );
-    }
 
-    const unitPrice = dto.unitPrice !== undefined ? Number(dto.unitPrice) : Number(item.unitPrice);
-    const lineTotal = unitPrice * qty;
+    const lineId = await this.prisma.$transaction(async (tx) => {
+      const record = await this.assertMutableRecordInTx(tx, incomeRecordId, tenantId);
 
-    // Deduct stock and log activity in a transaction
-    await this.prisma.$transaction(async (tx) => {
-      const prevQty = item.quantity;
-      const newQty = prevQty - qty;
+      const item = await tx.inventoryItem.findFirst({
+        where: { id: dto.inventoryItemId, tenantId },
+      });
+      if (!item) throw new NotFoundException('Inventory item not found');
+      if (item.status === 'DISCONTINUED') {
+        throw new BadRequestException(`Inventory item '${item.name}' is discontinued.`);
+      }
+
+      const decrementRes = await tx.inventoryItem.updateMany({
+        where: {
+          id: item.id,
+          tenantId,
+          status: { not: 'DISCONTINUED' },
+          quantity: { gte: qty },
+        },
+        data: {
+          quantity: { decrement: qty },
+        },
+      });
+
+      if (decrementRes.count !== 1) {
+        const latestItem = await tx.inventoryItem.findFirst({
+          where: { id: item.id, tenantId },
+          select: { quantity: true },
+        });
+        const availableQty = latestItem?.quantity ?? 0;
+        throw new BadRequestException(
+          `Insufficient inventory stock for '${item.name}'. Available: ${availableQty}, Requested: ${qty}`,
+        );
+      }
+
+      const updatedItem = await tx.inventoryItem.findUnique({
+        where: { id: item.id },
+        select: { quantity: true, minQuantity: true, unitPrice: true },
+      });
+      const newQty = updatedItem?.quantity ?? 0;
+      const prevQty = newQty + qty;
+      const minQuantity = updatedItem?.minQuantity ?? item.minQuantity;
 
       await tx.inventoryItem.update({
         where: { id: item.id },
         data: {
-          quantity: newQty,
-          status: newQty === 0 ? 'OUT_OF_STOCK' : newQty <= item.minQuantity ? 'LOW_STOCK' : 'IN_STOCK',
+          status: newQty === 0 ? 'OUT_OF_STOCK' : newQty <= minQuantity ? 'LOW_STOCK' : 'IN_STOCK',
         },
       });
 
@@ -1972,7 +2186,10 @@ export class IncomeService {
         },
       });
 
-      await tx.incomeProductLine.create({
+      const unitPrice = dto.unitPrice !== undefined ? Number(dto.unitPrice) : Number(item.unitPrice);
+      const lineTotal = unitPrice * qty;
+
+      const createdLine = await tx.incomeProductLine.create({
         data: {
           tenantId,
           incomeRecordId,
@@ -1984,28 +2201,35 @@ export class IncomeService {
           paymentStatus: 'PENDING',
         },
       });
+
+      await this.recalculateTotals(incomeRecordId, tx);
+
+      await this.writeAudit(
+        tenantId,
+        incomeRecordId,
+        actor.id,
+        'PRODUCT_ADDED',
+        'PRODUCT_LINE',
+        item.id,
+        null,
+        { productName: item.name, quantity: qty, unitPrice, lineTotal },
+        `Added product '${item.name}' (Qty: ${qty}, Stock deducted: ${qty})`,
+        tx,
+      );
+
+      return createdLine.id;
     });
 
-    await this.recalculateTotals(incomeRecordId);
-
-    await this.writeAudit(
+    const fullRecord = await this.findOne(incomeRecordId, tenantId);
+    this.emitIncomeRealtimeUpdate({
       tenantId,
-      incomeRecordId,
-      actor.id,
-      'PRODUCT_ADDED',
-      'PRODUCT_LINE',
-      item.id,
-      null,
-      { productName: item.name, quantity: qty, unitPrice, lineTotal },
-      `Added product '${item.name}' (Qty: ${qty}, Stock deducted: ${qty})`,
-    );
-
-    this.notificationsGateway.sendToTenant(tenantId, 'clinic:dashboard_updated', {
       type: 'income_product_added',
-      incomeRecordId,
+      actorId: actor.id,
+      record: fullRecord,
+      lineId,
     });
 
-    return this.findOne(incomeRecordId, tenantId);
+    return fullRecord;
   }
 
   /**
@@ -2020,41 +2244,67 @@ export class IncomeService {
   ) {
     await this.assertAppointmentActive(incomeRecordId, tenantId, actor);
 
-    const line = await this.prisma.incomeProductLine.findFirst({
-      where: { id: lineId, incomeRecordId, tenantId },
-      include: { inventoryItem: true },
-    });
-    if (!line) throw new NotFoundException('Product line not found');
+    await this.prisma.$transaction(async (tx) => {
+      await this.assertMutableRecordInTx(tx, incomeRecordId, tenantId);
 
-    if (line.paymentStatus === 'PAID') {
-      throw new BadRequestException('Paid product lines cannot be modified.');
-    }
+      const line = await tx.incomeProductLine.findFirst({
+        where: { id: lineId, incomeRecordId, tenantId },
+        include: { inventoryItem: true },
+      });
+      if (!line) throw new NotFoundException('Product line not found');
 
-    const item = line.inventoryItem;
-    const oldQty = line.quantity;
-    const newQty = dto.quantity;
-    const delta = newQty - oldQty;
-
-    const unitPrice = dto.unitPrice !== undefined ? Number(dto.unitPrice) : Number(line.unitPrice);
-    const lineTotal = unitPrice * newQty;
-
-    if (item && delta !== 0) {
-      if (delta > 0 && item.quantity < delta) {
-        throw new BadRequestException(
-          `Insufficient inventory stock for '${item.name}'. Available: ${item.quantity}, Additional requested: ${delta}`,
-        );
+      if (line.paymentStatus === 'PAID') {
+        throw new BadRequestException('Paid product lines cannot be modified.');
       }
 
-      await this.prisma.$transaction(async (tx) => {
-        const prevQty = item.quantity;
-        const updatedItemQty = prevQty - delta;
+      const item = line.inventoryItem;
+      const oldQty = line.quantity;
+      const newQty = dto.quantity;
+      const delta = newQty - oldQty;
+
+      const unitPrice = dto.unitPrice !== undefined ? Number(dto.unitPrice) : Number(line.unitPrice);
+      const lineTotal = unitPrice * newQty;
+
+      if (item && delta !== 0) {
+        if (delta > 0) {
+          const decRes = await tx.inventoryItem.updateMany({
+            where: {
+              id: item.id,
+              tenantId,
+              status: { not: 'DISCONTINUED' },
+              quantity: { gte: delta },
+            },
+            data: { quantity: { decrement: delta } },
+          });
+          if (decRes.count !== 1) {
+            const latestItem = await tx.inventoryItem.findFirst({
+              where: { id: item.id, tenantId },
+              select: { quantity: true },
+            });
+            throw new BadRequestException(
+              `Insufficient inventory stock for '${item.name}'. Available: ${latestItem?.quantity ?? 0}, Additional requested: ${delta}`,
+            );
+          }
+        } else {
+          await tx.inventoryItem.update({
+            where: { id: item.id },
+            data: { quantity: { increment: Math.abs(delta) } },
+          });
+        }
+
+        const updatedItem = await tx.inventoryItem.findUnique({
+          where: { id: item.id },
+          select: { quantity: true, minQuantity: true },
+        });
+        const updatedItemQty = updatedItem?.quantity ?? 0;
+        const prevQty = updatedItemQty + delta;
+        const minQuantity = updatedItem?.minQuantity ?? item.minQuantity;
 
         await tx.inventoryItem.update({
           where: { id: item.id },
           data: {
-            quantity: updatedItemQty,
             status:
-              updatedItemQty <= item.minQuantity
+              updatedItemQty <= minQuantity
                 ? updatedItemQty === 0
                   ? 'OUT_OF_STOCK'
                   : 'LOW_STOCK'
@@ -2074,18 +2324,9 @@ export class IncomeService {
             reason: `Adjusted quantity on Income Record #${incomeRecordId} line #${lineId} (${oldQty} -> ${newQty})`,
           },
         });
+      }
 
-        await tx.incomeProductLine.update({
-          where: { id: lineId },
-          data: {
-            quantity: newQty,
-            unitPrice: new Prisma.Decimal(unitPrice.toFixed(2)),
-            lineTotal: new Prisma.Decimal(lineTotal.toFixed(2)),
-          },
-        });
-      });
-    } else {
-      await this.prisma.incomeProductLine.update({
+      await tx.incomeProductLine.update({
         where: { id: lineId },
         data: {
           quantity: newQty,
@@ -2093,28 +2334,33 @@ export class IncomeService {
           lineTotal: new Prisma.Decimal(lineTotal.toFixed(2)),
         },
       });
-    }
 
-    await this.recalculateTotals(incomeRecordId);
+      await this.recalculateTotals(incomeRecordId, tx);
 
-    await this.writeAudit(
-      tenantId,
-      incomeRecordId,
-      actor.id,
-      'PRODUCT_UPDATED',
-      'PRODUCT_LINE',
-      line.id,
-      { quantity: oldQty, unitPrice: line.unitPrice, lineTotal: line.lineTotal },
-      { quantity: newQty, unitPrice, lineTotal },
-      `Updated product '${line.productName}' quantity from ${oldQty} to ${newQty}`,
-    );
-
-    this.notificationsGateway.sendToTenant(tenantId, 'clinic:dashboard_updated', {
-      type: 'income_product_updated',
-      incomeRecordId,
+      await this.writeAudit(
+        tenantId,
+        incomeRecordId,
+        actor.id,
+        'PRODUCT_UPDATED',
+        'PRODUCT_LINE',
+        line.id,
+        { quantity: oldQty, unitPrice: line.unitPrice, lineTotal: line.lineTotal },
+        { quantity: newQty, unitPrice, lineTotal },
+        `Updated product '${line.productName}' quantity from ${oldQty} to ${newQty}`,
+        tx,
+      );
     });
 
-    return this.findOne(incomeRecordId, tenantId);
+    const fullRecord = await this.findOne(incomeRecordId, tenantId);
+    this.emitIncomeRealtimeUpdate({
+      tenantId,
+      type: 'income_product_updated',
+      actorId: actor.id,
+      record: fullRecord,
+      lineId,
+    });
+
+    return fullRecord;
   }
 
   /**
@@ -2128,29 +2374,40 @@ export class IncomeService {
   ) {
     await this.assertAppointmentActive(incomeRecordId, tenantId, actor);
 
-    const line = await this.prisma.incomeProductLine.findFirst({
-      where: { id: lineId, incomeRecordId, tenantId },
-      include: { inventoryItem: true },
-    });
-    if (!line) throw new NotFoundException('Product line not found');
-
-    if (line.paymentStatus === 'PAID') {
-      throw new BadRequestException('Paid product lines cannot be deleted.');
-    }
-
-    const item = line.inventoryItem;
-    const qtyToRestore = line.quantity;
-
     await this.prisma.$transaction(async (tx) => {
+      await this.assertMutableRecordInTx(tx, incomeRecordId, tenantId);
+
+      const line = await tx.incomeProductLine.findFirst({
+        where: { id: lineId, incomeRecordId, tenantId },
+        include: { inventoryItem: true },
+      });
+      if (!line) throw new NotFoundException('Product line not found');
+
+      if (line.paymentStatus === 'PAID') {
+        throw new BadRequestException('Paid product lines cannot be deleted.');
+      }
+
+      const item = line.inventoryItem;
+      const qtyToRestore = line.quantity;
+
       if (item) {
-        const prevQty = item.quantity;
-        const newQty = prevQty + qtyToRestore;
+        await tx.inventoryItem.update({
+          where: { id: item.id },
+          data: { quantity: { increment: qtyToRestore } },
+        });
+
+        const updatedItem = await tx.inventoryItem.findUnique({
+          where: { id: item.id },
+          select: { quantity: true, minQuantity: true },
+        });
+        const newQty = updatedItem?.quantity ?? qtyToRestore;
+        const prevQty = newQty - qtyToRestore;
+        const minQuantity = updatedItem?.minQuantity ?? item.minQuantity;
 
         await tx.inventoryItem.update({
           where: { id: item.id },
           data: {
-            quantity: newQty,
-            status: newQty <= item.minQuantity ? (newQty === 0 ? 'OUT_OF_STOCK' : 'LOW_STOCK') : 'IN_STOCK',
+            status: newQty <= minQuantity ? (newQty === 0 ? 'OUT_OF_STOCK' : 'LOW_STOCK') : 'IN_STOCK',
           },
         });
 
@@ -2169,28 +2426,33 @@ export class IncomeService {
       }
 
       await tx.incomeProductLine.delete({ where: { id: lineId } });
+
+      await this.recalculateTotals(incomeRecordId, tx);
+
+      await this.writeAudit(
+        tenantId,
+        incomeRecordId,
+        actor.id,
+        'PRODUCT_DELETED',
+        'PRODUCT_LINE',
+        line.id,
+        { productName: line.productName, quantity: line.quantity, lineTotal: line.lineTotal },
+        null,
+        `Removed product '${line.productName}' and restored ${qtyToRestore} units to inventory stock`,
+        tx,
+      );
     });
 
-    await this.recalculateTotals(incomeRecordId);
-
-    await this.writeAudit(
+    const fullRecord = await this.findOne(incomeRecordId, tenantId);
+    this.emitIncomeRealtimeUpdate({
       tenantId,
-      incomeRecordId,
-      actor.id,
-      'PRODUCT_DELETED',
-      'PRODUCT_LINE',
-      line.id,
-      { productName: line.productName, quantity: line.quantity, lineTotal: line.lineTotal },
-      null,
-      `Removed product '${line.productName}' and restored ${qtyToRestore} units to inventory stock`,
-    );
-
-    this.notificationsGateway.sendToTenant(tenantId, 'clinic:dashboard_updated', {
       type: 'income_product_deleted',
-      incomeRecordId,
+      actorId: actor.id,
+      record: fullRecord,
+      lineId,
     });
 
-    return this.findOne(incomeRecordId, tenantId);
+    return fullRecord;
   }
 
   /**
@@ -2219,6 +2481,8 @@ export class IncomeService {
     const paymentDate = this.normalizeDateToUtcNoon(dto.paymentDate);
 
     await this.prisma.$transaction(async (tx) => {
+      await this.lockIncomeRecordInTx(tx, incomeRecordId, tenantId);
+
       const record = await tx.incomeRecord.findFirst({
         where: { id: incomeRecordId, tenantId },
         include: { patient: true },
@@ -2347,12 +2611,15 @@ export class IncomeService {
       });
     });
 
-    this.notificationsGateway.sendToTenant(tenantId, 'clinic:dashboard_updated', {
+    const fullRecord = await this.findOne(incomeRecordId, tenantId);
+    this.emitIncomeRealtimeUpdate({
+      tenantId,
       type: 'income_payment_added',
-      incomeRecordId,
+      actorId: actor.id,
+      record: fullRecord,
     });
 
-    return this.findOne(incomeRecordId, tenantId);
+    return fullRecord;
   }
 
   /**
@@ -2500,9 +2767,11 @@ export class IncomeService {
       'Finalized income record',
     );
 
-    this.notificationsGateway.sendToTenant(tenantId, 'clinic:dashboard_updated', {
+    this.emitIncomeRealtimeUpdate({
+      tenantId,
       type: 'income_finalized',
-      incomeRecordId,
+      actorId: actor.id,
+      record: updated,
     });
 
     return updated;

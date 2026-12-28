@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../core/context/AuthContext';
 import { useModule } from '../../core/context/ModuleContext';
 import { useToast } from '../../core/context/ToastContext';
 import { useNotifications } from '../../core/context/NotificationContext';
+import { useRealtimeSync } from '../../hooks/useRealtimeSync';
 import { formatCurrency, formatDate } from '../../core/utils/dateUtils';
 import {
   clinicDashboardService,
@@ -58,7 +59,7 @@ export const ClinicDoctorDashboard: React.FC = () => {
   const navigate = useNavigate();
   const { user, activeTimezone } = useAuth();
   const { hasClinicFeature } = useModule();
-  const { error: toastError } = useToast();
+  const { error: toastError, success: toastSuccess } = useToast();
   const { socket } = useNotifications();
 
   const [data, setData] = useState<ClinicDoctorDashboardResponse | null>(null);
@@ -71,9 +72,46 @@ export const ClinicDoctorDashboard: React.FC = () => {
 
   const [selectedAppointment, setSelectedAppointment] =
     useState<InspectableDoctorAppointment | null>(null);
+  const [highlightedAppointmentIds, setHighlightedAppointmentIds] = useState<string[]>([]);
+
+  // Keep read-only appointment details modal live-synced when dashboard refreshes
+  useEffect(() => {
+    if (!selectedAppointment || !data) return;
+    const match =
+      data.todayQueue?.items?.find((item) => item.id === selectedAppointment.id) ||
+      data.upcomingAppointments?.find((item) => item.id === selectedAppointment.id);
+    if (match) {
+      setSelectedAppointment(match);
+    }
+  }, [data, selectedAppointment?.id]);
+
+  const requestSeqRef = useRef<number>(0);
+  const seenAssignedIdsRef = useRef<Set<string>>(new Set());
+  const highlightTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+
+  useEffect(() => {
+    const timers = highlightTimersRef.current;
+    return () => {
+      timers.forEach((tm) => clearTimeout(tm));
+      timers.clear();
+    };
+  }, []);
+
+  const highlightAppointmentTemporarily = useCallback((aptId: string) => {
+    if (!aptId) return;
+    setHighlightedAppointmentIds((prev) => (prev.includes(aptId) ? prev : [...prev, aptId]));
+    const existingTimer = highlightTimersRef.current.get(aptId);
+    if (existingTimer) clearTimeout(existingTimer);
+    const tm = setTimeout(() => {
+      highlightTimersRef.current.delete(aptId);
+      setHighlightedAppointmentIds((prev) => prev.filter((id) => id !== aptId));
+    }, 8000);
+    highlightTimersRef.current.set(aptId, tm);
+  }, []);
 
   const fetchDashboard = useCallback(
     async (silent = false) => {
+      const reqSeq = ++requestSeqRef.current;
       if (!silent) setLoading(true);
       else setRefreshing(true);
 
@@ -83,15 +121,19 @@ export const ClinicDoctorDashboard: React.FC = () => {
           page: queuePage,
           limit: queueLimit,
         });
+        if (reqSeq !== requestSeqRef.current) return;
         setData(res);
       } catch (err: any) {
+        if (reqSeq !== requestSeqRef.current) return;
         console.error('Failed to load Clinic Doctor dashboard:', err);
         if (!silent) {
           toastError(err?.response?.data?.message || t('dashboard.clinicDoctor.loadFailed'));
         }
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (reqSeq === requestSeqRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [queueStatus, queuePage, queueLimit, toastError, t],
@@ -103,20 +145,60 @@ export const ClinicDoctorDashboard: React.FC = () => {
     return () => clearInterval(timer);
   }, [fetchDashboard]);
 
+  useRealtimeSync({
+    socket,
+    events: [
+      'clinic:dashboard_updated',
+      'clinic:appointment_updated',
+      'clinic:income_updated',
+      'clinic:appointment_assigned',
+      'treatment_plan:updated',
+    ],
+    shouldHandle: (payload, eventName) => {
+      if (
+        eventName === 'socket:reconnect' ||
+        eventName === 'visibility:visible' ||
+        eventName === 'treatment_plan:updated'
+      ) {
+        return true;
+      }
+      return (
+        !payload?.doctorId ||
+        payload.doctorId === user?.id ||
+        payload.previousDoctorId === user?.id
+      );
+    },
+    onSync: async () => {
+      await fetchDashboard(true);
+    },
+  });
+
+  // Notify & highlight newly assigned appointments immediately on Doctor Dashboard
   useEffect(() => {
     if (!socket) return;
-    const handleRealtimeSync = () => {
-      fetchDashboard(true);
+    const handleAssignedAppointment = (payload: any) => {
+      if (!payload?.appointmentId) return;
+      if (payload.doctorId && user?.id && payload.doctorId !== user.id) return;
+      const dedupeKey = payload.assignedEventId || `${payload.appointmentId}:${payload.emittedAt || ''}`;
+      if (seenAssignedIdsRef.current.has(dedupeKey)) return;
+      seenAssignedIdsRef.current.add(dedupeKey);
+
+      highlightAppointmentTemporarily(payload.appointmentId);
+      toastSuccess(
+        t('dashboard.clinicDoctor.newAppointmentToast', {
+          number: payload.appointmentNumber || '',
+          date: payload.date ? formatDate(payload.date) : '',
+          start: payload.startTime || '',
+          end: payload.endTime || '',
+        }),
+      );
     };
 
-    socket.on('clinic:dashboard_updated', handleRealtimeSync);
-    socket.on('treatment_plan:updated', handleRealtimeSync);
-
+    socket.on('clinic:appointment_assigned', handleAssignedAppointment);
     return () => {
-      socket.off('clinic:dashboard_updated', handleRealtimeSync);
-      socket.off('treatment_plan:updated', handleRealtimeSync);
+      socket.off('clinic:appointment_assigned', handleAssignedAppointment);
     };
-  }, [socket, fetchDashboard]);
+  }, [socket, user?.id, highlightAppointmentTemporarily, toastSuccess, t]);
 
   const currency =
     data?.meta?.currency ||
@@ -598,11 +680,14 @@ export const ClinicDoctorDashboard: React.FC = () => {
                         const isInProgress = item.status === 'IN_PROGRESS';
                         const isCompleted = item.status === 'COMPLETED';
                         const showClinicalShortcut = isInProgress || (isCompleted && incomeEnabled);
+                        const isHighlighted = highlightedAppointmentIds.includes(item.id);
 
                         return (
                           <tr
                             key={item.id}
-                            className="hover:bg-slate-well/60 transition-colors"
+                            className={`hover:bg-slate-well/60 transition-colors ${
+                              isHighlighted ? 'bg-stage-emerald-bg/40' : ''
+                            }`}
                           >
                             <td className="py-3 px-4 whitespace-nowrap">
                               <StageBadge variant="slate" mono size="sm">
@@ -623,8 +708,15 @@ export const ClinicDoctorDashboard: React.FC = () => {
                               </div>
                             </td>
                             <td className="py-3 px-3">
-                              <div className="font-mono text-label-md font-semibold text-light-primary">
-                                {item.appointmentNumber}
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-mono text-label-md font-semibold text-light-primary">
+                                  {item.appointmentNumber}
+                                </span>
+                                {isHighlighted && (
+                                  <StageBadge variant="emerald" size="sm" showDot>
+                                    {t('dashboard.clinicDoctor.newBadge', 'New')}
+                                  </StageBadge>
+                                )}
                               </div>
                               <div className="text-body-sm text-light-on-surface-variant mt-0.5">
                                 {item.type} •{' '}
@@ -708,13 +800,26 @@ export const ClinicDoctorDashboard: React.FC = () => {
                     const isInProgress = item.status === 'IN_PROGRESS';
                     const isCompleted = item.status === 'COMPLETED';
                     const showClinicalShortcut = isInProgress || (isCompleted && incomeEnabled);
+                    const isHighlighted = highlightedAppointmentIds.includes(item.id);
 
                     return (
-                      <div key={item.id} className="p-4 space-y-3">
+                      <div
+                        key={item.id}
+                        className={`p-4 space-y-3 transition-colors ${
+                          isHighlighted ? 'bg-stage-emerald-bg/40' : ''
+                        }`}
+                      >
                         <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <StageBadge variant="slate" mono size="sm">
-                            {item.startTime} – {item.endTime} ({item.durationMinutes}m)
-                          </StageBadge>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <StageBadge variant="slate" mono size="sm">
+                              {item.startTime} – {item.endTime} ({item.durationMinutes}m)
+                            </StageBadge>
+                            {isHighlighted && (
+                              <StageBadge variant="emerald" size="sm" showDot>
+                                {t('dashboard.clinicDoctor.newBadge', 'New')}
+                              </StageBadge>
+                            )}
+                          </div>
                           <StageBadge
                             variant={badge.variant}
                             showDot
@@ -964,17 +1069,30 @@ export const ClinicDoctorDashboard: React.FC = () => {
               </div>
             ) : (
               <div className="space-y-2.5">
-                {upcomingAppointments.map((apt) => (
+                {upcomingAppointments.map((apt) => {
+                  const isHighlighted = highlightedAppointmentIds.includes(apt.id);
+                  return (
                   <button
                     key={apt.id}
                     type="button"
                     onClick={() => setSelectedAppointment(apt)}
-                    className="w-full text-left rounded-md border border-hairline-border bg-slate-well p-3 hover:border-light-primary/40 transition-colors space-y-1.5"
+                    className={`w-full text-left rounded-md border p-3 hover:border-light-primary/40 transition-colors space-y-1.5 ${
+                      isHighlighted
+                        ? 'border-stage-emerald-border bg-stage-emerald-bg/50 ring-1 ring-success/30'
+                        : 'border-hairline-border bg-slate-well'
+                    }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <StageBadge variant="blue" size="sm" mono>
-                        {formatDate(apt.date)} • {apt.startTime}
-                      </StageBadge>
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <StageBadge variant="blue" size="sm" mono>
+                          {formatDate(apt.date)} • {apt.startTime}
+                        </StageBadge>
+                        {isHighlighted && (
+                          <StageBadge variant="emerald" size="sm" showDot>
+                            {t('dashboard.clinicDoctor.newBadge', 'New')}
+                          </StageBadge>
+                        )}
+                      </div>
                       <span className="font-mono text-label-sm font-semibold text-light-primary">
                         {apt.appointmentNumber}
                       </span>
@@ -996,7 +1114,8 @@ export const ClinicDoctorDashboard: React.FC = () => {
                       )}
                     </div>
                   </button>
-                ))}
+                  );
+                })}
               </div>
             )}
 

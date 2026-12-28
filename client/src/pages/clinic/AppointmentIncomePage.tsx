@@ -1,9 +1,11 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../core/context/AuthContext';
 import { useModule } from '../../core/context/ModuleContext';
 import { useToast } from '../../core/context/ToastContext';
+import { useNotifications } from '../../core/context/NotificationContext';
+import { useRealtimeSync } from '../../hooks/useRealtimeSync';
 import { formatCurrency } from '../../core/utils/dateUtils';
 import api from '../../services/api';
 import {
@@ -52,7 +54,8 @@ export const AppointmentIncomePage: React.FC = () => {
   const isSpanish = i18n.language?.startsWith('es');
   const { user, isClinicDoctor, isClinicAdmin } = useAuth();
   const { hasClinicFeature } = useModule();
-  const { success, error: toastError } = useToast();
+  const { success, error: toastError, info: toastInfo } = useToast();
+  const { socket, isSocketConnected } = useNotifications();
 
   const currency = user?.activeTenant?.settings?.currency || 'MXN';
   const currencyLocale = i18n.language?.startsWith('en') ? 'en' : 'es-MX';
@@ -80,6 +83,8 @@ export const AppointmentIncomePage: React.FC = () => {
   const [auditTotalPages, setAuditTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [liveSyncPulse, setLiveSyncPulse] = useState(false);
+  const [concurrentBalanceNotice, setConcurrentBalanceNotice] = useState(false);
   const [activeTab, setActiveTab] = useState<'income' | 'audit'>('income');
   const [productsExpanded, setProductsExpanded] = useState<boolean>(true);
   const [servicesPage, setServicesPage] = useState<number>(1);
@@ -184,6 +189,24 @@ export const AppointmentIncomePage: React.FC = () => {
     notes: '',
   });
 
+  // Refs for latest-wins concurrency control & real-time state preservation
+  const recordRef = useRef<IncomeRecordDetail | null>(null);
+  recordRef.current = record;
+  const auditPageRef = useRef<number>(auditPage);
+  auditPageRef.current = auditPage;
+  const loadRequestSeqRef = useRef<number>(0);
+  const localDeletingLineRef = useRef<string | null>(null);
+  const paymentModalInitialBalanceRef = useRef<number | null>(null);
+  const liveSyncPulseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (liveSyncPulseTimerRef.current) {
+        clearTimeout(liveSyncPulseTimerRef.current);
+      }
+    };
+  }, []);
+
   // Load paginated audit logs
   const fetchAuditLogs = useCallback(
     async (incomeRecordId: string, page = 1, limit = auditLimit) => {
@@ -203,30 +226,34 @@ export const AppointmentIncomePage: React.FC = () => {
     [auditLimit]
   );
 
-  // Load Record & Associated Metadata
+  // Load Record & Associated Metadata (with latest-wins sequence guard & preserved audit page on silent sync)
   const loadIncomeDetails = useCallback(async (silent = false) => {
     if (!appointmentId && !incomeId) return;
+    const reqSeq = ++loadRequestSeqRef.current;
     try {
       if (!silent) setLoading(true);
       else setRefreshing(true);
       const detail = incomeId
         ? await incomeService.getDetails(incomeId)
         : await incomeService.getByAppointment(appointmentId!);
+      if (reqSeq !== loadRequestSeqRef.current) return;
       setRecord(detail);
 
       const isDirectInventory = detail?.incomeType === 'INVENTORY' || !detail?.appointmentId;
+      const targetAuditPage = silent ? auditPageRef.current : 1;
       if (detail?.id) {
         const [varData, auditData] = await Promise.allSettled([
           isDirectInventory ? Promise.resolve(null) : incomeService.getVariance(detail.id),
-          incomeService.getAudit(detail.id, { page: 1, limit: auditLimit }),
+          incomeService.getAudit(detail.id, { page: targetAuditPage, limit: auditLimit }),
         ]);
+        if (reqSeq !== loadRequestSeqRef.current) return;
         if (varData.status === 'fulfilled') setVariance(varData.value);
         if (auditData.status === 'fulfilled') {
           const res = auditData.value;
           setAuditLogs(res.records || []);
           setAuditTotal(res.total || 0);
           setAuditTotalPages(res.totalPages || 1);
-          setAuditPage(1);
+          setAuditPage(Math.min(targetAuditPage, res.totalPages || 1));
         }
       }
 
@@ -240,6 +267,7 @@ export const AppointmentIncomePage: React.FC = () => {
             sortOrder: 'asc',
             limit: 100,
           });
+          if (reqSeq !== loadRequestSeqRef.current) return;
           setPatientAdvanceBalance(Number(advRes?.totalAvailableBalance || 0));
           setAdvancePayments(advRes?.payments || []);
         } catch (e) {
@@ -247,20 +275,119 @@ export const AppointmentIncomePage: React.FC = () => {
         }
       }
     } catch (err: any) {
+      if (reqSeq !== loadRequestSeqRef.current) return;
       console.error('Failed to load income details', err);
-      toastError(
-        err?.response?.data?.message ||
-          (isSpanish ? 'Error al cargar detalles de ingresos' : 'Failed to load income details')
-      );
+      if (!silent) {
+        toastError(
+          err?.response?.data?.message ||
+            (isSpanish ? 'Error al cargar detalles de ingresos' : 'Failed to load income details')
+        );
+      }
     } finally {
-      if (!silent) setLoading(false);
-      else setRefreshing(false);
+      if (reqSeq === loadRequestSeqRef.current) {
+        if (!silent) setLoading(false);
+        else setRefreshing(false);
+      }
     }
   }, [appointmentId, incomeId, isSpanish, toastError, auditLimit]);
 
   useEffect(() => {
     loadIncomeDetails();
   }, [loadIncomeDetails]);
+
+  // Real-time WebSocket synchronization between Clinic Doctor and Clinic Admin
+  useRealtimeSync({
+    socket,
+    events: ['clinic:income_updated', 'clinic:dashboard_updated'],
+    enabled: Boolean(appointmentId || incomeId),
+    shouldHandle: (payload, eventName) => {
+      if (eventName === 'socket:reconnect' || eventName === 'visibility:visible') {
+        return true;
+      }
+      const currentRecordId = recordRef.current?.id;
+      const currentAppointmentId = appointmentId || recordRef.current?.appointmentId;
+      const matchesRecord = Boolean(
+        payload?.incomeRecordId && currentRecordId && payload.incomeRecordId === currentRecordId,
+      );
+      const matchesAppointment = Boolean(
+        payload?.appointmentId && currentAppointmentId && payload.appointmentId === currentAppointmentId,
+      );
+      return matchesRecord || matchesAppointment;
+    },
+    onSync: async (payload) => {
+      await loadIncomeDetails(true);
+      if (payload?.actorId && user?.id && payload.actorId !== user.id) {
+        setLiveSyncPulse(true);
+        if (liveSyncPulseTimerRef.current) clearTimeout(liveSyncPulseTimerRef.current);
+        liveSyncPulseTimerRef.current = setTimeout(() => setLiveSyncPulse(false), 2500);
+      }
+    },
+  });
+
+  // Guard concurrently open modals if line items or balances are updated in another session
+  useEffect(() => {
+    if (!record) return;
+
+    if (editingServiceLine && !submittingService) {
+      const latest = record.serviceLines?.find((s) => s.id === editingServiceLine.id);
+      if (!latest || latest.isCompleted || latest.paymentStatus === 'PAID') {
+        setEditingServiceLine(null);
+        toastInfo(t('income.concurrentItemUnavailable'));
+      }
+    }
+    if (confirmCompleteServiceLine && togglingLineId !== confirmCompleteServiceLine.id) {
+      const latest = record.serviceLines?.find((s) => s.id === confirmCompleteServiceLine.id);
+      if (!latest || latest.isCompleted) {
+        setConfirmCompleteServiceLine(null);
+        toastInfo(t('income.concurrentItemUnavailable'));
+      }
+    }
+    if (deletingServiceLine && localDeletingLineRef.current !== deletingServiceLine.id) {
+      const latest = record.serviceLines?.find((s) => s.id === deletingServiceLine.id);
+      if (!latest || latest.isCompleted || latest.paymentStatus === 'PAID') {
+        setDeletingServiceLine(null);
+        toastInfo(t('income.concurrentItemUnavailable'));
+      }
+    }
+    if (editingProductLine && !submittingProduct) {
+      const latest = record.productLines?.find((p) => p.id === editingProductLine.id);
+      if (!latest || latest.paymentStatus === 'PAID') {
+        setEditingProductLine(null);
+        toastInfo(t('income.concurrentItemUnavailable'));
+      }
+    }
+    if (deletingProductLine && localDeletingLineRef.current !== deletingProductLine.id) {
+      const latest = record.productLines?.find((p) => p.id === deletingProductLine.id);
+      if (!latest || latest.paymentStatus === 'PAID') {
+        setDeletingProductLine(null);
+        toastInfo(t('income.concurrentItemUnavailable'));
+      }
+    }
+    if (showPaymentModal && !submittingPayment) {
+      const nextBal = Math.max(0, Number(record.balanceDue || 0));
+      if (
+        paymentModalInitialBalanceRef.current !== null &&
+        Math.abs(nextBal - paymentModalInitialBalanceRef.current) > 0.01
+      ) {
+        paymentModalInitialBalanceRef.current = nextBal;
+        setConcurrentBalanceNotice(true);
+      }
+    }
+  }, [
+    record,
+    editingServiceLine,
+    confirmCompleteServiceLine,
+    deletingServiceLine,
+    editingProductLine,
+    deletingProductLine,
+    showPaymentModal,
+    submittingService,
+    submittingProduct,
+    submittingPayment,
+    togglingLineId,
+    toastInfo,
+    t,
+  ]);
 
   // Load Doctor Services when Service Modal opens
   const handleOpenAddService = async () => {
@@ -357,6 +484,8 @@ export const AppointmentIncomePage: React.FC = () => {
 
       const rawBalanceDue = Math.max(0, Number(record.balanceDue || 0));
       const balDue = rawBalanceDue > 0 ? rawBalanceDue : totalPendingAmount;
+      paymentModalInitialBalanceRef.current = rawBalanceDue;
+      setConcurrentBalanceNotice(false);
       setPaymentForm({
         paymentDate: new Date().toISOString().split('T')[0],
         paymentMethodId: validMethods[0]?.id || '',
@@ -610,23 +739,33 @@ export const AppointmentIncomePage: React.FC = () => {
   // Delete Service Line
   const handleDeleteServiceConfirm = async () => {
     if (!record || !deletingServiceLine || !canManageServices) return;
-    await incomeService.removeServiceLine(record.id, deletingServiceLine.id);
-    success(isSpanish ? 'Servicio eliminado exitosamente' : 'Service deleted successfully');
-    setDeletingServiceLine(null);
-    await loadIncomeDetails(true);
+    localDeletingLineRef.current = deletingServiceLine.id;
+    try {
+      await incomeService.removeServiceLine(record.id, deletingServiceLine.id);
+      success(isSpanish ? 'Servicio eliminado exitosamente' : 'Service deleted successfully');
+      setDeletingServiceLine(null);
+      await loadIncomeDetails(true);
+    } finally {
+      localDeletingLineRef.current = null;
+    }
   };
 
   // Delete Product Line
   const handleDeleteProductConfirm = async () => {
     if (!record || !deletingProductLine || !canManageProducts) return;
-    await incomeService.removeProductLine(record.id, deletingProductLine.id);
-    success(
-      isSpanish
-        ? 'Producto eliminado y stock restaurado en inventario'
-        : 'Product removed and stock restored in inventory'
-    );
-    setDeletingProductLine(null);
-    await loadIncomeDetails(true);
+    localDeletingLineRef.current = deletingProductLine.id;
+    try {
+      await incomeService.removeProductLine(record.id, deletingProductLine.id);
+      success(
+        isSpanish
+          ? 'Producto eliminado y stock restaurado en inventario'
+          : 'Product removed and stock restored in inventory'
+      );
+      setDeletingProductLine(null);
+      await loadIncomeDetails(true);
+    } finally {
+      localDeletingLineRef.current = null;
+    }
   };
 
   // Multi-Advance Allocation Helpers
@@ -1023,6 +1162,16 @@ export const AppointmentIncomePage: React.FC = () => {
                 {isInventoryIncome
                   ? record.incomeNumber || 'INC'
                   : `#${record.appointment?.appointmentNumber || ''}`}
+              </StageBadge>
+              <StageBadge
+                variant={isSocketConnected ? 'emerald' : 'amber'}
+                size="sm"
+                showDot
+                className={`whitespace-nowrap transition-all ${liveSyncPulse ? 'ring-2 ring-success/40' : ''}`}
+              >
+                {isSocketConnected
+                  ? t('income.liveSyncActive', 'Live Sync Active')
+                  : t('income.liveSyncConnecting', 'Reconnecting Live Sync...')}
               </StageBadge>
             </div>
 
@@ -2944,6 +3093,15 @@ export const AppointmentIncomePage: React.FC = () => {
           onSubmit={handlePaymentSubmit}
           className="flex flex-col gap-3.5"
         >
+          {concurrentBalanceNotice && (
+            <AlertBanner
+              variant="warning"
+              message={t(
+                'income.concurrentBalanceChangedWarning',
+                'Amounts were updated while this dialog was open. Review the updated balance before submitting.',
+              )}
+            />
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block font-label text-label-md font-semibold text-light-on-surface-variant mb-1 uppercase">

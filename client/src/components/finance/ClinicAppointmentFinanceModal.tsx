@@ -1,6 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { incomeService, type IncomeRecordDetail } from '../../services/incomeService';
+import { useNotifications } from '../../core/context/NotificationContext';
+import { useRealtimeSync } from '../../hooks/useRealtimeSync';
 import { formatCurrency, formatDate } from '../../core/utils/dateUtils';
 import { AppIcon, EmptyState, IconWell, ModalShell, StageBadge } from '../ui';
 
@@ -32,8 +34,26 @@ export const ClinicAppointmentFinanceModal: React.FC<Props> = ({
   const locale = i18n.language?.startsWith('es') ? 'es-MX' : 'en-US';
   const currencyLocale = i18n.language?.startsWith('en') ? 'en' : 'es-MX';
 
+  const { socket } = useNotifications();
   const [detail, setDetail] = useState<IncomeRecordDetail | null>(null);
   const [loading, setLoading] = useState(false);
+  const detailRef = useRef<IncomeRecordDetail | null>(null);
+  detailRef.current = detail;
+
+  const fetchModalDetail = useCallback(
+    async (appointmentId: string, silent = false) => {
+      if (!silent) setLoading(true);
+      try {
+        const res = await incomeService.getByAppointment(appointmentId);
+        setDetail(res);
+      } catch {
+        if (!silent) setDetail(null);
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!preview) {
@@ -57,6 +77,32 @@ export const ClinicAppointmentFinanceModal: React.FC<Props> = ({
       cancelled = true;
     };
   }, [preview]);
+
+  useRealtimeSync({
+    socket,
+    events: ['clinic:income_updated', 'clinic:dashboard_updated'],
+    enabled: Boolean(preview),
+    shouldHandle: (payload, eventName) => {
+      if (!preview) return false;
+      if (eventName === 'socket:reconnect' || eventName === 'visibility:visible') {
+        return true;
+      }
+      const matchesApt = Boolean(
+        payload?.appointmentId && payload.appointmentId === preview.appointmentId,
+      );
+      const matchesRec = Boolean(
+        payload?.incomeRecordId &&
+          detailRef.current?.id &&
+          payload.incomeRecordId === detailRef.current.id,
+      );
+      return matchesApt || matchesRec;
+    },
+    onSync: async () => {
+      if (preview?.appointmentId) {
+        await fetchModalDetail(preview.appointmentId, true);
+      }
+    },
+  });
 
   const grandTotal = detail ? Number(detail.grandTotal || 0) : preview?.quoted || 0;
   const totalPaid = detail ? Number(detail.totalPaid || 0) : preview?.collected || 0;

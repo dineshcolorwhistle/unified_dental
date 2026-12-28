@@ -3,11 +3,11 @@ import {
   WebSocketServer,
   OnGatewayConnection,
   OnGatewayDisconnect,
-  SubscribeMessage,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
 import { Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { v4 as uuidv4 } from 'uuid';
 
 @WebSocketGateway({
   cors: {
@@ -43,6 +43,12 @@ export class NotificationsGateway implements OnGatewayConnection, OnGatewayDisco
         client.join(`tenant:${payload.tenantId}`);
       }
 
+      // Join branch specific room if scoped to a single branch
+      const effectiveBranchId = payload.activeContext?.branchId || payload.branchId;
+      if (effectiveBranchId && effectiveBranchId !== 'all') {
+        client.join(`branch:${effectiveBranchId}`);
+      }
+
       this.logger.log(`⚡ Client connected: User ${payload.sub} (Socket: ${client.id})`);
     } catch (e) {
       this.logger.warn(`WebSocket auth failed: ${e.message}`);
@@ -64,5 +70,43 @@ export class NotificationsGateway implements OnGatewayConnection, OnGatewayDisco
     if (this.server) {
       this.server.to(`tenant:${tenantId}`).emit(event, payload);
     }
+  }
+
+  /**
+   * Broadcasts a clinic synchronization event to the tenant room and optionally
+   * targeted user rooms (deduplicated at Socket.IO room level).
+   */
+  emitClinicSync(params: {
+    tenantId?: string | null;
+    event: string;
+    payload: Record<string, any>;
+    userIds?: Array<string | null | undefined>;
+  }) {
+    if (!this.server) return;
+
+    const enrichedPayload = {
+      eventId: params.payload?.eventId || uuidv4(),
+      emittedAt: params.payload?.emittedAt || new Date().toISOString(),
+      ...params.payload,
+    };
+
+    const rooms: string[] = [];
+    if (params.tenantId) {
+      rooms.push(`tenant:${params.tenantId}`);
+    }
+    if (params.userIds && params.userIds.length > 0) {
+      for (const uid of params.userIds) {
+        if (uid) rooms.push(`user:${uid}`);
+      }
+    }
+
+    const uniqueRooms = Array.from(new Set(rooms));
+    if (uniqueRooms.length === 0) return;
+
+    let emitter = this.server.to(uniqueRooms[0]);
+    for (let i = 1; i < uniqueRooms.length; i++) {
+      emitter = emitter.to(uniqueRooms[i]);
+    }
+    emitter.emit(params.event, enrichedPayload);
   }
 }

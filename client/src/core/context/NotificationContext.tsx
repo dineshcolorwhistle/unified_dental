@@ -17,6 +17,7 @@ interface NotificationContextType {
   notifications: NotificationItem[];
   unreadCount: number;
   socket: Socket | null;
+  isSocketConnected: boolean;
   reminderSyncTick: number;
   triggerReminderSync: () => void;
   fetchNotifications: () => Promise<void>;
@@ -36,6 +37,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [socket, setSocket] = useState<Socket | null>(null);
+  const [isSocketConnected, setIsSocketConnected] = useState(false);
   const [reminderSyncTick, setReminderSyncTick] = useState(0);
 
   const triggerReminderSync = useCallback(() => {
@@ -57,15 +59,26 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     if (!user) {
       setNotifications([]);
       setUnreadCount(0);
+      setSocket(null);
+      setIsSocketConnected(false);
       return;
     }
 
     fetchNotifications();
 
-    const token = localStorage.getItem('access_token');
     const newSocket = io(window.location.origin, {
-      auth: { token },
+      auth: (cb) => {
+        cb({ token: localStorage.getItem('access_token') });
+      },
       transports: ['websocket', 'polling'],
+    });
+
+    newSocket.on('connect', () => {
+      setIsSocketConnected(true);
+    });
+
+    newSocket.on('disconnect', () => {
+      setIsSocketConnected(false);
     });
 
     newSocket.on('notification:new', (notification: NotificationItem) => {
@@ -83,9 +96,16 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     setSocket(newSocket);
 
     return () => {
+      setIsSocketConnected(false);
       newSocket.disconnect();
     };
-  }, [user?.id, user?.activeTenant?.id, fetchNotifications]);
+  }, [
+    user?.id,
+    user?.activeTenant?.id,
+    user?.activeBranchId,
+    user?.activeRoleSlug,
+    fetchNotifications,
+  ]);
 
   const markAsRead = useCallback(async (id: string) => {
     try {
@@ -140,6 +160,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       notifications,
       unreadCount,
       socket,
+      isSocketConnected,
       reminderSyncTick,
       triggerReminderSync,
       fetchNotifications,
@@ -152,6 +173,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       notifications,
       unreadCount,
       socket,
+      isSocketConnected,
       reminderSyncTick,
       triggerReminderSync,
       fetchNotifications,

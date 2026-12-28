@@ -1,10 +1,12 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import api from '../../services/api';
 import { useAuth } from '../../core/context/AuthContext';
 import { useModule } from '../../core/context/ModuleContext';
 import { useToast } from '../../core/context/ToastContext';
+import { useNotifications } from '../../core/context/NotificationContext';
+import { useRealtimeSync } from '../../hooks/useRealtimeSync';
 import { DeleteConfirmationModal } from '../../components/common/DeleteConfirmationModal';
 import { SearchableSelect, SearchableSelectOption } from '../../components/common/SearchableSelect';
 import { DateRangePicker, DateRange } from '../../components/common/DateRangePicker';
@@ -199,6 +201,7 @@ export const ClinicAppointmentsPage: React.FC = () => {
   const { isClinicAdmin, isTenantAdmin, isClinicDoctor, user } = useAuth();
   const { hasClinicFeature } = useModule();
   const { success, error } = useToast();
+  const { socket } = useNotifications();
 
   const isSpanish = i18n.language?.startsWith('es');
   const canIncomeFeature = hasClinicFeature('income');
@@ -518,6 +521,9 @@ export const ClinicAppointmentsPage: React.FC = () => {
     setPage(1);
   };
 
+  const viewingAppointmentRef = useRef<AppointmentItem | null>(null);
+  viewingAppointmentRef.current = viewingAppointment;
+
   useEffect(() => {
     if (viewMode === 'list') {
       fetchListAppointments();
@@ -525,6 +531,47 @@ export const ClinicAppointmentsPage: React.FC = () => {
       fetchCalendarAppointments();
     }
   }, [viewMode, fetchListAppointments, fetchCalendarAppointments]);
+
+  // Real-time synchronization for Clinic Admin & Doctor Appointments lists / calendar
+  useRealtimeSync({
+    socket,
+    events: [
+      'clinic:appointment_updated',
+      'clinic:appointment_assigned',
+      'clinic:income_updated',
+      'clinic:dashboard_updated',
+    ],
+    shouldHandle: (payload, eventName) => {
+      if (eventName === 'socket:reconnect' || eventName === 'visibility:visible') {
+        return true;
+      }
+      if (isClinicDoctor && user?.id && payload?.doctorId) {
+        return payload.doctorId === user.id || payload.previousDoctorId === user.id;
+      }
+      return true;
+    },
+    onSync: async () => {
+      await fetchStats();
+      if (viewMode === 'list') {
+        await fetchListAppointments(true);
+      } else {
+        await fetchCalendarAppointments();
+      }
+      const openApt = viewingAppointmentRef.current;
+      if (openApt?.id) {
+        try {
+          const res = await api.get(`/clinic/appointments/${openApt.id}`);
+          if (res.data && viewingAppointmentRef.current?.id === openApt.id) {
+            setViewingAppointment(res.data);
+          }
+        } catch (err: any) {
+          if (err?.response?.status === 404 || err?.response?.status === 403) {
+            setViewingAppointment(null);
+          }
+        }
+      }
+    },
+  });
 
   const calculateEndTimeString = (start: string, durationMins: number = 30): string => {
     if (!start) return '';

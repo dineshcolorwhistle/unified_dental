@@ -1,8 +1,10 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../core/context/AuthContext';
 import { useToast } from '../../core/context/ToastContext';
+import { useNotifications } from '../../core/context/NotificationContext';
+import { useRealtimeSync } from '../../hooks/useRealtimeSync';
 import {
   PageHeader,
   KpiStatCard,
@@ -36,6 +38,7 @@ export const ClinicIncomePage: React.FC = () => {
   const navigate = useNavigate();
   const { isClinicDoctor, isTenantAdmin, user } = useAuth();
   const { error } = useToast();
+  const { socket } = useNotifications();
 
   const currency = user?.activeTenant?.settings?.currency || 'MXN';
   const currencyLocale = i18n.language?.startsWith('en') ? 'en' : 'es-MX';
@@ -109,10 +112,13 @@ export const ClinicIncomePage: React.FC = () => {
     fetchDoctors();
   }, [fetchDoctors]);
 
+  const requestSeqRef = useRef<number>(0);
+
   // Fetch Income Records
-  const fetchRecords = useCallback(async () => {
+  const fetchRecords = useCallback(async (silent = false) => {
+    const reqSeq = ++requestSeqRef.current;
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const res = await incomeService.getAll({
         page,
         limit,
@@ -125,23 +131,47 @@ export const ClinicIncomePage: React.FC = () => {
         endDate: dateRange.endDate || undefined,
       });
 
+      if (reqSeq !== requestSeqRef.current) return;
       setRecords(res.records || []);
       setSummary(res.summary || null);
       setTotalCount(res.total || 0);
       setTotalPages(res.totalPages || 1);
     } catch (err: any) {
+      if (reqSeq !== requestSeqRef.current) return;
       const msg = err.response?.data?.message || 'Failed to load income records';
-      error(msg);
-      setRecords([]);
-      setSummary(null);
+      if (!silent) {
+        error(msg);
+        setRecords([]);
+        setSummary(null);
+      }
     } finally {
-      setLoading(false);
+      if (reqSeq === requestSeqRef.current && !silent) {
+        setLoading(false);
+      }
     }
   }, [isClinicDoctor, page, limit, search, incomeTypeFilter, statusFilter, doctorFilter, isTenantAdmin, branchFilter, dateRange, error]);
 
   useEffect(() => {
     fetchRecords();
   }, [fetchRecords]);
+
+  // Real-time WebSocket synchronization for Income listing & KPIs
+  useRealtimeSync({
+    socket,
+    events: ['clinic:income_updated', 'clinic:dashboard_updated'],
+    shouldHandle: (payload, eventName) => {
+      if (eventName === 'socket:reconnect' || eventName === 'visibility:visible') {
+        return true;
+      }
+      if (isClinicDoctor && user?.id && payload?.doctorId) {
+        return payload.doctorId === user.id || payload.previousDoctorId === user.id;
+      }
+      return true;
+    },
+    onSync: async () => {
+      await fetchRecords(true);
+    },
+  });
 
   // Reset Filters
   const handleResetFilters = () => {
@@ -315,7 +345,7 @@ export const ClinicIncomePage: React.FC = () => {
             : undefined
         }
         leadingIcon={<IconWell icon="payments" variant="emerald" size="lg" />}
-        onRefresh={fetchRecords}
+        onRefresh={() => fetchRecords(false)}
         refreshing={loading}
         actions={
           !isClinicDoctor ? (

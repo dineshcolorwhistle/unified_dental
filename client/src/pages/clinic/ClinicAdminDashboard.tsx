@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../core/context/AuthContext';
 import { useModule } from '../../core/context/ModuleContext';
 import { useToast } from '../../core/context/ToastContext';
 import { useNotifications } from '../../core/context/NotificationContext';
+import { useRealtimeSync } from '../../hooks/useRealtimeSync';
 import { formatCurrency } from '../../core/utils/dateUtils';
 import {
   clinicDashboardService,
@@ -48,9 +49,11 @@ export const ClinicAdminDashboard: React.FC = () => {
   const [queueStatus, setQueueStatus] = useState<ClinicQueueFilterStatus>('ALL');
   const [queuePage, setQueuePage] = useState<number>(1);
   const [queueLimit, setQueueLimit] = useState<number>(10);
+  const requestSeqRef = useRef<number>(0);
 
   const fetchDashboard = useCallback(
     async (silent = false) => {
+      const reqSeq = ++requestSeqRef.current;
       if (!silent) setLoading(true);
       else setRefreshing(true);
 
@@ -60,15 +63,19 @@ export const ClinicAdminDashboard: React.FC = () => {
           page: queuePage,
           limit: queueLimit,
         });
+        if (reqSeq !== requestSeqRef.current) return;
         setData(res);
       } catch (err: any) {
+        if (reqSeq !== requestSeqRef.current) return;
         console.error('Failed to load Clinic Admin dashboard:', err);
         if (!silent) {
           toastError(err?.response?.data?.message || t('dashboard.clinicAdmin.loadFailed'));
         }
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (reqSeq === requestSeqRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [queueStatus, queuePage, queueLimit, toastError, t],
@@ -81,20 +88,28 @@ export const ClinicAdminDashboard: React.FC = () => {
   }, [fetchDashboard]);
 
   // Real-time Socket.IO sync on clinic mutations
-  useEffect(() => {
-    if (!socket) return;
-    const handleRealtimeSync = () => {
-      fetchDashboard(true);
-    };
-
-    socket.on('clinic:dashboard_updated', handleRealtimeSync);
-    socket.on('treatment_plan:updated', handleRealtimeSync);
-
-    return () => {
-      socket.off('clinic:dashboard_updated', handleRealtimeSync);
-      socket.off('treatment_plan:updated', handleRealtimeSync);
-    };
-  }, [socket, fetchDashboard]);
+  useRealtimeSync({
+    socket,
+    events: [
+      'clinic:dashboard_updated',
+      'clinic:income_updated',
+      'clinic:appointment_updated',
+      'treatment_plan:updated',
+    ],
+    shouldHandle: (payload, eventName) => {
+      if (eventName === 'socket:reconnect' || eventName === 'visibility:visible') {
+        return true;
+      }
+      const adminBranchId = data?.meta?.branch?.id;
+      if (adminBranchId && payload?.branchId && payload.branchId !== adminBranchId) {
+        return false;
+      }
+      return true;
+    },
+    onSync: async () => {
+      await fetchDashboard(true);
+    },
+  });
 
   const currency =
     data?.meta?.currency ||
