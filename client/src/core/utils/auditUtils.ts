@@ -40,13 +40,31 @@ export function formatAuditLog(
     action === 'REPETITION_RESET' ||
     /repetition(?:\s+cycle\s+#\d+)?\s+initiated/i.test(rawNotes);
 
-  const isRework = isReworkAction || isRepetitionAction;
+  const isRework = isReworkAction || isRepetitionAction || action === 'VERIFICATION_RESET';
+
+  const formatDoctorLabel = (rawName: string) => {
+    const cleaned = rawName.trim().replace(/^(?:dr\.?\s*)+/i, '');
+    return cleaned ? `Dr. ${cleaned}` : 'Doctor';
+  };
 
   // 2. Action Title & Dot Color determination
   let actionTitle = '';
   let dotColor = '#64748b'; // default slate
 
-  if (isReworkAction) {
+  if (action === 'VERIFICATION_RESET') {
+    dotColor = '#ef4444';
+    actionTitle = t('technician.auditLog.verificationReset', { defaultValue: 'Verification Reset' });
+  } else if (action === 'EXTERNAL_VERIFICATION_FAILURE') {
+    dotColor = '#ef4444';
+    actionTitle = t('technician.auditLog.externalVerificationFailed', {
+      defaultValue: 'External Verification Failed',
+    });
+  } else if (action === 'EXTERNAL_VERIFICATION_SUCCESS') {
+    dotColor = '#10b981';
+    actionTitle = t('technician.auditLog.externalVerificationCompleted', {
+      defaultValue: 'External Verification Completed',
+    });
+  } else if (isReworkAction) {
     dotColor = '#ef4444'; // Red for rework
     actionTitle = t('technician.auditLog.reworkInitiated', { defaultValue: 'Rework Initiated' });
   } else if (isRepetitionAction) {
@@ -232,28 +250,86 @@ export function formatAuditLog(
           }
           // M. "External verification auto-started for local doctor: Dr. Gregory."
           else {
-            const extMatch = rawNotes.match(/^External verification auto-started for local doctor:\s*(.*?)\.?$/i);
-            if (extMatch) {
-              const doctor = extMatch[1].trim();
-              notesText = t('technician.auditLog.notes.extVerifAutoStarted', {
+            const extStartMatch = rawNotes.match(
+              /^External verification started by\s+(.*?)\.?$/i,
+            );
+            if (extStartMatch) {
+              const doctor = formatDoctorLabel(extStartMatch[1]);
+              notesText = t('technician.auditLog.notes.extVerifStartedBy', {
                 doctor,
-                defaultValue: `External verification auto-started for local doctor: ${doctor}.`,
+                defaultValue: `External verification started by ${doctor}.`,
               });
             } else {
-              const reassignMatch = rawNotes.match(
-                /^Technician reassigned from (.+?) to (.+?) due to technician deactivation\.?$/i,
+              const extEndMatch = rawNotes.match(
+                /^External verification completed by\s+(.*?)\s+with result:\s*(SUCCESS|FAILURE)\.?(?:\s*Notes:\s*([\s\S]*))?$/i,
               );
-              if (reassignMatch) {
-                const fromTech = reassignMatch[1].trim();
-                const toTech = reassignMatch[2].trim();
-                notesText = t('technician.auditLog.notes.technicianReassignedDeactivation', {
-                  fromTech,
-                  toTech,
-                  defaultValue: `Technician reassigned from ${fromTech} to ${toTech} due to technician deactivation.`,
+              if (extEndMatch) {
+                const doctor = formatDoctorLabel(extEndMatch[1]);
+                const rawResult = extEndMatch[2].toUpperCase();
+                const localizedResult =
+                  rawResult === 'FAILURE'
+                    ? t('clinicWorkOrders.resultFailure', { defaultValue: 'Failure' })
+                    : t('clinicWorkOrders.resultSuccess', { defaultValue: 'Success' });
+                const endNotes = extEndMatch[3]?.trim() || '';
+                const notesSuffix = endNotes
+                  ? t('technician.auditLog.notes.extVerifNoteSuffix', {
+                      notes: endNotes,
+                      defaultValue: ` Notes: ${endNotes}`,
+                    })
+                  : '';
+                notesText = t('technician.auditLog.notes.extVerifCompletedBy', {
+                  doctor,
+                  result: localizedResult,
+                  notes: notesSuffix,
+                  defaultValue: `External verification completed by ${doctor} with result: ${localizedResult}.${notesSuffix}`,
                 });
               } else {
-                // Unrecognized custom note format: display as is
-                notesText = rawNotes;
+                const verResetMatch = rawNotes.match(
+                  /^Verification step reset to Not Started due to rework in step\(s\):\s*(.*?)\s*\(triggered from stage:\s*([^\)]+)\)\.?(?:\s*Note:\s*([\s\S]*))?$/i,
+                );
+                if (verResetMatch) {
+                  const steps = verResetMatch[1].trim();
+                  const stage = verResetMatch[2].trim();
+                  const resetNote = verResetMatch[3]?.trim() || '';
+                  const noteFragment = resetNote
+                    ? isSpanish
+                      ? ` Nota: ${resetNote}`
+                      : ` Note: ${resetNote}`
+                    : '';
+                  notesText = t('technician.auditLog.notes.verificationResetBy', {
+                    steps,
+                    stage,
+                    note: noteFragment,
+                    defaultValue: `Verification step reset to Not Started due to rework in step(s): ${steps} (triggered from stage: ${stage}).${noteFragment}`,
+                  });
+                } else {
+                  const extMatch = rawNotes.match(
+                    /^External verification auto-started for local doctor:\s*(.*?)\.?$/i,
+                  );
+                  if (extMatch) {
+                    const doctor = extMatch[1].trim();
+                    notesText = t('technician.auditLog.notes.extVerifAutoStarted', {
+                      doctor,
+                      defaultValue: `External verification auto-started for local doctor: ${doctor}.`,
+                    });
+                  } else {
+                    const reassignMatch = rawNotes.match(
+                      /^Technician reassigned from (.+?) to (.+?) due to technician deactivation\.?$/i,
+                    );
+                    if (reassignMatch) {
+                      const fromTech = reassignMatch[1].trim();
+                      const toTech = reassignMatch[2].trim();
+                      notesText = t('technician.auditLog.notes.technicianReassignedDeactivation', {
+                        fromTech,
+                        toTech,
+                        defaultValue: `Technician reassigned from ${fromTech} to ${toTech} due to technician deactivation.`,
+                      });
+                    } else {
+                      // Unrecognized custom note format: display as is
+                      notesText = rawNotes;
+                    }
+                  }
+                }
               }
             }
           }

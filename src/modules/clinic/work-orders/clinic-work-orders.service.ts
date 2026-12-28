@@ -338,6 +338,14 @@ export class ClinicWorkOrdersService {
   }
 
   /**
+   * Format a doctor display name cleanly without duplicating the "Dr." prefix.
+   */
+  private formatDoctorTitleName(rawName?: string | null): string {
+    const cleaned = (rawName || '').trim().replace(/^(?:dr\.?\s*)+/i, '');
+    return cleaned ? `Dr. ${cleaned}` : 'Doctor';
+  }
+
+  /**
    * Parse clinical notes written by completeExternalVerification from ProcessActivityLog.notes.
    */
   private parseExternalVerificationLogNotes(rawNotes?: string | null): string | null {
@@ -362,6 +370,7 @@ export class ClinicWorkOrdersService {
       attemptNumber: number;
       status: 'IN_PROGRESS' | 'SUBMITTED' | 'FAILED' | 'COMPLETED';
       startedAt: string | null;
+      startedByName: string | null;
       endedAt: string | null;
       outcome: 'SUCCESS' | 'FAILURE' | null;
       notes: string | null;
@@ -398,6 +407,7 @@ export class ClinicWorkOrdersService {
             attemptNumber: attempts.length + 1,
             status: 'IN_PROGRESS',
             startedAt: ts,
+            startedByName: actorName || proc.doctor?.name || null,
             endedAt: null,
             outcome: null,
             notes: null,
@@ -410,8 +420,13 @@ export class ClinicWorkOrdersService {
             approvedByName: null,
             isLatest: false,
           };
-        } else if (!currentAttempt.startedAt) {
-          currentAttempt.startedAt = ts;
+        } else {
+          if (!currentAttempt.startedAt) {
+            currentAttempt.startedAt = ts;
+          }
+          if (!currentAttempt.startedByName) {
+            currentAttempt.startedByName = actorName || proc.doctor?.name || null;
+          }
         }
       } else if (
         log.action === 'EXTERNAL_VERIFICATION_SUCCESS' ||
@@ -424,6 +439,7 @@ export class ClinicWorkOrdersService {
             attemptNumber: attempts.length + 1,
             status: outcome === 'FAILURE' ? 'FAILED' : 'SUBMITTED',
             startedAt: null,
+            startedByName: actorName || proc.doctor?.name || null,
             endedAt: ts,
             outcome,
             notes: this.parseExternalVerificationLogNotes(log.notes),
@@ -524,6 +540,7 @@ export class ClinicWorkOrdersService {
             ? 'SUBMITTED'
             : 'IN_PROGRESS',
         startedAt: proc.startedAt ? new Date(proc.startedAt).toISOString() : null,
+        startedByName: proc.doctor?.name || proc.externalCompletedBy?.name || null,
         endedAt: proc.externalCompletedAt
           ? new Date(proc.externalCompletedAt).toISOString()
           : proc.endedAt
@@ -1721,7 +1738,7 @@ export class ClinicWorkOrdersService {
           workOrderProcessId: processId,
           userId: actor.id,
           action: 'START',
-          notes: `External verification started by Dr. ${actor.name || wo.doctor?.name || 'Doctor'}.`,
+          notes: `External verification started by ${this.formatDoctorTitleName(actor.name || wo.doctor?.name)}.`,
           timestamp: now,
         },
       });
@@ -1896,7 +1913,7 @@ export class ClinicWorkOrdersService {
             dto.result === 'FAILURE'
               ? 'EXTERNAL_VERIFICATION_FAILURE'
               : 'EXTERNAL_VERIFICATION_SUCCESS',
-          notes: `External verification completed by Dr. ${actor.name || wo.doctor?.name || 'Doctor'} with result: ${dto.result}.${cleanNotes ? ` Notes: ${cleanNotes}` : ''}`,
+          notes: `External verification completed by ${this.formatDoctorTitleName(actor.name || wo.doctor?.name)} with result: ${dto.result}.${cleanNotes ? ` Notes: ${cleanNotes}` : ''}`,
           timestamp: now,
         },
       });

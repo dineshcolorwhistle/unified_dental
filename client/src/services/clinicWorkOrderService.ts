@@ -71,6 +71,7 @@ export interface ClinicWorkOrderProcessAuditAttempt {
   attemptNumber: number;
   status: 'IN_PROGRESS' | 'SUBMITTED' | 'FAILED' | 'COMPLETED';
   startedAt?: string | null;
+  startedByName?: string | null;
   endedAt?: string | null;
   outcome?: 'SUCCESS' | 'FAILURE' | null;
   notes?: string | null;

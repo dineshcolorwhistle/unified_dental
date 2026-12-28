@@ -789,7 +789,10 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
                           </div>
 
                           {showAuditHistory && proc.auditHistory && (
-                            <ProcessAuditAccordion attempts={proc.auditHistory} />
+                            <ProcessAuditAccordion
+                              attempts={proc.auditHistory}
+                              processName={proc.processName}
+                            />
                           )}
                         </div>
                       </div>
