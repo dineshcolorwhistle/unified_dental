@@ -198,6 +198,10 @@ export interface WorkOrderListItem {
   myProcess?: WorkOrderProcessItem | null;
   createdById?: string | null;
   createdByDoctorId?: string | null;
+  sourceConnectionId?: string | null;
+  sourceClinicTenantId?: string | null;
+  sourceClinicBranchId?: string | null;
+  woType?: 'LOCAL' | 'INTEGRATED';
   createdAt: string;
   updatedAt: string;
   doctor: {
@@ -312,6 +316,7 @@ export interface QueryWorkOrdersParams {
   branchId?: string;
   status?: string;
   doctorId?: string;
+  woType?: 'ALL' | 'LOCAL' | 'INTEGRATED' | string;
   myRequestedOnly?: boolean;
   hasUnreadChat?: boolean;
   page?: number;

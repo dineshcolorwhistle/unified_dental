@@ -339,6 +339,19 @@ export const TechnicianWorkOrdersPage: React.FC = () => {
                         <StageBadge variant="blue" size="sm" mono>
                           {order.folioNumber}
                         </StageBadge>
+                        {order.woType === 'INTEGRATED' ||
+                        Boolean(order.sourceClinicTenantId || order.sourceConnectionId) ? (
+                          <StageBadge variant="violet" size="sm">
+                            <span className="inline-flex items-center gap-1">
+                              <AppIcon name="link" size={12} />
+                              <span>{t('workOrders.woType.integrated', 'Integrated')}</span>
+                            </span>
+                          </StageBadge>
+                        ) : (
+                          <StageBadge variant="emerald" size="sm" showDot>
+                            {t('workOrders.woType.local', 'Local')}
+                          </StageBadge>
+                        )}
                         <StageBadge variant={badgeVariant} showDot size="sm">
                           {statusLabel}
                         </StageBadge>

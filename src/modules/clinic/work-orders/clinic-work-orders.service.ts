@@ -378,6 +378,11 @@ export class ClinicWorkOrdersService {
           activeExtVerif.status === ProcessStatus.IN_PROGRESS),
     );
 
+    const woSource: 'CREATED_FROM_CLINIC' | 'ASSIGNED_FROM_LAB' =
+      wo.sourceClinicTenantId || wo.sourceConnectionId
+        ? 'CREATED_FROM_CLINIC'
+        : 'ASSIGNED_FROM_LAB';
+
     const base: any = {
       id: wo.id,
       tenantId: wo.tenantId,
@@ -396,6 +401,10 @@ export class ClinicWorkOrdersService {
       completedAt: wo.completedAt || null,
       repetitionCount: wo.repetitionCount || 0,
       repetitionActive: Boolean(wo.repetitionActive),
+      sourceConnectionId: wo.sourceConnectionId || null,
+      sourceClinicTenantId: wo.sourceClinicTenantId || null,
+      sourceClinicBranchId: wo.sourceClinicBranchId || null,
+      woSource,
       createdAt: wo.createdAt,
       updatedAt: wo.updatedAt,
       lab: {
@@ -1000,46 +1009,61 @@ export class ClinicWorkOrdersService {
     const hidePayments = ctx.role === 'CLINIC_DOCTOR';
     const baseWhere = await this.buildClinicWorkOrderWhere(ctx, actor, tenantId);
 
-    const where: Prisma.WorkOrderWhereInput = { ...baseWhere };
+    const statsConditions: Prisma.WorkOrderWhereInput[] = [baseWhere];
+    if (query.source === 'CREATED_FROM_CLINIC') {
+      statsConditions.push({
+        OR: [
+          { sourceClinicTenantId: { not: null } },
+          { sourceConnectionId: { not: null } },
+        ],
+      });
+    } else if (query.source === 'ASSIGNED_FROM_LAB') {
+      statsConditions.push({
+        sourceClinicTenantId: null,
+        sourceConnectionId: null,
+      });
+    }
+
+    const statsBaseWhere: Prisma.WorkOrderWhereInput =
+      statsConditions.length === 1 ? baseWhere : { AND: statsConditions };
+
+    const whereConditions: Prisma.WorkOrderWhereInput[] = [...statsConditions];
 
     if (query.status && query.status !== 'ALL') {
-      where.status = query.status as WorkOrderStatus;
+      whereConditions.push({ status: query.status as WorkOrderStatus });
     }
 
     if (
       query.pendingVerificationOnly === true ||
       query.pendingVerificationOnly === 'true'
     ) {
-      where.status = WorkOrderStatus.EXTERNAL_VERIFICATION;
-      where.processes = {
-        some: {
-          processType: ProcessType.EXTERNAL_VERIFICATION,
-          externalCompletedAt: null,
-          status: { in: [ProcessStatus.NOT_STARTED, ProcessStatus.IN_PROGRESS] },
+      whereConditions.push({
+        status: WorkOrderStatus.EXTERNAL_VERIFICATION,
+        processes: {
+          some: {
+            processType: ProcessType.EXTERNAL_VERIFICATION,
+            externalCompletedAt: null,
+            status: { in: [ProcessStatus.NOT_STARTED, ProcessStatus.IN_PROGRESS] },
+          },
         },
-      };
+      });
     }
 
     if (query.search && query.search.trim()) {
       const q = query.search.trim();
-      const existingAnd = Array.isArray(where.AND)
-        ? where.AND
-        : where.AND
-        ? [where.AND]
-        : [];
-      where.AND = [
-        ...existingAnd,
-        {
-          OR: [
-            { folioNumber: { contains: q, mode: 'insensitive' } },
-            { patient: { contains: q, mode: 'insensitive' } },
-            { fileNumber: { contains: q, mode: 'insensitive' } },
-            { doctor: { name: { contains: q, mode: 'insensitive' } } },
-            { prosthesisType: { name: { contains: q, mode: 'insensitive' } } },
-          ],
-        },
-      ];
+      whereConditions.push({
+        OR: [
+          { folioNumber: { contains: q, mode: 'insensitive' } },
+          { patient: { contains: q, mode: 'insensitive' } },
+          { fileNumber: { contains: q, mode: 'insensitive' } },
+          { doctor: { name: { contains: q, mode: 'insensitive' } } },
+          { prosthesisType: { name: { contains: q, mode: 'insensitive' } } },
+        ],
+      });
     }
+
+    const where: Prisma.WorkOrderWhereInput =
+      whereConditions.length === 1 ? whereConditions[0] : { AND: whereConditions };
 
     const page = Math.max(1, Number(query.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(query.limit) || 10));
@@ -1084,36 +1108,46 @@ export class ClinicWorkOrdersService {
         skip,
         take: limit,
       }),
-      this.prisma.workOrder.count({ where: baseWhere }),
+      this.prisma.workOrder.count({ where: statsBaseWhere }),
       this.prisma.workOrder.count({
         where: {
-          ...baseWhere,
-          status: WorkOrderStatus.EXTERNAL_VERIFICATION,
-          processes: {
-            some: {
-              processType: ProcessType.EXTERNAL_VERIFICATION,
-              externalCompletedAt: null,
-              status: { in: [ProcessStatus.NOT_STARTED, ProcessStatus.IN_PROGRESS] },
+          AND: [
+            statsBaseWhere,
+            {
+              status: WorkOrderStatus.EXTERNAL_VERIFICATION,
+              processes: {
+                some: {
+                  processType: ProcessType.EXTERNAL_VERIFICATION,
+                  externalCompletedAt: null,
+                  status: { in: [ProcessStatus.NOT_STARTED, ProcessStatus.IN_PROGRESS] },
+                },
+              },
             },
-          },
+          ],
         },
       }),
       this.prisma.workOrder.count({
         where: {
-          ...baseWhere,
-          status: {
-            in: [
-              WorkOrderStatus.ASSIGNED,
-              WorkOrderStatus.IN_PROGRESS,
-              WorkOrderStatus.INTERNAL_VERIFICATION,
-            ],
-          },
+          AND: [
+            statsBaseWhere,
+            {
+              status: {
+                in: [
+                  WorkOrderStatus.ASSIGNED,
+                  WorkOrderStatus.IN_PROGRESS,
+                  WorkOrderStatus.INTERNAL_VERIFICATION,
+                ],
+              },
+            },
+          ],
         },
       }),
       this.prisma.workOrder.count({
         where: {
-          ...baseWhere,
-          status: WorkOrderStatus.COMPLETED,
+          AND: [
+            statsBaseWhere,
+            { status: WorkOrderStatus.COMPLETED },
+          ],
         },
       }),
     ]);

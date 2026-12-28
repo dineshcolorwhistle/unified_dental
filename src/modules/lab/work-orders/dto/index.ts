@@ -200,6 +200,15 @@ export class QueryWorkOrdersDto {
   @IsOptional()
   doctorId?: string;
 
+  @ApiProperty({
+    required: false,
+    enum: ['ALL', 'LOCAL', 'INTEGRATED'],
+    description: 'Filter work orders by origin type (Local vs Integrated)',
+  })
+  @IsString()
+  @IsOptional()
+  woType?: string;
+
   @ApiProperty({ required: false, default: 1 })
   @IsOptional()
   page?: string | number;

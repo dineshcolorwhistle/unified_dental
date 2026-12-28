@@ -8,12 +8,14 @@ import {
   AlertTriangle,
   Loader2,
   ShieldCheck,
-  Clock,
   FlaskConical,
   Stethoscope,
   UserRound,
   FileText,
   Lock,
+  Building2,
+  Calendar,
+  StickyNote,
 } from 'lucide-react';
 import { useAuth } from '../../core/context/AuthContext';
 import { useNotifications } from '../../core/context/NotificationContext';
@@ -58,16 +60,6 @@ const PROC_STATUS_VARIANT: Record<string, StageVariant> = {
   FAILED: 'rose',
   CANCELLED: 'rose',
 };
-
-function formatDuration(seconds?: number): string {
-  const total = Math.max(0, Math.floor(seconds || 0));
-  const hrs = Math.floor(total / 3600);
-  const mins = Math.floor((total % 3600) / 60);
-  const secs = total % 60;
-  if (hrs > 0) return `${hrs}h ${mins}m`;
-  if (mins > 0) return `${mins}m ${secs}s`;
-  return `${secs}s`;
-}
 
 export const ClinicWorkOrderDetailPage: React.FC = () => {
   const { workOrderId } = useParams<{ workOrderId: string }>();
@@ -273,6 +265,23 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
     return t('enums.processType.PRODUCTION', 'Production');
   };
 
+  const isCreatedFromClinic = workOrder.woSource
+    ? workOrder.woSource === 'CREATED_FROM_CLINIC'
+    : Boolean(workOrder.sourceClinicTenantId || workOrder.sourceConnectionId);
+
+  const renderSourceBadge = () => (
+    <StageBadge variant={isCreatedFromClinic ? 'blue' : 'violet'} size="sm">
+      <span className="inline-flex items-center gap-1">
+        {isCreatedFromClinic ? <Building2 size={11} /> : <FlaskConical size={11} />}
+        <span>
+          {isCreatedFromClinic
+            ? t('clinicWorkOrders.source.createdFromClinic')
+            : t('clinicWorkOrders.source.assignedFromLab')}
+        </span>
+      </span>
+    </StageBadge>
+  );
+
   return (
     <div className="flex flex-col gap-5">
       {/* Header */}
@@ -448,150 +457,208 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
         </BentoCard>
       )}
 
-      {/* Mandatory Work Order Fields */}
-      <BentoCard padding="lg">
-        <div className="flex items-center gap-2.5 mb-4 pb-3 border-b border-hairline-border">
-          <FileText size={18} className="text-light-primary shrink-0" />
-          <h2 className="font-headline text-title-md font-bold text-light-on-surface m-0">
-            {t('clinicWorkOrders.mandatoryDetailsTitle')}
-          </h2>
+      {/* Work Order Details (Redesigned) */}
+      <BentoCard padding="none" radius="xl" className="overflow-hidden">
+        {/* Card Header */}
+        <div className="px-5 sm:px-6 py-4 border-b border-hairline-border flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <IconWell icon="assignment" variant="blue" size="md" />
+            <div className="min-w-0">
+              <h2 className="font-headline text-title-md font-bold text-light-on-surface m-0">
+                {t('clinicWorkOrders.mandatoryDetailsTitle')}
+              </h2>
+              <p className="text-[12px] text-light-on-surface-variant mt-0.5 mb-0 truncate">
+                {t('clinicWorkOrders.caseSummarySubtitle')}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <StageBadge variant="slate" size="sm" mono>
+              {workOrder.folioNumber}
+            </StageBadge>
+            {renderSourceBadge()}
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          <div className="p-3 rounded-xl bg-light-surface-container-low border border-hairline-border">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
-              {t('clinicWorkOrders.folioLabel')}
+        {/* Hero Summary Strip */}
+        <div className="px-5 sm:px-6 py-4 sm:py-5 bg-light-surface-container-low/70 border-b border-hairline-border">
+          <div
+            className={`grid grid-cols-1 sm:grid-cols-2 ${
+              !isClinicDoctor && typeof workOrder.totalQuote === 'number'
+                ? 'lg:grid-cols-4'
+                : 'lg:grid-cols-3'
+            } gap-4 sm:gap-5`}
+          >
+            {/* Patient */}
+            <div className="min-w-0 flex flex-col gap-1">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-light-on-surface-variant">
+                <UserRound size={13} className="text-light-primary shrink-0" />
+                <span>{t('clinicWorkOrders.patientLabel')}</span>
+              </div>
+              <div className="font-display text-[15px] font-bold text-light-on-surface truncate">
+                {workOrder.patient || '—'}
+              </div>
+              {workOrder.fileNumber && (
+                <div className="text-[11.5px] font-mono text-light-on-surface-variant">
+                  {t('clinicWorkOrders.fileNumberLabel')}:{' '}
+                  <span className="font-semibold text-light-on-surface">
+                    {workOrder.fileNumber}
+                  </span>
+                </div>
+              )}
             </div>
-            <div className="font-mono font-bold text-[14px] text-stage-blue-text mt-1">
-              {workOrder.folioNumber}
-            </div>
-          </div>
 
-          <div className="p-3 rounded-xl bg-light-surface-container-low border border-hairline-border">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
-              {t('clinicWorkOrders.patientLabel')}
+            {/* Doctor */}
+            <div className="min-w-0 flex flex-col gap-1 sm:border-l sm:border-hairline-border sm:pl-5">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-light-on-surface-variant">
+                <Stethoscope size={13} className="text-light-primary shrink-0" />
+                <span>{t('clinicWorkOrders.doctorLabel')}</span>
+              </div>
+              <div className="font-display text-[15px] font-bold text-light-on-surface truncate">
+                {workOrder.doctor?.name || '—'}
+              </div>
+              {workOrder.doctor?.clinicName && (
+                <div className="text-[12px] text-light-on-surface-variant truncate">
+                  {workOrder.doctor.clinicName}
+                </div>
+              )}
             </div>
-            <div className="font-semibold text-[14px] text-light-on-surface mt-1 flex items-center gap-1.5">
-              <UserRound size={14} className="text-light-primary shrink-0" />
-              <span>{workOrder.patient || '—'}</span>
+
+            {/* Dental Lab */}
+            <div className="min-w-0 flex flex-col gap-1 lg:border-l lg:border-hairline-border lg:pl-5">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-light-on-surface-variant">
+                <FlaskConical size={13} className="text-sky-500 shrink-0" />
+                <span>{t('clinicWorkOrders.labLabel')}</span>
+              </div>
+              <div className="font-display text-[15px] font-bold text-light-on-surface truncate">
+                {workOrder.lab?.tenantName || '—'}
+              </div>
+              {workOrder.lab?.branchName && (
+                <div className="text-[12px] text-light-on-surface-variant truncate">
+                  {workOrder.lab.branchName}
+                </div>
+              )}
             </div>
-            {workOrder.fileNumber && (
-              <div className="text-[11.5px] font-mono text-light-on-surface-variant mt-0.5">
-                {t('clinicWorkOrders.fileNumberLabel')}: {workOrder.fileNumber}
+
+            {/* Quoted Amount (Clinic Admin only) */}
+            {!isClinicDoctor && typeof workOrder.totalQuote === 'number' && (
+              <div className="min-w-0 flex flex-col gap-1 sm:border-l sm:border-hairline-border sm:pl-5">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-light-on-surface-variant">
+                  {t('clinicWorkOrders.quoteLabel')}
+                </div>
+                <div className="font-mono text-[20px] font-bold text-stage-emerald-text tabular-nums leading-tight">
+                  {formatCurrency(
+                    workOrder.totalQuote,
+                    workOrder.currency || 'MXN',
+                    currencyLocale,
+                  )}
+                </div>
               </div>
             )}
           </div>
+        </div>
 
-          <div className="p-3 rounded-xl bg-light-surface-container-low border border-hairline-border">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
-              {t('clinicWorkOrders.doctorLabel')}
+        {/* Lower Split: Case Metadata & Clinical Specifications */}
+        <div className="p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* Left: Structured Order Metadata */}
+          <div className="lg:col-span-5">
+            <dl className="m-0 rounded-xl border border-hairline-border bg-light-surface divide-y divide-hairline-border px-4">
+              <div className="py-3 flex flex-wrap items-center justify-between gap-2">
+                <dt className="text-[11.5px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                  {t('clinicWorkOrders.folioLabel')}
+                </dt>
+                <dd className="m-0 font-mono font-bold text-[13.5px] text-stage-blue-text">
+                  {workOrder.folioNumber}
+                </dd>
+              </div>
+
+              <div className="py-3 flex flex-wrap items-center justify-between gap-2">
+                <dt className="text-[11.5px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                  {t('clinicWorkOrders.columns.woSource')}
+                </dt>
+                <dd className="m-0">{renderSourceBadge()}</dd>
+              </div>
+
+              <div className="py-3 flex flex-wrap items-center justify-between gap-2">
+                <dt className="text-[11.5px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                  {t('clinicWorkOrders.prosthesisLabel')}
+                </dt>
+                <dd className="m-0 font-semibold text-[13.5px] text-light-on-surface text-right break-words">
+                  {workOrder.prosthesisType?.name || '—'}
+                </dd>
+              </div>
+
+              <div className="py-3 flex flex-wrap items-center justify-between gap-2">
+                <dt className="text-[11.5px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                  {t('clinicWorkOrders.colorLabel')}
+                </dt>
+                <dd className="m-0">
+                  <StageBadge variant="blue" size="sm" mono>
+                    {workOrder.color || '—'}
+                  </StageBadge>
+                </dd>
+              </div>
+
+              <div className="py-3 flex flex-wrap items-center justify-between gap-2">
+                <dt className="text-[11.5px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                  {t('clinicWorkOrders.deliveryDateLabel')}
+                </dt>
+                <dd className="m-0 font-mono font-semibold text-[13px] text-light-on-surface inline-flex items-center gap-1.5">
+                  <Calendar size={13} className="text-light-primary shrink-0" />
+                  <span>
+                    {workOrder.deliveryDate ? formatDate(workOrder.deliveryDate) : '—'}
+                  </span>
+                </dd>
+              </div>
+
+              <div className="py-3 flex flex-wrap items-center justify-between gap-2">
+                <dt className="text-[11.5px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
+                  {t('clinicWorkOrders.createdAtLabel')}
+                </dt>
+                <dd className="m-0 font-mono font-medium text-[12.5px] text-light-on-surface-variant tabular-nums">
+                  {formatDateTime(workOrder.createdAt)}
+                </dd>
+              </div>
+            </dl>
+          </div>
+
+          {/* Right: Clinical Specification & Notes */}
+          <div className="lg:col-span-7 flex flex-col gap-4">
+            <div className="flex-1 rounded-xl border border-hairline-border bg-light-surface-container-low/50 p-4 sm:p-5">
+              <div className="flex items-center gap-2 text-[11.5px] font-bold uppercase tracking-wider text-light-on-surface-variant pb-2.5 border-b border-hairline-border">
+                <FileText size={14} className="text-light-primary shrink-0" />
+                <span>{t('clinicWorkOrders.specificationLabel')}</span>
+              </div>
+              <div className="mt-3 text-[14px] leading-relaxed text-light-on-surface whitespace-pre-wrap break-words">
+                {workOrder.specification || '—'}
+              </div>
             </div>
-            <div className="font-semibold text-[14px] text-light-on-surface mt-1 flex items-center gap-1.5">
-              <Stethoscope size={14} className="text-light-primary shrink-0" />
-              <span>{workOrder.doctor?.name || '—'}</span>
-            </div>
-            {workOrder.doctor?.clinicName && (
-              <div className="text-[11.5px] text-light-on-surface-variant mt-0.5">
-                {workOrder.doctor.clinicName}
+
+            {workOrder.notes && (
+              <div className="rounded-xl border border-hairline-border bg-light-surface-container-low/50 p-4 sm:p-5">
+                <div className="flex items-center gap-2 text-[11.5px] font-bold uppercase tracking-wider text-light-on-surface-variant pb-2.5 border-b border-hairline-border">
+                  <StickyNote size={14} className="text-stage-amber-text shrink-0" />
+                  <span>{t('clinicWorkOrders.notesLabel')}</span>
+                </div>
+                <div className="mt-3 text-[13.5px] leading-relaxed text-light-on-surface whitespace-pre-wrap break-words">
+                  {workOrder.notes}
+                </div>
               </div>
             )}
           </div>
-
-          <div className="p-3 rounded-xl bg-light-surface-container-low border border-hairline-border">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
-              {t('clinicWorkOrders.labLabel')}
-            </div>
-            <div className="font-semibold text-[14px] text-light-on-surface mt-1 flex items-center gap-1.5">
-              <FlaskConical size={14} className="text-sky-500 shrink-0" />
-              <span>{workOrder.lab?.tenantName || '—'}</span>
-            </div>
-            {workOrder.lab?.branchName && (
-              <div className="text-[11.5px] text-light-on-surface-variant mt-0.5">
-                {workOrder.lab.branchName}
-              </div>
-            )}
-          </div>
-
-          <div className="p-3 rounded-xl bg-light-surface-container-low border border-hairline-border">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
-              {t('clinicWorkOrders.prosthesisLabel')}
-            </div>
-            <div className="font-semibold text-[14px] text-light-on-surface mt-1">
-              {workOrder.prosthesisType?.name || '—'}
-            </div>
-          </div>
-
-          <div className="p-3 rounded-xl bg-light-surface-container-low border border-hairline-border">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
-              {t('clinicWorkOrders.colorLabel')}
-            </div>
-            <div className="font-semibold text-[14px] text-light-on-surface mt-1">
-              {workOrder.color || '—'}
-            </div>
-          </div>
-
-          <div className="p-3 rounded-xl bg-light-surface-container-low border border-hairline-border">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
-              {t('clinicWorkOrders.deliveryDateLabel')}
-            </div>
-            <div className="font-mono font-semibold text-[14px] text-light-on-surface mt-1">
-              {workOrder.deliveryDate ? formatDate(workOrder.deliveryDate) : '—'}
-            </div>
-          </div>
-
-          <div className="p-3 rounded-xl bg-light-surface-container-low border border-hairline-border">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
-              {t('clinicWorkOrders.createdAtLabel')}
-            </div>
-            <div className="font-mono font-semibold text-[13.5px] text-light-on-surface mt-1">
-              {formatDateTime(workOrder.createdAt)}
-            </div>
-          </div>
-
-          {/* Quoted Amount shown strictly to Clinic Admin (never Clinic Doctor) */}
-          {!isClinicDoctor && typeof workOrder.totalQuote === 'number' && (
-            <div className="p-3 rounded-xl bg-light-surface-container-low border border-hairline-border">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
-                {t('clinicWorkOrders.quoteLabel')}
-              </div>
-              <div className="font-mono font-bold text-[15px] text-stage-emerald-text mt-1">
-                {formatCurrency(
-                  workOrder.totalQuote,
-                  workOrder.currency || 'MXN',
-                  currencyLocale,
-                )}
-              </div>
-            </div>
-          )}
-
-          <div className="sm:col-span-2 lg:col-span-3 p-3.5 rounded-xl bg-light-surface-container-low border border-hairline-border">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
-              {t('clinicWorkOrders.specificationLabel')}
-            </div>
-            <div className="text-[13.5px] text-light-on-surface mt-1 whitespace-pre-wrap">
-              {workOrder.specification || '—'}
-            </div>
-          </div>
-
-          {workOrder.notes && (
-            <div className="sm:col-span-2 lg:col-span-3 p-3.5 rounded-xl bg-light-surface-container-low border border-hairline-border">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-light-on-surface-variant">
-                {t('clinicWorkOrders.notesLabel')}
-              </div>
-              <div className="text-[13.5px] text-light-on-surface mt-1 whitespace-pre-wrap">
-                {workOrder.notes}
-              </div>
-            </div>
-          )}
         </div>
       </BentoCard>
 
-      {/* Process List & Current Statuses */}
+      {/* Production & Verification Processes (Strictly 3 columns: Process Name, Assigned To, Status) */}
       <BentoCard padding="none" className="overflow-hidden">
         <div className="px-5 py-4 border-b border-hairline-border flex items-center justify-between gap-2">
-          <h2 className="font-headline text-title-md font-bold text-light-on-surface m-0">
-            {t('clinicWorkOrders.processListTitle')}
-          </h2>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <IconWell icon="precision_manufacturing" variant="violet" size="sm" />
+            <h2 className="font-headline text-title-md font-bold text-light-on-surface m-0 truncate">
+              {t('clinicWorkOrders.processListTitle')}
+            </h2>
+          </div>
           <StageBadge variant="blue" size="sm" mono>
             {sortedProcesses.length}
           </StageBadge>
@@ -603,24 +670,18 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
           </div>
         ) : (
           <>
-            {/* Desktop Table (>= md) */}
+            {/* Desktop Table (>= md) — Strictly 3 columns */}
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full border-collapse text-left">
                 <thead>
                   <tr className="bg-slate-well border-b border-hairline-border">
-                    <th className="px-4 py-2.5 w-16 font-label text-label-sm uppercase font-semibold text-light-on-surface-variant text-center">
-                      #
+                    <th className="px-5 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
+                      {t('clinicWorkOrders.columns.processName')}
                     </th>
-                    <th className="px-3.5 py-2.5 font-label text-label-sm uppercase font-semibold text-light-on-surface-variant">
-                      {t('workOrders.viewModal.processesTab.processName', 'Process')}
-                    </th>
-                    <th className="px-3.5 py-2.5 font-label text-label-sm uppercase font-semibold text-light-on-surface-variant">
+                    <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
                       {t('clinicWorkOrders.assignedToLabel')}
                     </th>
-                    <th className="px-3.5 py-2.5 font-label text-label-sm uppercase font-semibold text-light-on-surface-variant whitespace-nowrap">
-                      {t('priorityTasksPage.activeTimeLabel', 'Active Time')}
-                    </th>
-                    <th className="px-4 py-2.5 font-label text-label-sm uppercase font-semibold text-light-on-surface-variant text-right whitespace-nowrap">
+                    <th className="px-5 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right whitespace-nowrap">
                       {t('clinicWorkOrders.columns.status')}
                     </th>
                   </tr>
@@ -638,61 +699,66 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
                         className={
                           proc.id === activeExtStep?.id && workOrder.canDoctorActOnExtVerif
                             ? 'bg-stage-amber-bg/20'
-                            : 'hover:bg-slate-well/40'
+                            : 'hover:bg-slate-well/40 transition-colors'
                         }
                       >
-                        <td className="px-4 py-3 text-center font-mono font-bold text-light-on-surface-variant">
-                          {idx + 1}
-                        </td>
-                        <td className="px-3.5 py-3">
-                          <div className="font-bold text-[13.5px] text-light-on-surface">
-                            {proc.processName}
+                        <td className="px-5 py-3.5 align-middle">
+                          <div className="flex items-start gap-2.5">
+                            <span className="w-6 h-6 mt-0.5 rounded-full bg-stage-blue-bg border border-stage-blue-border text-stage-blue-text font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
+                              {idx + 1}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="font-bold text-[13.5px] text-light-on-surface">
+                                {proc.processName}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                <StageBadge
+                                  variant={
+                                    isExt
+                                      ? 'amber'
+                                      : proc.processType === 'INTERNAL_VERIFICATION' ||
+                                        proc.isVerification
+                                      ? 'violet'
+                                      : 'blue'
+                                  }
+                                  size="sm"
+                                >
+                                  {getProcessTypeLabel(proc)}
+                                </StageBadge>
+                                {isExt && proc.externalCompletedAt && (
+                                  <StageBadge
+                                    variant={
+                                      proc.externalResult === 'FAILURE'
+                                        ? 'rose'
+                                        : 'emerald'
+                                    }
+                                    size="sm"
+                                  >
+                                    {proc.externalResult === 'FAILURE'
+                                      ? t('clinicWorkOrders.badges.submittedFailure')
+                                      : t('clinicWorkOrders.badges.submittedSuccess')}
+                                  </StageBadge>
+                                )}
+                              </div>
+                              {proc.externalNotes && (
+                                <p className="text-[12px] text-light-on-surface-variant mt-1.5 mb-0">
+                                  {proc.externalNotes}
+                                </p>
+                              )}
+                            </div>
                           </div>
-                          <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                            <StageBadge
-                              variant={
-                                isExt
-                                  ? 'amber'
-                                  : proc.processType === 'INTERNAL_VERIFICATION' ||
-                                    proc.isVerification
-                                  ? 'violet'
-                                  : 'blue'
-                              }
-                              size="sm"
-                            >
-                              {getProcessTypeLabel(proc)}
-                            </StageBadge>
-                            {isExt && proc.externalCompletedAt && (
-                              <StageBadge
-                                variant={
-                                  proc.externalResult === 'FAILURE'
-                                    ? 'rose'
-                                    : 'emerald'
-                                }
-                                size="sm"
-                              >
-                                {proc.externalResult === 'FAILURE'
-                                  ? t('clinicWorkOrders.badges.submittedFailure')
-                                  : t('clinicWorkOrders.badges.submittedSuccess')}
-                              </StageBadge>
+                        </td>
+                        <td className="px-4 py-3.5 align-middle text-[13px] font-medium text-light-on-surface">
+                          <div className="inline-flex items-center gap-1.5">
+                            {isExt ? (
+                              <Stethoscope size={13} className="text-stage-amber-text shrink-0" />
+                            ) : (
+                              <UserRound size={13} className="text-light-on-surface-variant shrink-0" />
                             )}
+                            <span>{assignee}</span>
                           </div>
-                          {proc.externalNotes && (
-                            <p className="text-[12px] text-light-on-surface-variant mt-1 mb-0">
-                              {proc.externalNotes}
-                            </p>
-                          )}
                         </td>
-                        <td className="px-3.5 py-3 text-[13px] font-medium text-light-on-surface">
-                          {assignee}
-                        </td>
-                        <td className="px-3.5 py-3 font-mono text-[12.5px] text-light-on-surface-variant whitespace-nowrap">
-                          <span className="inline-flex items-center gap-1">
-                            <Clock size={12} />
-                            {formatDuration(proc.totalActiveDuration)}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-right whitespace-nowrap">
+                        <td className="px-5 py-3.5 align-middle text-right whitespace-nowrap">
                           <StageBadge
                             variant={PROC_STATUS_VARIANT[proc.status] || 'slate'}
                             size="sm"
@@ -709,7 +775,7 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
             </div>
 
             {/* Mobile Stacked Process Cards (< md) */}
-            <div className="md:hidden divide-y divide-hairline-border p-3 space-y-2.5">
+            <div className="md:hidden p-3 space-y-2.5">
               {sortedProcesses.map((proc, idx) => {
                 const isExt = proc.processType === 'EXTERNAL_VERIFICATION';
                 const assignee = isExt
@@ -719,7 +785,7 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
                 return (
                   <div
                     key={`mobile-proc-${proc.id}`}
-                    className={`p-3 rounded-xl border flex flex-col gap-2 ${
+                    className={`p-3.5 rounded-xl border flex flex-col gap-2.5 ${
                       proc.id === activeExtStep?.id && workOrder.canDoctorActOnExtVerif
                         ? 'border-stage-amber-border bg-stage-amber-bg/20'
                         : 'border-hairline-border bg-light-surface-container-low'
@@ -727,7 +793,7 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="w-6 h-6 rounded-full bg-stage-blue-bg text-stage-blue-text font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
+                        <span className="w-6 h-6 rounded-full bg-stage-blue-bg border border-stage-blue-border text-stage-blue-text font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
                           {idx + 1}
                         </span>
                         <span className="font-bold text-[13.5px] text-light-on-surface truncate">
@@ -777,10 +843,17 @@ export const ClinicWorkOrderDetailPage: React.FC = () => {
                       </p>
                     )}
 
-                    <div className="flex items-center justify-between text-[12px] text-light-on-surface-variant pt-1.5 border-t border-hairline-border">
-                      <span>{assignee}</span>
-                      <span className="font-mono">
-                        {formatDuration(proc.totalActiveDuration)}
+                    <div className="flex items-center justify-between gap-2 text-[12px] text-light-on-surface-variant pt-2 border-t border-hairline-border">
+                      <span className="font-medium">
+                        {t('clinicWorkOrders.assignedToLabel')}
+                      </span>
+                      <span className="font-semibold text-light-on-surface inline-flex items-center gap-1.5">
+                        {isExt ? (
+                          <Stethoscope size={12} className="text-stage-amber-text shrink-0" />
+                        ) : (
+                          <UserRound size={12} className="text-light-on-surface-variant shrink-0" />
+                        )}
+                        {assignee}
                       </span>
                     </div>
                   </div>

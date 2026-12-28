@@ -538,6 +538,21 @@ export const ViewWorkOrderModal: React.FC<ViewWorkOrderModalProps> = ({
         zIndex={1060}
         headerBadge={
           <div className="flex flex-wrap items-center gap-1.5">
+            {currentWO && (
+              currentWO.woType === 'INTEGRATED' ||
+              Boolean(currentWO.sourceClinicTenantId || currentWO.sourceConnectionId) ? (
+                <StageBadge variant="violet" size="sm">
+                  <span className="inline-flex items-center gap-1">
+                    <AppIcon name="link" size={12} />
+                    <span>{t('workOrders.woType.integrated', 'Integrated')}</span>
+                  </span>
+                </StageBadge>
+              ) : (
+                <StageBadge variant="emerald" size="sm" showDot>
+                  {t('workOrders.woType.local', 'Local')}
+                </StageBadge>
+              )
+            )}
             {isOrderCompleted && (
               <StageBadge variant="emerald" size="sm" showDot>
                 {t('enums.processStatus.COMPLETED', 'Completed')}

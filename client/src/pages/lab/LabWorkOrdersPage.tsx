@@ -32,6 +32,7 @@ import { formatDate, formatCurrency } from '../../core/utils/dateUtils';
 import api from '../../services/api';
 
 type PaymentFilterValue = 'ALL' | 'PAID' | 'PARTIAL' | 'PENDING';
+type WoTypeFilterValue = 'ALL' | 'LOCAL' | 'INTEGRATED';
 type SortField = 'folioNumber' | 'patient' | 'totalQuote' | 'createdAt';
 type SortDirection = 'asc' | 'desc';
 
@@ -186,6 +187,7 @@ export const LabWorkOrdersPage: React.FC = () => {
   const [selectedStatus, setSelectedStatus] = useState('ALL');
   const [selectedBranch, setSelectedBranch] = useState('ALL');
   const [selectedPaymentStatus, setSelectedPaymentStatus] = useState<PaymentFilterValue>('ALL');
+  const [selectedWoType, setSelectedWoType] = useState<WoTypeFilterValue>('ALL');
   const [unreadChatFilter, setUnreadChatFilter] = useState(false);
   const [branches, setBranches] = useState<Array<{ id: string; name: string }>>([]);
 
@@ -239,10 +241,17 @@ export const LabWorkOrdersPage: React.FC = () => {
   const fetchStageSummary = useCallback(async () => {
     try {
       const branchParam = selectedBranch !== 'ALL' ? selectedBranch : undefined;
+      const woTypeParam = selectedWoType !== 'ALL' ? selectedWoType : undefined;
       const queries = [
-        workOrderService.getAll({ branchId: branchParam, page: 1, limit: 1 }),
+        workOrderService.getAll({ branchId: branchParam, woType: woTypeParam, page: 1, limit: 1 }),
         ...WORK_ORDER_STAGES.map((st) =>
-          workOrderService.getAll({ status: st, branchId: branchParam, page: 1, limit: 1 }),
+          workOrderService.getAll({
+            status: st,
+            branchId: branchParam,
+            woType: woTypeParam,
+            page: 1,
+            limit: 1,
+          }),
         ),
       ];
       const results = await Promise.allSettled(queries);
@@ -258,7 +267,7 @@ export const LabWorkOrdersPage: React.FC = () => {
     } catch {
       // Leave previous summary intact on silent error
     }
-  }, [selectedBranch]);
+  }, [selectedBranch, selectedWoType]);
 
   useEffect(() => {
     fetchStageSummary();
@@ -273,6 +282,7 @@ export const LabWorkOrdersPage: React.FC = () => {
           search: search.trim() || undefined,
           status: selectedStatus !== 'ALL' ? selectedStatus : undefined,
           branchId: selectedBranch !== 'ALL' ? selectedBranch : undefined,
+          woType: selectedWoType !== 'ALL' ? selectedWoType : undefined,
           hasUnreadChat: unreadChatFilter ? true : undefined,
           page: currentPage,
           limit: pageSize,
@@ -297,7 +307,17 @@ export const LabWorkOrdersPage: React.FC = () => {
         if (!silent) setLoading(false);
       }
     },
-    [search, selectedStatus, selectedBranch, unreadChatFilter, currentPage, pageSize, t, toast],
+    [
+      search,
+      selectedStatus,
+      selectedBranch,
+      selectedWoType,
+      unreadChatFilter,
+      currentPage,
+      pageSize,
+      t,
+      toast,
+    ],
   );
 
   useEffect(() => {
@@ -403,6 +423,39 @@ export const LabWorkOrdersPage: React.FC = () => {
     ],
     [t],
   );
+
+  // WO Origin Type Filter Options (Local vs Integrated)
+  const woTypeFilterOptions = useMemo(
+    () => [
+      { value: 'ALL', label: t('workOrders.woTypeFilter.all', 'All WO Types') },
+      { value: 'LOCAL', label: t('workOrders.woType.local', 'Local') },
+      { value: 'INTEGRATED', label: t('workOrders.woType.integrated', 'Integrated') },
+    ],
+    [t],
+  );
+
+  const renderWoTypeBadge = (order: WorkOrderListItem) => {
+    const isIntegrated = order.woType
+      ? order.woType === 'INTEGRATED'
+      : Boolean(order.sourceClinicTenantId || order.sourceConnectionId);
+
+    if (isIntegrated) {
+      return (
+        <StageBadge variant="violet" size="sm">
+          <span className="inline-flex items-center gap-1">
+            <AppIcon name="link" size={12} />
+            <span>{t('workOrders.woType.integrated', 'Integrated')}</span>
+          </span>
+        </StageBadge>
+      );
+    }
+
+    return (
+      <StageBadge variant="emerald" size="sm" showDot>
+        {t('workOrders.woType.local', 'Local')}
+      </StageBadge>
+    );
+  };
 
   // Apply optional payment status filter + sort over loaded records
   const displayedOrders = useMemo(() => {
@@ -799,7 +852,7 @@ export const LabWorkOrdersPage: React.FC = () => {
             dropdownFilters={
               <>
                 {(isTenantAdmin || user?.isSuperAdmin) && branches.length > 0 && (
-                  <div className="min-w-[180px] sm:w-[210px]">
+                  <div className="w-full sm:w-[205px]">
                     <SearchableSelect
                       options={branchOptions}
                       value={selectedBranch}
@@ -812,7 +865,19 @@ export const LabWorkOrdersPage: React.FC = () => {
                   </div>
                 )}
 
-                <div className="min-w-[175px] sm:w-[195px]">
+                <div className="w-full sm:w-[175px]">
+                  <SearchableSelect
+                    options={woTypeFilterOptions}
+                    value={selectedWoType}
+                    onChange={(val) => {
+                      setSelectedWoType((val as WoTypeFilterValue) || 'ALL');
+                      setCurrentPage(1);
+                    }}
+                    placeholder={t('workOrders.woTypeFilter.placeholder', 'WO Type')}
+                  />
+                </div>
+
+                <div className="w-full sm:w-[185px]">
                   <SearchableSelect
                     options={paymentFilterOptions}
                     value={selectedPaymentStatus}
@@ -889,6 +954,7 @@ export const LabWorkOrdersPage: React.FC = () => {
                         <span className="font-mono text-body-md font-bold text-light-primary">
                           {order.folioNumber}
                         </span>
+                        {renderWoTypeBadge(order)}
                         {order.boxNumber && (
                           <StageBadge variant="slate" size="sm" mono>
                             {order.boxNumber}
@@ -971,7 +1037,7 @@ export const LabWorkOrdersPage: React.FC = () => {
               );
             })}
           >
-            <table className="w-full min-w-[980px] border-collapse">
+            <table className="w-full min-w-[1060px] border-collapse">
               <thead>
                 <tr className="bg-slate-well border-b border-hairline-border text-left">
                   <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
@@ -983,6 +1049,9 @@ export const LabWorkOrdersPage: React.FC = () => {
                       <span>{t('workOrders.table.folio', 'Folio')}</span>
                       {renderSortIcon('folioNumber')}
                     </button>
+                  </th>
+                  <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant whitespace-nowrap">
+                    {t('workOrders.table.woType', 'WO Type')}
                   </th>
                   <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
                     <button
@@ -1070,7 +1139,12 @@ export const LabWorkOrdersPage: React.FC = () => {
                         </div>
                       </td>
 
-                      {/* 2. Patient */}
+                      {/* 2. WO Type (Local vs Integrated) */}
+                      <td className={`${cellPad} whitespace-nowrap`}>
+                        {renderWoTypeBadge(order)}
+                      </td>
+
+                      {/* 3. Patient */}
                       <td className={cellPad}>
                         <div className="font-body text-body-md font-semibold text-light-on-surface">
                           {order.patient || '—'}

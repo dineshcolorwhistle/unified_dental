@@ -20,7 +20,7 @@ import { CreateWorkOrderDto, InitiateRepetitionDto, InitiateReworkDto, QueryWork
 import { generateFolioNumber } from './utils/folio.util';
 import { syncWorkOrderFinancials } from './utils/work-order-financials.util';
 import { parseCalendarDate, startOfDayInTz, endOfDayInTz, DEFAULT_TIMEZONE } from '../../../shared/common/utils/timezone.util';
-import { DoctorType, ProcessStatus, ProcessType, UserStatus, WorkOrderStatus } from '@prisma/client';
+import { DoctorType, Prisma, ProcessStatus, ProcessType, UserStatus, WorkOrderStatus } from '@prisma/client';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -428,18 +428,21 @@ export class WorkOrdersService {
    */
   private formatWorkOrderWithDoctorCreator<T extends Record<string, any>>(wo: T): T {
     if (!wo) return wo;
+    const woType: 'LOCAL' | 'INTEGRATED' =
+      wo.sourceClinicTenantId || wo.sourceConnectionId ? 'INTEGRATED' : 'LOCAL';
+    const base: Record<string, any> = {
+      ...wo,
+      woType,
+    };
     if (!wo.createdBy && wo.createdByDoctor) {
-      return {
-        ...wo,
-        createdBy: {
-          id: wo.createdByDoctor.id,
-          name: wo.createdByDoctor.name,
-          email: '',
-          isDoctor: true,
-        },
+      base.createdBy = {
+        id: wo.createdByDoctor.id,
+        name: wo.createdByDoctor.name,
+        email: '',
+        isDoctor: true,
       };
     }
-    return wo;
+    return base as T;
   }
 
   /**
@@ -818,13 +821,29 @@ export class WorkOrdersService {
     const limit = Math.min(100, Math.max(1, Number(query.limit) || 10));
     const skip = (page - 1) * limit;
 
-    const where: any = {
+    const where: Prisma.WorkOrderWhereInput = {
       tenantId,
       ...(branchFilter && { branchId: branchFilter }),
       ...(query.status && query.status !== 'ALL' && { status: query.status as WorkOrderStatus }),
       ...(query.doctorId && { doctorId: query.doctorId }),
       ...(myRequestedOnly && { createdById: actor.id, createdByDoctorId: null }),
     };
+
+    const andConditions: Prisma.WorkOrderWhereInput[] = [];
+
+    if (query.woType === 'INTEGRATED') {
+      andConditions.push({
+        OR: [
+          { sourceClinicTenantId: { not: null } },
+          { sourceConnectionId: { not: null } },
+        ],
+      });
+    } else if (query.woType === 'LOCAL') {
+      andConditions.push({
+        sourceClinicTenantId: null,
+        sourceConnectionId: null,
+      });
+    }
 
     if (query.hasUnreadChat === true || query.hasUnreadChat === 'true') {
       const unreadMap = await this.getUnreadChatCounts(tenantId, actor);
@@ -834,13 +853,19 @@ export class WorkOrdersService {
 
     if (query.search && query.search.trim().length > 0) {
       const q = query.search.trim();
-      where.OR = [
-        { folioNumber: { contains: q, mode: 'insensitive' } },
-        { patient: { contains: q, mode: 'insensitive' } },
-        { fileNumber: { contains: q, mode: 'insensitive' } },
-        { boxNumber: { contains: q, mode: 'insensitive' } },
-        { doctor: { name: { contains: q, mode: 'insensitive' } } },
-      ];
+      andConditions.push({
+        OR: [
+          { folioNumber: { contains: q, mode: 'insensitive' } },
+          { patient: { contains: q, mode: 'insensitive' } },
+          { fileNumber: { contains: q, mode: 'insensitive' } },
+          { boxNumber: { contains: q, mode: 'insensitive' } },
+          { doctor: { name: { contains: q, mode: 'insensitive' } } },
+        ],
+      });
+    }
+
+    if (andConditions.length > 0) {
+      where.AND = andConditions;
     }
 
     const [total, data] = await Promise.all([
@@ -2588,6 +2613,9 @@ export class WorkOrdersService {
           qrToken: true,
           repetitionCount: true,
           repetitionActive: true,
+          sourceConnectionId: true,
+          sourceClinicTenantId: true,
+          sourceClinicBranchId: true,
           createdAt: true,
           updatedAt: true,
           doctor: { select: { id: true, name: true, clinicName: true, email: true, phone: true } },

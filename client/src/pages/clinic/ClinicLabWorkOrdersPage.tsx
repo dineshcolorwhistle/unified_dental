@@ -6,17 +6,18 @@ import {
   ShieldAlert,
   FlaskConical,
   Stethoscope,
-  Calendar,
+  Building2,
+  Filter,
 } from 'lucide-react';
 import { useAuth } from '../../core/context/AuthContext';
 import { useNotifications } from '../../core/context/NotificationContext';
 import { useToast } from '../../core/context/ToastContext';
-import { formatDate, formatCurrency } from '../../core/utils/dateUtils';
 import { getApiErrorMessage } from '../../core/utils/apiError';
 import {
   clinicWorkOrderService,
   type ClinicWorkOrderItem,
 } from '../../services/clinicWorkOrderService';
+import { SearchableSelect } from '../../components/common/SearchableSelect';
 import {
   PageHeader,
   KpiStatCard,
@@ -36,6 +37,8 @@ type FilterTab =
   | 'EXTERNAL_VERIFICATION'
   | 'COMPLETED';
 
+type SourceFilter = 'ALL' | 'CREATED_FROM_CLINIC' | 'ASSIGNED_FROM_LAB';
+
 const STATUS_BADGE_MAP: Record<string, StageVariant> = {
   CREATED: 'slate',
   ASSIGNED: 'blue',
@@ -48,7 +51,7 @@ const STATUS_BADGE_MAP: Record<string, StageVariant> = {
 };
 
 export const ClinicLabWorkOrdersPage: React.FC = () => {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const { isClinicDoctor } = useAuth();
   const { socket } = useNotifications();
@@ -56,13 +59,12 @@ export const ClinicLabWorkOrdersPage: React.FC = () => {
   const toastRef = React.useRef(toast);
   toastRef.current = toast;
 
-  const currencyLocale = i18n.language?.startsWith('en') ? 'en' : 'es-MX';
-
   const [orders, setOrders] = useState<ClinicWorkOrderItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [activeFilter, setActiveFilter] = useState<FilterTab>('ALL');
+  const [sourceFilter, setSourceFilter] = useState<SourceFilter>('ALL');
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
   const [totalItems, setTotalItems] = useState(0);
@@ -84,7 +86,7 @@ export const ClinicLabWorkOrdersPage: React.FC = () => {
 
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, activeFilter]);
+  }, [debouncedSearch, activeFilter, sourceFilter]);
 
   const fetchOrders = useCallback(async () => {
     setLoading(true);
@@ -95,6 +97,7 @@ export const ClinicLabWorkOrdersPage: React.FC = () => {
           activeFilter !== 'ALL' && activeFilter !== 'PENDING_VERIFICATION'
             ? activeFilter
             : undefined,
+        source: sourceFilter !== 'ALL' ? sourceFilter : undefined,
         pendingVerificationOnly:
           activeFilter === 'PENDING_VERIFICATION' ? true : undefined,
         page,
@@ -112,7 +115,7 @@ export const ClinicLabWorkOrdersPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [debouncedSearch, activeFilter, page, limit, t]);
+  }, [debouncedSearch, activeFilter, sourceFilter, page, limit, t]);
 
   useEffect(() => {
     fetchOrders();
@@ -174,6 +177,40 @@ export const ClinicLabWorkOrdersPage: React.FC = () => {
     ],
     [stats, t],
   );
+
+  const sourceFilterOptions = useMemo(
+    () => [
+      { value: 'ALL', label: t('clinicWorkOrders.sourceFilter.all') },
+      {
+        value: 'CREATED_FROM_CLINIC',
+        label: t('clinicWorkOrders.source.createdFromClinic'),
+      },
+      {
+        value: 'ASSIGNED_FROM_LAB',
+        label: t('clinicWorkOrders.source.assignedFromLab'),
+      },
+    ],
+    [t],
+  );
+
+  const renderSourceBadge = (wo: ClinicWorkOrderItem) => {
+    const isFromClinic = wo.woSource
+      ? wo.woSource === 'CREATED_FROM_CLINIC'
+      : Boolean(wo.sourceClinicTenantId || wo.sourceConnectionId);
+
+    return (
+      <StageBadge variant={isFromClinic ? 'blue' : 'violet'} size="sm">
+        <span className="inline-flex items-center gap-1">
+          {isFromClinic ? <Building2 size={11} /> : <FlaskConical size={11} />}
+          <span>
+            {isFromClinic
+              ? t('clinicWorkOrders.source.createdFromClinic')
+              : t('clinicWorkOrders.source.assignedFromLab')}
+          </span>
+        </span>
+      </StageBadge>
+    );
+  };
 
   const renderVerificationStateBadge = (wo: ClinicWorkOrderItem) => {
     const extProc = wo.processes?.find(
@@ -259,6 +296,19 @@ export const ClinicLabWorkOrdersPage: React.FC = () => {
         stageFilters={stageFilterOptions}
         activeStage={activeFilter}
         onStageChange={(tab) => setActiveFilter(tab)}
+        dropdownFilters={
+          <div className="w-full sm:w-[225px]">
+            <SearchableSelect
+              options={sourceFilterOptions}
+              value={sourceFilter}
+              onChange={(val) =>
+                setSourceFilter((val as SourceFilter) || 'ALL')
+              }
+              placeholder={t('clinicWorkOrders.sourceFilter.placeholder')}
+              icon={<Filter size={14} />}
+            />
+          </div>
+        }
       />
 
       {/* Table + Mobile Cards + Mandatory Rule-11 Pagination */}
@@ -302,6 +352,7 @@ export const ClinicLabWorkOrdersPage: React.FC = () => {
                 <StageBadge variant="blue" size="sm" mono>
                   {wo.folioNumber}
                 </StageBadge>
+                {renderSourceBadge(wo)}
                 <StageBadge
                   variant={STATUS_BADGE_MAP[wo.status] || 'slate'}
                   size="sm"
@@ -317,7 +368,12 @@ export const ClinicLabWorkOrdersPage: React.FC = () => {
               <div className="font-bold text-[14px] text-light-on-surface truncate">
                 {wo.patient || '—'}
               </div>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-light-on-surface-variant">
+              {wo.fileNumber && (
+                <div className="text-[11.5px] font-mono text-light-on-surface-variant">
+                  {wo.fileNumber}
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-light-on-surface-variant mt-0.5">
                 <span className="inline-flex items-center gap-1 truncate">
                   <FlaskConical size={12} className="shrink-0 text-sky-500" />
                   {wo.lab?.tenantName || wo.lab?.branchName || '—'}
@@ -328,40 +384,6 @@ export const ClinicLabWorkOrdersPage: React.FC = () => {
                 </span>
               </div>
             </div>
-
-            <div className="grid grid-cols-2 gap-2 p-2.5 rounded-lg bg-light-surface-container-low border border-hairline-border text-[12px]">
-              <div className="truncate">
-                <span className="text-light-on-surface-variant block text-[10.5px]">
-                  {t('clinicWorkOrders.columns.prosthesis')}
-                </span>
-                <strong className="text-light-on-surface">
-                  {wo.prosthesisType?.name || '—'}
-                </strong>
-              </div>
-              <div>
-                <span className="text-light-on-surface-variant block text-[10.5px]">
-                  {t('clinicWorkOrders.columns.deliveryDate')}
-                </span>
-                <strong className="text-light-on-surface font-mono">
-                  {wo.deliveryDate ? formatDate(wo.deliveryDate) : '—'}
-                </strong>
-              </div>
-            </div>
-
-            {!isClinicDoctor && typeof wo.totalQuote === 'number' && (
-              <div className="flex items-center justify-between text-[12.5px] px-1">
-                <span className="text-light-on-surface-variant font-medium">
-                  {t('clinicWorkOrders.columns.quote')}
-                </span>
-                <span className="font-mono font-bold text-stage-emerald-text">
-                  {formatCurrency(
-                    wo.totalQuote,
-                    wo.currency || 'MXN',
-                    currencyLocale,
-                  )}
-                </span>
-              </div>
-            )}
 
             <button
               type="button"
@@ -383,6 +405,9 @@ export const ClinicLabWorkOrdersPage: React.FC = () => {
               <th className="px-4 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
                 {t('clinicWorkOrders.columns.folio')}
               </th>
+              <th className="px-3 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant whitespace-nowrap">
+                {t('clinicWorkOrders.columns.woSource')}
+              </th>
               <th className="px-3 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
                 {t('clinicWorkOrders.columns.lab')}
               </th>
@@ -391,17 +416,6 @@ export const ClinicLabWorkOrdersPage: React.FC = () => {
               </th>
               <th className="px-3 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
                 {t('clinicWorkOrders.columns.doctor')}
-              </th>
-              <th className="px-3 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
-                {t('clinicWorkOrders.columns.prosthesis')}
-              </th>
-              {!isClinicDoctor && (
-                <th className="px-3 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant text-right whitespace-nowrap">
-                  {t('clinicWorkOrders.columns.quote')}
-                </th>
-              )}
-              <th className="px-3 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
-                {t('clinicWorkOrders.columns.deliveryDate')}
               </th>
               <th className="px-3 py-3 font-label text-label-sm uppercase tracking-wider font-semibold text-light-on-surface-variant">
                 {t('clinicWorkOrders.columns.status')}
@@ -428,6 +442,9 @@ export const ClinicLabWorkOrdersPage: React.FC = () => {
                     {wo.folioNumber}
                   </StageBadge>
                 </td>
+                <td className="px-3 py-3.5 align-middle whitespace-nowrap">
+                  {renderSourceBadge(wo)}
+                </td>
                 <td className="px-3 py-3.5 align-middle">
                   <div className="font-semibold text-[13px] text-light-on-surface">
                     {wo.lab?.tenantName || '—'}
@@ -450,29 +467,6 @@ export const ClinicLabWorkOrdersPage: React.FC = () => {
                 </td>
                 <td className="px-3 py-3.5 align-middle text-[13px] text-light-on-surface">
                   {wo.doctor?.name || '—'}
-                </td>
-                <td className="px-3 py-3.5 align-middle text-[13px] text-light-on-surface">
-                  <div>{wo.prosthesisType?.name || '—'}</div>
-                  <div className="text-[11.5px] text-light-on-surface-variant">
-                    {wo.color}
-                  </div>
-                </td>
-                {!isClinicDoctor && (
-                  <td className="px-3 py-3.5 align-middle text-right font-mono font-bold text-[13px] text-stage-emerald-text whitespace-nowrap">
-                    {typeof wo.totalQuote === 'number'
-                      ? formatCurrency(
-                          wo.totalQuote,
-                          wo.currency || 'MXN',
-                          currencyLocale,
-                        )
-                      : '—'}
-                  </td>
-                )}
-                <td className="px-3 py-3.5 align-middle whitespace-nowrap text-[12.5px] font-mono text-light-on-surface-variant">
-                  <span className="inline-flex items-center gap-1">
-                    <Calendar size={12} />
-                    {wo.deliveryDate ? formatDate(wo.deliveryDate) : '—'}
-                  </span>
                 </td>
                 <td className="px-3 py-3.5 align-middle whitespace-nowrap">
                   <StageBadge

@@ -114,6 +114,10 @@ export interface ClinicWorkOrderItem {
   completedAt?: string | null;
   repetitionCount: number;
   repetitionActive: boolean;
+  sourceConnectionId?: string | null;
+  sourceClinicTenantId?: string | null;
+  sourceClinicBranchId?: string | null;
+  woSource?: 'CREATED_FROM_CLINIC' | 'ASSIGNED_FROM_LAB';
   createdAt: string;
   updatedAt: string;
   lab: {
@@ -183,6 +187,7 @@ export const clinicWorkOrderService = {
   findAll: async (params?: {
     search?: string;
     status?: string;
+    source?: 'ALL' | 'CREATED_FROM_CLINIC' | 'ASSIGNED_FROM_LAB' | string;
     pendingVerificationOnly?: boolean;
     page?: number;
     limit?: number;
